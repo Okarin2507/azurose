@@ -145,6 +145,10 @@ final class ProjectionController extends Notifier<ProjectionState> {
       windowAction: state.windowAction,
       windowActionSeq: state.windowActionSeq,
       engineStopped: state.engineStopped,
+      ytmAuth: snapshot.ytmAuth,
+      ytmResolving: snapshot.ytmResolving,
+      ytmVideo: snapshot.ytmVideo,
+      ytmCompiled: snapshot.ytmCompiled,
     );
   }
 
@@ -254,6 +258,19 @@ final class ProjectionController extends Notifier<ProjectionState> {
       );
     }
 
+    YtmAuthState ytmAuth = state.ytmAuth;
+    if (event.ytmAuth != null) {
+      ytmAuth = event.ytmAuth!.copyWith(
+        authImporting: event.ytmAuthImporting ?? ytmAuth.authImporting,
+      );
+    } else if (event.ytmAuthImporting != null) {
+      ytmAuth = ytmAuth.copyWith(authImporting: event.ytmAuthImporting);
+    }
+    final String? ytmResolving = event.ytmResolvingChanged
+        ? event.ytmResolving
+        : state.ytmResolving;
+    final YtmVideoInfo ytmVideo = event.ytmVideo ?? state.ytmVideo;
+
     // Lyrics: a fresh `Lyrics::Updated` replaces the doc; a track change
     // clears it until the engine loads the new track's lyrics.
     final LyricsUpdated? lyrics = event.lyricsChanged
@@ -352,6 +369,10 @@ final class ProjectionController extends Notifier<ProjectionState> {
       windowAction: windowAction,
       windowActionSeq: windowActionSeq,
       engineStopped: engineStopped,
+      ytmAuth: ytmAuth,
+      ytmResolving: ytmResolving,
+      ytmVideo: ytmVideo,
+      ytmCompiled: state.ytmCompiled,
     );
   }
 

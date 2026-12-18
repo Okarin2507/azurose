@@ -145,7 +145,7 @@ impl YtmVideoState {
         self.ui.loading = false;
     }
 
-    fn protocol_state(&self) -> ProtocolYtmVideoState {
+    pub(crate) fn protocol_state(&self) -> ProtocolYtmVideoState {
         ProtocolYtmVideoState {
             key: self.ui.key.clone(),
             available: self.ui.available,

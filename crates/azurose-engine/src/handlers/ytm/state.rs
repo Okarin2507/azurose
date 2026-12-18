@@ -8,13 +8,12 @@ use std::sync::atomic::AtomicBool;
 
 use azurose_core::{LyricsDoc, LyricsLoader, YtmTrack};
 use azurose_online::ytm::{
-    InnertubeClient, LoadedYtmAuth, ResolvedStream, StreamResolver, StreamUrlCache, YtDlpResolver,
-    YtmAuthContext, YtmError, YtmRadioPage, YtmToolStatus,
+    InnertubeClient, LoadedYtmAuth, PureRustResolver, ResolvedStream, StreamResolver,
+    StreamUrlCache, YtmAuthContext, YtmError, YtmRadioPage, YtmToolStatus,
 };
 use tokio::sync::mpsc;
 
-use crate::protocol::types::NoticeKind;
-use crate::protocol::types::RepeatMode;
+use crate::protocol::types::{NoticeKind, RepeatMode, YtmAuthUiState};
 
 pub(crate) type YtmLyricsAuth = Option<YtmAuthContext>;
 
@@ -82,6 +81,8 @@ pub(crate) struct YtmState {
     pub cache: StreamUrlCache,
     pub auth_context: Option<YtmAuthContext>,
     pub auth_epoch: u64,
+    pub auth_ui: YtmAuthUiState,
+    pub auth_importing: bool,
     pub auth_import_gen: u64,
     pub auth_import_cancel: Option<Arc<AtomicBool>>,
     pub resolve_gen: u64,
@@ -103,6 +104,14 @@ pub(crate) struct YtmState {
 }
 
 impl YtmState {
+    pub(crate) fn auth_ui(&self) -> YtmAuthUiState {
+        self.auth_ui.clone()
+    }
+
+    pub(crate) fn auth_importing(&self) -> bool {
+        self.auth_importing
+    }
+
     /// The key of the track a resolver is currently working on, if any.
     pub(crate) fn resolving_key(&self) -> Option<String> {
         self.pending
@@ -111,7 +120,7 @@ impl YtmState {
     }
 
     pub(crate) fn new() -> Self {
-        Self::with_resolver(Arc::new(YtDlpResolver::new()))
+        Self::with_resolver(Arc::new(PureRustResolver::new()))
     }
 
     pub(crate) fn with_resolver(resolver: Arc<dyn StreamResolver>) -> Self {
@@ -121,6 +130,8 @@ impl YtmState {
             cache: StreamUrlCache::new(),
             auth_context: None,
             auth_epoch: 0,
+            auth_ui: YtmAuthUiState::default(),
+            auth_importing: false,
             auth_import_gen: 0,
             auth_import_cancel: None,
             resolve_gen: 0,

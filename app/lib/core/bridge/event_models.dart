@@ -220,6 +220,11 @@ final class ProjectionEvent {
     this.trayAvailable,
     this.power,
     this.discordStatus,
+    this.ytmAuth,
+    this.ytmAuthImporting,
+    this.ytmResolvingChanged = false,
+    this.ytmResolving,
+    this.ytmVideo,
   });
 
   /// An attach stream's first item.
@@ -357,4 +362,17 @@ final class ProjectionEvent {
 
   /// `Platform::DiscordRpcStatus`.
   final DiscordRpcStatus? discordStatus;
+
+  /// `Ytm::AuthUpdated`: the new YouTube Music sign-in state.
+  final YtmAuthState? ytmAuth;
+
+  /// `Ytm::AuthImporting`: a cookie import started/finished.
+  final bool? ytmAuthImporting;
+
+  /// `Ytm::Resolving`: [ytmResolvingChanged] distinguishes "cleared" from "not a resolving event".
+  final String? ytmResolving;
+  final bool ytmResolvingChanged;
+
+  /// `Ytm::VideoState`: the current track's music-video state.
+  final YtmVideoInfo? ytmVideo;
 }

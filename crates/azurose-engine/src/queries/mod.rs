@@ -39,6 +39,9 @@ mod pages;
 mod requests;
 mod scope;
 mod search;
+mod ytm;
+#[cfg(feature = "ytm")]
+mod ytm_convert;
 
 pub(crate) use cache::{FeedCell, LibraryFeed, QueryCache};
 pub(crate) use requests::QueryRequest;

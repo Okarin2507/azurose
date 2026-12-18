@@ -29,6 +29,8 @@ import 'api/snapshot.dart';
 import 'api/stats.dart';
 import 'api/tags.dart';
 import 'api/theme.dart';
+import 'api/ytm.dart';
+import 'api/ytm/dto.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -335,13 +337,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WindowAction dco_decode_box_autoadd_window_action(dynamic raw);
 
   @protected
+  YtmAlbumCardDto dco_decode_box_autoadd_ytm_album_card_dto(dynamic raw);
+
+  @protected
+  YtmArtistCardDto dco_decode_box_autoadd_ytm_artist_card_dto(dynamic raw);
+
+  @protected
   YtmAuthUiState dco_decode_box_autoadd_ytm_auth_ui_state(dynamic raw);
 
   @protected
   YtmEvent dco_decode_box_autoadd_ytm_event(dynamic raw);
 
   @protected
+  YtmPlaylistCardDto dco_decode_box_autoadd_ytm_playlist_card_dto(dynamic raw);
+
+  @protected
   YtmToolStatusDto dco_decode_box_autoadd_ytm_tool_status_dto(dynamic raw);
+
+  @protected
+  YtmTrackDto dco_decode_box_autoadd_ytm_track_dto(dynamic raw);
 
   @protected
   YtmVideoState dco_decode_box_autoadd_ytm_video_state(dynamic raw);
@@ -572,6 +586,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<UnmatchedRemoteTrack> dco_decode_list_unmatched_remote_track(
     dynamic raw,
   );
+
+  @protected
+  List<YtmAlbumCardDto> dco_decode_list_ytm_album_card_dto(dynamic raw);
+
+  @protected
+  List<YtmArtistCardDto> dco_decode_list_ytm_artist_card_dto(dynamic raw);
+
+  @protected
+  List<YtmBrowserSourceDto> dco_decode_list_ytm_browser_source_dto(dynamic raw);
+
+  @protected
+  List<YtmPlaylistCardDto> dco_decode_list_ytm_playlist_card_dto(dynamic raw);
+
+  @protected
+  List<YtmShelfDto> dco_decode_list_ytm_shelf_dto(dynamic raw);
+
+  @protected
+  List<YtmShelfItemDto> dco_decode_list_ytm_shelf_item_dto(dynamic raw);
+
+  @protected
+  List<YtmTrackDto> dco_decode_list_ytm_track_dto(dynamic raw);
 
   @protected
   Listen dco_decode_listen(dynamic raw);
@@ -834,13 +869,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WindowAction? dco_decode_opt_box_autoadd_window_action(dynamic raw);
 
   @protected
+  YtmAlbumCardDto? dco_decode_opt_box_autoadd_ytm_album_card_dto(dynamic raw);
+
+  @protected
+  YtmArtistCardDto? dco_decode_opt_box_autoadd_ytm_artist_card_dto(dynamic raw);
+
+  @protected
   YtmAuthUiState? dco_decode_opt_box_autoadd_ytm_auth_ui_state(dynamic raw);
 
   @protected
   YtmEvent? dco_decode_opt_box_autoadd_ytm_event(dynamic raw);
 
   @protected
+  YtmPlaylistCardDto? dco_decode_opt_box_autoadd_ytm_playlist_card_dto(
+    dynamic raw,
+  );
+
+  @protected
   YtmToolStatusDto? dco_decode_opt_box_autoadd_ytm_tool_status_dto(dynamic raw);
+
+  @protected
+  YtmTrackDto? dco_decode_opt_box_autoadd_ytm_track_dto(dynamic raw);
 
   @protected
   YtmVideoState? dco_decode_opt_box_autoadd_ytm_video_state(dynamic raw);
@@ -1091,7 +1140,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WindowAction dco_decode_window_action(dynamic raw);
 
   @protected
+  YtmAlbumCardDto dco_decode_ytm_album_card_dto(dynamic raw);
+
+  @protected
+  YtmArtistCardDto dco_decode_ytm_artist_card_dto(dynamic raw);
+
+  @protected
+  YtmArtistDetailDto dco_decode_ytm_artist_detail_dto(dynamic raw);
+
+  @protected
+  YtmAuthStateDto dco_decode_ytm_auth_state_dto(dynamic raw);
+
+  @protected
   YtmAuthUiState dco_decode_ytm_auth_ui_state(dynamic raw);
+
+  @protected
+  YtmBrowserSourceDto dco_decode_ytm_browser_source_dto(dynamic raw);
+
+  @protected
+  YtmCollectionDetailDto dco_decode_ytm_collection_detail_dto(dynamic raw);
 
   @protected
   YtmEvent dco_decode_ytm_event(dynamic raw);
@@ -1100,10 +1167,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   YtmEventKind dco_decode_ytm_event_kind(dynamic raw);
 
   @protected
+  YtmFeedDto dco_decode_ytm_feed_dto(dynamic raw);
+
+  @protected
+  YtmLibraryDto dco_decode_ytm_library_dto(dynamic raw);
+
+  @protected
+  YtmPlaylistCardDto dco_decode_ytm_playlist_card_dto(dynamic raw);
+
+  @protected
   YtmQuality dco_decode_ytm_quality(dynamic raw);
 
   @protected
+  YtmSearchFilter dco_decode_ytm_search_filter(dynamic raw);
+
+  @protected
+  YtmSearchResultsDto dco_decode_ytm_search_results_dto(dynamic raw);
+
+  @protected
+  YtmShelfDto dco_decode_ytm_shelf_dto(dynamic raw);
+
+  @protected
+  YtmShelfItemDto dco_decode_ytm_shelf_item_dto(dynamic raw);
+
+  @protected
+  YtmShelfItemKind dco_decode_ytm_shelf_item_kind(dynamic raw);
+
+  @protected
   YtmToolStatusDto dco_decode_ytm_tool_status_dto(dynamic raw);
+
+  @protected
+  YtmTrackDto dco_decode_ytm_track_dto(dynamic raw);
 
   @protected
   YtmVideoMaxHeight dco_decode_ytm_video_max_height(dynamic raw);
@@ -1479,6 +1573,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  YtmAlbumCardDto sse_decode_box_autoadd_ytm_album_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YtmArtistCardDto sse_decode_box_autoadd_ytm_artist_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   YtmAuthUiState sse_decode_box_autoadd_ytm_auth_ui_state(
     SseDeserializer deserializer,
   );
@@ -1487,7 +1591,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   YtmEvent sse_decode_box_autoadd_ytm_event(SseDeserializer deserializer);
 
   @protected
+  YtmPlaylistCardDto sse_decode_box_autoadd_ytm_playlist_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   YtmToolStatusDto sse_decode_box_autoadd_ytm_tool_status_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YtmTrackDto sse_decode_box_autoadd_ytm_track_dto(
     SseDeserializer deserializer,
   );
 
@@ -1774,6 +1888,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<UnmatchedRemoteTrack> sse_decode_list_unmatched_remote_track(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<YtmAlbumCardDto> sse_decode_list_ytm_album_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<YtmArtistCardDto> sse_decode_list_ytm_artist_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<YtmBrowserSourceDto> sse_decode_list_ytm_browser_source_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<YtmPlaylistCardDto> sse_decode_list_ytm_playlist_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<YtmShelfDto> sse_decode_list_ytm_shelf_dto(SseDeserializer deserializer);
+
+  @protected
+  List<YtmShelfItemDto> sse_decode_list_ytm_shelf_item_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<YtmTrackDto> sse_decode_list_ytm_track_dto(SseDeserializer deserializer);
 
   @protected
   Listen sse_decode_listen(SseDeserializer deserializer);
@@ -2134,6 +2279,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  YtmAlbumCardDto? sse_decode_opt_box_autoadd_ytm_album_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YtmArtistCardDto? sse_decode_opt_box_autoadd_ytm_artist_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   YtmAuthUiState? sse_decode_opt_box_autoadd_ytm_auth_ui_state(
     SseDeserializer deserializer,
   );
@@ -2142,7 +2297,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   YtmEvent? sse_decode_opt_box_autoadd_ytm_event(SseDeserializer deserializer);
 
   @protected
+  YtmPlaylistCardDto? sse_decode_opt_box_autoadd_ytm_playlist_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   YtmToolStatusDto? sse_decode_opt_box_autoadd_ytm_tool_status_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YtmTrackDto? sse_decode_opt_box_autoadd_ytm_track_dto(
     SseDeserializer deserializer,
   );
 
@@ -2417,7 +2582,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WindowAction sse_decode_window_action(SseDeserializer deserializer);
 
   @protected
+  YtmAlbumCardDto sse_decode_ytm_album_card_dto(SseDeserializer deserializer);
+
+  @protected
+  YtmArtistCardDto sse_decode_ytm_artist_card_dto(SseDeserializer deserializer);
+
+  @protected
+  YtmArtistDetailDto sse_decode_ytm_artist_detail_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YtmAuthStateDto sse_decode_ytm_auth_state_dto(SseDeserializer deserializer);
+
+  @protected
   YtmAuthUiState sse_decode_ytm_auth_ui_state(SseDeserializer deserializer);
+
+  @protected
+  YtmBrowserSourceDto sse_decode_ytm_browser_source_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YtmCollectionDetailDto sse_decode_ytm_collection_detail_dto(
+    SseDeserializer deserializer,
+  );
 
   @protected
   YtmEvent sse_decode_ytm_event(SseDeserializer deserializer);
@@ -2426,10 +2615,41 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   YtmEventKind sse_decode_ytm_event_kind(SseDeserializer deserializer);
 
   @protected
+  YtmFeedDto sse_decode_ytm_feed_dto(SseDeserializer deserializer);
+
+  @protected
+  YtmLibraryDto sse_decode_ytm_library_dto(SseDeserializer deserializer);
+
+  @protected
+  YtmPlaylistCardDto sse_decode_ytm_playlist_card_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   YtmQuality sse_decode_ytm_quality(SseDeserializer deserializer);
 
   @protected
+  YtmSearchFilter sse_decode_ytm_search_filter(SseDeserializer deserializer);
+
+  @protected
+  YtmSearchResultsDto sse_decode_ytm_search_results_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  YtmShelfDto sse_decode_ytm_shelf_dto(SseDeserializer deserializer);
+
+  @protected
+  YtmShelfItemDto sse_decode_ytm_shelf_item_dto(SseDeserializer deserializer);
+
+  @protected
+  YtmShelfItemKind sse_decode_ytm_shelf_item_kind(SseDeserializer deserializer);
+
+  @protected
   YtmToolStatusDto sse_decode_ytm_tool_status_dto(SseDeserializer deserializer);
+
+  @protected
+  YtmTrackDto sse_decode_ytm_track_dto(SseDeserializer deserializer);
 
   @protected
   YtmVideoMaxHeight sse_decode_ytm_video_max_height(
@@ -2928,6 +3148,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_ytm_album_card_dto(
+    YtmAlbumCardDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ytm_artist_card_dto(
+    YtmArtistCardDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_ytm_auth_ui_state(
     YtmAuthUiState self,
     SseSerializer serializer,
@@ -2940,8 +3172,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_ytm_playlist_card_dto(
+    YtmPlaylistCardDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_ytm_tool_status_dto(
     YtmToolStatusDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_ytm_track_dto(
+    YtmTrackDto self,
     SseSerializer serializer,
   );
 
@@ -3326,6 +3570,48 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_unmatched_remote_track(
     List<UnmatchedRemoteTrack> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ytm_album_card_dto(
+    List<YtmAlbumCardDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ytm_artist_card_dto(
+    List<YtmArtistCardDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ytm_browser_source_dto(
+    List<YtmBrowserSourceDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ytm_playlist_card_dto(
+    List<YtmPlaylistCardDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ytm_shelf_dto(
+    List<YtmShelfDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ytm_shelf_item_dto(
+    List<YtmShelfItemDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_ytm_track_dto(
+    List<YtmTrackDto> self,
     SseSerializer serializer,
   );
 
@@ -3765,6 +4051,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_ytm_album_card_dto(
+    YtmAlbumCardDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_ytm_artist_card_dto(
+    YtmArtistCardDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_ytm_auth_ui_state(
     YtmAuthUiState? self,
     SseSerializer serializer,
@@ -3777,8 +4075,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_ytm_playlist_card_dto(
+    YtmPlaylistCardDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_ytm_tool_status_dto(
     YtmToolStatusDto? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_ytm_track_dto(
+    YtmTrackDto? self,
     SseSerializer serializer,
   );
 
@@ -4122,8 +4432,44 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_window_action(WindowAction self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ytm_album_card_dto(
+    YtmAlbumCardDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ytm_artist_card_dto(
+    YtmArtistCardDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ytm_artist_detail_dto(
+    YtmArtistDetailDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ytm_auth_state_dto(
+    YtmAuthStateDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ytm_auth_ui_state(
     YtmAuthUiState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ytm_browser_source_dto(
+    YtmBrowserSourceDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ytm_collection_detail_dto(
+    YtmCollectionDetailDto self,
     SseSerializer serializer,
   );
 
@@ -4134,13 +4480,55 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_ytm_event_kind(YtmEventKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ytm_feed_dto(YtmFeedDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ytm_library_dto(YtmLibraryDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ytm_playlist_card_dto(
+    YtmPlaylistCardDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_ytm_quality(YtmQuality self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ytm_search_filter(
+    YtmSearchFilter self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ytm_search_results_dto(
+    YtmSearchResultsDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ytm_shelf_dto(YtmShelfDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ytm_shelf_item_dto(
+    YtmShelfItemDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ytm_shelf_item_kind(
+    YtmShelfItemKind self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_ytm_tool_status_dto(
     YtmToolStatusDto self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_ytm_track_dto(YtmTrackDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_ytm_video_max_height(

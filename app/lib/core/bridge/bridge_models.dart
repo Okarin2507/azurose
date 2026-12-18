@@ -4,12 +4,14 @@
 library;
 
 import 'package:azurose/core/bridge/bridge_platform.dart';
+import 'package:azurose/core/bridge/bridge_ytm_models.dart';
 import 'package:azurose/core/bridge/track_model.dart';
 
 // The platform types and the projection-event item live in sibling files
 // (file-size rule, §3.8 Dart rule 3); they are part of this library's public
 // surface, re-exported so `bridge.dart` consumers see one vocabulary.
 export 'package:azurose/core/bridge/bridge_platform.dart';
+export 'package:azurose/core/bridge/bridge_ytm_models.dart';
 export 'package:azurose/core/bridge/track_model.dart';
 
 /// The audio backend the bridge built at `init`.
@@ -342,6 +344,10 @@ final class AppSnapshot {
     required this.collectionsGeneration,
     required this.statsGeneration,
     this.platform = const PlatformState.empty(),
+    this.ytmCompiled = false,
+    this.ytmAuth = YtmAuthState.signedOut,
+    this.ytmResolving,
+    this.ytmVideo = YtmVideoInfo.none,
   });
 
   final int seq;
@@ -356,6 +362,18 @@ final class AppSnapshot {
   /// The last platform/audio values (devices, Direct status, accent, …).
   final PlatformState platform;
 
+  /// Whether the engine was compiled with YouTube Music support.
+  final bool ytmCompiled;
+
+  /// The YouTube Music sign-in state.
+  final YtmAuthState ytmAuth;
+
+  /// The track key (`ytm:<videoId>`) currently resolving a stream, if any.
+  final String? ytmResolving;
+
+  /// The current YouTube Music track's music-video state.
+  final YtmVideoInfo ytmVideo;
+
   AppSnapshot copyWith({
     int? seq,
     PlaybackState? playback,
@@ -366,6 +384,11 @@ final class AppSnapshot {
     int? collectionsGeneration,
     int? statsGeneration,
     PlatformState? platform,
+    bool? ytmCompiled,
+    YtmAuthState? ytmAuth,
+    String? ytmResolving,
+    bool clearYtmResolving = false,
+    YtmVideoInfo? ytmVideo,
   }) => AppSnapshot(
     seq: seq ?? this.seq,
     playback: playback ?? this.playback,
@@ -376,6 +399,12 @@ final class AppSnapshot {
     collectionsGeneration: collectionsGeneration ?? this.collectionsGeneration,
     statsGeneration: statsGeneration ?? this.statsGeneration,
     platform: platform ?? this.platform,
+    ytmCompiled: ytmCompiled ?? this.ytmCompiled,
+    ytmAuth: ytmAuth ?? this.ytmAuth,
+    ytmResolving: clearYtmResolving
+        ? null
+        : (ytmResolving ?? this.ytmResolving),
+    ytmVideo: ytmVideo ?? this.ytmVideo,
   );
 }
 

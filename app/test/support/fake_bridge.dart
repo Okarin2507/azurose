@@ -222,6 +222,27 @@ final class FakeBridge implements Bridge {
     sidebarVisible: true,
   );
 
+  /// YouTube Music query results served by the fake (WP10.2 tests).
+  bool ytmCompiledValue = true;
+  YtmFeed ytmFeedResult = const YtmFeed(shelves: <YtmShelf>[]);
+  YtmFeed ytmExploreResult = const YtmFeed(shelves: <YtmShelf>[]);
+  YtmLibrary ytmLibraryResult = const YtmLibrary(
+    playlists: <YtmPlaylistCard>[],
+    albums: <YtmAlbumCard>[],
+    artists: <YtmArtistCard>[],
+    likedSongs: <YtmTrack>[],
+  );
+  YtmSearchResults ytmSearchResult = const YtmSearchResults(
+    tracks: <YtmTrack>[],
+    albums: <YtmAlbumCard>[],
+    artists: <YtmArtistCard>[],
+    playlists: <YtmPlaylistCard>[],
+  );
+  YtmCollectionDetail? ytmCollectionResult;
+  YtmArtistDetail? ytmArtistResult;
+  List<YtmBrowserSource> ytmBrowsers = const <YtmBrowserSource>[];
+  Object? ytmError;
+
   /// The persisted settings [settings] (bridge) reads and [saveSettings] replaces.
   AppSettings appSettings = AppSettings.defaults();
 
@@ -1140,6 +1161,215 @@ final class FakeBridge implements Bridge {
   @override
   Future<String?> pickCoverImage() =>
       _picked<String?>('pickCoverImage', pickedCoverImage);
+
+  // ---- YouTube Music (WP10.2) ----
+
+  void _throwYtmError() {
+    final Object? error = ytmError;
+    if (error != null) {
+      throw error;
+    }
+  }
+
+  @override
+  Future<bool> ytmCompiled() async {
+    calls.add(const BridgeCall('ytmCompiled'));
+    return ytmCompiledValue;
+  }
+
+  @override
+  Future<void> ytmProbeTools() async {
+    calls.add(const BridgeCall('ytmProbeTools'));
+  }
+
+  @override
+  Future<void> ytmImportCookiesFile(String path) async {
+    calls.add(BridgeCall('ytmImportCookiesFile', path));
+  }
+
+  @override
+  Future<void> ytmImportCookiesHeader(String raw) async {
+    calls.add(BridgeCall('ytmImportCookiesHeader', raw));
+  }
+
+  @override
+  Future<void> ytmImportCookiesBrowser(List<YtmBrowserSource> sources) async {
+    calls.add(BridgeCall('ytmImportCookiesBrowser', sources));
+  }
+
+  @override
+  Future<void> ytmSignOut() async {
+    calls.add(const BridgeCall('ytmSignOut'));
+  }
+
+  @override
+  Future<void> ytmDismissReauthNotice() async {
+    calls.add(const BridgeCall('ytmDismissReauthNotice'));
+  }
+
+  @override
+  Future<YtmFeed> ytmHome({String? continuation}) async {
+    calls.add(BridgeCall('ytmHome', continuation));
+    _throwYtmError();
+    return ytmFeedResult;
+  }
+
+  @override
+  Future<YtmFeed> ytmExplore({String? continuation}) async {
+    calls.add(BridgeCall('ytmExplore', continuation));
+    _throwYtmError();
+    return ytmExploreResult;
+  }
+
+  @override
+  Future<YtmLibrary> ytmLibrary() async {
+    calls.add(const BridgeCall('ytmLibrary'));
+    _throwYtmError();
+    return ytmLibraryResult;
+  }
+
+  @override
+  Future<YtmSearchResults> ytmSearch({
+    required String query,
+    required YtmSearchFilter filter,
+    String? continuation,
+  }) async {
+    calls.add(
+      BridgeCall('ytmSearch', <String, Object?>{
+        'query': query,
+        'filter': filter.name,
+        'continuation': continuation,
+      }),
+    );
+    _throwYtmError();
+    return ytmSearchResult;
+  }
+
+  @override
+  Future<YtmCollectionDetail> ytmAlbumDetail(String browseId) async {
+    calls.add(BridgeCall('ytmAlbumDetail', browseId));
+    _throwYtmError();
+    return ytmCollectionResult ??
+        YtmCollectionDetail(
+          browseId: browseId,
+          title: '',
+          subtitle: '',
+          description: '',
+          isAlbum: true,
+          tracks: const <YtmTrack>[],
+        );
+  }
+
+  @override
+  Future<YtmCollectionDetail> ytmPlaylistDetail(
+    String playlistId, {
+    String? continuation,
+  }) async {
+    calls.add(
+      BridgeCall('ytmPlaylistDetail', <String, Object?>{
+        'playlistId': playlistId,
+        'continuation': continuation,
+      }),
+    );
+    _throwYtmError();
+    return ytmCollectionResult ??
+        YtmCollectionDetail(
+          browseId: playlistId,
+          title: '',
+          subtitle: '',
+          description: '',
+          isAlbum: false,
+          tracks: const <YtmTrack>[],
+        );
+  }
+
+  @override
+  Future<YtmArtistDetail> ytmArtistDetail(String browseId) async {
+    calls.add(BridgeCall('ytmArtistDetail', browseId));
+    _throwYtmError();
+    return ytmArtistResult ??
+        YtmArtistDetail(
+          browseId: browseId,
+          name: '',
+          description: '',
+          songs: const <YtmTrack>[],
+          albums: const <YtmAlbumCard>[],
+          singles: const <YtmAlbumCard>[],
+        );
+  }
+
+  @override
+  Future<void> ytmSetLikeStatus({
+    required String videoId,
+    required bool liked,
+  }) async {
+    calls.add(
+      BridgeCall('ytmSetLikeStatus', <String, Object>{
+        'videoId': videoId,
+        'liked': liked,
+      }),
+    );
+    _throwYtmError();
+  }
+
+  @override
+  Future<List<YtmBrowserSource>> ytmDetectBrowsers() async {
+    calls.add(const BridgeCall('ytmDetectBrowsers'));
+    _throwYtmError();
+    return ytmBrowsers;
+  }
+
+  @override
+  Future<void> ytmOpenInBrowser(String videoId) async {
+    calls.add(BridgeCall('ytmOpenInBrowser', videoId));
+    _throwYtmError();
+  }
+
+  @override
+  Future<void> ytmPlayTracks({
+    required List<YtmTrack> tracks,
+    required int startIndex,
+    required String sourceTitle,
+  }) async {
+    calls.add(
+      BridgeCall('ytmPlayTracks', <String, Object>{
+        'tracks': tracks,
+        'startIndex': startIndex,
+        'sourceTitle': sourceTitle,
+      }),
+    );
+    _throwYtmError();
+  }
+
+  @override
+  Future<void> ytmPlayNext(YtmTrack track) async {
+    calls.add(BridgeCall('ytmPlayNext', track));
+    _throwYtmError();
+  }
+
+  @override
+  Future<void> ytmAddToQueue(YtmTrack track) async {
+    calls.add(BridgeCall('ytmAddToQueue', track));
+    _throwYtmError();
+  }
+
+  @override
+  Future<void> ytmStartRadio(YtmTrack track) async {
+    calls.add(BridgeCall('ytmStartRadio', track));
+    _throwYtmError();
+  }
+
+  @override
+  Future<void> ytmSetVideoView(bool open) async {
+    calls.add(BridgeCall('ytmSetVideoView', open));
+    _throwYtmError();
+  }
+
+  @override
+  Future<void> ytmSetVideoActive(bool on) async {
+    calls.add(BridgeCall('ytmSetVideoActive', on));
+    _throwYtmError();
+  }
 
   @override
   Future<RemotePlaylistPreview> previewPlaylistLinkImport(String url) async {
@@ -2110,6 +2340,10 @@ AppSnapshot testSnapshot({
   QueueState? queue,
   AudioState? audio,
   PlatformState platform = const PlatformState.empty(),
+  bool ytmCompiled = false,
+  YtmAuthState ytmAuth = YtmAuthState.signedOut,
+  String? ytmResolving,
+  YtmVideoInfo ytmVideo = YtmVideoInfo.none,
 }) => AppSnapshot(
   seq: seq,
   playback: PlaybackState(
@@ -2150,4 +2384,8 @@ AppSnapshot testSnapshot({
   collectionsGeneration: 0,
   statsGeneration: 0,
   platform: platform,
+  ytmCompiled: ytmCompiled,
+  ytmAuth: ytmAuth,
+  ytmResolving: ytmResolving,
+  ytmVideo: ytmVideo,
 );

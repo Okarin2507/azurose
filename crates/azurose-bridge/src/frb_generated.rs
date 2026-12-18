@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1415901067;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -692166370;
 
 // Section: executor
 
@@ -4983,6 +4983,213 @@ fn wire__crate__api__engine__undo_impl(
         },
     )
 }
+fn wire__crate__api__ytm__ytm_add_to_queue_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_add_to_queue",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_track = <crate::api::ytm::dto::YtmTrackDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_add_to_queue(api_track).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_album_detail_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_album_detail",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_browse_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_album_detail(api_browse_id).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_artist_detail_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_artist_detail",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_browse_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_artist_detail(api_browse_id).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_compiled_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_compiled",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::ytm::ytm_compiled())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_detect_browsers_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_detect_browsers",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_detect_browsers().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_dismiss_reauth_notice_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_dismiss_reauth_notice",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::BridgeError>((move || {
+                    let output_ok = crate::api::ytm::ytm_dismiss_reauth_notice()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__event__ytm__ytm_event_default_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -5041,6 +5248,738 @@ fn wire__crate__api__event__ytm__ytm_event_kind_default_impl(
             move |context| {
                 transform_result_sse::<_, ()>((move || {
                     let output_ok = Ok::<_, ()>(crate::api::event::ytm::YtmEventKind::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_explore_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_explore",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_continuation = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_explore(api_continuation).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__dto__ytm_feed_dto_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_feed_dto_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::ytm::dto::YtmFeedDto::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_home_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_home",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_continuation = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_home(api_continuation).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_import_cookies_browser_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_import_cookies_browser",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_sources =
+                <Vec<crate::api::ytm::dto::YtmBrowserSourceDto>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::BridgeError>((move || {
+                    let output_ok = crate::api::ytm::ytm_import_cookies_browser(api_sources)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_import_cookies_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_import_cookies_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::BridgeError>((move || {
+                    let output_ok = crate::api::ytm::ytm_import_cookies_file(api_path)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_import_cookies_header_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_import_cookies_header",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_raw = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::BridgeError>((move || {
+                    let output_ok = crate::api::ytm::ytm_import_cookies_header(api_raw)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_library_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_library",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_library().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__dto__ytm_library_dto_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_library_dto_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::ytm::dto::YtmLibraryDto::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_open_in_browser_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_open_in_browser",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_video_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_open_in_browser(api_video_id).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_play_next_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_play_next",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_track = <crate::api::ytm::dto::YtmTrackDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_play_next(api_track).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_play_tracks_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_play_tracks",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_tracks =
+                <Vec<crate::api::ytm::dto::YtmTrackDto>>::sse_decode(&mut deserializer);
+            let api_start_index = <u32>::sse_decode(&mut deserializer);
+            let api_source_title = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok = crate::api::ytm::ytm_play_tracks(
+                            api_tracks,
+                            api_start_index,
+                            api_source_title,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_playlist_detail_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_playlist_detail",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_playlist_id = <String>::sse_decode(&mut deserializer);
+            let api_continuation = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::ytm::ytm_playlist_detail(api_playlist_id, api_continuation)
+                                .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_probe_tools_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_probe_tools",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::BridgeError>((move || {
+                    let output_ok = crate::api::ytm::ytm_probe_tools()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_search_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_search",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_query = <String>::sse_decode(&mut deserializer);
+            let api_filter = <crate::api::ytm::dto::YtmSearchFilter>::sse_decode(&mut deserializer);
+            let api_continuation = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::ytm::ytm_search(api_query, api_filter, api_continuation)
+                                .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__dto__ytm_search_results_dto_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_search_results_dto_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok =
+                        Ok::<_, ()>(crate::api::ytm::dto::YtmSearchResultsDto::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_set_like_status_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_set_like_status",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_video_id = <String>::sse_decode(&mut deserializer);
+            let api_liked = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::api::engine::BridgeError>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::ytm::ytm_set_like_status(api_video_id, api_liked).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_set_video_active_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_set_video_active",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_on = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::BridgeError>((move || {
+                    let output_ok = crate::api::ytm::ytm_set_video_active(api_on)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_set_video_view_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_set_video_view",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_open = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::BridgeError>((move || {
+                    let output_ok = crate::api::ytm::ytm_set_video_view(api_open)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_sign_out_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_sign_out",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::BridgeError>((move || {
+                    let output_ok = crate::api::ytm::ytm_sign_out()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__ytm_start_radio_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_start_radio",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_track = <crate::api::ytm::dto::YtmTrackDto>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::BridgeError>((move || {
+                    let output_ok = crate::api::ytm::ytm_start_radio(api_track)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__ytm__dto__ytm_track_dto_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ytm_track_dto_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::ytm::dto::YtmTrackDto::default())?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -5331,7 +6270,7 @@ const _: fn() = || {
     {
         let YtmAuthUiState = None::<crate::api::event::ytm::YtmAuthUiState>.unwrap();
         let _: bool = YtmAuthUiState.signed_in;
-        let _: Option<String> = YtmAuthUiState.account_hint;
+        let _: Option<String> = YtmAuthUiState.account_name;
         let _: Option<String> = YtmAuthUiState.needs_reauth;
         let _: u64 = YtmAuthUiState.auth_epoch;
     }
@@ -6790,6 +7729,104 @@ impl SseDecode for Vec<crate::api::playlists::UnmatchedRemoteTrack> {
     }
 }
 
+impl SseDecode for Vec<crate::api::ytm::dto::YtmAlbumCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::ytm::dto::YtmAlbumCardDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::ytm::dto::YtmArtistCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::ytm::dto::YtmArtistCardDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::ytm::dto::YtmBrowserSourceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::ytm::dto::YtmBrowserSourceDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::ytm::dto::YtmPlaylistCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::ytm::dto::YtmPlaylistCardDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::ytm::dto::YtmShelfDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::ytm::dto::YtmShelfDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::ytm::dto::YtmShelfItemDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::ytm::dto::YtmShelfItemDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::ytm::dto::YtmTrackDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::ytm::dto::YtmTrackDto>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for crate::api::stats::Listen {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7935,6 +8972,32 @@ impl SseDecode for Option<crate::api::event::platform::WindowAction> {
     }
 }
 
+impl SseDecode for Option<crate::api::ytm::dto::YtmAlbumCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::ytm::dto::YtmAlbumCardDto>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ytm::dto::YtmArtistCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::ytm::dto::YtmArtistCardDto>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::event::ytm::YtmAuthUiState> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7959,11 +9022,37 @@ impl SseDecode for Option<crate::api::event::ytm::YtmEvent> {
     }
 }
 
+impl SseDecode for Option<crate::api::ytm::dto::YtmPlaylistCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::ytm::dto::YtmPlaylistCardDto>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::event::ytm::YtmToolStatusDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::event::ytm::YtmToolStatusDto>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::ytm::dto::YtmTrackDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::ytm::dto::YtmTrackDto>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -8926,6 +10015,10 @@ impl SseDecode for crate::api::snapshot::SnapshotDto {
             <Option<crate::api::event::transport::AccentDto>>::sse_decode(deserializer);
         let mut var_power =
             <Option<crate::api::event::platform::PowerTierDto>>::sse_decode(deserializer);
+        let mut var_ytmCompiled = <bool>::sse_decode(deserializer);
+        let mut var_ytmAuth = <crate::api::snapshot::YtmAuthStateDto>::sse_decode(deserializer);
+        let mut var_ytmResolving = <Option<String>>::sse_decode(deserializer);
+        let mut var_ytmVideo = <crate::api::event::ytm::YtmVideoState>::sse_decode(deserializer);
         return crate::api::snapshot::SnapshotDto {
             seq: var_seq,
             playback: var_playback,
@@ -8943,6 +10036,10 @@ impl SseDecode for crate::api::snapshot::SnapshotDto {
             tray_available: var_trayAvailable,
             accent: var_accent,
             power: var_power,
+            ytm_compiled: var_ytmCompiled,
+            ytm_auth: var_ytmAuth,
+            ytm_resolving: var_ytmResolving,
+            ytm_video: var_ytmVideo,
         };
     }
 }
@@ -9426,18 +10523,139 @@ impl SseDecode for crate::api::event::platform::WindowAction {
     }
 }
 
+impl SseDecode for crate::api::ytm::dto::YtmAlbumCardDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_browseId = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_artist = <String>::sse_decode(deserializer);
+        let mut var_year = <Option<String>>::sse_decode(deserializer);
+        let mut var_artworkUrl = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmAlbumCardDto {
+            browse_id: var_browseId,
+            title: var_title,
+            artist: var_artist,
+            year: var_year,
+            artwork_url: var_artworkUrl,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmArtistCardDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_browseId = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_subtitle = <String>::sse_decode(deserializer);
+        let mut var_artworkUrl = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmArtistCardDto {
+            browse_id: var_browseId,
+            name: var_name,
+            subtitle: var_subtitle,
+            artwork_url: var_artworkUrl,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmArtistDetailDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_browseId = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_description = <String>::sse_decode(deserializer);
+        let mut var_subscribers = <Option<String>>::sse_decode(deserializer);
+        let mut var_thumbnailUrl = <Option<String>>::sse_decode(deserializer);
+        let mut var_songs = <Vec<crate::api::ytm::dto::YtmTrackDto>>::sse_decode(deserializer);
+        let mut var_albums = <Vec<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_decode(deserializer);
+        let mut var_singles =
+            <Vec<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmArtistDetailDto {
+            browse_id: var_browseId,
+            name: var_name,
+            description: var_description,
+            subscribers: var_subscribers,
+            thumbnail_url: var_thumbnailUrl,
+            songs: var_songs,
+            albums: var_albums,
+            singles: var_singles,
+        };
+    }
+}
+
+impl SseDecode for crate::api::snapshot::YtmAuthStateDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_signedIn = <bool>::sse_decode(deserializer);
+        let mut var_accountName = <Option<String>>::sse_decode(deserializer);
+        let mut var_needsReauth = <Option<String>>::sse_decode(deserializer);
+        let mut var_authImporting = <bool>::sse_decode(deserializer);
+        let mut var_authEpoch = <u64>::sse_decode(deserializer);
+        return crate::api::snapshot::YtmAuthStateDto {
+            signed_in: var_signedIn,
+            account_name: var_accountName,
+            needs_reauth: var_needsReauth,
+            auth_importing: var_authImporting,
+            auth_epoch: var_authEpoch,
+        };
+    }
+}
+
 impl SseDecode for crate::api::event::ytm::YtmAuthUiState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_signedIn = <bool>::sse_decode(deserializer);
-        let mut var_accountHint = <Option<String>>::sse_decode(deserializer);
+        let mut var_accountName = <Option<String>>::sse_decode(deserializer);
         let mut var_needsReauth = <Option<String>>::sse_decode(deserializer);
         let mut var_authEpoch = <u64>::sse_decode(deserializer);
         return crate::api::event::ytm::YtmAuthUiState {
             signed_in: var_signedIn,
-            account_hint: var_accountHint,
+            account_name: var_accountName,
             needs_reauth: var_needsReauth,
             auth_epoch: var_authEpoch,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmBrowserSourceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_label = <String>::sse_decode(deserializer);
+        let mut var_install = <String>::sse_decode(deserializer);
+        let mut var_profileRoot = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmBrowserSourceDto {
+            id: var_id,
+            label: var_label,
+            install: var_install,
+            profile_root: var_profileRoot,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmCollectionDetailDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_browseId = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_subtitle = <String>::sse_decode(deserializer);
+        let mut var_description = <String>::sse_decode(deserializer);
+        let mut var_thumbnailUrl = <Option<String>>::sse_decode(deserializer);
+        let mut var_year = <Option<String>>::sse_decode(deserializer);
+        let mut var_isAlbum = <bool>::sse_decode(deserializer);
+        let mut var_artistBrowseId = <Option<String>>::sse_decode(deserializer);
+        let mut var_tracks = <Vec<crate::api::ytm::dto::YtmTrackDto>>::sse_decode(deserializer);
+        let mut var_continuation = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmCollectionDetailDto {
+            browse_id: var_browseId,
+            title: var_title,
+            subtitle: var_subtitle,
+            description: var_description,
+            thumbnail_url: var_thumbnailUrl,
+            year: var_year,
+            is_album: var_isAlbum,
+            artist_browse_id: var_artistBrowseId,
+            tracks: var_tracks,
+            continuation: var_continuation,
         };
     }
 }
@@ -9480,6 +10698,54 @@ impl SseDecode for crate::api::event::ytm::YtmEventKind {
     }
 }
 
+impl SseDecode for crate::api::ytm::dto::YtmFeedDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_shelves = <Vec<crate::api::ytm::dto::YtmShelfDto>>::sse_decode(deserializer);
+        let mut var_continuation = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmFeedDto {
+            shelves: var_shelves,
+            continuation: var_continuation,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmLibraryDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_playlists =
+            <Vec<crate::api::ytm::dto::YtmPlaylistCardDto>>::sse_decode(deserializer);
+        let mut var_albums = <Vec<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_decode(deserializer);
+        let mut var_artists =
+            <Vec<crate::api::ytm::dto::YtmArtistCardDto>>::sse_decode(deserializer);
+        let mut var_likedSongs = <Vec<crate::api::ytm::dto::YtmTrackDto>>::sse_decode(deserializer);
+        let mut var_likedContinuation = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmLibraryDto {
+            playlists: var_playlists,
+            albums: var_albums,
+            artists: var_artists,
+            liked_songs: var_likedSongs,
+            liked_continuation: var_likedContinuation,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmPlaylistCardDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_browseId = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_subtitle = <String>::sse_decode(deserializer);
+        let mut var_artworkUrl = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmPlaylistCardDto {
+            browse_id: var_browseId,
+            title: var_title,
+            subtitle: var_subtitle,
+            artwork_url: var_artworkUrl,
+        };
+    }
+}
+
 impl SseDecode for crate::api::settings::YtmQuality {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -9493,6 +10759,87 @@ impl SseDecode for crate::api::settings::YtmQuality {
     }
 }
 
+impl SseDecode for crate::api::ytm::dto::YtmSearchFilter {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ytm::dto::YtmSearchFilter::Songs,
+            1 => crate::api::ytm::dto::YtmSearchFilter::Albums,
+            2 => crate::api::ytm::dto::YtmSearchFilter::Artists,
+            3 => crate::api::ytm::dto::YtmSearchFilter::Playlists,
+            _ => unreachable!("Invalid variant for YtmSearchFilter: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmSearchResultsDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_tracks = <Vec<crate::api::ytm::dto::YtmTrackDto>>::sse_decode(deserializer);
+        let mut var_albums = <Vec<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_decode(deserializer);
+        let mut var_artists =
+            <Vec<crate::api::ytm::dto::YtmArtistCardDto>>::sse_decode(deserializer);
+        let mut var_playlists =
+            <Vec<crate::api::ytm::dto::YtmPlaylistCardDto>>::sse_decode(deserializer);
+        let mut var_continuation = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmSearchResultsDto {
+            tracks: var_tracks,
+            albums: var_albums,
+            artists: var_artists,
+            playlists: var_playlists,
+            continuation: var_continuation,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmShelfDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_items = <Vec<crate::api::ytm::dto::YtmShelfItemDto>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmShelfDto {
+            title: var_title,
+            items: var_items,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmShelfItemDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::ytm::dto::YtmShelfItemKind>::sse_decode(deserializer);
+        let mut var_track = <Option<crate::api::ytm::dto::YtmTrackDto>>::sse_decode(deserializer);
+        let mut var_album =
+            <Option<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_decode(deserializer);
+        let mut var_artist =
+            <Option<crate::api::ytm::dto::YtmArtistCardDto>>::sse_decode(deserializer);
+        let mut var_playlist =
+            <Option<crate::api::ytm::dto::YtmPlaylistCardDto>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmShelfItemDto {
+            kind: var_kind,
+            track: var_track,
+            album: var_album,
+            artist: var_artist,
+            playlist: var_playlist,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmShelfItemKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ytm::dto::YtmShelfItemKind::Track,
+            1 => crate::api::ytm::dto::YtmShelfItemKind::Album,
+            2 => crate::api::ytm::dto::YtmShelfItemKind::Artist,
+            3 => crate::api::ytm::dto::YtmShelfItemKind::Playlist,
+            _ => unreachable!("Invalid variant for YtmShelfItemKind: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::event::ytm::YtmToolStatusDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -9501,6 +10848,32 @@ impl SseDecode for crate::api::event::ytm::YtmToolStatusDto {
         return crate::api::event::ytm::YtmToolStatusDto {
             ytdlp_version: var_ytdlpVersion,
             js_runtime: var_jsRuntime,
+        };
+    }
+}
+
+impl SseDecode for crate::api::ytm::dto::YtmTrackDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_videoId = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_artist = <String>::sse_decode(deserializer);
+        let mut var_album = <String>::sse_decode(deserializer);
+        let mut var_durationS = <f64>::sse_decode(deserializer);
+        let mut var_artworkUrl = <Option<String>>::sse_decode(deserializer);
+        let mut var_artistBrowseId = <Option<String>>::sse_decode(deserializer);
+        let mut var_albumBrowseId = <Option<String>>::sse_decode(deserializer);
+        let mut var_playlistId = <Option<String>>::sse_decode(deserializer);
+        return crate::api::ytm::dto::YtmTrackDto {
+            video_id: var_videoId,
+            title: var_title,
+            artist: var_artist,
+            album: var_album,
+            duration_s: var_durationS,
+            artwork_url: var_artworkUrl,
+            artist_browse_id: var_artistBrowseId,
+            album_browse_id: var_albumBrowseId,
+            playlist_id: var_playlistId,
         };
     }
 }
@@ -9976,10 +11349,65 @@ fn pde_ffi_dispatcher_primary_impl(
         ),
         140 => wire__crate__api__settings__ui_state_impl(port, ptr, rust_vec_len, data_len),
         141 => wire__crate__api__engine__undo_impl(port, ptr, rust_vec_len, data_len),
-        142 => {
+        142 => wire__crate__api__ytm__ytm_add_to_queue_impl(port, ptr, rust_vec_len, data_len),
+        143 => wire__crate__api__ytm__ytm_album_detail_impl(port, ptr, rust_vec_len, data_len),
+        144 => wire__crate__api__ytm__ytm_artist_detail_impl(port, ptr, rust_vec_len, data_len),
+        145 => wire__crate__api__ytm__ytm_compiled_impl(port, ptr, rust_vec_len, data_len),
+        146 => wire__crate__api__ytm__ytm_detect_browsers_impl(port, ptr, rust_vec_len, data_len),
+        147 => {
+            wire__crate__api__ytm__ytm_dismiss_reauth_notice_impl(port, ptr, rust_vec_len, data_len)
+        }
+        148 => {
             wire__crate__api__event__ytm__ytm_event_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        143 => wire__crate__api__event__ytm__ytm_event_kind_default_impl(
+        149 => wire__crate__api__event__ytm__ytm_event_kind_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        150 => wire__crate__api__ytm__ytm_explore_impl(port, ptr, rust_vec_len, data_len),
+        151 => {
+            wire__crate__api__ytm__dto__ytm_feed_dto_default_impl(port, ptr, rust_vec_len, data_len)
+        }
+        152 => wire__crate__api__ytm__ytm_home_impl(port, ptr, rust_vec_len, data_len),
+        153 => wire__crate__api__ytm__ytm_import_cookies_browser_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        154 => {
+            wire__crate__api__ytm__ytm_import_cookies_file_impl(port, ptr, rust_vec_len, data_len)
+        }
+        155 => {
+            wire__crate__api__ytm__ytm_import_cookies_header_impl(port, ptr, rust_vec_len, data_len)
+        }
+        156 => wire__crate__api__ytm__ytm_library_impl(port, ptr, rust_vec_len, data_len),
+        157 => wire__crate__api__ytm__dto__ytm_library_dto_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        158 => wire__crate__api__ytm__ytm_open_in_browser_impl(port, ptr, rust_vec_len, data_len),
+        159 => wire__crate__api__ytm__ytm_play_next_impl(port, ptr, rust_vec_len, data_len),
+        160 => wire__crate__api__ytm__ytm_play_tracks_impl(port, ptr, rust_vec_len, data_len),
+        161 => wire__crate__api__ytm__ytm_playlist_detail_impl(port, ptr, rust_vec_len, data_len),
+        162 => wire__crate__api__ytm__ytm_probe_tools_impl(port, ptr, rust_vec_len, data_len),
+        163 => wire__crate__api__ytm__ytm_search_impl(port, ptr, rust_vec_len, data_len),
+        164 => wire__crate__api__ytm__dto__ytm_search_results_dto_default_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        165 => wire__crate__api__ytm__ytm_set_like_status_impl(port, ptr, rust_vec_len, data_len),
+        166 => wire__crate__api__ytm__ytm_set_video_active_impl(port, ptr, rust_vec_len, data_len),
+        167 => wire__crate__api__ytm__ytm_set_video_view_impl(port, ptr, rust_vec_len, data_len),
+        168 => wire__crate__api__ytm__ytm_sign_out_impl(port, ptr, rust_vec_len, data_len),
+        169 => wire__crate__api__ytm__ytm_start_radio_impl(port, ptr, rust_vec_len, data_len),
+        170 => wire__crate__api__ytm__dto__ytm_track_dto_default_impl(
             port,
             ptr,
             rust_vec_len,
@@ -12926,6 +14354,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::snapshot::SnapshotDto {
             self.tray_available.into_into_dart().into_dart(),
             self.accent.into_into_dart().into_dart(),
             self.power.into_into_dart().into_dart(),
+            self.ytm_compiled.into_into_dart().into_dart(),
+            self.ytm_auth.into_into_dart().into_dart(),
+            self.ytm_resolving.into_into_dart().into_dart(),
+            self.ytm_video.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -13541,11 +14973,109 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::event::platform::W
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmAlbumCardDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.browse_id.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.artist.into_into_dart().into_dart(),
+            self.year.into_into_dart().into_dart(),
+            self.artwork_url.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmAlbumCardDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmAlbumCardDto>
+    for crate::api::ytm::dto::YtmAlbumCardDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmAlbumCardDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmArtistCardDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.browse_id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.subtitle.into_into_dart().into_dart(),
+            self.artwork_url.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmArtistCardDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmArtistCardDto>
+    for crate::api::ytm::dto::YtmArtistCardDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmArtistCardDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmArtistDetailDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.browse_id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.description.into_into_dart().into_dart(),
+            self.subscribers.into_into_dart().into_dart(),
+            self.thumbnail_url.into_into_dart().into_dart(),
+            self.songs.into_into_dart().into_dart(),
+            self.albums.into_into_dart().into_dart(),
+            self.singles.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmArtistDetailDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmArtistDetailDto>
+    for crate::api::ytm::dto::YtmArtistDetailDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmArtistDetailDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::snapshot::YtmAuthStateDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.signed_in.into_into_dart().into_dart(),
+            self.account_name.into_into_dart().into_dart(),
+            self.needs_reauth.into_into_dart().into_dart(),
+            self.auth_importing.into_into_dart().into_dart(),
+            self.auth_epoch.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::snapshot::YtmAuthStateDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::snapshot::YtmAuthStateDto>
+    for crate::api::snapshot::YtmAuthStateDto
+{
+    fn into_into_dart(self) -> crate::api::snapshot::YtmAuthStateDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::event::ytm::YtmAuthUiState> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.0.signed_in.into_into_dart().into_dart(),
-            self.0.account_hint.into_into_dart().into_dart(),
+            self.0.account_name.into_into_dart().into_dart(),
             self.0.needs_reauth.into_into_dart().into_dart(),
             self.0.auth_epoch.into_into_dart().into_dart(),
         ]
@@ -13561,6 +15091,58 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::event::ytm::YtmAut
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::event::ytm::YtmAuthUiState> {
         self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmBrowserSourceDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.label.into_into_dart().into_dart(),
+            self.install.into_into_dart().into_dart(),
+            self.profile_root.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmBrowserSourceDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmBrowserSourceDto>
+    for crate::api::ytm::dto::YtmBrowserSourceDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmBrowserSourceDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmCollectionDetailDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.browse_id.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.subtitle.into_into_dart().into_dart(),
+            self.description.into_into_dart().into_dart(),
+            self.thumbnail_url.into_into_dart().into_dart(),
+            self.year.into_into_dart().into_dart(),
+            self.is_album.into_into_dart().into_dart(),
+            self.artist_browse_id.into_into_dart().into_dart(),
+            self.tracks.into_into_dart().into_dart(),
+            self.continuation.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmCollectionDetailDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmCollectionDetailDto>
+    for crate::api::ytm::dto::YtmCollectionDetailDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmCollectionDetailDto {
+        self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -13613,6 +15195,74 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::event::ytm::YtmEventKind>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmFeedDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.shelves.into_into_dart().into_dart(),
+            self.continuation.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmFeedDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmFeedDto>
+    for crate::api::ytm::dto::YtmFeedDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmFeedDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmLibraryDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.playlists.into_into_dart().into_dart(),
+            self.albums.into_into_dart().into_dart(),
+            self.artists.into_into_dart().into_dart(),
+            self.liked_songs.into_into_dart().into_dart(),
+            self.liked_continuation.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmLibraryDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmLibraryDto>
+    for crate::api::ytm::dto::YtmLibraryDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmLibraryDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmPlaylistCardDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.browse_id.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.subtitle.into_into_dart().into_dart(),
+            self.artwork_url.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmPlaylistCardDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmPlaylistCardDto>
+    for crate::api::ytm::dto::YtmPlaylistCardDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmPlaylistCardDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::settings::YtmQuality> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
@@ -13635,6 +15285,121 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::settings::YtmQuali
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmSearchFilter {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Songs => 0.into_dart(),
+            Self::Albums => 1.into_dart(),
+            Self::Artists => 2.into_dart(),
+            Self::Playlists => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmSearchFilter
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmSearchFilter>
+    for crate::api::ytm::dto::YtmSearchFilter
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmSearchFilter {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmSearchResultsDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.tracks.into_into_dart().into_dart(),
+            self.albums.into_into_dart().into_dart(),
+            self.artists.into_into_dart().into_dart(),
+            self.playlists.into_into_dart().into_dart(),
+            self.continuation.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmSearchResultsDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmSearchResultsDto>
+    for crate::api::ytm::dto::YtmSearchResultsDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmSearchResultsDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmShelfDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.title.into_into_dart().into_dart(),
+            self.items.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmShelfDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmShelfDto>
+    for crate::api::ytm::dto::YtmShelfDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmShelfDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmShelfItemDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.track.into_into_dart().into_dart(),
+            self.album.into_into_dart().into_dart(),
+            self.artist.into_into_dart().into_dart(),
+            self.playlist.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmShelfItemDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmShelfItemDto>
+    for crate::api::ytm::dto::YtmShelfItemDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmShelfItemDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmShelfItemKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Track => 0.into_dart(),
+            Self::Album => 1.into_dart(),
+            Self::Artist => 2.into_dart(),
+            Self::Playlist => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmShelfItemKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmShelfItemKind>
+    for crate::api::ytm::dto::YtmShelfItemKind
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmShelfItemKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::event::ytm::YtmToolStatusDto {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -13652,6 +15417,34 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::event::ytm::YtmToolStatusDto>
     for crate::api::event::ytm::YtmToolStatusDto
 {
     fn into_into_dart(self) -> crate::api::event::ytm::YtmToolStatusDto {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::ytm::dto::YtmTrackDto {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.video_id.into_into_dart().into_dart(),
+            self.title.into_into_dart().into_dart(),
+            self.artist.into_into_dart().into_dart(),
+            self.album.into_into_dart().into_dart(),
+            self.duration_s.into_into_dart().into_dart(),
+            self.artwork_url.into_into_dart().into_dart(),
+            self.artist_browse_id.into_into_dart().into_dart(),
+            self.album_browse_id.into_into_dart().into_dart(),
+            self.playlist_id.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::ytm::dto::YtmTrackDto
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::ytm::dto::YtmTrackDto>
+    for crate::api::ytm::dto::YtmTrackDto
+{
+    fn into_into_dart(self) -> crate::api::ytm::dto::YtmTrackDto {
         self
     }
 }
@@ -14921,6 +16714,76 @@ impl SseEncode for Vec<crate::api::playlists::UnmatchedRemoteTrack> {
     }
 }
 
+impl SseEncode for Vec<crate::api::ytm::dto::YtmAlbumCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::ytm::dto::YtmAlbumCardDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::ytm::dto::YtmArtistCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::ytm::dto::YtmArtistCardDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::ytm::dto::YtmBrowserSourceDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::ytm::dto::YtmBrowserSourceDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::ytm::dto::YtmPlaylistCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::ytm::dto::YtmPlaylistCardDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::ytm::dto::YtmShelfDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::ytm::dto::YtmShelfDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::ytm::dto::YtmShelfItemDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::ytm::dto::YtmShelfItemDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::ytm::dto::YtmTrackDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::ytm::dto::YtmTrackDto>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::api::stats::Listen {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -15835,6 +17698,26 @@ impl SseEncode for Option<crate::api::event::platform::WindowAction> {
     }
 }
 
+impl SseEncode for Option<crate::api::ytm::dto::YtmAlbumCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ytm::dto::YtmAlbumCardDto>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ytm::dto::YtmArtistCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ytm::dto::YtmArtistCardDto>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::event::ytm::YtmAuthUiState> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -15855,12 +17738,32 @@ impl SseEncode for Option<crate::api::event::ytm::YtmEvent> {
     }
 }
 
+impl SseEncode for Option<crate::api::ytm::dto::YtmPlaylistCardDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ytm::dto::YtmPlaylistCardDto>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::event::ytm::YtmToolStatusDto> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::event::ytm::YtmToolStatusDto>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::ytm::dto::YtmTrackDto> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::ytm::dto::YtmTrackDto>::sse_encode(value, serializer);
         }
     }
 }
@@ -16560,6 +18463,10 @@ impl SseEncode for crate::api::snapshot::SnapshotDto {
         <Option<bool>>::sse_encode(self.tray_available, serializer);
         <Option<crate::api::event::transport::AccentDto>>::sse_encode(self.accent, serializer);
         <Option<crate::api::event::platform::PowerTierDto>>::sse_encode(self.power, serializer);
+        <bool>::sse_encode(self.ytm_compiled, serializer);
+        <crate::api::snapshot::YtmAuthStateDto>::sse_encode(self.ytm_auth, serializer);
+        <Option<String>>::sse_encode(self.ytm_resolving, serializer);
+        <crate::api::event::ytm::YtmVideoState>::sse_encode(self.ytm_video, serializer);
     }
 }
 
@@ -16936,13 +18843,85 @@ impl SseEncode for crate::api::event::platform::WindowAction {
     }
 }
 
+impl SseEncode for crate::api::ytm::dto::YtmAlbumCardDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.browse_id, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.artist, serializer);
+        <Option<String>>::sse_encode(self.year, serializer);
+        <Option<String>>::sse_encode(self.artwork_url, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmArtistCardDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.browse_id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.subtitle, serializer);
+        <Option<String>>::sse_encode(self.artwork_url, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmArtistDetailDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.browse_id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.description, serializer);
+        <Option<String>>::sse_encode(self.subscribers, serializer);
+        <Option<String>>::sse_encode(self.thumbnail_url, serializer);
+        <Vec<crate::api::ytm::dto::YtmTrackDto>>::sse_encode(self.songs, serializer);
+        <Vec<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_encode(self.albums, serializer);
+        <Vec<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_encode(self.singles, serializer);
+    }
+}
+
+impl SseEncode for crate::api::snapshot::YtmAuthStateDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.signed_in, serializer);
+        <Option<String>>::sse_encode(self.account_name, serializer);
+        <Option<String>>::sse_encode(self.needs_reauth, serializer);
+        <bool>::sse_encode(self.auth_importing, serializer);
+        <u64>::sse_encode(self.auth_epoch, serializer);
+    }
+}
+
 impl SseEncode for crate::api::event::ytm::YtmAuthUiState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.signed_in, serializer);
-        <Option<String>>::sse_encode(self.account_hint, serializer);
+        <Option<String>>::sse_encode(self.account_name, serializer);
         <Option<String>>::sse_encode(self.needs_reauth, serializer);
         <u64>::sse_encode(self.auth_epoch, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmBrowserSourceDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.label, serializer);
+        <String>::sse_encode(self.install, serializer);
+        <Option<String>>::sse_encode(self.profile_root, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmCollectionDetailDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.browse_id, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.subtitle, serializer);
+        <String>::sse_encode(self.description, serializer);
+        <Option<String>>::sse_encode(self.thumbnail_url, serializer);
+        <Option<String>>::sse_encode(self.year, serializer);
+        <bool>::sse_encode(self.is_album, serializer);
+        <Option<String>>::sse_encode(self.artist_browse_id, serializer);
+        <Vec<crate::api::ytm::dto::YtmTrackDto>>::sse_encode(self.tracks, serializer);
+        <Option<String>>::sse_encode(self.continuation, serializer);
     }
 }
 
@@ -16980,6 +18959,35 @@ impl SseEncode for crate::api::event::ytm::YtmEventKind {
     }
 }
 
+impl SseEncode for crate::api::ytm::dto::YtmFeedDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::ytm::dto::YtmShelfDto>>::sse_encode(self.shelves, serializer);
+        <Option<String>>::sse_encode(self.continuation, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmLibraryDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::ytm::dto::YtmPlaylistCardDto>>::sse_encode(self.playlists, serializer);
+        <Vec<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_encode(self.albums, serializer);
+        <Vec<crate::api::ytm::dto::YtmArtistCardDto>>::sse_encode(self.artists, serializer);
+        <Vec<crate::api::ytm::dto::YtmTrackDto>>::sse_encode(self.liked_songs, serializer);
+        <Option<String>>::sse_encode(self.liked_continuation, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmPlaylistCardDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.browse_id, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.subtitle, serializer);
+        <Option<String>>::sse_encode(self.artwork_url, serializer);
+    }
+}
+
 impl SseEncode for crate::api::settings::YtmQuality {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -16997,11 +19005,92 @@ impl SseEncode for crate::api::settings::YtmQuality {
     }
 }
 
+impl SseEncode for crate::api::ytm::dto::YtmSearchFilter {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ytm::dto::YtmSearchFilter::Songs => 0,
+                crate::api::ytm::dto::YtmSearchFilter::Albums => 1,
+                crate::api::ytm::dto::YtmSearchFilter::Artists => 2,
+                crate::api::ytm::dto::YtmSearchFilter::Playlists => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmSearchResultsDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::ytm::dto::YtmTrackDto>>::sse_encode(self.tracks, serializer);
+        <Vec<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_encode(self.albums, serializer);
+        <Vec<crate::api::ytm::dto::YtmArtistCardDto>>::sse_encode(self.artists, serializer);
+        <Vec<crate::api::ytm::dto::YtmPlaylistCardDto>>::sse_encode(self.playlists, serializer);
+        <Option<String>>::sse_encode(self.continuation, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmShelfDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.title, serializer);
+        <Vec<crate::api::ytm::dto::YtmShelfItemDto>>::sse_encode(self.items, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmShelfItemDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::ytm::dto::YtmShelfItemKind>::sse_encode(self.kind, serializer);
+        <Option<crate::api::ytm::dto::YtmTrackDto>>::sse_encode(self.track, serializer);
+        <Option<crate::api::ytm::dto::YtmAlbumCardDto>>::sse_encode(self.album, serializer);
+        <Option<crate::api::ytm::dto::YtmArtistCardDto>>::sse_encode(self.artist, serializer);
+        <Option<crate::api::ytm::dto::YtmPlaylistCardDto>>::sse_encode(self.playlist, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmShelfItemKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ytm::dto::YtmShelfItemKind::Track => 0,
+                crate::api::ytm::dto::YtmShelfItemKind::Album => 1,
+                crate::api::ytm::dto::YtmShelfItemKind::Artist => 2,
+                crate::api::ytm::dto::YtmShelfItemKind::Playlist => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::event::ytm::YtmToolStatusDto {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<String>>::sse_encode(self.ytdlp_version, serializer);
         <Option<String>>::sse_encode(self.js_runtime, serializer);
+    }
+}
+
+impl SseEncode for crate::api::ytm::dto::YtmTrackDto {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.video_id, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.artist, serializer);
+        <String>::sse_encode(self.album, serializer);
+        <f64>::sse_encode(self.duration_s, serializer);
+        <Option<String>>::sse_encode(self.artwork_url, serializer);
+        <Option<String>>::sse_encode(self.artist_browse_id, serializer);
+        <Option<String>>::sse_encode(self.album_browse_id, serializer);
+        <Option<String>>::sse_encode(self.playlist_id, serializer);
     }
 }
 

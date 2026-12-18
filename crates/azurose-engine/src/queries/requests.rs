@@ -56,6 +56,11 @@ pub(crate) enum QueryRequest {
     ListensCount {
         reply: oneshot::Sender<u32>,
     },
+    /// The coordinator's current YouTube Music auth context and auth epoch.
+    #[cfg(feature = "ytm")]
+    YtmAuth {
+        reply: oneshot::Sender<(Option<azurose_online::ytm::YtmAuthContext>, u64)>,
+    },
 }
 
 impl Coordinator {
@@ -111,6 +116,10 @@ impl Coordinator {
                 // answered immediately once loaded.
                 self.listens.pending_counts.push(reply);
                 self.listens.answer_pending_counts();
+            }
+            #[cfg(feature = "ytm")]
+            QueryRequest::YtmAuth { reply } => {
+                let _ = reply.send((self.ytm.auth_context.clone(), self.ytm.auth_epoch));
             }
         }
     }

@@ -85,7 +85,7 @@ pub struct _YtmVideoState {
 #[frb(mirror(YtmAuthUiState))]
 pub struct _YtmAuthUiState {
     pub signed_in: bool,
-    pub account_hint: Option<String>,
+    pub account_name: Option<String>,
     pub needs_reauth: Option<String>,
     pub auth_epoch: u64,
 }
