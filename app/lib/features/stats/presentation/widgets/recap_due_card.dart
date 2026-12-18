@@ -37,10 +37,11 @@ class RecapDueCard extends StatelessWidget {
     final String? delta = s == null
         ? null
         : statsDeltaChange(s.totalMs, s.prevTotalMs);
-    return Card(
+    return Card.filled(
       margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

@@ -1,5 +1,6 @@
 /// The wide settings layout (UX_SPEC §4.8, Expanded/Large): group list on the left,
-/// search field on top of the detail pane on the right.
+/// search field above a centered 880 dp detail column (iced 1.0's settings
+/// content width) on the right.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,12 @@ class SettingsWideLayout extends StatelessWidget {
     required this.content,
     super.key,
   });
+
+  /// The content column cap (iced 1.0 `MAX_SETTINGS_WIDTH`).
+  static const double maxContentWidth = 880;
+
+  /// Horizontal breathing room around the centered detail column.
+  static const double horizontalPadding = 24;
 
   /// The group list pane (fixed width).
   final Widget groupList;
@@ -34,10 +41,38 @@ class SettingsWideLayout extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: searchField,
+                padding: const EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  12,
+                  horizontalPadding,
+                  4,
+                ),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: maxContentWidth,
+                    ),
+                    child: searchField,
+                  ),
+                ),
               ),
-              Expanded(child: content),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: horizontalPadding,
+                  ),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: maxContentWidth,
+                      ),
+                      child: content,
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),

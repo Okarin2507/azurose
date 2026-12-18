@@ -4898,6 +4898,12 @@ abstract class AppLocalizations {
   /// **'Smart playlist'**
   String get playlistSmartBadge;
 
+  /// S6 custom and Favorites playlist type badge.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist'**
+  String get playlistTypeBadge;
+
   /// S6 error title.
   ///
   /// In en, this message translates to:

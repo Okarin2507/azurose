@@ -95,6 +95,7 @@ class _Harness {
 Future<_Harness> _pump(
   WidgetTester tester, {
   required PlaylistRef playlist,
+  Size size = const Size(1200, 900),
   CollectionsSnapshot? collections,
   Map<int, List<TrackRow>>? playlistTracks,
   Map<int, List<TrackRow>>? smartTracks,
@@ -102,7 +103,7 @@ Future<_Harness> _pump(
   Object? tracksPageError,
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(1200, 900);
+  tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
   final FakeBridge bridge = FakeBridge(
     currentSnapshot: testSnapshot(seq: 1),
@@ -255,6 +256,31 @@ void main() {
       'playlistId': 7,
       'trackIds': <String>['/music/two.flac', '/music/one.flac'],
     });
+  });
+
+  testWidgets('the custom header shows its badge, rename and export actions', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, playlist: const PlaylistRef.custom(7));
+
+    expect(find.text('Playlist'), findsOneWidget);
+    expect(find.byTooltip('Rename'), findsOneWidget);
+    expect(find.byTooltip('Export as M3U8'), findsOneWidget);
+  });
+
+  testWidgets('the compact playlist header stacks cleanly without overflow', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      playlist: const PlaylistRef.custom(7),
+      size: const Size(400, 800),
+    );
+
+    expect(find.text('Playlist'), findsOneWidget);
+    expect(find.text('Road trip'), findsOneWidget);
+    expect(find.text('Play'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the header menu changes and removes the cover', (

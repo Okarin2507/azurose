@@ -3,6 +3,7 @@
 library;
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/features/settings/presentation/widgets/settings_group_section.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,6 +40,26 @@ void main() {
       expect(find.text('Crossfade'), findsNothing);
     },
   );
+
+  testWidgets('the wide detail column is capped at 880 dp and headed', (
+    WidgetTester tester,
+  ) async {
+    await _openSettings(tester);
+
+    expect(find.text('Playback'), findsWidgets);
+    expect(
+      tester.getSize(find.byType(SettingsGroupSection).first).width,
+      closeTo(880, 0.5),
+      reason: 'iced 1.0 MAX_SETTINGS_WIDTH keeps wide rows readable',
+    );
+    expect(
+      find.ancestor(
+        of: find.byType(SettingsGroupSection).first,
+        matching: find.byType(Card),
+      ),
+      findsWidgets,
+    );
+  });
 
   testWidgets('a query with no hits says so by name', (
     WidgetTester tester,

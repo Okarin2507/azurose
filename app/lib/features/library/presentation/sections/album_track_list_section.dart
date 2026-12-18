@@ -108,7 +108,12 @@ class AlbumTrackListSection extends ConsumerWidget {
         return false;
       },
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+          16,
+          MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
+          24,
+        ),
         itemCount: entries.length,
         itemBuilder: (BuildContext context, int index) {
           return switch (entries[index]) {

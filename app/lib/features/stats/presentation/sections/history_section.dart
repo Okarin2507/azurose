@@ -6,6 +6,7 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_format.dart';
+import 'package:azurose/features/stats/presentation/widgets/stats_panel.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,7 +51,7 @@ class HistorySection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        _Panel(
+        StatsPanel(
           title: l10n.statsRecentListens,
           child: summary.recent.isEmpty
               ? Text(l10n.statsNoRecentListens)
@@ -66,7 +67,7 @@ class HistorySection extends StatelessWidget {
         ),
         if (imported.isNotEmpty) ...<Widget>[
           const SizedBox(height: 16),
-          _Panel(
+          StatsPanel(
             title: l10n.statsImportedListens,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,42 +87,12 @@ class HistorySection extends StatelessWidget {
         ],
         if (lastImport != null) ...<Widget>[
           const SizedBox(height: 16),
-          _Panel(
+          StatsPanel(
             title: l10n.statsLastImport,
             child: _ImportReport(done: lastImport!),
           ),
         ],
       ],
-    );
-  }
-}
-
-class _Panel extends StatelessWidget {
-  const _Panel({required this.title, required this.child});
-
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme text = Theme.of(context).textTheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              title,
-              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            child,
-          ],
-        ),
-      ),
     );
   }
 }

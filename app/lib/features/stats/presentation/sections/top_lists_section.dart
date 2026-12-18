@@ -66,7 +66,7 @@ class _SeeAllRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: Alignment.centerRight,
       child: TextButton(onPressed: onSeeAll, child: Text(l10n.statsSeeAll)),
     );
   }
@@ -94,34 +94,29 @@ class _TopArtistsPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                for (final RankedArtist artist in top)
-                  SizedBox(
-                    width: 140,
-                    height: 204,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: AlbumCard(
-                        title: artist.name,
-                        subtitle: l10n.statsPlaysLine(
-                          artist.plays,
-                          statsListeningDuration(artist.ms, locale, l10n),
-                        ),
-                        coverPath: artist.sampleId == null
-                            ? null
-                            : coverByTrackId[artist.sampleId],
-                        letter: artist.name.isEmpty
-                            ? null
-                            : artist.name[0].toUpperCase(),
-                      ),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: <Widget>[
+              for (final RankedArtist artist in top)
+                SizedBox(
+                  width: 144,
+                  height: 216,
+                  child: AlbumCard(
+                    title: artist.name,
+                    subtitle: l10n.statsPlaysLine(
+                      artist.plays,
+                      statsListeningDuration(artist.ms, locale, l10n),
                     ),
+                    coverPath: artist.sampleId == null
+                        ? null
+                        : coverByTrackId[artist.sampleId],
+                    letter: artist.name.isEmpty
+                        ? null
+                        : artist.name[0].toUpperCase(),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
           _SeeAllRow(onSeeAll: onSeeAll),
         ],
@@ -189,34 +184,29 @@ class _TopAlbumsPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                for (final RankedAlbum album in top)
-                  SizedBox(
-                    width: 140,
-                    height: 204,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: AlbumCard(
-                        title: album.title,
-                        subtitle: l10n.statsPlaysLine(
-                          album.plays,
-                          statsListeningDuration(album.ms, locale, l10n),
-                        ),
-                        coverPath: album.id == null
-                            ? null
-                            : coverByTrackId[album.id],
-                        letter: album.title.isEmpty
-                            ? null
-                            : album.title[0].toUpperCase(),
-                      ),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: <Widget>[
+              for (final RankedAlbum album in top)
+                SizedBox(
+                  width: 144,
+                  height: 216,
+                  child: AlbumCard(
+                    title: album.title,
+                    subtitle: l10n.statsPlaysLine(
+                      album.plays,
+                      statsListeningDuration(album.ms, locale, l10n),
                     ),
+                    coverPath: album.id == null
+                        ? null
+                        : coverByTrackId[album.id],
+                    letter: album.title.isEmpty
+                        ? null
+                        : album.title[0].toUpperCase(),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
           _SeeAllRow(onSeeAll: onSeeAll),
         ],

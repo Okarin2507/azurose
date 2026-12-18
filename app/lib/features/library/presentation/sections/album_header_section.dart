@@ -1,5 +1,7 @@
-/// Album detail's header (UX_SPEC §4.3 S3): cover, title, artist link and
-/// meta line, quality chip, and the Play / Shuffle / menu actions.
+/// Album detail's hero header (UX_SPEC §4.3 S3, iced 1.0 detail proportions):
+/// prominent square cover on the left, title, clickable artist link, meta
+/// line, quality chip, and the Play / Shuffle / Queue / Edit / overflow action
+/// bar.
 ///
 /// Dumb: every label and callback arrives from the page, and the overflow
 /// [menu] is the caller's Album catalogue button. The cover decodes through
@@ -23,6 +25,8 @@ class AlbumHeaderSection extends StatelessWidget {
     this.quality,
     this.onArtistTap,
     this.playEnabled = false,
+    this.onQueue,
+    this.onEditTags,
     this.menu,
     super.key,
   });
@@ -33,7 +37,7 @@ class AlbumHeaderSection extends StatelessWidget {
   /// The album artist (a link when [onArtistTap] is set).
   final String artist;
 
-  /// " · 2024 · 12 tracks · 48 min" remainder, already composed, or empty.
+  /// "2024 · 12 tracks · 48 min" remainder, already composed, or empty.
   final String metaSuffix;
   final String? quality;
   final VoidCallback? onArtistTap;
@@ -41,85 +45,142 @@ class AlbumHeaderSection extends StatelessWidget {
   final VoidCallback onShuffle;
   final bool playEnabled;
 
+  /// Adds the whole album to the queue.
+  final VoidCallback? onQueue;
+
+  /// Opens the tag editor for the album.
+  final VoidCallback? onEditTags;
+
   /// The Album catalogue overflow button, built by the page.
   final Widget? menu;
 
   @override
   Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final TextTheme text = theme.textTheme;
+    final ColorScheme scheme = theme.colorScheme;
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final TextTheme text = Theme.of(context).textTheme;
-    final Widget cover = CoverImage(
-      path: coverPath,
-      letter: title,
-      semanticLabel: title,
-    );
-    final Widget artistLine = Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 4,
-      children: <Widget>[
-        if (onArtistTap != null)
-          TextButton(onPressed: onArtistTap, child: Text(artist))
-        else
-          Text(artist),
-        if (metaSuffix.isNotEmpty) Text(metaSuffix),
-        if (quality != null && quality!.isNotEmpty) Chip(label: Text(quality!)),
-      ],
-    );
-    final Widget actions = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: <Widget>[
-        FilledButton.icon(
-          onPressed: playEnabled ? onPlay : null,
-          icon: const Icon(AzuroseIcons.playArrow),
-          label: Text(l10n.playerPlay),
-        ),
-        FilledButton.tonalIcon(
-          onPressed: playEnabled ? onShuffle : null,
-          icon: const Icon(AzuroseIcons.shuffle),
-          label: Text(l10n.playerShuffle),
-        ),
-        ?menu,
-      ],
-    );
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        if (constraints.maxWidth < 600) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
-              SizedBox(width: 160, height: 160, child: cover),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                style: text.headlineSmall,
-                textAlign: TextAlign.center,
+    final String meta = metaSuffix.trim().replaceFirst(RegExp(r'^·\s*'), '');
+    return Card.filled(
+      margin: EdgeInsets.zero,
+      color: scheme.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool compact = constraints.maxWidth < 600;
+          final double coverSize = compact ? 160 : 220;
+          final Widget cover = SizedBox.square(
+            dimension: coverSize,
+            child: Card.filled(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: CoverImage(
+                path: coverPath,
+                letter: title,
+                semanticLabel: title,
               ),
-              artistLine,
-              const SizedBox(height: 8),
-              actions,
+            ),
+          );
+          final Widget metaLine = Wrap(
+            alignment: compact ? WrapAlignment.center : WrapAlignment.start,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: <Widget>[
+              if (onArtistTap != null)
+                TextButton(onPressed: onArtistTap, child: Text(artist))
+              else
+                Text(artist, style: text.titleMedium),
+              if (meta.isNotEmpty)
+                Text(
+                  meta,
+                  style: text.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              if (quality != null && quality!.isNotEmpty)
+                Chip(
+                  label: Text(quality!),
+                  visualDensity: VisualDensity.compact,
+                ),
             ],
           );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            SizedBox(width: 200, height: 200, child: cover),
-            const SizedBox(width: 24),
-            Expanded(
+          final Widget actions = Wrap(
+            alignment: compact ? WrapAlignment.center : WrapAlignment.start,
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              FilledButton.icon(
+                onPressed: playEnabled ? onPlay : null,
+                icon: const Icon(AzuroseIcons.playArrow),
+                label: Text(l10n.playerPlay),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: playEnabled ? onShuffle : null,
+                icon: const Icon(AzuroseIcons.shuffle),
+                label: Text(l10n.playerShuffle),
+              ),
+              if (!compact && onQueue != null)
+                IconButton(
+                  tooltip: l10n.actionAddToQueue,
+                  icon: const Icon(AzuroseIcons.queueMusic),
+                  onPressed: playEnabled ? onQueue : null,
+                ),
+              if (!compact && onEditTags != null)
+                IconButton(
+                  tooltip: l10n.actionEditAlbumTags,
+                  icon: const Icon(AzuroseIcons.tune),
+                  onPressed: onEditTags,
+                ),
+              ?menu,
+            ],
+          );
+          if (compact) {
+            return Padding(
+              padding: const EdgeInsets.all(16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
-                  Text(title, style: text.headlineSmall),
-                  artistLine,
+                  cover,
+                  const SizedBox(height: 12),
+                  Text(
+                    title,
+                    style: text.headlineSmall,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 4),
+                  metaLine,
                   const SizedBox(height: 12),
                   actions,
                 ],
               ),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.all(24),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                cover,
+                const SizedBox(width: 28),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(title, style: text.headlineMedium),
+                      const SizedBox(height: 6),
+                      metaLine,
+                      const SizedBox(height: 16),
+                      actions,
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
