@@ -219,12 +219,22 @@ pub(crate) fn parse_album_card_from_responsive(item: &Value) -> Option<YtmAlbumC
 }
 
 pub(crate) fn parse_artist_card_from_responsive(item: &Value) -> Option<YtmArtistCard> {
+    fn normalize_artist_id(id: &str) -> &str {
+        id.strip_prefix("MPLA")
+            .filter(|rest| rest.starts_with("UC"))
+            .unwrap_or(id)
+    }
     let browse_id = item
         .pointer("/navigationEndpoint/browseEndpoint/browseId")
         .and_then(Value::as_str)
+        .map(normalize_artist_id)
         .filter(|id| id.starts_with("UC"))
         .map(str::to_owned)
-        .or_else(|| find_navigation_browse_id(item, "UC"))?;
+        .or_else(|| find_navigation_browse_id(item, "UC"))
+        .or_else(|| {
+            find_navigation_browse_id(item, "MPLAUC")
+                .map(|id| id.strip_prefix("MPLA").unwrap_or(&id).to_owned())
+        })?;
     let cols = item.get("flexColumns").and_then(Value::as_array)?;
     let name = cols
         .first()

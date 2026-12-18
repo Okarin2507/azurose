@@ -12,13 +12,13 @@ use crate::innertube_http::{
 
 use super::models::{
     YtmAlbumCard, YtmArtistCard, YtmArtistDetail, YtmAuthContext, YtmCollectionDetail, YtmError,
-    YtmHomeFeed, YtmPlaylistCard, YtmRadioPage, YtmSearchFilter, YtmSearchResults, YtmShelfItem,
-    YtmTimedLyrics,
+    YtmHomeFeed, YtmPlaylistCard, YtmRadioPage, YtmSearchFilter, YtmSearchResults, YtmTimedLyrics,
 };
 use super::parse::{
     normalize_collection_browse_id, parse_artist_detail, parse_collection_detail,
-    parse_home_or_explore_feed, parse_lyrics_response, parse_next_response, parse_search_response,
-    parse_shelf_items, parse_timed_lyrics_response,
+    parse_home_or_explore_feed, parse_library_albums, parse_library_artists,
+    parse_library_playlists, parse_lyrics_response, parse_next_response, parse_search_response,
+    parse_timed_lyrics_response,
 };
 use super::shared::YtmTrack;
 
@@ -164,18 +164,7 @@ impl InnertubeClient {
             json!({ "browseId": "FEmusic_library_landing" }),
             Some(auth),
         )?;
-        let mut items = Vec::new();
-        parse_shelf_items(&body, &mut items);
-        let mut seen = HashSet::new();
-        let mut playlists = Vec::new();
-        for item in items {
-            if let YtmShelfItem::Playlist(pl) = item
-                && seen.insert(pl.browse_id.clone())
-            {
-                playlists.push(pl);
-            }
-        }
-        Ok(playlists)
+        Ok(parse_library_playlists(&body))
     }
 
     pub fn fetch_library_albums(
@@ -467,36 +456,6 @@ fn map_http_error(err: InnertubeHttpError) -> YtmError {
     }
 }
 
-fn parse_library_albums(body: &Value) -> Vec<YtmAlbumCard> {
-    let mut items = Vec::new();
-    parse_shelf_items(body, &mut items);
-    let mut seen = HashSet::new();
-    let mut albums = Vec::new();
-    for item in items {
-        if let YtmShelfItem::Album(album) = item
-            && seen.insert(album.browse_id.clone())
-        {
-            albums.push(album);
-        }
-    }
-    albums
-}
-
-fn parse_library_artists(body: &Value) -> Vec<YtmArtistCard> {
-    let mut items = Vec::new();
-    parse_shelf_items(body, &mut items);
-    let mut seen = HashSet::new();
-    let mut artists = Vec::new();
-    for item in items {
-        if let YtmShelfItem::Artist(artist) = item
-            && seen.insert(artist.browse_id.clone())
-        {
-            artists.push(artist);
-        }
-    }
-    artists
-}
-
 pub fn download_ytm_artwork_bytes(raw_url: &str) -> Result<Vec<u8>, YtmError> {
     let mut current = validate_ytm_download_url(raw_url).ok_or(YtmError::InvalidUrl)?;
     let agent = YTM_ART_AGENT.get_or_init(|| {
@@ -584,6 +543,7 @@ pub fn open_ytm_watch_in_browser(video_id: &str) -> Result<(), YtmError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ytm::models::YtmShelfItem;
     use crate::ytm::parse::*;
 
     #[test]
@@ -1011,7 +971,16 @@ mod tests {
                                                     "musicTwoRowItemRenderer": {
                                                         "title": { "runs": [{ "text": "Miles" }] },
                                                         "subtitle": { "runs": [{ "text": "Artist" }] },
-                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "UCArtist54321" } }
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPLAUCArtist54321" } }
+                                                    }
+                                                },
+                                                {
+                                                    "musicResponsiveListItemRenderer": {
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPLAUCArtist99999" } },
+                                                        "flexColumns": [
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Nujabes" }] } } },
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "12 songs" }] } } }
+                                                        ]
                                                     }
                                                 },
                                                 {
@@ -1033,10 +1002,11 @@ mod tests {
         });
         let artists = parse_library_artists(&body);
         let ids: Vec<&str> = artists.iter().map(|a| a.browse_id.as_str()).collect();
-        assert_eq!(ids, ["UCArtist12345", "UCArtist54321"]);
+        assert_eq!(ids, ["UCArtist12345", "UCArtist54321", "UCArtist99999"]);
         assert_eq!(artists[0].name, "Ado");
         assert_eq!(artists[0].subtitle, "Artist");
         assert_eq!(artists[1].name, "Miles");
+        assert_eq!(artists[2].name, "Nujabes");
 
         assert!(parse_library_artists(&json!({})).is_empty());
         assert!(parse_library_artists(&json!({ "contents": {} })).is_empty());

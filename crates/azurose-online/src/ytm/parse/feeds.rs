@@ -347,9 +347,13 @@ pub(crate) fn parse_two_row_item(item: &Value) -> Option<YtmShelfItem> {
         }));
     }
 
-    if bid.starts_with("UC") {
+    let artist_bid = bid
+        .strip_prefix("MPLA")
+        .filter(|rest| rest.starts_with("UC"))
+        .unwrap_or(bid);
+    if artist_bid.starts_with("UC") {
         return Some(YtmShelfItem::Artist(YtmArtistCard {
-            browse_id: bid.to_owned(),
+            browse_id: artist_bid.to_owned(),
             name: title,
             subtitle: sub,
             artwork_url: art,

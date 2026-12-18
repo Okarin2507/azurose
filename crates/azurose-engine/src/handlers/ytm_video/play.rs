@@ -222,6 +222,7 @@ impl Coordinator {
         match still_current {
             Some(ytm)
                 if play
+                    && self.ytm_video.want_video
                     && self.ytm_video.view_open
                     && self.mpv_loaded_track_id.as_deref() == Some(ytm.key.as_ref())
                     && !self.is_ytm_resolving()
@@ -353,6 +354,13 @@ impl Coordinator {
     pub(crate) async fn on_ytm_video_autoplay_changed(&mut self) {
         if !self.settings.ytm_video_autoplay {
             self.ytm_video.want_video = false;
+            if self.ytm_video.surface.is_none() {
+                self.ytm_video.play_pending = false;
+                if self.ytm_video.ui.loading {
+                    self.ytm_video.ui.loading = false;
+                    self.emit_ytm_video();
+                }
+            }
             return;
         }
         self.ytm_video.want_video = true;

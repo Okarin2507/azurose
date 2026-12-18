@@ -56,12 +56,30 @@ fn ytm_library_auth_expired_takes_precedence_over_other_failures() {
     );
     assert_eq!(
         merge_ytm_library_results(
+            Err(YtmError::Transient("429".to_owned())),
             Err(YtmError::Offline("dns".to_owned())),
+            Err(YtmError::AuthExpired),
             Ok(Vec::new()),
-            Err(YtmError::Transient("500".to_owned())),
-            Err(YtmError::Transient("500".to_owned())),
         ),
-        Err(YtmError::Offline("dns".to_owned()))
+        Err(YtmError::AuthExpired)
+    );
+    assert_eq!(
+        merge_ytm_library_results(
+            Err(YtmError::Transient("429".to_owned())),
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+            Err(YtmError::AuthExpired),
+        ),
+        Err(YtmError::AuthExpired)
+    );
+    assert_eq!(
+        merge_ytm_library_results(
+            Ok((Vec::new(), None)),
+            Err(YtmError::Transient("503".to_owned())),
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+        ),
+        Err(YtmError::Transient("503".to_owned()))
     );
 }
 
