@@ -109,4 +109,66 @@ class DspProcessorsTest {
         )
         assertTrue("output stays in short range", out.all { it.toInt() in -32768..32767 })
     }
+
+    @Test
+    fun parametricEqDisabledBypassesAndReenablingRestoresFiltering() {
+        val processor = ParametricEqAudioProcessor()
+        val activeConfig = PeqConfig(
+            enabled = true,
+            effectivePreampDb = 0.0,
+            bands = listOf(
+                PeqBandU(
+                    enabled = true,
+                    filterType = PeqFilterTypeU.PK,
+                    freq = 1000.0,
+                    gain = 6.0,
+                    q = 1.0,
+                ),
+            ),
+        )
+        val input = ShortArray(480) { i ->
+            (4000 * kotlin.math.sin(2 * Math.PI * 1000 * i / 48_000.0)).toInt().toShort()
+        }
+        processor.configure(pcm16Format())
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+
+        processor.setConfig(activeConfig)
+        processor.queueInput(pcm16Buffer(*input))
+        val active = readPcm16(processor.output)
+        assertTrue("enabled PEQ changes samples", !input.contentEquals(active))
+
+        // Direct USB bit-perfect mode disables the PEQ: samples must pass byte-for-byte.
+        processor.setConfig(PeqConfig(enabled = false))
+        processor.queueInput(pcm16Buffer(*input))
+        val bypassed = readPcm16(processor.output)
+        assertArrayEquals(input, bypassed)
+
+        // Leaving bit-perfect re-enables the same profile; state was reset cleanly and the
+        // filter boosts the same input identically again.
+        processor.setConfig(activeConfig)
+        processor.queueInput(pcm16Buffer(*input))
+        val reenabled = readPcm16(processor.output)
+        assertArrayEquals(active, reenabled)
+    }
+
+    @Test
+    fun replayGainUnityBypassesAndBoostReengages() {
+        val processor = ReplayGainAudioProcessor()
+        processor.configure(pcm16Format())
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        val input = shortArrayOf(1000, -1000, 20_000, -20_000)
+
+        processor.gain = 1f
+        processor.queueInput(pcm16Buffer(*input))
+        assertArrayEquals(input, readPcm16(processor.output))
+
+        processor.gain = 2f
+        processor.queueInput(pcm16Buffer(*input))
+        assertArrayEquals(shortArrayOf(2000, -2000, 32767, -32768), readPcm16(processor.output))
+
+        // Back to unity (direct USB or ReplayGain off): raw samples again.
+        processor.gain = 1f
+        processor.queueInput(pcm16Buffer(*input))
+        assertArrayEquals(input, readPcm16(processor.output))
+    }
 }

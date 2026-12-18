@@ -53,21 +53,28 @@ object UsbDsdRouting {
     /**
      * Picks the route for [dsdRate] / [channels] under [mode]. [supports] asks the DAC whether a
      * transport works; [dacRates] are the PCM rates it runs. Null when nothing can play it.
+     *
+     * [pcmRateFor] resolves the decimated PCM rate; it defaults to the Rust decimator's table and
+     * is injectable so the routing policy is testable without the native library.
      */
     fun route(
         mode: UsbDsdMode,
         dsdRate: Int,
         channels: Int,
         dacRates: List<Int>,
+        pcmRateFor: (Int, List<Int>) -> Int = { rate, rates -> pcmRate(rate, rates) },
         supports: (UsbDsdTransport) -> Boolean,
     ): UsbDsdRoute? {
+        // An invalid format cannot play natively or as DoP either: validate before asking the
+        // DAC about transports (the native path used to return Native for a 0-rate/channel 0
+        // descriptor and crashed the stream later).
+        if (channels <= 0 || dsdRate <= 0) return null
         when (mode) {
             UsbDsdMode.AUTO, UsbDsdMode.NATIVE -> if (supports(UsbDsdTransport.NATIVE)) return UsbDsdRoute.Native
             UsbDsdMode.DOP -> if (supports(UsbDsdTransport.DOP)) return UsbDsdRoute.Dop
             UsbDsdMode.PCM -> Unit
         }
-        if (channels <= 0 || dsdRate <= 0) return null
-        val rate = pcmRate(dsdRate, dacRates)
+        val rate = pcmRateFor(dsdRate, dacRates)
         return if (rate > 0) UsbDsdRoute.Pcm(rate) else null
     }
 
