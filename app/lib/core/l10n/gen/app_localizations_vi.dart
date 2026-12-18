@@ -67,6 +67,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get playerMiniPlayer => 'Trình phát thu nhỏ';
 
   @override
+  String get playerMiniPlayerTooltip => 'Trình phát thu nhỏ (Ctrl+M)';
+
+  @override
   String get playerMiniOpenMain => 'Mở Azurose';
 
   @override

@@ -566,5 +566,67 @@ void main() {
       await tester.pumpAndSettle();
       expect(containerOf(tester).read(miniPlayerModeProvider), isFalse);
     });
+
+    testWidgets('entering mini mode pops pushed /player route', (
+      WidgetTester tester,
+    ) async {
+      _mockWindowChannel(tester);
+      await pumpApp(
+        tester,
+        size: const Size(700, 800),
+        snapshot: _playing(),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.pumpAndSettle();
+      await _enterMini(tester);
+      expect(find.byType(DesktopMiniPlayerSurface), findsOneWidget);
+    });
+
+    testWidgets('Ctrl+M and enter() stay inert on /welcome onboarding', (
+      WidgetTester tester,
+    ) async {
+      _mockWindowChannel(tester);
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(libraryFolderCount: 0, libraryTrackCount: 0),
+      );
+      await _pressCtrlM(tester);
+      expect(containerOf(tester).read(miniPlayerModeProvider), isFalse);
+      expect(find.byType(DesktopMiniPlayerSurface), findsNothing);
+    });
+
+    testWidgets(
+      'Ctrl+Q awaits exitMiniMode and ui.mini_x/y persistence before shutdown',
+      (WidgetTester tester) async {
+        _mockWindowChannel(tester, exitX: 222, exitY: 111);
+        final FakeBridge bridge = await pumpApp(
+          tester,
+          size: const Size(1000, 800),
+          snapshot: _playing(),
+        );
+        await _enterMini(tester);
+
+        final Completer<void> saveGate = Completer<void>();
+        bridge.setUiStateGates.add(saveGate);
+
+        // Rapid double Ctrl+Q: second press must not bypass the pending save.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump();
+        await tester.pump();
+
+        expect(_calls(bridge, 'shutdown'), isEmpty);
+
+        saveGate.complete();
+        await tester.pumpAndSettle();
+
+        expect(bridge.uiStateStore[miniXUiKey], '222');
+        expect(bridge.uiStateStore[miniYUiKey], '111');
+        expect(_calls(bridge, 'shutdown'), hasLength(1));
+      },
+    );
   });
 }

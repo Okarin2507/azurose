@@ -16,6 +16,7 @@
   "albumTrackCount": "{count, plural, =0{Không có bài hát} =1{1 bài hát} other{{count} bài hát}}",
   "playerNothingPlaying": "Không có gì đang phát",
   "playerMiniPlayer": "Trình phát thu nhỏ",
+  "playerMiniPlayerTooltip": "Trình phát thu nhỏ (Ctrl+M)",
   "playerMiniOpenMain": "Mở Azurose",
   "playerMiniEmptyArtist": "Azurose Mini",
   "playerPlay": "Phát",

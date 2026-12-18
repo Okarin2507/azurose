@@ -191,6 +191,12 @@ abstract class AppLocalizations {
   /// **'Mini player'**
   String get playerMiniPlayer;
 
+  /// Tooltip of the desktop title bar button that toggles the mini-player window (UX_SPEC §2.4, D-30).
+  ///
+  /// In en, this message translates to:
+  /// **'Mini player (Ctrl+M)'**
+  String get playerMiniPlayerTooltip;
+
   /// Tooltip of the mini-player window's button that returns to the main window (UX_SPEC §2.4 item 6).
   ///
   /// In en, this message translates to:

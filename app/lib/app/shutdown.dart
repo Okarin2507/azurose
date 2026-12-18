@@ -90,7 +90,7 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
       _closeFuture ??= _runCloseRequest();
 
   Future<void> _exitMiniModeIfActive({bool awaitPersist = false}) async {
-    if (ref.read(miniPlayerModeProvider)) {
+    if (awaitPersist || ref.read(miniPlayerModeProvider)) {
       await ref
           .read(miniPlayerModeProvider.notifier)
           .exit(awaitPersist: awaitPersist);

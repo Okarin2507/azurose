@@ -32,7 +32,8 @@ const int miniWindowDefaultHeight = 148;
 
 /// Toggles the desktop mini-player mode and persists its window position.
 final class MiniPlayerModeController extends Notifier<bool> {
-  bool _busy = false;
+  Future<void>? _inFlight;
+  Future<void>? _persistFuture;
   bool _disposed = false;
 
   @override
@@ -60,7 +61,7 @@ final class MiniPlayerModeController extends Notifier<bool> {
 
   /// Ctrl+M / tray `ToggleMiniPlayer` / the overflow menu: enter or exit.
   Future<void> toggle() async {
-    if (_busy || _disposed || !_supported) {
+    if (_inFlight != null || _disposed || !_supported) {
       return;
     }
     if (state) {
@@ -72,7 +73,7 @@ final class MiniPlayerModeController extends Notifier<bool> {
 
   /// Enters mini mode at the remembered position, if any.
   Future<void> enter() async {
-    if (_busy || _disposed || state || !_supported) {
+    if (_inFlight != null || _disposed || state || !_supported) {
       return;
     }
     if (appNavigatorKey.currentContext != null) {
@@ -84,64 +85,96 @@ final class MiniPlayerModeController extends Notifier<bool> {
         router.pop();
       }
     }
-    _busy = true;
+    final Future<void> run = _doEnter();
+    _inFlight = run;
     try {
-      final Bridge bridge = ref.read(bridgeProvider);
-      int? x;
-      int? y;
-      try {
-        final Map<String, String> stored = await bridge.uiState();
-        x = _decodeInt(stored[miniXUiKey]);
-        y = _decodeInt(stored[miniYUiKey]);
-      } on Object catch (error) {
-        debugPrint('MiniPlayerModeController: uiState read failed: $error');
-      }
-      if (_disposed) {
-        return;
-      }
-      if (x == null || y == null) {
-        x = null;
-        y = null;
-      }
-      final bool entered = await ref
-          .read(windowControlsProvider)
-          .enterMiniMode(x: x, y: y);
-      if (!entered || _disposed) {
-        return;
-      }
-      state = true;
+      await run;
     } finally {
-      _busy = false;
+      if (identical(_inFlight, run)) {
+        _inFlight = null;
+      }
     }
+  }
+
+  Future<void> _doEnter() async {
+    final Bridge bridge = ref.read(bridgeProvider);
+    int? x;
+    int? y;
+    try {
+      final Map<String, String> stored = await bridge.uiState();
+      x = _decodeInt(stored[miniXUiKey]);
+      y = _decodeInt(stored[miniYUiKey]);
+    } on Object catch (error) {
+      debugPrint('MiniPlayerModeController: uiState read failed: $error');
+    }
+    if (_disposed) {
+      return;
+    }
+    if (x == null || y == null) {
+      x = null;
+      y = null;
+    }
+    final bool entered = await ref
+        .read(windowControlsProvider)
+        .enterMiniMode(x: x, y: y);
+    if (!entered || _disposed) {
+      return;
+    }
+    state = true;
   }
 
   /// Restores the main window and remembers where the mini card was left.
   ///
-  /// Pass [awaitPersist] during app shutdown so `ui.mini_x`/`ui.mini_y` land
-  /// before the engine stops.
+  /// Pass [awaitPersist] during app shutdown so any in-flight transition and
+  /// `ui.mini_x`/`ui.mini_y` write finish before the engine stops.
   Future<void> exit({bool awaitPersist = false}) async {
-    if (_busy || _disposed || !state) {
+    if (_disposed) {
       return;
     }
-    _busy = true;
-    try {
-      final WindowControls controls = ref.read(windowControlsProvider);
-      final Bridge bridge = ref.read(bridgeProvider);
-      final ({int x, int y})? position = await controls.exitMiniMode();
+    final Future<void>? pending = _inFlight;
+    if (pending != null) {
+      if (!awaitPersist) {
+        return;
+      }
+      await pending;
       if (_disposed) {
         return;
       }
-      state = false;
-      if (position != null) {
-        final Future<void> save = _persistPosition(bridge, position);
-        if (awaitPersist) {
-          await save;
-        } else {
-          unawaited(save);
+    }
+    if (state) {
+      final Future<void> run = _doExit();
+      _inFlight = run;
+      try {
+        await run;
+      } finally {
+        if (identical(_inFlight, run)) {
+          _inFlight = null;
         }
       }
-    } finally {
-      _busy = false;
+    }
+    if (awaitPersist && _persistFuture != null) {
+      await _persistFuture;
+    }
+  }
+
+  Future<void> _doExit() async {
+    final WindowControls controls = ref.read(windowControlsProvider);
+    final Bridge bridge = ref.read(bridgeProvider);
+    final ({int x, int y})? position = await controls.exitMiniMode();
+    if (_disposed) {
+      return;
+    }
+    state = false;
+    if (position != null) {
+      final Future<void> save = _persistPosition(bridge, position);
+      _persistFuture = save;
+      unawaited(
+        save.whenComplete(() {
+          if (identical(_persistFuture, save)) {
+            _persistFuture = null;
+          }
+        }),
+      );
     }
   }
 

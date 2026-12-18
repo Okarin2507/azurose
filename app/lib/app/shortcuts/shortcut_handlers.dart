@@ -276,17 +276,19 @@ final class ShortcutHandlers {
     _ref,
   );
 
+  Future<void>? _quitFuture;
+
   /// Ctrl+Q (§9.2): send the clean shutdown command; the shutdown observer
   /// exits once the engine reports `ShutdownComplete`, like the title-bar close.
-  void quit() => _quit().ignore();
+  void quit() {
+    _quitFuture ??= _quit().whenComplete(() => _quitFuture = null);
+  }
 
   Future<void> _quit() async {
     try {
-      if (_ref.read(miniPlayerModeProvider)) {
-        await _ref
-            .read(miniPlayerModeProvider.notifier)
-            .exit(awaitPersist: true);
-      }
+      await _ref
+          .read(miniPlayerModeProvider.notifier)
+          .exit(awaitPersist: true);
       await _ref.read(bridgeProvider).shutdown();
     } on Object catch (error) {
       debugPrint('ShortcutHandlers.quit failed: $error');

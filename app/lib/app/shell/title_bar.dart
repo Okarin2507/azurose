@@ -270,7 +270,7 @@ class _TitleBarState extends ConsumerState<TitleBar> {
         if (showMiniButton)
           IconButton(
             icon: const Icon(AzuroseIcons.subtitles),
-            tooltip: '${l10n.playerMiniPlayer} (Ctrl+M)',
+            tooltip: l10n.playerMiniPlayerTooltip,
             onPressed: () =>
                 ref.read(miniPlayerModeProvider.notifier).toggle().ignore(),
           ),
