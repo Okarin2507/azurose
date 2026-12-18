@@ -345,8 +345,8 @@ scan_contract() {
 
   plugin_flat=$(flat_file "$plugin")
   require_re "$plugin" "app-dir" 'engineInit' \
-    'engineInit\(context\.filesDir\.absolutePath, backend\)' \
-    "AzurosePlatformPlugin.ensureEngine must call engineInit(context.filesDir.absolutePath, backend)" "$plugin_flat"
+    'engineInit\((appContext|context)\.filesDir\.absolutePath, backend\)' \
+    "AzurosePlatformPlugin.ensureEngine must call engineInit(appContext.filesDir.absolutePath, backend)" "$plugin_flat"
   local plugin_inits
   plugin_inits=$( (grep -o 'engineInit(' <<<"$plugin_flat" || true) | wc -l | tr -d '[:space:] ')
   if [[ $plugin_inits != "1" ]]; then
@@ -616,7 +616,7 @@ self_test() {
   expect_rule "swapped ABI versionCode offsets" "v13-override" "$(scan_contract "$dir")"
 
   dir=$(new_case plugin-wrong-dir)
-  sed -i 's/engineInit(context\.filesDir\.absolutePath, backend)/engineInit(context.cacheDir.absolutePath, backend)/' "$dir/$PLUGIN"
+  sed -i -E 's/engineInit\((appContext|context)\.filesDir\.absolutePath, backend\)/engineInit(\1.cacheDir.absolutePath, backend)/' "$dir/$PLUGIN"
   expect_rule "plugin engineInit using cacheDir" "app-dir" "$(scan_contract "$dir")"
 
   dir=$(new_case service-wrong-dir)
