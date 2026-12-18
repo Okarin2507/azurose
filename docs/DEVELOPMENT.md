@@ -263,18 +263,21 @@ tools/android/verify-upgrade-contract.sh
   If building locally from the tag:
   ```bash
   git worktree add /tmp/azurose-legacy-1.0.1 legacy-android-1.0.1
-  cd /tmp/azurose-legacy-1.0.1/legacy/android
+  cd /tmp/azurose-legacy-1.0.1
   ./scripts/build-rust.sh
   (cd android && ./gradlew assembleRelease -PsplitApks=true \
     -PversionName=1.0.1 -PversionCode=2)
   ```
 - **Flutter 2.0.0 APK:** built at the cutover where `app/pubspec.yaml` has
-  `version: 2.0.0+2000000` (plan §10.1/§10.2), or with `-PversionCode=2000000`. Use a signed
-  **release** build (never the debug `.dev` build: its applicationId is different and installs
-  side by side), either from a signed `workflow_dispatch` of `.github/workflows/android.yml`
-  or locally:
+  `version: 2.0.0+2000000` (plan §10.1/§10.2). Use a signed **release** build (never the debug
+  `.dev` build: its applicationId is different and installs side by side). For a pre-cutover local
+  build before `app/pubspec.yaml` is bumped, pass `--build-name=2.0.0 --build-number=2000000` to
+  `flutter build apk` (note: `-PversionCode=2000000` applies only to direct `./gradlew`
+  invocations, and a signed `workflow_dispatch` of `.github/workflows/android.yml` requires
+  `app/pubspec.yaml` to already be at `>= 2.0.0+2000000`):
   ```bash
   (cd app && flutter build apk --release --split-per-abi \
+    --build-name=2.0.0 --build-number=2000000 \
     --target-platform android-arm64 --target-platform android-x64)
   ```
   Use the matching ABI APK from `app/build/app/outputs/flutter-apk/`:

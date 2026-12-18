@@ -32,6 +32,7 @@ SELF_TEST_TMP=""
 
 # Paths relative to a repository root.
 APP_BUILD="app/android/app/build.gradle.kts"
+APP_PUBSPEC="app/pubspec.yaml"
 LEGACY_BUILD="legacy/android/android/app/build.gradle.kts"
 WORKFLOW=".github/workflows/android.yml"
 LEGACY_WORKFLOW=".github/workflows/legacy-android-release.yml"
@@ -75,8 +76,14 @@ die_usage() {
   exit 2
 }
 
+CURRENT_ROOT=""
+
 emit() {
-  printf '%s:%s: %s: %s\n' "$1" "$2" "$3" "$4"
+  local path=$1
+  if [[ -n $CURRENT_ROOT && $path == "$CURRENT_ROOT"/* ]]; then
+    path=${path#"$CURRENT_ROOT"/}
+  fi
+  printf '%s:%s: %s: %s\n' "$path" "$2" "$3" "$4"
 }
 
 line_for_key() {
@@ -147,6 +154,23 @@ check_build_file() {
     emit "$file" "$(line_for_key "$file" 'applicationIdSuffix')" \
       "debug-suffix" "$label debug applicationIdSuffix is '${debug_suffix:-<missing>}', expected \".dev\" (side-by-side debug build)"
   fi
+  local release_suffix
+  release_suffix=$(awk '
+    /^[[:space:]]*release[[:space:]]*\{/ { in_rel = 1; depth = 0 }
+    in_rel {
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1)
+        if (c == "{") depth++
+        else if (c == "}") depth--
+      }
+      if ($0 ~ /applicationIdSuffix[[:space:]]*=/) print NR
+      if (depth <= 0) in_rel = 0
+    }
+  ' "$file" | head -n1 || true)
+  if [[ -n $release_suffix ]]; then
+    emit "$file" "$release_suffix" \
+      "application-id" "$label release buildType must not set applicationIdSuffix (release must keep $EXPECTED_APPLICATION_ID)"
+  fi
 
   version_suffix=$(extract_quoted_assignment "$file" versionNameSuffix)
   if [[ $version_suffix != "-dev" ]]; then
@@ -167,14 +191,14 @@ check_build_file() {
       "signing-secret" "$label envOrNull must use providers.environmentVariable so Gradle tracks secrets as inputs"
   fi
 
-  # Literal passwords / aliases in signingConfigs would be committed secrets.
+  # Literal passwords / aliases / keystore paths in signingConfigs would be committed secrets.
   local literal
-  literal=$(grep -nE -- '^[[:space:]]*(storePassword|keyPassword|keyAlias)[[:space:]]*=[[:space:]]*"' "$file" || true)
+  literal=$(grep -nE -- '^[[:space:]]*(storePassword|keyPassword|keyAlias)[[:space:]]*=[[:space:]]*"|^[[:space:]]*storeFile[[:space:]]*=[[:space:]]*file\([[:space:]]*"' "$file" || true)
   if [[ -n $literal ]]; then
     local line
     line=$(printf '%s\n' "$literal" | head -n1 | cut -d: -f1)
     emit "$file" "$line" "signing-secret" \
-      "$label contains a literal signing credential; passwords and aliases must come from AZUROSE_KEY* environment variables"
+      "$label contains a literal signing credential or keystore path; signing inputs must come from AZUROSE_KEY* environment variables"
   fi
 
   flat=$(flat_file "$file")
@@ -195,8 +219,9 @@ check_core_store() {
 
 scan_contract() {
   local root=$1
+  CURRENT_ROOT="$root"
   local required_files=(
-    "$APP_BUILD" "$LEGACY_BUILD" "$WORKFLOW" "$LEGACY_WORKFLOW"
+    "$APP_BUILD" "$APP_PUBSPEC" "$LEGACY_BUILD" "$WORKFLOW" "$LEGACY_WORKFLOW"
     "$PLUGIN" "$SERVICE" "$CURRENT_COVER" "$LEGACY_APP" "$LEGACY_COVER"
     "$CORE_LIBRARY" "$CORE_COLLECTIONS" "$CORE_STATS" "$CORE_SETTINGS"
     "$CORE_SESSION" "$CORE_LISTENS" "$CORE_PATHS"
@@ -268,22 +293,47 @@ scan_contract() {
     'output\.versionCode\.set\(releaseVersionCode \* 10 \+ \(abiVersionOffsets\[abi\] \?: 0\)\)' \
     "every split output versionCode must be releaseVersionCode * 10 + offset (universal 0)" "$cur_flat"
 
-  # Arithmetic contract: 2.0.0 -> base 2,000,000 -> 20,000,000 / 20,000,001 / 20,000,002.
-  local base_200=$((2 * 1000000 + 0 * 1000 + 0))
-  local universal_code=$((base_200 * 10))
-  local x86_code=$((base_200 * 10 + 1))
-  local arm_code=$((base_200 * 10 + 2))
-  if [[ $base_200 -ne 2000000 || $universal_code -ne 20000000 \
-        || $x86_code -ne 20000001 || $arm_code -ne 20000002 ]]; then
-    emit "$APP_BUILD" 1 "version-code" "internal 2.0.0 base split calculation is inconsistent"
+  # Real repo versionCode inputs:
+  # 1) When app/pubspec.yaml is bumped to >= 2.0.0, its +<code> must match
+  #    MAJOR*1_000_000 + MINOR*1_000 + PATCH and its split codes must exceed legacy floor 22.
+  local pubspec="$root/$APP_PUBSPEC"
+  local pub_ver
+  pub_ver=$(sed -nE 's/^[[:space:]]*version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+\+[0-9]+).*/\1/p' "$pubspec" | head -n1)
+  if [[ -z $pub_ver ]]; then
+    emit "$APP_PUBSPEC" "$(line_for_key "$pubspec" '^version:')" "version-code" \
+      "app/pubspec.yaml must declare version: MAJOR.MINOR.PATCH+CODE"
+  else
+    local semver="${pub_ver%+*}"
+    local build_num="${pub_ver#*+}"
+    local major minor patch
+    IFS=. read -r major minor patch <<<"$semver"
+    if (( major >= 2 )); then
+      local expected_base=$((major * 1000000 + minor * 1000 + patch))
+      if (( build_num != expected_base )); then
+        emit "$APP_PUBSPEC" "$(line_for_key "$pubspec" '^version:')" "version-code" \
+          "pubspec build number +$build_num for $semver must equal $expected_base (plan §10.2)"
+      fi
+      if (( build_num * 10 <= LEGACY_MAX_VERSION_CODE )); then
+        emit "$APP_PUBSPEC" "$(line_for_key "$pubspec" '^version:')" "version-code" \
+          "pubspec split base $((build_num * 10)) must exceed legacy floor $LEGACY_MAX_VERSION_CODE"
+      fi
+    fi
   fi
-  if (( universal_code <= LEGACY_MAX_VERSION_CODE || x86_code <= LEGACY_MAX_VERSION_CODE \
-        || arm_code <= LEGACY_MAX_VERSION_CODE )); then
-    emit "$APP_BUILD" 1 "version-code" \
-      "2.0.0 split versionCodes ($universal_code/$x86_code/$arm_code) must exceed legacy floor $LEGACY_MAX_VERSION_CODE"
-  fi
-  if (( !(universal_code < x86_code && x86_code < arm_code) )); then
-    emit "$APP_BUILD" 1 "version-code" "split versionCodes must order universal < x86_64 < arm64-v8a"
+
+  # 2) CI 'Verify the split APKs' step must keep the legacy-floor (> 22) and signer-cert checks.
+  local verify_block
+  verify_block=$(step_block "$workflow" "Verify the split APKs")
+  if [[ -z $verify_block ]]; then
+    emit "$WORKFLOW" 1 "version-code" "missing 'Verify the split APKs' step in android.yml"
+  else
+    if ! grep -Eq 'UNI_CODE.*<=.*22|UNI_CODE.*-le.*22' <<<"$verify_block"; then
+      emit "$WORKFLOW" "$(line_for_key "$workflow" 'Verify the split APKs')" "version-code" \
+        "CI split-APK verification must guard UNI_CODE > $LEGACY_MAX_VERSION_CODE"
+    fi
+    if ! grep -Fq 'EXPECTED_CERT_SHA256' <<<"$verify_block"; then
+      emit "$WORKFLOW" "$(line_for_key "$workflow" 'Verify the split APKs')" "ci-signing" \
+        "CI split-APK verification must check signer certificate SHA-256 against EXPECTED_CERT_SHA256"
+    fi
   fi
 
   # --- Data dir wiring (§10.3) -----------------------------------------------------
@@ -391,16 +441,16 @@ scan_contract() {
     emit "$WORKFLOW" "$(line_for_key "$workflow" 'Resolve signing')" "ci-signing" \
       "signing resolution must take the unsigned/debug path when not workflow_dispatch"
   fi
-  local gate_line sign_true_line
+  local gate_line sign_true_line sign_true_count
   gate_line=$(line_for_key "$workflow" 'if \[\[ "\$\{IS_DISPATCH\}" != "true" \]\]')
   sign_true_line=$(line_for_key "$workflow" 'echo "sign=true"')
-  if (( gate_line >= sign_true_line )); then
+  sign_true_count=$(grep -cF 'echo "sign=true"' <<<"$meta_block" || true)
+  if [[ $sign_true_count -ne 1 ]]; then
+    emit "$WORKFLOW" "$sign_true_line" "ci-signing" \
+      "expected exactly one sign=true branch, inside the dispatch-gated signing resolution"
+  elif (( gate_line >= sign_true_line )); then
     emit "$WORKFLOW" "$sign_true_line" "ci-signing" \
       "sign=true must only be reachable after the workflow_dispatch gate"
-  fi
-  if [[ $(grep -cF 'echo "sign=true"' <<<"$meta_block" || true) -ne 1 ]]; then
-    emit "$WORKFLOW" "$(line_for_key "$workflow" 'echo "sign=true"')" "ci-signing" \
-      "expected exactly one sign=true branch, inside the dispatch-gated signing resolution"
   fi
 
   local secret_var
@@ -489,7 +539,7 @@ scan_contract() {
 make_fixture() {
   local dest=$1
   local files=(
-    "$APP_BUILD" "$LEGACY_BUILD" "$WORKFLOW" "$LEGACY_WORKFLOW"
+    "$APP_BUILD" "$APP_PUBSPEC" "$LEGACY_BUILD" "$WORKFLOW" "$LEGACY_WORKFLOW"
     "$PLUGIN" "$SERVICE" "$CURRENT_COVER" "$LEGACY_APP" "$LEGACY_COVER"
     "$CORE_LIBRARY" "$CORE_COLLECTIONS" "$CORE_STATS" "$CORE_SETTINGS"
     "$CORE_SESSION" "$CORE_LISTENS" "$CORE_PATHS"
@@ -596,6 +646,14 @@ self_test() {
   dir=$(new_case ungated-sign-step)
   sed -i "/- name: Sign release APKs/,/run:/{/if: steps.meta.outputs.sign ==/d;}" "$dir/$WORKFLOW"
   expect_rule "an apksigner step without the sign gate" "ci-signing" "$(scan_contract "$dir")"
+
+  dir=$(new_case bad-200-pubspec)
+  sed -i 's/^version: .*/version: 2.0.0+1/' "$dir/$APP_PUBSPEC"
+  expect_rule "a 2.0.0 pubspec with stale +1 build number" "version-code" "$(scan_contract "$dir")"
+
+  dir=$(new_case release-appid-suffix)
+  sed -i '/release {/a\            applicationIdSuffix = ".free"' "$dir/$APP_BUILD"
+  expect_rule "a release applicationIdSuffix breaking upgrade" "application-id" "$(scan_contract "$dir")"
 
   if (( failures == 0 )); then
     printf 'verify-upgrade-contract: self-test OK\n'
