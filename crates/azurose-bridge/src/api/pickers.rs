@@ -19,6 +19,7 @@ fn picker_error(error: String) -> BridgeError {
     BridgeError::new(BridgeErrorCode::FolderPickerUnavailable, error)
 }
 
+#[cfg(target_os = "linux")]
 fn path_strings(paths: Vec<std::path::PathBuf>) -> Vec<String> {
     paths
         .iter()
@@ -26,6 +27,7 @@ fn path_strings(paths: Vec<std::path::PathBuf>) -> Vec<String> {
         .collect()
 }
 
+#[cfg(target_os = "linux")]
 fn opt_string(path: Option<std::path::PathBuf>) -> Option<String> {
     path.map(|path| path.to_string_lossy().into_owned())
 }
@@ -98,6 +100,7 @@ pub async fn pick_backup_export_file(suggested_name: String) -> Result<Option<St
     }
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = suggested_name;
         Err(picker_error(
             "no file picker on this platform".to_owned(),
         ))
@@ -141,6 +144,7 @@ pub async fn pick_playlist_export_file(
     }
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = (suggested_name, is_zip);
         Err(picker_error(
             "no file picker on this platform".to_owned(),
         ))
@@ -162,6 +166,7 @@ pub async fn pick_listen_export_file(
     }
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = (suggested_name, csv);
         Err(picker_error(
             "no file picker on this platform".to_owned(),
         ))
@@ -198,6 +203,7 @@ pub async fn pick_peq_export_file(suggested_name: String) -> Result<Option<Strin
     }
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = suggested_name;
         Err(picker_error(
             "no file picker on this platform".to_owned(),
         ))

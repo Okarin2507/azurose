@@ -16,9 +16,9 @@ use azurose_engine::protocol::Command;
 use azurose_engine::protocol::command::library;
 use azurose_engine::protocol::query::TrackScope;
 
-use crate::api::engine::{
-    ArtistPictureInfo, BridgeError, BridgeErrorCode, MAX_PAGE_ROWS, TrackRef, engine,
-};
+use crate::api::engine::{ArtistPictureInfo, BridgeError, MAX_PAGE_ROWS, TrackRef, engine};
+#[cfg(target_os = "linux")]
+use crate::api::engine::BridgeErrorCode;
 use crate::api::player::{QueueRefDto, QueueSectionDto};
 
 pub use azurose_core::library_view::LibrarySort;
@@ -281,7 +281,7 @@ pub fn remove_folder(path: String) -> Result<(), BridgeError> {
 /// list. The platform classifies the failure by error type
 /// (`FolderPickError::is_unavailable`): only a missing portal/service/
 /// interface (or a build without portal support) maps to
-/// [`BridgeErrorCode::FolderPickerUnavailable`]; every other failure —
+/// [`crate::api::engine::BridgeErrorCode::FolderPickerUnavailable`]; every other failure —
 /// notably a transient response — is `Internal`, so the UI keeps its retry.
 /// Other platforms have no picker yet (Windows P8, mobile P6/P9) and
 /// return an empty list, which the UI reads as "cancelled".

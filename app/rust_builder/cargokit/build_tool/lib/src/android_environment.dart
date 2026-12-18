@@ -87,14 +87,15 @@ class AndroidEnvironment {
         : (Platform.isLinux ? "linux-x86_64" : "windows-x86_64");
 
     final ndkPath = path.join(sdkPath, 'ndk', ndkVersion);
-    final toolchainPath = path.join(
+    final prebuiltPath = path.join(
       ndkPath,
       'toolchains',
       'llvm',
       'prebuilt',
       hostArch,
-      'bin',
     );
+    final toolchainPath = path.join(prebuiltPath, 'bin');
+    final sysrootPath = path.join(prebuiltPath, 'sysroot');
 
     final minSdkVersion =
         math.max(target.androidMinSdkVersion!, this.minSdkVersion);
@@ -150,6 +151,15 @@ class AndroidEnvironment {
     final toolTempDir =
         Platform.environment['CARGOKIT_TOOL_TEMP_DIR'] ?? targetTempDir;
 
+    final bindgenKey =
+        'BINDGEN_EXTRA_CLANG_ARGS_${target.rust.replaceAll('-', '_')}';
+    final existingBindgenArgs = Platform.environment[bindgenKey] ?? '';
+    final bindgenValue = [
+      '--sysroot=$sysrootPath',
+      targetArg,
+      if (existingBindgenArgs.isNotEmpty) existingBindgenArgs,
+    ].join(' ');
+
     return {
       arKey: arValue,
       ccKey: ccValue,
@@ -158,6 +168,7 @@ class AndroidEnvironment {
       cxxFlagsKey: cxxFlagsValue,
       ranlibKey: ranlibValue,
       rustFlagsKey: rustFlagsValue,
+      bindgenKey: bindgenValue,
       linkerKey: selfPath,
       // Recognized by main() so we know when we're acting as a wrapper
       '_CARGOKIT_NDK_LINK_TARGET': targetArg,
