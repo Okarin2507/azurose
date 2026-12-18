@@ -129,6 +129,11 @@ impl Coordinator {
             if self.is_playing && self.crossfade.is_active() {
                 self.crossfade
                     .cancel(&mut *self.backend, self.shared_vol, self.shared_muted);
+                // Same recovery as a backend-originated pause mid-fade (`events.rs`):
+                // clear the one-shot attempt so a later position may fade again, and
+                // re-arm the gapless next that the fade had withheld.
+                self.crossfade_attempted_track_id = None;
+                self.sync_mpv_next_ignoring_crossfade();
             }
             self.backend.toggle_pause();
         } else if !self.toggle_ytm_resolving_pause() {

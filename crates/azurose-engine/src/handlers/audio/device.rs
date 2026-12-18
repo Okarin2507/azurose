@@ -87,9 +87,16 @@ pub(crate) fn direct_status(settings: &AppSettings, status: &OutputStatus) -> Di
     // they hear music through the system mixer; the backend's own status says nothing then.
     let (bit_perfect_kind, bit_perfect_status, bit_perfect_reasons) =
         if !status.direct_active && OutputId::from_setting(&settings.audio_device).is_direct() {
+            // The desktop wording names PipeWire (the shared sink Direct ALSA falls back to);
+            // a backend-declared direct id (Android `usb-direct`) falls back to the system
+            // output, which has no platform name worth printing.
+            let text = match OutputId::from_setting(&settings.audio_device) {
+                OutputId::DirectAlsa(_) => "Not active. Playing through PipeWire.",
+                _ => "Not active. Playing through the system output.",
+            };
             (
                 ProtocolBitPerfectKind::Inactive,
-                "Not active. Playing through PipeWire.".to_owned(),
+                text.to_owned(),
                 vec![BitPerfectReason::SharedOutput],
             )
         } else {

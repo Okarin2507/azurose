@@ -11,18 +11,20 @@ use std::time::{Duration, Instant};
 
 use azurose_core::scanner::PrunePolicy;
 use azurose_core::{
-    Album, CoverPaths, FolderWatcher, LibraryStore, PlayableTrack, ScanResult, Scanner, Track,
+    Album, FolderWatcher, LibraryStore, PlayableTrack, ScanResult, Scanner, Track,
     build_track_map, nearest_watched_ancestor,
 };
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
+pub(crate) mod external;
 mod entry;
 mod maintenance;
 pub(crate) mod online;
 mod scan;
 
 pub(crate) use online::OnlineMsg;
+pub(crate) use scan::resolve_open_uri;
 
 use crate::coordinator::Coordinator;
 use crate::protocol::command::library::Command as LibraryCommand;
@@ -76,6 +78,20 @@ pub(crate) struct LibraryState {
     pub(crate) online_tx: mpsc::UnboundedSender<OnlineMsg>,
     pub(crate) online_rx: Option<mpsc::UnboundedReceiver<OnlineMsg>>,
     pub(crate) pending_open_play: Vec<PathBuf>,
+    /// The Android platform feed (WP6.4): `None` on desktop, where scans are folder-only.
+    pub(crate) external_feed: Option<azurose_core::scanner::ExternalFeed>,
+    /// The platform opener, kept apart from the feed so registration order does not matter.
+    pub(crate) uri_opener: Option<Arc<dyn azurose_core::scanner::UriOpener>>,
+    /// Results of platform-measured ReplayGain applies (WP6.4), consumed by the actor loop.
+    pub(crate) rg_apply_rx: Option<mpsc::UnboundedReceiver<Result<azurose_core::RgApplyReport, String>>>,
+    /// An external ReplayGain apply is in flight (one at a time, like scans and tag writes).
+    pub(crate) rg_apply_pending: bool,
+    /// Platform-measured ReplayGain batches waiting for the apply slot (WP6.4 review:
+    /// busy batches queue here instead of being dropped after reporting success).
+    pub(crate) rg_apply_queue: std::collections::VecDeque<Vec<azurose_core::RgAlbumJob>>,
+    /// Set at init when the host feeds entries from a platform source (Android): scan
+    /// roots are then `library_folders` only, even before the first feed snapshot lands.
+    pub(crate) external_feed_expected: bool,
 }
 
 impl LibraryState {
@@ -98,52 +114,27 @@ impl LibraryState {
             online_tx,
             online_rx: Some(online_rx),
             pending_open_play: Vec::new(),
+            external_feed: None,
+            uri_opener: None,
+            rg_apply_rx: None,
+            rg_apply_pending: false,
+            rg_apply_queue: std::collections::VecDeque::new(),
+            external_feed_expected: false,
         }
     }
-}
 
-pub(crate) fn resolve_open_uri(raw: &str) -> Option<PathBuf> {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return None;
+    pub(crate) fn with_uri_opener(
+        mut self,
+        opener: Option<Arc<dyn azurose_core::scanner::UriOpener>>,
+    ) -> Self {
+        self.uri_opener = opener;
+        self
     }
-    let path = if raw.len() >= 7 && raw[..7].eq_ignore_ascii_case("file://") {
-        CoverPaths::to_local_path(Some(raw))?
-    } else {
-        PathBuf::from(raw)
-    };
-    path.exists()
-        .then(|| std::fs::canonicalize(&path).unwrap_or(path))
-}
 
-pub(crate) fn library_roots(folders: &[String], albums: &[Album]) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = folders
-        .iter()
-        .filter(|f| !f.trim().is_empty())
-        .map(PathBuf::from)
-        .chain(
-            albums
-                .iter()
-                .flat_map(|a| a.tracks.iter())
-                .filter_map(|t| Path::new(&t.file_path).parent())
-                .filter(|d| !d.as_os_str().is_empty())
-                .map(Path::to_path_buf),
-        )
-        .collect();
-    dirs.sort_by(|a, b| {
-        a.as_os_str()
-            .len()
-            .cmp(&b.as_os_str().len())
-            .then_with(|| a.cmp(b))
-    });
-    dirs.dedup();
-    let mut roots: Vec<PathBuf> = Vec::new();
-    for d in dirs {
-        if !roots.iter().any(|r| d.starts_with(r)) {
-            roots.push(d);
-        }
+    pub(crate) fn with_external_feed_expected(mut self, expected: bool) -> Self {
+        self.external_feed_expected = expected;
+        self
     }
-    roots
 }
 
 fn album_cover_paths(albums: &[Album]) -> Vec<PathBuf> {
@@ -199,7 +190,6 @@ pub(crate) fn failed_track_rescan_target(
     nearest_watched_ancestor(file_path, &roots)
 }
 
-
 const WATCH_SUPPRESS_TTL: Duration = Duration::from_secs(5);
 
 impl Coordinator {
@@ -232,6 +222,14 @@ impl Coordinator {
                 }
             }
             LibraryCommand::CancelScan => self.cancel_scan(),
+            LibraryCommand::SetExternalFeed(feed) => self.set_external_feed(feed.0),
+            LibraryCommand::SetUriOpener(opener) => {
+                self.library.uri_opener = Some(Arc::clone(&opener.0));
+                if let Some(f) = &mut self.library.external_feed {
+                    f.set_opener(opener.0);
+                }
+            }
+            LibraryCommand::ApplyReplayGain(jobs) => self.start_external_replay_gain(jobs),
             LibraryCommand::SetAlbumCoverFromUrls { album_key, urls } => self.start_set_album_cover(album_key, urls),
             LibraryCommand::SetAlbumCoverFromFile { album_key, image_path } => self.start_set_album_cover_from_file(album_key, image_path),
             LibraryCommand::ResetAlbumCover { album_key } => self.start_reset_album_cover(album_key),

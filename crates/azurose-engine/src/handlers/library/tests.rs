@@ -1,6 +1,8 @@
 use super::*;
 use azurose_core::{Album, CoverPaths, Track};
 
+use super::scan::library_roots;
+
 fn album_at(paths: &[&str]) -> Album {
     Album {
         name: "A".to_owned(),

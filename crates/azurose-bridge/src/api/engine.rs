@@ -171,6 +171,10 @@ pub enum BridgeBackend {
     Mpv,
     /// The silent backend: no audio, deterministic, used by tests and non-desktop hosts.
     Silent,
+    /// A platform foreign backend supplied through uniffi (WP6.2): Media3/ExoPlayer on
+    /// Android, AVAudioEngine on iOS. It is adopted only when the host registered one before
+    /// the engine started (see `uniffi_api::engine::engine_register_backend`).
+    Foreign,
 }
 
 /// What `init` produced.
@@ -225,8 +229,9 @@ pub fn init_app() {
 /// `app_dir` comes from the host: `None` means `$AZUROSE_APPDIR` when set, else the platform
 /// default. `silent_backend` forces the no-audio backend and `NullPlatform`, which is what the
 /// Rust tests and a headless harness use; without it Linux gets `MpvBackend` + `LinuxPlatform`
-/// exactly like the CLI host, and every other platform gets the silent backend because its
-/// foreign backend arrives with uniffi later (P6/P9).
+/// exactly like the CLI host, and every other platform gets the silent backend unless a
+/// foreign backend was registered through uniffi first (WP6.2: Android registers its Media3
+/// backend from the plugin, then Dart's `init` adopts it — one engine either way).
 ///
 /// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux
 /// runner's pre-init owns the single-instance socket (a second launch exits there), so the
@@ -241,6 +246,87 @@ pub fn init(
     app_dir: Option<String>,
     silent_backend: bool,
     open_uris: Vec<String>,
+) -> Result<BridgeInfo, BridgeError> {
+    init_bridge(app_dir, move |dir| {
+        // The host wiring, exactly as `azurose-cli` builds it on Linux. Everywhere else the
+        // silent backend unless a foreign (uniffi) backend was registered first (WP6.2): the
+        // Android plugin registers its Media3 backend from `onAttachedToEngine`, which runs
+        // before Dart's first `init`, and the media service registers the same singleton when
+        // it starts the engine itself. A registered backend also wins over the silent fallback
+        // on Linux, so a headless test can drive the foreign path; the non-silent desktop
+        // branch keeps mpv and never looks at the registry.
+        #[cfg(target_os = "linux")]
+        let pair = if silent_backend {
+            match crate::uniffi_api::engine::take_registered_backend() {
+                Some(backend) => (
+                    EngineOptions::new(backend).with_external_feed_expected(true),
+                    BridgeBackend::Foreign,
+                ),
+                None => (
+                    EngineOptions::new(Box::new(SilentBackend::new()))
+                        .with_platform(Box::new(NullPlatform)),
+                    BridgeBackend::Silent,
+                ),
+            }
+        } else {
+            (
+                EngineOptions::new(Box::new(azurose_audio_mpv::backend::MpvBackend::new()))
+                    .with_platform(Box::new(
+                        azurose_platform_linux::LinuxPlatform::without_single_instance(
+                            dir.clone(),
+                            &[],
+                        ),
+                    )),
+                BridgeBackend::Mpv,
+            )
+        };
+        #[cfg(not(target_os = "linux"))]
+        let pair = {
+            let _ = silent_backend;
+            let _ = &dir; // only the Linux branch builds a platform from the data dir
+            match crate::uniffi_api::engine::take_registered_backend() {
+                Some(backend) => (
+                    EngineOptions::new(backend).with_external_feed_expected(true),
+                    BridgeBackend::Foreign,
+                ),
+                None => (
+                    EngineOptions::new(Box::new(SilentBackend::new()))
+                        .with_platform(Box::new(NullPlatform)),
+                    BridgeBackend::Silent,
+                ),
+            }
+        };
+        let (options, backend) = pair;
+        // A second launch can land between pre-init and here; its paths join the cold open.
+        // A bare Raise this early needs no injection: the window is being shown anyway.
+        #[cfg(target_os = "linux")]
+        let open_uris = {
+            let mut open_uris = open_uris;
+            for command in crate::preinit::take_forwarded_commands() {
+                if let azurose_platform_linux::SingleInstanceCommand::OpenUris(uris) = command {
+                    open_uris.extend(uris);
+                }
+            }
+            open_uris
+        };
+        // WP6.4: adopt a pre-registered Android opener (plugin attach ran first).
+        let options = options
+            .with_open_uris(open_uris)
+            .with_uri_opener(crate::uniffi_api::library_feed::take_registered_uri_opener());
+        (options, backend)
+    })
+}
+
+/// The shared idempotent start behind [`init`] (frb) and `engine_init` (uniffi, WP6.2).
+///
+/// Both faces funnel here so the process has exactly one bridge engine slot: whichever host
+/// (Flutter UI, Android service, iOS delegate) calls first wins, later calls return the same
+/// engine with `reused = true`, and a stopped engine can never be revived. `make_options`
+/// runs only when no engine is running yet, under the init lock, so a registered foreign
+/// backend is consumed exactly once and by the winner.
+pub(crate) fn init_bridge(
+    app_dir: Option<String>,
+    make_options: impl FnOnce(PathBuf) -> (EngineOptions, BridgeBackend),
 ) -> Result<BridgeInfo, BridgeError> {
     let _guard = INIT_LOCK
         .lock()
@@ -261,38 +347,9 @@ pub fn init(
         _ => CoverPaths::app_dir(),
     };
 
-    let backend = if cfg!(target_os = "linux") && !silent_backend {
-        BridgeBackend::Mpv
-    } else {
-        BridgeBackend::Silent
-    };
-
+    let (options, backend) = make_options(dir.clone());
+    let engine = engine_init_with(dir, options);
     #[cfg(target_os = "linux")]
-    let options = if silent_backend {
-        EngineOptions::new(Box::new(SilentBackend::new())).with_platform(Box::new(NullPlatform))
-    } else {
-        EngineOptions::new(Box::new(azurose_audio_mpv::backend::MpvBackend::new())).with_platform(
-            Box::new(
-                azurose_platform_linux::LinuxPlatform::without_single_instance(dir.clone(), &[]),
-            ),
-        )
-    };
-
-    #[cfg(not(target_os = "linux"))]
-    let options = {
-        let _ = silent_backend;
-        EngineOptions::new(Box::new(SilentBackend::new())).with_platform(Box::new(NullPlatform))
-    };
-
-    // A second launch can land between pre-init and here; its paths join the cold open.
-    // A bare Raise this early needs no injection: the window is being shown anyway.
-    let mut open_uris = open_uris;
-    for command in crate::preinit::take_forwarded_commands() {
-        if let azurose_platform_linux::SingleInstanceCommand::OpenUris(uris) = command {
-            open_uris.extend(uris);
-        }
-    }
-    let engine = engine_init_with(dir, options.with_open_uris(open_uris));
     crate::preinit::spawn_forwarded_launch_forwarder(&engine);
     if ENGINE.set(Arc::clone(&engine)).is_err() {
         // Unreachable while every writer holds `INIT_LOCK`; keep the result correct anyway.
@@ -309,11 +366,55 @@ pub fn init(
         });
     }
     let _ = BACKEND.set(backend);
+    // WP6.4: a library feed pushed before the engine started applies to the fresh engine.
+    if let Some(feed) = crate::uniffi_api::library_feed::take_registered_feed() {
+        let _ = engine.send(Command::Library(
+            azurose_engine::protocol::command::library::Command::SetExternalFeed(
+                azurose_engine::protocol::command::library::ExternalFeedUpdate(feed),
+            ),
+        ));
+    }
+    // An opener registered while this start was in flight (after the options take) is
+    // adopted the same way instead of being parked forever.
+    if let Some(opener) = crate::uniffi_api::library_feed::take_registered_uri_opener() {
+        let _ = engine.send(Command::Library(
+            azurose_engine::protocol::command::library::Command::SetUriOpener(
+                azurose_engine::protocol::command::library::UriOpenerUpdate(opener),
+            ),
+        ));
+    }
     Ok(BridgeInfo {
         app_dir: engine.app_dir().to_string_lossy().into_owned(),
         backend,
         reused: false,
     })
+}
+
+/// Identity of the running engine as an opaque id (0 before `init`).
+///
+/// The Dart face of the WP6.2 one-engine check (D-12/V-01): `init` from Dart and `engine_init`
+/// from Kotlin must return the same id, because both funnel through [`init_bridge`] into the
+/// one `azurose_engine` singleton. Log it next to the uniffi `engine_instance_id` value; the
+/// numbers are the `Arc<Engine>` address in this process and are only comparable within it.
+pub fn instance_id() -> u64 {
+    engine_ptr()
+}
+
+/// The bridge engine slot as a raw id, or 0 when no engine was ever started through the bridge.
+pub(crate) fn engine_ptr() -> u64 {
+    ENGINE
+        .get()
+        .map_or(0, |engine| Arc::as_ptr(engine) as usize as u64)
+}
+
+/// Whether a bridge-inited engine exists and has not stopped.
+pub(crate) fn is_running() -> bool {
+    engine().is_ok()
+}
+
+/// The running engine, if one is up (the uniffi register/set twins park instead).
+pub(crate) fn engine_opt() -> Option<Arc<Engine>> {
+    engine().ok()
 }
 
 /// The running engine, or `NotInitialized`.

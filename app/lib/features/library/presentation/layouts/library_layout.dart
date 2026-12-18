@@ -12,15 +12,25 @@ import 'package:azurose/features/library/application/library_tab_controller.dart
 import 'package:azurose/features/library/presentation/sections/album_grid_section.dart';
 import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
+import 'package:azurose/features/stats/stats.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Library's header, tab bar and tab views.
 class LibraryLayout extends ConsumerStatefulWidget {
-  const LibraryLayout({this.initialTabIndex = 0, super.key});
+  const LibraryLayout({
+    this.initialTabIndex = 0,
+    this.showStatsAction = false,
+    super.key,
+  });
 
   /// The tab selected on first build (from the route's `?tab=` query).
   final int initialTabIndex;
+
+  /// When YTM occupies slot 4 (D-30), compact Library shows a Stats button.
+  final bool showStatsAction;
 
   @override
   ConsumerState<LibraryLayout> createState() => _LibraryLayoutState();
@@ -77,9 +87,23 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
           children: <Widget>[
             Padding(
               padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 0),
-              child: Text(
-                l10n.navLibrary,
-                style: Theme.of(context).textTheme.headlineSmall,
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      l10n.navLibrary,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (widget.showStatsAction && constraints.maxWidth < 600)
+                    IconButton(
+                      icon: const Icon(AzuroseIcons.history),
+                      tooltip: l10n.navStats,
+                      onPressed: () => context.go(StatsRoutes.stats),
+                    ),
+                ],
               ),
             ),
             TabBar(

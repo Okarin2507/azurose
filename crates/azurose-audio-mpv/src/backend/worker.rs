@@ -352,6 +352,14 @@ impl BackendWorker {
                     self.start_engine().map_err(OutputError::Backend)?;
                 }
             }
+            // A direct id declared by another platform's backend (Android `usb-direct`, e.g. via
+            // a restored backup): this backend cannot open it. The engine's startup/switch
+            // handling falls back to the system output for a refused direct request.
+            azurose_core::backend::OutputId::Direct(_) => {
+                return Err(OutputError::Unsupported(
+                    "this direct output belongs to another platform's backend",
+                ));
+            }
             azurose_core::backend::OutputId::SystemDefault
             | azurose_core::backend::OutputId::Named(_) => {
                 let device = request.id.as_setting().to_owned();

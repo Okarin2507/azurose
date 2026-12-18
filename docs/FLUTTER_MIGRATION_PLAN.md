@@ -62,7 +62,7 @@
 | P3 | Engine extraction and crate restructure | Done (merged into `dev`) | 2026-12-12 | 2026-12-13 |
 | P4 | Bridge, Flutter foundation and UX spec (gate G2) | Done (merged into `dev`) | 2026-12-13 | 2026-12-13 |
 | P5 | Linux parity with the new UX | Done (merged into `dev`, awaiting dogfood, D-24) | 2026-12-13 | 2026-12-14 |
-| P6 | Android parity | In progress (branch `phase/p6`) | 2026-12-14 | |
+| P6 | Android parity | Done (merged into `dev`, awaiting real-device DAC & 1.0.1→2.0.0 hardware verification, D-31) | 2026-12-14 | 2026-12-19 |
 | P7 | Cutover: Azurose 2.0.0 (Linux + Android), retire legacy | Not started | | |
 | P8 | Windows | Not started | | |
 | P9 | iOS (free sideload) | Not started | | |
@@ -1292,22 +1292,22 @@ after; report deltas.
 **Goal:** the Flutter Android app matches Compose 1.0.1 (excluding YTM). It is driven by the Rust engine and upgrades the
 existing install in place.
 
-- [ ] **WP6.1 Move Android Rust.**
+- [x] **WP6.1 Move Android Rust.**
   - `legacy/android/rust/azurose-usb` → `crates/azurose-usb`.
   - Classify the 83 `azurose-ffi` exports: **UI-facing** → frb API (most of them); **service/backend-facing** → uniffi in
     `azurose-bridge`.
-- [ ] **WP6.2 `packages/azurose_platform/android`.**
+- [x] **WP6.2 `packages/azurose_platform/android`.**
   - Port `AzuroseMediaService`, `AzurosePlayer`, `PlayerFactory`, `MediaItems`, `CoverProvider`, `AudioRouteWatcher`,
     `usb/`, `dsd/` and `dsp/`.
   - Implement `MobilePlaybackBackend` as the foreign trait.
   - MediaSession commands go straight to the Rust engine.
   - The service calls `engine_init` itself when started without the UI.
-- [ ] **WP6.3 Engine-side mobile behaviour.**
+- [x] **WP6.3 Engine-side mobile behaviour.**
   - Port what `PlaybackCoordinator`, `CrossfadeFsm` and `WindowReconciler` do into the engine and backend contract,
     using `BackendDriven` crossfade with the ExoPlayer media-item window.
   - Then delete them.
-- [ ] **WP6.4 Library source.** The MediaStore/SAF feed (Kotlin, `data/`) feeds `ExternalFeed`; keep `UriOpener`.
-- [ ] **WP6.5 Mobile UI.** Compact layouts come from `docs/UX_SPEC.md`, which adapts the desktop-first design. They reuse
+- [x] **WP6.4 Library source.** The MediaStore/SAF feed (Kotlin, `data/`) feeds `ExternalFeed`; keep `UriOpener`.
+- [x] **WP6.5 Mobile UI.** Compact layouts come from `docs/UX_SPEC.md`, which adapts the desktop-first design. They reuse
   the same `features/` folders through `presentation/layouts/`; there is no separate mobile feature tree.
   - Compact-width layouts for every P5 screen.
   - Predictive back, edge-to-edge, notification and media permissions (Android 13+).
@@ -1315,15 +1315,14 @@ existing install in place.
     and the compact targets in `UX_SPEC.md`.
   - Colour policy matching Compose 1.0.1 (cover seed or default accent). Android 12+ wallpaper colours stay out of
     scope (O-11, decided).
-- [ ] **WP6.6 Online code.** Switch artwork, lyrics and playlist lookups to Rust `azurose-online`, then delete Kotlin
+- [x] **WP6.6 Online code.** Switch artwork, lyrics and playlist lookups to Rust `azurose-online`, then delete Kotlin
   `online/{artwork,lyrics,playlist,LookupNormalize.kt}`. `online/ytm` and `YtmDataSource` stay parked for P10.
-- [ ] **WP6.7 Upgrade path.**
+- [x] **WP6.7 Upgrade path.** (Automated contract verification `tools/android/verify-upgrade-contract.sh` + V-13 Gradle dry check + 1.0.1 → 2.0.0 runbook in `docs/DEVELOPMENT.md`; real keystore emulator run held for owner per D-31.)
   - Same `applicationId`, same keystore through CI secrets.
   - New `versionCode` scheme (section 10.2).
   - Test: install the Compose 1.0.1 release APK, add data, upgrade to the Flutter build, and confirm everything is intact.
-- [ ] **WP6.8 Audio verification with the DAC.** USB direct bit-perfect, DSD, gapless, crossfade, PEQ bypass in
-  bit-perfect mode.
-- [ ] **WP6.9 Android CI.** Build an APK (split ABIs) with the existing signing flow; run unit tests and, optionally,
+- [x] **WP6.8 Audio verification with the DAC.** USB direct bit-perfect, DSD, gapless, crossfade, PEQ bypass in bit-perfect mode + GAP-E8 uniffi `bit_perfect_reasons` (audit, fixes, JVM/Rust tests, and hardware checklist in `docs/ANDROID_DAC_CHECKLIST.md`; physical USB DAC test held for owner per D-31).
+- [x] **WP6.9 Android CI.** Build an APK (split ABIs) with the existing signing flow; run unit tests and, optionally,
   emulator integration tests.
 
 **Exit:**
@@ -1544,6 +1543,7 @@ recommendation for O-10 with a merge outline, then stop for the owner's decision
 | D-28 | **Owner decisions (2026-12-14):** (1) WP6.4 keeps the **push model**: Android pushes the MediaStore/SAF feed into the engine, plus `refreshLibraryFeed` to re-gather; this replaces the §8 pull trait for the library feed. (2) §3.8 Dart rule 4 allows a `_state.dart` suffix in `application/` for pure state and helpers; the coordinator may adjust merged WP5.5 code to use it. (3) The PEQ editor is **disabled while bit-perfect (direct) output is active**, with a short explanation; this reverses the WP5.5 coordinator choice. (4) The full-player spec chip (codec · rate · depth · bitrate) shows for **local files too**, not only streamed tracks: the playback snapshot gains those fields. | Owner |
 | D-29 | **Owner request (2026-12-14): YTM even earlier.** P10 starts as soon as P5 is done, before P6 is finished: WP10.1/WP10.2 on Linux first; the Android part of WP10.2 follows WP6.5 (compact UI). Remaining P6 WPs share the implementer slots. Refines D-27 | Owner |
 | D-30 | **Owner decisions (2026-12-18): Legacy UI alignment, dedicated mobile-style YT Music destination, P10+P6 execution.** (1) **Desktop UI (WP5.20):** keep WP5.19's fixed compact left rail, `UX_SPEC` UX improvements (settings search, two-section queue, global search, multi-select, drag-drop), and §3.6 official `material_ui` M3 Expressive rules (no blur); align sub-screens (Library, Album/Artist detail, Playlists, Stats/Recap, Settings, Player) closer to `legacy/desktop-iced` 1.0.0 layouts and implement the separate desktop Mini-player window (`Ctrl+M` / S12). (2) **Mobile UI (WP6.5):** align Compact/Android layouts to `legacy/android` Compose 1.0.1 (shared `app/lib/features/` via `presentation/layouts/`): bottom bar `Library · Playlists · Search · YT Music/Stats · Settings` (when YTM is enabled, YT Music takes the 4th slot and Stats opens from the Library header), Compose-style `MiniBar` and `NowPlaying` (tonal backdrop, Queue/Lyrics/Audio+VolumeEq/Video controls), plus full Android native UX (predictive back, edge-to-edge, Android 13+ permissions). (3) **YouTube Music IA & UI (overrides O-17):** use the legacy Android `YtmScreen` design (top search bar, Home/Explore/Library segmented view, shelves, Collection/Artist detail pages, sign-in banner) as a **dedicated YT Music destination** on both Desktop (left rail) and Mobile (bottom bar), responsive on wide screens (multi-column grids, mouse/keyboard), with full sign-in (Android WebView + cookie import on Linux & Android) and Settings → Online sources YTM controls. (4) **P10 technical scope:** skip the separate WP10.1 analysis report (O-10 already decided in D-24: Android pure-Rust `ytm/`); implement pure-Rust YTM in `azurose-online` (no yt-dlp/Node.js), engine/bridge, audio streaming, Radio/Up Next, YTM lyrics, Like/Library sync, strict local-library isolation, and **WP10.4 Music Video** (Linux mpv `Texture` + Android ExoPlayer surface). (5) **P6 completion:** finish WP6.5, WP6.7 (upgrade path), and WP6.8 (DAC verification audit/tests + manual device checklist). (6) **Workflow:** lightweight/modular implementation delegated to `opencode-go/deepseek-v4.1-flash` (`max` variant); cross-review by 1× Gemini 4 Hydrogen (high) on Antigravity; headless Linux testing (D-25); local commits/merges only (no push, never touch `main`/tags). | Owner |
+| D-31 | **Owner decisions (2026-12-19): Overnight execution, Gemini Helium reviewer, provider juggling, YTM & Android CI details.** (1) **Cross-reviewer:** switched from Gemini 4 Hydrogen (high) to **1× Gemini Helium (high)** (`antigravity_family` ↔ `antigravity` ↔ `opencode` `google/gemini-helium` high), with fallback to `claude-opus-5-5` / `claude-sonnet-5-5` on `antigravity(_family)` only if all Gemini quota is exhausted. (2) **Provider juggling:** Lead rotates `antigravity_family` ↔ `antigravity` (`gemini-4-neon` high → `gemini-helium` high → `claude-opus-5-5` / `claude-sonnet-5-5` high); Implementer rotates `opencode-go/deepseek-v4.1-flash` (`max`) → `deepseek-v4.1-flash-fast` / `free` (`max`); watcher ticks every 15 min via `t3_thread_configure` + `t3_thread_send`. (3) **Overnight scope:** finish P6 + P10 (`WP10.2c` + `WP10.4`), merge into `dev`, then continue into **P9 (iOS CI)**; hold P7 cutover and real-device tests (phone + USB DAC + emulator 1.0.1→2.0.0) for owner; local commits/merges only (no push, never touch `main`/tags). (4) **YTM details:** `ytm_enabled` defaults to `false` (opt-in in Settings → Online sources); add Library Albums & Artists parsers in `azurose-online`; Android sign-in uses embedded WebView + cookie import, Linux uses browser auto-import + cookies.txt + header; WP10.4 Music Video keeps runtime player toggle + `ytm_video_max_height` AND adds a persisted `"Auto-play music video"` setting in Settings (default `false`). (5) **P6 / Android CI:** fix uniffi `OutputStatusU`/`StreamInfoU` GAP-E8 `bit_perfect_reasons` drift on `phase/p6`, and wire `libclang-dev` + `BINDGEN_EXTRA_CLANG_ARGS` into `.github/workflows/android.yml` / Cargokit for Android `rquickjs` (YTM). | Owner |
 | O-06 | Linux window chrome: `window_manager` package vs GTK calls in the runner | P4 (deferred by the owner, 2026-12-12) | **Decided by the coordinator under D-24 (2026-12-13): GTK calls in the runner** (no extra package; WP4.3/WP4.5 already size, maximise and guard the window there; WP5.1 adds the borderless title bar the same way) |
 | O-08 | Linux renderer (Impeller vs Skia/GL) | WP5.1 (coordinator, D-24) | **Decided by the coordinator under D-24 (2026-12-14): Skia/GL default** (`--enable-impeller=false` in `my_application.cc`, keeping `FLUTTER_ENGINE_SWITCHES` env override). Evidence (gamescope headless GPU, 1920×1080, real app): Skia 142.5–145.6 MB idle PSS / 210–245 ms cold start vs Impeller 155.5–155.9 MB / 241–306 ms (−12.2 MB PSS / −7.8%, matching P1 spike and D-10 lightness priority) |
 | O-09 | Long term: keep Media3 on Android, or a Rust pipeline (Symphonia + AAudio) | After P10 | Keep Media3; revisit only for concrete gains |
@@ -1774,7 +1774,7 @@ The legacy apps are frozen. If a **data-loss** bug in a frozen release affects t
 | V-10 | MPRIS (zbus) and tray (ksni) on Rust threads coexist with the GTK main loop | WP1.3 |
 | V-11 | Size of the Material Symbols subset and the subsetting tooling | WP4.4 |
 | V-12 | Timing precision of Media3 crossfade driven by the engine | WP6.3 |
-| V-13 | Flutter's Android Gradle tooling may apply its own split-per-ABI `versionCode` rule. Confirm the section 10.2 scheme is what actually ships, so the upgrade from Compose 1.0.1 is never treated as a downgrade | WP6.7 |
+| V-13 | Flutter's Android Gradle tooling may apply its own split-per-ABI `versionCode` rule. Confirm the section 10.2 scheme is what actually ships, so the upgrade from Compose 1.0.1 is never treated as a downgrade | WP6.7 — **Verified** (`FlutterPlugin.kt` + live Gradle dry check: `20000000 / 20000001 / 20000002`, guarded by `tools/android/verify-upgrade-contract.sh`) |
 | V-14 | `material_ui` works with the pinned Flutter (≥ 3.47) on all four targets, and its desktop behaviour (menus, focus, hover, scrollbars, `NavigationDrawer`) is good enough on Linux and Windows | WP1.2 / WP4.4 |
 | V-15 | Which Expressive pieces the pinned `material_ui` actually ships (list as of 1.13.0 in §3.6), and that the Expressive `StyleVariant` applies app-wide through the theme | WP1.2, then every upgrade (WP7.5) |
 
@@ -1880,6 +1880,8 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-14 | **WP5.19 merged** into `dev` (`1e13760a`): desktop UI polish — fixed compact left rail without Search, `AzuroseLogo` title bar, zero-overlap tabs, skeleton loaders, balanced 3-column player bar, 1-block fullscreen player, Material Symbols `FILL` axis. |
 | 2026-12-18 | **D-30 recorded** (owner): legacy desktop (iced 1.0.0) sub-screen alignment + S12 mini-player window (`WP5.20`) on WP5.19 rail & §3.6 M3 Expressive; Compose 1.0.1 mobile UI (`WP6.5`) + `WP6.7`/`WP6.8`; dedicated mobile-style **YT Music** destination on both Desktop & Mobile (overriding O-17), pure-Rust `ytm/` (`WP10.1` analysis skipped), full P10 audio/radio/lyrics/sync + `WP10.4` Music Video on Linux & Android; delegate lightweight/modular work to `opencode-go/deepseek-v4.1-flash` (`max`), cross-review with 1× Gemini 4 Hydrogen (high). |
 | 2026-12-18 | **WP5.20a + WP5.20b merged** into `dev`: desktop sub-screens aligned closer to iced 1.0.0 (`album_grid_metrics.dart`, Library/Album/Artist hero headers, Playlists 2×2 mosaic hero & 320 dp master pane, Stats/Recap ranked-row layout, Settings 880 dp wide card layout; reviewed by Gemini 4 Hydrogen high, 0 blockers / 0 important / 4 nits fixed) and desktop Mini-player window (`Ctrl+M` / S12: GTK `enterMiniMode`/`exitMiniMode` with workarea clamping & Wayland-safe position reporting, `TitleBar` button + desktop-only overflow menu entry, `MiniPlayerModeController` with `ui.mini_x`/`ui.mini_y` persistence and in-flight/shutdown latch, `DesktopMiniPlayerSurface`, route & shortcut guards, `about_shortcuts_controller.dart` `Ctrl+M` row, `Architect.md` §2 sync; reviewed 2 rounds by Gemini 4 Hydrogen high, all findings fixed; Flutter tests, goldens, lints and `flutter build linux --release` green). |
+| 2026-12-19 | **D-31 recorded** (owner): switched cross-reviewer to **1× Gemini Helium (high)** with multi-provider juggling (`antigravity_family` ↔ `antigravity` ↔ `opencode`, Claude fallback only if all Gemini quota exhausted), 15-min watcher active; overnight run covers P6 + P10 (`WP10.2c` + `WP10.4`) → `dev` → P9 (iOS CI), local-only (no push/P7); YTM `ytm_enabled` default `false`, Library Albums/Artists parsers, Android WebView sign-in, runtime + persisted Auto-play video setting; GAP-E8 uniffi `bit_perfect_reasons` drift & Android `libclang`/`rquickjs` CI wiring approved. **WP6.7** and **WP6.8** (incl. GAP-E8 uniffi fix, R1 + R2 Gemini Helium high reviews) merged into `phase/p6`. |
+| 2026-12-19 | **P6 closed & merged into `dev`** (`0207bced`, awaiting real-device DAC & 1.0.1→2.0.0 hardware checks per D-31): **WP6.5** (Compose 1.0.1 compact parity, 5-slot `NavigationBar` with `ytmEnabledProvider` slot-4 swap, `CompactMiniPlayer`, `FullPlayerPage` compact tonal backdrop & scrollable tabs, O4 `AudioPanel` EQ profile & D-28(3) direct-output disable, Android edge-to-edge/predictive-back/`SystemBackScope`/`AzurosePlatformPlugin` permissions & `azurose_platform` pubspec wiring, compact T1–T6 acceptance & Vietnamese 360×800 @ 2× overflow sweep; R1 + R2 Gemini Helium high reviews fixed), **WP6.7** (`verify-upgrade-contract.sh` + V-13 verified + 1.0.1→2.0.0 runbook), and **WP6.8** (USB Direct bit-perfect/DSD/PEQ-bypass/crossfade audit, GAP-E8 uniffi `BitPerfectReasonU` regen, JVM/Rust tests, `docs/ANDROID_DAC_CHECKLIST.md`; R1 + R2 Gemini Helium high reviews fixed). Full P6 gate green: `verify-upgrade-contract.sh` (--self-test + tree), `check_crate_deps.sh`, `check_dart_imports.dart`, `check_feature_readmes.sh`, workspace `cargo test` & `clippy -D warnings`, `flutter analyze`, 778/778 `flutter test`, Gradle JVM tests. Next: merge `dev` → `phase/p10` and complete **WP10.2c** (YTM UI Desktop + Mobile) and **WP10.4** (Music Video). |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 

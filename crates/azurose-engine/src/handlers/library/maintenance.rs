@@ -3,6 +3,7 @@
 //! Split from [`super::library`] to keep files under the 600-line rule.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use azurose_core::scanner::PrunePolicy;
@@ -167,6 +168,17 @@ impl Coordinator {
                 }
             }
             ScanKind::Manual => {
+                // What a PruneMissing confirmation would still remove. Desktop keeps its
+                // rule (safe-missing count). On a feed host the Safe scan already pruned
+                // the safe-missing tracks; what is left are the suspect ones (ejected
+                // card, revoked permission, empty configured folder), so those are the
+                // count — otherwise an ejected card's tracks could never be removed.
+                let feed_host = self.external_feed_expected();
+                let prompt_count = if feed_host {
+                    r.suspect_tracks
+                } else {
+                    r.missing_tracks
+                };
                 if r.changed() {
                     self.notice_coded(
                         NoticeKind::Success,
@@ -177,7 +189,7 @@ impl Coordinator {
                             super::scan::scan_summary(r),
                         )],
                     );
-                } else if r.missing_tracks == 0 && !r.cancelled {
+                } else if prompt_count == 0 && r.missing_tracks == 0 && !r.cancelled {
                     self.notice_coded(
                         NoticeKind::Info,
                         "Scan complete · no changes",
@@ -185,10 +197,24 @@ impl Coordinator {
                         vec![NoticeParam::new("summary", "no changes")],
                     );
                 }
-                if job.prune != PrunePolicy::ForceAll && r.missing_tracks > 0 {
+                if job.prune != PrunePolicy::ForceAll && prompt_count > 0 {
+                    // On a feed host the scan roots are often just the configured folders
+                    // (or empty) — the decisive evidence came from the feed's volume roots,
+                    // so carry those too, or the confirmation would scan nothing. The
+                    // PruneMissing scan never walks them with the folder walker (see
+                    // `start_scan_paths`): the feed decides them.
+                    let mut roots = job.roots.clone();
+                    if let Some(feed) = &self.library.external_feed {
+                        for volume in feed.volume_roots() {
+                            let path = PathBuf::from(&volume.root);
+                            if !roots.contains(&path) {
+                                roots.push(path);
+                            }
+                        }
+                    }
                     self.emit(EventKind::Library(event::library::Event::MissingTracks {
-                        count: r.missing_tracks,
-                        roots: job.roots.clone(),
+                        count: prompt_count,
+                        roots,
                     }));
                 }
             }

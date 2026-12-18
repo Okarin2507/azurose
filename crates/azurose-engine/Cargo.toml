@@ -19,8 +19,10 @@ rsgain = ["azurose-core/rsgain"]
 ytm = ["azurose-online/ytm"]
 
 [dependencies]
-# `fs-watch` powers the engine's desktop folder watcher.
-azurose-core = { workspace = true, features = ["fs-watch"] }
+# `fs-watch` powers the engine's desktop folder watcher. `fd-io` enables core's tag_writer
+# fd backend + the ReplayGain apply fd path (WP6.4: SAF/MediaStore writes through descriptors
+# on Android); it adds no dependencies and the path backend stays the desktop default.
+azurose-core = { workspace = true, features = ["fs-watch", "fd-io"] }
 # Discord Rich Presence and online lookups; stays a normal engine dependency (WP3.4 scope).
 azurose-online.workspace = true
 tokio.workspace = true

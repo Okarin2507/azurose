@@ -1,6 +1,39 @@
 //! Library scan, import and maintenance commands.
 
+use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
+
+use azurose_core::scanner::{ExternalFeed, UriOpener};
+
+/// A replacement platform feed snapshot (Android MediaStore/SAF, WP6.4). The feed carries
+/// its opener, so the payload is wrapped: `dyn UriOpener` has no `Debug`.
+#[derive(Clone)]
+pub struct ExternalFeedUpdate(pub ExternalFeed);
+
+impl fmt::Debug for ExternalFeedUpdate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("ExternalFeedUpdate")
+            .field(&format_args!("{} file(s)", self.0.files().len()))
+            .finish()
+    }
+}
+
+/// A replacement SAF/MediaStore opener (WP6.4), for when only the opener changes (or is
+/// registered before any feed snapshot exists).
+pub struct UriOpenerUpdate(pub Arc<dyn UriOpener>);
+
+impl Clone for UriOpenerUpdate {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl fmt::Debug for UriOpenerUpdate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("UriOpenerUpdate").finish_non_exhaustive()
+    }
+}
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -25,6 +58,13 @@ pub enum Command {
     },
     /// Stop the running library scan (Android parity; desktop had no cancel).
     CancelScan,
+    /// Replace the platform feed the next scans use (Android MediaStore/SAF, WP6.4).
+    SetExternalFeed(ExternalFeedUpdate),
+    /// Replace only the SAF/MediaStore opener (WP6.4 registration orderings).
+    SetUriOpener(UriOpenerUpdate),
+    /// Apply loudness measured by the platform decoder (Android MediaCodec → R128, WP6.4):
+    /// the engine writes the tags (path or fd backend) and caches them, like its own scan.
+    ApplyReplayGain(Vec<azurose_core::RgAlbumJob>),
     /// Sets one album's cover from the online candidate URLs the cover picker chose (GAP-B2):
     /// the first URL that downloads a sane image wins; core decodes and stores it and the library
     /// reloads. `album_key` is the opaque [`AlbumSummary::key`](crate::protocol::query::AlbumSummary::key).

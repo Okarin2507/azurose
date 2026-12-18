@@ -16,9 +16,21 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/android_platform.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// Outcome of [SettingsController.ensureAndroidAudioAccess].
+enum AndroidAudioAccessResult {
+  /// Runtime permission was granted and the library feed refreshed.
+  granted,
+  /// The media permission was denied (or the plugin is unavailable).
+  denied,
+  /// Permission was granted, but the library feed refresh failed.
+  refreshFailed,
+}
 
 /// The settings controller.
 final class SettingsController extends AsyncNotifier<AppSettings> {
@@ -119,8 +131,31 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
   /// Re-queries the output devices.
   Future<bool> refreshDevices() => _fire(_bridge.refreshDevices);
 
-  /// Rescans every library folder (also F5).
-  Future<bool> rescanLibrary() => _fire(_bridge.rescanLibrary);
+  /// Rescans every library folder (also F5). On Android every user rescan
+  /// re-gathers the MediaStore/SAF feed first (`refreshLibraryFeed`, WP6.4);
+  /// Linux keeps the bare engine command.
+  Future<bool> rescanLibrary() async {
+    if (ref.read(capabilitiesProvider).isAndroid) {
+      final bool? refreshed = await AndroidPlatform.refreshLibraryFeed();
+      if (refreshed != null) {
+        return refreshed;
+      }
+    }
+    return _fire(_bridge.rescanLibrary);
+  }
+
+  /// Android: requests permissions, then refreshes the library feed (WP6.5).
+  Future<AndroidAudioAccessResult> ensureAndroidAudioAccess() async {
+    final AndroidPermissions? permissions =
+        await AndroidPlatform.requestPermissions();
+    if (permissions == null || !permissions.audio) {
+      return AndroidAudioAccessResult.denied;
+    }
+    final bool refreshed = await AndroidPlatform.refreshLibraryFeed() ?? false;
+    return refreshed
+        ? AndroidAudioAccessResult.granted
+        : AndroidAudioAccessResult.refreshFailed;
+  }
 
   /// Stops a running library scan.
   Future<bool> cancelScan() => _fire(_bridge.cancelScan);

@@ -37,6 +37,14 @@ pub fn is_root_id(id: &str) -> bool {
 /// `ContentResolver.openFileDescriptor(..).detachFd()`; Rust takes ownership and closes it.
 pub trait UriOpener: Send + Sync {
     fn open(&self, uri: &str) -> Option<fs::File>;
+
+    /// Opens the same document read-write for the tag/ReplayGain fd backend (Android
+    /// `openFileDescriptor(uri, "rw")`). `uri` is a SAF `content://` URI, or a MediaStore
+    /// file path the platform side resolves itself. The default (no platform opener) is
+    /// `None`, so writes fall back to the path backend.
+    fn open_rw(&self, _uri: &str) -> Option<fs::File> {
+        None
+    }
 }
 
 /// A document found by walking a SAF tree on the Kotlin side.
@@ -165,6 +173,68 @@ impl ExternalFeed {
             .get(&self.key(id))
             .and_then(|&idx| self.saf_files.get(idx))
     }
+
+    /// The `content://` URI backing a SAF logical id (`/saf/<document id>`), if the feed
+    /// listed it. The engine's tag/ReplayGain fd writes route through this.
+    pub fn saf_uri(&self, id: &str) -> Option<String> {
+        self.saf_document(id).map(|doc| doc.uri.clone())
+    }
+
+    /// Whether an opener is attached (SAF documents can be opened for metadata/tags).
+    pub fn has_opener(&self) -> bool {
+        self.opener.is_some()
+    }
+
+    /// A narrowed copy holding only `ids` (SAF logical ids and/or real paths), with the
+    /// same opener and **no roots** — for scoped rescans (the Android tag editor re-scans
+    /// just the edited files, WP6.4 review fix: a full-feed rescan re-reads the library).
+    pub fn subset(&self, ids: &[&str]) -> ExternalFeed {
+        let wanted: HashSet<String> = ids.iter().map(|id| self.key(id)).collect();
+        let mut out = ExternalFeed {
+            opener: self.opener.clone(),
+            ..ExternalFeed::default()
+        };
+        for doc in &self.saf_files {
+            if wanted.contains(&self.key(&saf_logical_path(&doc.document_id))) {
+                out.add_saf_file(doc.clone());
+            }
+        }
+        for file in &self.files {
+            if wanted.contains(&self.key(&file.to_string_lossy())) {
+                out.files.push(file.clone());
+            }
+        }
+        out
+    }
+
+    /// Refreshes one SAF document's `(mtime_ms, size)` stamp (after a tag write through
+    /// the fd backend the stored stamp is stale until the next platform gather).
+    /// Returns whether the document was in the feed.
+    pub fn update_saf_stamp(&mut self, logical_id: &str, mtime_ms: i64, size: i64) -> bool {
+        let Some(&idx) = self.saf_index.get(&self.key(logical_id)) else {
+            return false;
+        };
+        let Some(doc) = self.saf_files.get_mut(idx) else {
+            return false;
+        };
+        doc.mtime_ms = mtime_ms;
+        doc.size = size;
+        true
+    }
+
+    /// Opens `id` read-write through the opener: SAF documents by their `content://` URI,
+    /// real paths by passing the path to the opener (the Android side resolves a MediaStore
+    /// path to its row URI). `None` when no opener is attached or it refuses.
+    pub fn open_rw(&self, id: &str) -> Option<fs::File> {
+        let opener = self.opener.as_ref()?;
+        if let Some(doc) = self.saf_document(id) {
+            return opener.open_rw(&doc.uri);
+        }
+        if is_saf_path(id) || is_root_id(id) {
+            return None;
+        }
+        opener.open_rw(id)
+    }
 }
 
 impl TrackSource for ExternalFeed {
@@ -213,7 +283,7 @@ impl TrackSource for ExternalFeed {
         for root in &self.roots {
             roots.push(RootEvidence {
                 root: root.root.clone(),
-                status: downgrade(root.status, interrupted),
+                status: volume_root_evidence(root, interrupted),
             });
         }
         for root in &self.saf_roots {
@@ -317,6 +387,24 @@ fn downgrade(status: RootStatus, interrupted: bool) -> RootStatus {
     } else {
         status
     }
+}
+
+/// Evidence for one volume root at walk time (WP6.4 review blocker): the feed is a
+/// snapshot the platform gathered earlier, and a volume can vanish (SD card ejected)
+/// while the process lives. A `Complete` root whose directory no longer exists or is
+/// not a readable directory must never be decisive — report it `Absent` (suspect) so
+/// `Safe` prune keeps its tracks until a fresh gather says otherwise.
+fn volume_root_evidence(root: &FeedRoot, interrupted: bool) -> RootStatus {
+    let status = downgrade(root.status, interrupted);
+    if status == RootStatus::Complete {
+        let path = Path::new(&root.root);
+        // Only real filesystem volume roots can vanish; `root:` bookmark ids and other
+        // non-path roots are the platform's to report.
+        if path.is_absolute() && !(path.is_dir() && fs::read_dir(path).is_ok()) {
+            return RootStatus::Absent;
+        }
+    }
+    status
 }
 
 /// The volume roots remembered from the last successful MediaStore query.

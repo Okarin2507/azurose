@@ -17,6 +17,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/core/state/transient_back_controller.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/core/util/perf_log.dart';
 import 'package:azurose/core/util/state_message.dart';
@@ -51,6 +52,7 @@ class AlbumGridSection extends ConsumerStatefulWidget {
 }
 
 class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
+  late final TransientBackController _back;
   final ScrollController _scrollController = ScrollController();
   late final TextEditingController _filterController;
   final Map<String, ActionMenuController> _menuControllers =
@@ -65,6 +67,7 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   @override
   void initState() {
     super.initState();
+    _back = ref.read(transientBackProvider);
     // Seeded synchronously from the notifier (which outlives this State
     // across tab switches), so the clear icon is right on the first frame.
     _filterController = TextEditingController(
@@ -74,6 +77,7 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
 
   @override
   void dispose() {
+    _back.unregister(this);
     _scrollController.dispose();
     _filterController.dispose();
     _menuControllers.clear();
@@ -81,6 +85,22 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   }
 
   void _clearSelection() => setState(() => _selection = _selection.cleared());
+
+  /// Selection mode is a §2.3 transient layer on compact/Android.
+  void _syncBackLayer() {
+    final TransientBackController back = _back;
+    if (_selection.isNotEmpty) {
+      back.register(this, () {
+        if (!mounted) {
+          return false;
+        }
+        _clearSelection();
+        return true;
+      });
+    } else {
+      back.unregister(this);
+    }
+  }
 
   void _handleTap(int index, AlbumSummary album) {
     final HardwareKeyboard keyboard = HardwareKeyboard.instance;
@@ -221,6 +241,7 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
 
   @override
   Widget build(BuildContext context) {
+    _syncBackLayer();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<AlbumsState> albums = ref.watch(albumsProvider);
 
@@ -313,8 +334,12 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
           final Widget list = _viewMode == LibraryViewMode.grid
               ? LayoutBuilder(
                   builder: (BuildContext context, BoxConstraints constraints) {
+                    final TextScaler scaler = MediaQuery.textScalerOf(
+                      context,
+                    );
                     final AlbumGridMetrics metrics = AlbumGridMetrics.forWidth(
                       constraints.maxWidth,
+                      textScale: scaler.scale(14) / 14,
                     );
                     return GridView.builder(
                       controller: _scrollController,

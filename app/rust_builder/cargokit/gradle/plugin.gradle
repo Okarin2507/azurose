@@ -85,6 +85,9 @@ abstract class CargoKitBuildTask extends DefaultTask {
             environment "CARGOKIT_MIN_SDK_VERSION", minSdkVersion
             environment "CARGOKIT_TARGET_PLATFORMS", targetPlatforms.join(",")
             environment "CARGOKIT_JAVA_HOME", System.properties['java.home']
+            // Azurose patch: release builds use the workspace `release-ffi` profile
+            // (panic = "unwind", plan D-11), as linux/CMakeLists.txt already does.
+            environment "CARGOKIT_CARGO_PROFILE", "release-ffi"
         }
     }
 }
@@ -146,7 +149,8 @@ class CargoKitPlugin implements Plugin<Project> {
 
             // Same thing addFlutterDependencies does in flutter.gradle
             if (buildType == "debug") {
-                platforms.add("android-x86")
+                // Azurose patch: no android-x86 build — the app ships arm64-v8a and
+                // x86_64 only (see app/android/app/build.gradle.kts).
                 platforms.add("android-x64")
             }
 
@@ -170,7 +174,9 @@ class CargoKitPlugin implements Plugin<Project> {
                     ndkVersion = plugin.project.android.ndkVersion
                     sdkDirectory = plugin.project.android.sdkDirectory
                     minSdkVersion = plugin.project.android.defaultConfig.minSdkVersion.apiLevel as int
-                    compileSdkVersion = plugin.project.android.compileSdkVersion.substring(8) as int
+                    // Azurose patch: compileSdk may carry a minor API level
+                    // ("android-37.2"); the NDK clang --target flag only needs the major level.
+                    compileSdkVersion = plugin.project.android.compileSdkVersion.substring(8).split('[-.]')[0] as int
                     targetPlatforms = platforms
                     pluginFile = CargoKitPlugin.file
                 }

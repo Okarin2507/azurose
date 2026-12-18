@@ -9,6 +9,6 @@ pub use azurose_core::backend::{
     CrossfadeSwap,
     DIRECT_OUTPUT_PREFIX, DsdMode, DspChain, FadeStep, MediaItem, MediaSource, OutputChange,
     OutputError, OutputId, OutputInfo, OutputMode, OutputRequest, OutputStatus, PeqBandSpec,
-    PeqChain, PeqStage, PlaybackBackend, ReplayGainMode, SilentBackend, StreamInfo, VideoSurface,
-    VolumeApply, equal_power_gains,
+    PeqChain, PeqStage, PlaybackBackend, ReplayGainMode, SilentBackend, StreamInfo,
+    USB_DIRECT_OUTPUT_ID, VideoSurface, VolumeApply, equal_power_gains,
 };

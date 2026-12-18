@@ -27,6 +27,23 @@ fn output_ids_round_trip_settings_strings() {
 }
 
 #[test]
+fn usb_direct_is_a_direct_id_on_every_platform() {
+    // WP6.3: the Android backend declares `usb-direct`; the engine must gate crossfade/DSP for
+    // it exactly like a Direct ALSA id, while the ALSA spelling stays its own variant.
+    let usb = OutputId::from_setting(USB_DIRECT_OUTPUT_ID);
+    assert_eq!(usb, OutputId::Direct("usb-direct".to_owned()));
+    assert!(usb.is_direct());
+    assert_eq!(usb.as_setting(), "usb-direct");
+    assert_eq!(OutputId::from_setting(usb.as_setting()), usb);
+    // Lookalikes stay shared outputs.
+    assert_eq!(
+        OutputId::from_setting("usb-direct-2"),
+        OutputId::Named("usb-direct-2".to_owned())
+    );
+    assert!(!OutputId::from_setting("usb").is_direct());
+}
+
+#[test]
 fn replay_gain_mode_parses_settings_and_falls_back_to_the_track_tags() {
     assert_eq!(ReplayGainMode::from_setting("track"), ReplayGainMode::Track);
     assert_eq!(ReplayGainMode::from_setting("album"), ReplayGainMode::Album);

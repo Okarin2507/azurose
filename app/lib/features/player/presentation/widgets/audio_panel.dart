@@ -57,6 +57,11 @@ class AudioPanel extends ConsumerWidget {
     final ThemeData theme = Theme.of(context);
     final AudioPanelActions actions = ref.read(audioPanelActionsProvider);
     final AppSettings? settings = ref.watch(audioPanelSettingsProvider).value;
+    final String? eqProfileName = ref
+        .watch(audioPanelPeqProfileProvider)
+        .value
+        ?.name
+        .trim();
     final PlatformState platform =
         ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty();
     final AudioState audio =
@@ -73,6 +78,10 @@ class AudioPanel extends ConsumerWidget {
     final BitPerfect bitPerfectKind =
         platform.directStatus?.bitPerfectKind ?? audio.bitPerfectKind;
     final List<BitPerfectReason> bitPerfectReasons = audio.bitPerfectReasons;
+    final String eqSubtitleBase =
+        eqProfileName != null && eqProfileName.isNotEmpty
+        ? l10n.audioPanelEqualizerProfile(eqProfileName)
+        : l10n.settingsEqualizerDescription;
     final String verdictLabel = switch (bitPerfectKind) {
       BitPerfect.perfect => l10n.outputBitPerfectPlain,
       BitPerfect.direct => l10n.outputDirectPlain,
@@ -107,50 +116,6 @@ class AudioPanel extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    Text(
-                      l10n.audioPanelBitPerfect,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        direct ? AzuroseIcons.speaker : AzuroseIcons.volumeUp,
-                      ),
-                      title: Text(verdictLabel),
-                      subtitle: Text(
-                        (audio.outputLabel ?? '').isEmpty
-                            ? l10n.settingsOutputSystemDefault
-                            : audio.outputLabel!,
-                      ),
-                      trailing: TextButton.icon(
-                        icon: const Icon(AzuroseIcons.speaker),
-                        label: Text(l10n.audioPanelRefresh),
-                        onPressed: () async {
-                          if (!await actions.refreshDevices() &&
-                              context.mounted) {
-                            showAudioPanelFailure(ref, l10n);
-                          }
-                        },
-                      ),
-                    ),
-                    if (bitPerfectReasons.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: <Widget>[
-                            for (final BitPerfectReason reason
-                                in bitPerfectReasons)
-                              Chip(
-                                label: Text(
-                                  bitPerfectReasonLabel(l10n, reason),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    const Divider(),
                     Text(
                       l10n.settingsOutputDevice,
                       style: theme.textTheme.titleSmall,
@@ -193,6 +158,97 @@ class AudioPanel extends ConsumerWidget {
                           ),
                     ),
                     const SizedBox(height: 16),
+                    Text(
+                      l10n.audioPanelBitPerfect,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    LayoutBuilder(
+                      builder:
+                          (BuildContext context, BoxConstraints constraints) {
+                            Future<void> refresh() async {
+                              if (!await actions.refreshDevices() &&
+                                  context.mounted) {
+                                showAudioPanelFailure(ref, l10n);
+                              }
+                            }
+
+                            // At large text scales the labelled refresh button
+                            // alone can consume the whole tile width (360 dp @ 2x);
+                            // keep the icon button with the same tooltip there.
+                            final bool iconOnly =
+                                constraints.maxWidth < 300 ||
+                                MediaQuery.textScalerOf(context).scale(14) > 21;
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(
+                                direct
+                                    ? AzuroseIcons.speaker
+                                    : AzuroseIcons.volumeUp,
+                              ),
+                              title: Text(verdictLabel),
+                              subtitle: Text(
+                                (audio.outputLabel ?? '').isEmpty
+                                    ? l10n.settingsOutputSystemDefault
+                                    : audio.outputLabel!,
+                              ),
+                              trailing: iconOnly
+                                  ? IconButton(
+                                      icon: const Icon(AzuroseIcons.speaker),
+                                      tooltip: l10n.audioPanelRefresh,
+                                      onPressed: refresh,
+                                    )
+                                  : TextButton.icon(
+                                      icon: const Icon(AzuroseIcons.speaker),
+                                      label: Text(l10n.audioPanelRefresh),
+                                      onPressed: refresh,
+                                    ),
+                            );
+                          },
+                    ),
+                    if (bitPerfectReasons.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            for (final BitPerfectReason reason
+                                in bitPerfectReasons)
+                              Chip(
+                                label: Text(
+                                  bitPerfectReasonLabel(l10n, reason),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    const Divider(),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(l10n.settingsEqualizer),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(eqSubtitleBase),
+                          if (direct) ...<Widget>[
+                            const SizedBox(height: 4),
+                            Text(l10n.settingsPeqDirectOutputHint),
+                          ],
+                        ],
+                      ),
+                      value: settings?.eqEnabled ?? false,
+                      // D-28(3): direct output bypasses the PEQ editor, so the
+                      // switch is disabled with the same explanation.
+                      onChanged: direct
+                          ? null
+                          : (bool value) async {
+                              if (!await actions.setEqEnabled(value) &&
+                                  context.mounted) {
+                                showAudioPanelFailure(ref, l10n);
+                              }
+                            },
+                    ),
+                    const Divider(),
                     Text(
                       l10n.settingsReplayGain,
                       style: theme.textTheme.titleSmall,
@@ -282,8 +338,10 @@ class AudioPanel extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 4,
               children: <Widget>[
                 TextButton.icon(
                   icon: const Icon(AzuroseIcons.equalizer),
@@ -294,6 +352,14 @@ class AudioPanel extends ConsumerWidget {
                     ref.read(fullPlayerProvider.notifier).closeLayer();
                     context.go(SettingsRoutes.group('equalizer'));
                   },
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    ref.read(fullPlayerProvider.notifier).closeLayer();
+                    context.go(SettingsRoutes.group('audio'));
+                  },
+                  child: Text(l10n.audioPanelOpenSettings),
                 ),
               ],
             ),

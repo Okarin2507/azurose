@@ -32,6 +32,12 @@ mod silent;
 /// Prefix of a Direct ALSA output id (`alsa/hw:CARD=…,DEV=…`). Shared with `azurose-audio-linux`.
 pub const DIRECT_OUTPUT_PREFIX: &str = "alsa/hw:";
 
+/// The Android USB-direct output id (`OutputId::Direct`), offered by the mobile backend when a
+/// USB DAC is attached. A backend id, not a platform assumption: `OutputId::from_setting`
+/// recognises it on every platform so the engine gates crossfade/DSP for it uniformly, and a
+/// backend that cannot open it (desktop mpv) reports it as unsupported / replaces it at startup.
+pub const USB_DIRECT_OUTPUT_ID: &str = "usb-direct";
+
 pub use caps::*;
 pub use event::*;
 pub use media::*;

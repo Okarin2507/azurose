@@ -64,6 +64,8 @@ struct MockState {
     crossfade_active: bool,
     next_key: Option<String>,
     fade_completes: bool,
+    /// When set, `begin_crossfade` fails with this reason (a backend refusing the fade).
+    crossfade_begin_error: Option<String>,
     emitted: Vec<BackendEvent>,
     /// Set by [`MockHandle::block_shutdown`]: the shutdown future reports entry here and waits for
     /// the release channel before completing, so a test can inspect what the engine persisted
@@ -219,6 +221,14 @@ impl MockHandle {
             .fade_completes = completes;
     }
 
+    /// Makes the next `begin_crossfade` calls fail with `reason` (the backend not fading).
+    pub fn set_crossfade_begin_error(&self, reason: Option<&str>) {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .crossfade_begin_error = reason.map(str::to_owned);
+    }
+
     pub fn is_crossfading(&self) -> bool {
         self.state
             .lock()
@@ -369,12 +379,20 @@ impl PlaybackBackend for MockBackend {
         dur: Duration,
     ) -> BackendFuture<'_, Result<(), String>> {
         let key = next.key.clone();
-        self.with(|state| {
+        let failure = self.with(|state| {
             state.calls.push(Call::BeginCrossfade { item: next, dur });
-            state.crossfade_active = true;
-            state.next_key = Some(key);
+            if state.crossfade_begin_error.is_none() {
+                state.crossfade_active = true;
+                state.next_key = Some(key);
+            }
+            state.crossfade_begin_error.clone()
         });
-        Box::pin(async { Ok(()) })
+        Box::pin(async move {
+            match failure {
+                Some(reason) => Err(reason),
+                None => Ok(()),
+            }
+        })
     }
 
     fn step_crossfade(&mut self, _base_vol: f64) -> FadeStep {

@@ -146,7 +146,11 @@ pub(crate) fn replay_gain_available() -> bool {
 
 impl Coordinator {
     pub(crate) fn is_scan_or_rg_busy(&self) -> bool {
-        self.library.scan_cancel.is_some() || self.replaygain.cancel.is_some()
+        // WP6.4 review: a platform ReplayGain apply rewrites the same files tag writes
+        // touch, so it counts as busy everywhere a scan/ReplayGain scan does.
+        self.library.scan_cancel.is_some()
+            || self.replaygain.cancel.is_some()
+            || self.library.rg_apply_pending
     }
 
     /// Availability replaces the old rsgain tool probe.
@@ -238,7 +242,12 @@ impl Coordinator {
             );
             return;
         }
-        if self.library.scan_cancel.is_some() || self.tags.in_flight {
+        if self.library.scan_cancel.is_some()
+            || self.tags.in_flight
+            || self.library.rg_apply_pending
+        {
+            // WP6.4 review nit: defer behind a platform ReplayGain apply too (pending
+            // flag), instead of reaching start_replay_gain's busy guard and dropping.
             self.replaygain.pending_full = true;
             self.notice_coded(
                 NoticeKind::Info,

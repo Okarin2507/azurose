@@ -30,8 +30,8 @@ pub use paths::AUDIO_EXTENSIONS;
 pub use scan::Scanner;
 pub use source::{
     DirectoryWalker, ExternalFeed, FeedRoot, Gone, KeyCase, RootEvidence, RootStatus, SAF_PREFIX,
-    SafFile, Sources, TrackSource, UriOpener, Walk, WalkEntry, is_saf_path, known_volume_roots,
-    remember_volume_roots, saf_logical_path,
+    SafFile, Sources, TrackSource, UriOpener, Walk, WalkEntry, is_root_id, is_saf_path,
+    known_volume_roots, remember_volume_roots, saf_logical_path,
 };
 pub use types::{PrunePolicy, ScanOptions, ScanPhase, ScanProgress, ScanResult};
 

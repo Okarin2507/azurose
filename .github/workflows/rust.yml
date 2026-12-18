@@ -104,6 +104,14 @@ jobs:
             cargo check -p azurose-core --locked --target "$t"
             cargo clippy -p azurose-core --locked --target "$t" --all-features --lib -- -D warnings
           done
+      # WP6.1: the userspace USB driver is the Android bit-perfect path; keep it building for both
+      # shipped ABIs even though no Kotlin glue consumes it from this workspace yet.
+      - name: Check and clippy azurose-usb (Android)
+        run: |
+          for t in aarch64-linux-android x86_64-linux-android; do
+            cargo check -p azurose-usb --locked --target "$t"
+            cargo clippy -p azurose-usb --locked --target "$t" --all-targets -- -D warnings
+          done
 
   core-cross-windows:
     runs-on: windows-latest

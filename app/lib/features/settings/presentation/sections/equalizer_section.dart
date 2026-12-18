@@ -310,24 +310,44 @@ class EqualizerSection extends ConsumerWidget {
       children: <Widget>[
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Row(
-            children: <Widget>[
-              Text(l10n.settingsPeqPreamp),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Slider(
-                  value: shown,
-                  min: -24,
-                  max: 12,
-                  onChanged: enabled && !draft.autoPreamp
-                      ? (double value) => peq.setPreamp(value)
-                      : null,
-                  onChangeEnd: enabled ? (_) => peq.applyNow().ignore() : null,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(l10n.settingsPeqDecibels(formatted)),
-            ],
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final Widget slider = Slider(
+                value: shown,
+                min: -24,
+                max: 12,
+                onChanged: enabled && !draft.autoPreamp
+                    ? (double value) => peq.setPreamp(value)
+                    : null,
+                onChangeEnd: enabled ? (_) => peq.applyNow().ignore() : null,
+              );
+              final Widget label = Text(l10n.settingsPeqPreamp);
+              final Widget value = Text(l10n.settingsPeqDecibels(formatted));
+              if (constraints.maxWidth < 480) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(child: label),
+                        const SizedBox(width: 8),
+                        value,
+                      ],
+                    ),
+                    slider,
+                  ],
+                );
+              }
+              return Row(
+                children: <Widget>[
+                  label,
+                  const SizedBox(width: 16),
+                  Expanded(child: slider),
+                  const SizedBox(width: 8),
+                  value,
+                ],
+              );
+            },
           ),
         ),
         SwitchListTile(
