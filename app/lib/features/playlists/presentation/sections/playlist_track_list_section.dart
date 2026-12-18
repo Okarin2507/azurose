@@ -124,6 +124,20 @@ class _PlaylistTrackListSectionState
     return false;
   }
 
+  List<String> _trackCovers() {
+    final List<String> covers = <String>[];
+    for (final TrackRow track in widget.state.tracks) {
+      final String? path = track.coverThumbPath;
+      if (path != null && path.isNotEmpty && !covers.contains(path)) {
+        covers.add(path);
+        if (covers.length == 4) {
+          break;
+        }
+      }
+    }
+    return covers;
+  }
+
   Widget _header() => PlaylistDetailHeaderSection(
     playlist: widget.playlist,
     name: widget.name,
@@ -131,6 +145,7 @@ class _PlaylistTrackListSectionState
     durationS: widget.state.durationS,
     target: widget.target,
     coverArt: widget.coverArt,
+    trackCovers: _trackCovers(),
     smartRules: widget.smartRules,
   );
 

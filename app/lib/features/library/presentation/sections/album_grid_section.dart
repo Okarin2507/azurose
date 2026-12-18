@@ -27,6 +27,7 @@ import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/album_toolbar_section.dart';
 import 'package:azurose/features/library/presentation/widgets/selection_shortcuts.dart';
 import 'package:azurose/features/library/presentation/widgets/album_entry.dart';
+import 'package:azurose/features/library/presentation/widgets/album_grid_metrics.dart';
 import 'package:azurose/features/library/presentation/widgets/library_empty_state.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose/features/library/presentation/sections/album_selection_bar_section.dart';
@@ -41,9 +42,6 @@ import 'package:material_ui/material_ui.dart';
 /// The paged album grid/list.
 class AlbumGridSection extends ConsumerStatefulWidget {
   const AlbumGridSection({super.key});
-
-  /// The card's minimum width; the grid derives its column count from it.
-  static const double _minCardWidth = 160;
 
   /// Prefetch the next page when this many pixels of grid remain below.
   static const double _loadMoreThreshold = 600;
@@ -313,21 +311,29 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
             (int i) => i < state.albums.length,
           );
           final Widget list = _viewMode == LibraryViewMode.grid
-              ? GridView.builder(
-                  controller: _scrollController,
-                  padding: const EdgeInsets.all(16),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: AlbumGridSection._minCardWidth * 1.5,
-                    mainAxisSpacing: 16,
-                    crossAxisSpacing: 16,
-                    childAspectRatio: 0.72,
-                  ),
-                  itemCount: state.albums.length,
-                  itemBuilder: (BuildContext context, int index) =>
-                      _entry(context, state, index),
+              ? LayoutBuilder(
+                  builder: (BuildContext context, BoxConstraints constraints) {
+                    final AlbumGridMetrics metrics = AlbumGridMetrics.forWidth(
+                      constraints.maxWidth,
+                    );
+                    return GridView.builder(
+                      controller: _scrollController,
+                      padding: metrics.gridPadding,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: metrics.columns,
+                        mainAxisSpacing: metrics.spacing,
+                        crossAxisSpacing: metrics.spacing,
+                        mainAxisExtent: metrics.cardHeight,
+                      ),
+                      itemCount: state.albums.length,
+                      itemBuilder: (BuildContext context, int index) =>
+                          _entry(context, state, index),
+                    );
+                  },
                 )
               : ListView.builder(
                   controller: _scrollController,
+                  padding: const EdgeInsets.only(bottom: 16),
                   itemCount: state.albums.length,
                   itemBuilder: (BuildContext context, int index) =>
                       _entry(context, state, index),

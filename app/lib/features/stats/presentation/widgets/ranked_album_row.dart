@@ -1,5 +1,6 @@
-/// One ranked album row (WP5.7): rank, cover, title/artist and plays. Display-only:
-/// the ranked album carries a sample track id, not the album key its page needs.
+/// One ranked album row (WP5.7, aligned to iced 1.0's ranked rows): rank, cover,
+/// title/artist and a fixed-width plays/duration block. Display-only: the
+/// ranked album carries a sample track id, not the album key its page needs.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -26,25 +27,32 @@ class RankedAlbumRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String locale = Localizations.localeOf(context).languageCode;
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final ThemeData theme = Theme.of(context);
+    final TextTheme text = theme.textTheme;
+    final ColorScheme scheme = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Row(
         children: <Widget>[
           SizedBox(
-            width: 32,
+            width: 40,
             child: Text(
-              '${rank + 1}',
+              '${rank + 1}'.padLeft(2, '0'),
+              textAlign: TextAlign.center,
               style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
-          SizedBox(
-            width: 44,
-            height: 44,
-            child: CoverImage(
-              path: coverPath,
-              letter: album.title.isEmpty ? null : album.title[0].toUpperCase(),
+          SizedBox.square(
+            dimension: 44,
+            child: Card.filled(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: CoverImage(
+                path: coverPath,
+                letter: album.title.isEmpty
+                    ? null
+                    : album.title[0].toUpperCase(),
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -57,13 +65,13 @@ class RankedAlbumRow extends StatelessWidget {
                   album.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+                  style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
                 ),
                 Text(
                   album.artist,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: text.bodyMedium?.copyWith(
+                  style: text.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
@@ -71,19 +79,24 @@ class RankedAlbumRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                statsThousands(album.plays, locale),
-                style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              Text(
-                statsListeningDuration(album.ms, locale, l10n),
-                style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            ],
+          SizedBox(
+            width: 96,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  statsThousands(album.plays, locale),
+                  style: text.bodyMedium,
+                ),
+                Text(
+                  statsListeningDuration(album.ms, locale, l10n),
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

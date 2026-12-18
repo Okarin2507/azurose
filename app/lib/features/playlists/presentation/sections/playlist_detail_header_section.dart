@@ -1,5 +1,7 @@
-/// The S6 playlist header (UX_SPEC §4.4): cover, title, subtitle, Play/Shuffle, the overflow menu
-/// and — for a smart playlist — its rules as read-only chips with "Edit rules".
+/// The S6 playlist hero header (UX_SPEC §4.4, iced 1.0 detail proportions):
+/// cover or track-cover mosaic, playlist type badge, title, track count and
+/// total duration, Play / Shuffle / Edit / Export / More actions, and — for a
+/// smart playlist — its rules as read-only chips with "Edit rules".
 library;
 
 import 'package:azurose/core/actions/action_targets.dart';
@@ -25,6 +27,7 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
     required this.durationS,
     required this.target,
     this.coverArt,
+    this.trackCovers = const <String>[],
     this.smartRules,
     super.key,
   });
@@ -38,6 +41,10 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
   final PlaylistTarget target;
   final String? coverArt;
 
+  /// Up to four track cover paths, used for the mosaic when there is no
+  /// custom playlist cover.
+  final List<String> trackCovers;
+
   /// The smart playlist's rules; null for Favorites and custom playlists.
   final List<SmartRuleData>? smartRules;
 
@@ -45,6 +52,7 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ThemeData theme = Theme.of(context);
+    final TextTheme text = theme.textTheme;
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final bool smart = playlist.isSmart;
     final String subtitle = durationS > 0
@@ -52,98 +60,217 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
         : l10n.playlistSongs(trackCount);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final double cover = constraints.maxWidth < 600 ? 96 : 160;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              SizedBox.square(
-                dimension: cover,
-                child: CoverImage(
-                  path: coverArt,
-                  letter: smart ? null : name,
-                  semanticLabel: name,
-                  placeholderIcon: smart
-                      ? AzuroseIcons.tune
-                      : AzuroseIcons.playlistPlay,
+        final bool compact = constraints.maxWidth < 600;
+        final double cover = compact ? 96 : 196;
+        final double inset = compact ? 16 : 24;
+        final Widget artwork = _artwork(cover);
+        final Widget heading = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: <Widget>[
+                Chip(
+                  avatar: Icon(
+                    smart
+                        ? AzuroseIcons.tune
+                        : playlist.isLiked
+                        ? AzuroseIcons.favorite
+                        : AzuroseIcons.playlistPlay,
+                    size: 16,
+                  ),
+                  label: Text(
+                    smart ? l10n.playlistSmartBadge : l10n.playlistTypeBadge,
+                  ),
+                  visualDensity: VisualDensity.compact,
                 ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      name,
-                      style: theme.textTheme.headlineSmall,
-                      maxLines: 2,
+                if (smart && smartRules != null && smartRules!.isNotEmpty)
+                  Chip(
+                    label: Text(
+                      smartRulesSummary(l10n, smartRules!),
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 4),
-                    Text(subtitle, style: theme.textTheme.bodyMedium),
-                    if (smart) ...<Widget>[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: <Widget>[
-                          Chip(
-                            avatar: const Icon(AzuroseIcons.tune, size: 16),
-                            label: Text(l10n.playlistSmartBadge),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          if (smartRules != null && smartRules!.isNotEmpty)
-                            Chip(
-                              label: Text(
-                                smartRulesSummary(l10n, smartRules!),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              name,
+              style: compact ? text.headlineSmall : text.headlineMedium,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 4),
+            Text(subtitle, style: text.bodyMedium),
+          ],
+        );
+        final Widget actions = Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            FilledButton.icon(
+              icon: const Icon(AzuroseIcons.playArrow),
+              label: Text(l10n.playerPlay),
+              onPressed: target.onPlay,
+            ),
+            FilledButton.tonalIcon(
+              icon: const Icon(AzuroseIcons.shuffle),
+              label: Text(l10n.playerShuffle),
+              onPressed: target.onShuffle,
+            ),
+            if (smart && target.onEditRules != null)
+              FilledButton.tonalIcon(
+                icon: const Icon(AzuroseIcons.tune),
+                label: Text(l10n.actionEditRules),
+                onPressed: target.onEditRules,
+              ),
+            if (!compact && !smart && target.onRename != null)
+              IconButton(
+                tooltip: l10n.actionRename,
+                icon: const Icon(AzuroseIcons.tune),
+                onPressed: target.onRename,
+              ),
+            if (!compact && target.onExportM3u8 != null)
+              IconButton(
+                tooltip: l10n.actionExportM3U8,
+                icon: const Icon(AzuroseIcons.folderOpen),
+                onPressed: target.onExportM3u8,
+              ),
+            ActionMenuButton(
+              tooltip: l10n.actionMoreOptions,
+              sections: PlaylistActions.menu(commands, l10n, target),
+            ),
+          ],
+        );
+        return Padding(
+          padding: EdgeInsets.fromLTRB(inset, 16, inset, 8),
+          child: Card.filled(
+            margin: EdgeInsets.zero,
+            color: theme.colorScheme.surfaceContainerLow,
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: EdgeInsets.all(inset),
+              child: compact
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        FilledButton.icon(
-                          icon: const Icon(AzuroseIcons.playArrow),
-                          label: Text(l10n.playerPlay),
-                          onPressed: target.onPlay,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            artwork,
+                            const SizedBox(width: 16),
+                            Expanded(child: heading),
+                          ],
                         ),
-                        OutlinedButton.icon(
-                          icon: const Icon(AzuroseIcons.shuffle),
-                          label: Text(l10n.playerShuffle),
-                          onPressed: target.onShuffle,
-                        ),
-                        if (smart && target.onEditRules != null)
-                          FilledButton.tonalIcon(
-                            icon: const Icon(AzuroseIcons.tune),
-                            label: Text(l10n.actionEditRules),
-                            onPressed: target.onEditRules,
-                          ),
-                        ActionMenuButton(
-                          tooltip: l10n.actionMoreOptions,
-                          sections: PlaylistActions.menu(
-                            commands,
-                            l10n,
-                            target,
+                        const SizedBox(height: 12),
+                        actions,
+                      ],
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        artwork,
+                        const SizedBox(width: 28),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              heading,
+                              const SizedBox(height: 14),
+                              actions,
+                            ],
                           ),
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         );
       },
+    );
+  }
+
+  Widget _artwork(double size) {
+    final String? path = coverArt;
+    final Widget child;
+    if (path != null && path.isNotEmpty) {
+      child = CoverImage(path: path, letter: name, semanticLabel: name);
+    } else if (playlist.isSmart) {
+      child = CoverImage(
+        semanticLabel: name,
+        placeholderIcon: AzuroseIcons.tune,
+      );
+    } else if (playlist.isLiked) {
+      child = CoverImage(
+        semanticLabel: name,
+        placeholderIcon: AzuroseIcons.favorite,
+      );
+    } else if (trackCovers.length >= 2) {
+      child = _PlaylistMosaic(covers: trackCovers);
+    } else if (trackCovers.length == 1) {
+      child = CoverImage(
+        path: trackCovers.first,
+        letter: name,
+        semanticLabel: name,
+      );
+    } else {
+      child = CoverImage(
+        letter: name,
+        semanticLabel: name,
+        placeholderIcon: AzuroseIcons.playlistPlay,
+      );
+    }
+    return SizedBox.square(
+      dimension: size,
+      child: Card.filled(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _PlaylistMosaic extends StatelessWidget {
+  const _PlaylistMosaic({required this.covers});
+
+  final List<String> covers;
+
+  Widget _cell(BuildContext context, int index) {
+    if (index >= covers.length) {
+      return ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        child: const SizedBox.expand(),
+      );
+    }
+    return CoverImage(path: covers[index]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: <Widget>[
+        Expanded(
+          child: Row(
+            children: <Widget>[
+              Expanded(child: _cell(context, 0)),
+              Expanded(child: _cell(context, 1)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Row(
+            children: <Widget>[
+              Expanded(child: _cell(context, 2)),
+              Expanded(child: _cell(context, 3)),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

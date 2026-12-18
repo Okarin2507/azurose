@@ -92,10 +92,47 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         query: _query,
         settings: settings,
       );
+      final Widget sectionBody = effective == null
+          ? const SizedBox.shrink()
+          : SettingsGroupSection(group: effective, settings: settings);
       final Widget sectionView = effective == null
           ? const SizedBox.shrink()
+          : SingleChildScrollView(child: sectionBody);
+      final TextTheme textTheme = Theme.of(context).textTheme;
+      final ColorScheme scheme = Theme.of(context).colorScheme;
+      final Widget wideSectionView = effective == null
+          ? const SizedBox.shrink()
           : SingleChildScrollView(
-              child: SettingsGroupSection(group: effective, settings: settings),
+              padding: const EdgeInsets.only(bottom: 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          settingsGroupTitle(l10n, effective),
+                          style: textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          settingsGroupSummary(l10n, effective),
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Card.filled(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: sectionBody,
+                  ),
+                ],
+              ),
             );
 
       void selectGroup(SettingsGroupId group) {
@@ -122,7 +159,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 onSelect: selectGroup,
               ),
               searchField: searchField,
-              content: searching ? resultsView : sectionView,
+              content: searching ? resultsView : wideSectionView,
             );
           }
 

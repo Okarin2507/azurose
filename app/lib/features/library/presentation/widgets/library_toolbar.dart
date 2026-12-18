@@ -129,8 +129,14 @@ class LibraryToolbar extends StatelessWidget {
     final LibrarySortField field = _fieldForSort(sort);
     final bool descending = _isDescending(sort);
     final bool hasFilterText = filterController.text.trim().isNotEmpty;
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: EdgeInsets.fromLTRB(
+        compact ? 16 : 24,
+        12,
+        compact ? 16 : 24,
+        8,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[

@@ -8,6 +8,7 @@ import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/presentation/widgets/ranked_album_row.dart';
 import 'package:azurose/features/stats/presentation/widgets/ranked_artist_row.dart';
 import 'package:azurose/features/stats/presentation/widgets/ranked_track_row.dart';
+import 'package:azurose/features/stats/presentation/widgets/stats_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The full ranked list for [tab] (tracks, artists or albums).
@@ -28,7 +29,6 @@ class RankingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final TextTheme text = Theme.of(context).textTheme;
     final (String title, Widget body) = switch (tab) {
       StatsTab.tracks => (
         l10n.statsTopTracks,
@@ -83,23 +83,6 @@ class RankingsSection extends StatelessWidget {
       ),
       _ => (l10n.statsTopTracks, const SizedBox.shrink()),
     };
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              title,
-              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            body,
-          ],
-        ),
-      ),
-    );
+    return StatsPanel(title: title, child: body);
   }
 }

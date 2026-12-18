@@ -2879,6 +2879,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playlistSmartBadge => 'Smart playlist';
 
   @override
+  String get playlistTypeBadge => 'Playlist';
+
+  @override
   String get playlistDetailLoadError => 'Can\'t load this playlist';
 
   @override

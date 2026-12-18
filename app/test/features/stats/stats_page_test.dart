@@ -76,6 +76,11 @@ void main() {
       expect(find.text('When you listen'), findsOneWidget);
       expect(find.text('Top tracks'), findsWidgets);
       expect(find.text('Fixture Track 0'), findsWidgets);
+      expect(
+        find.text('01'),
+        findsWidgets,
+        reason: 'ranked rows use the iced-style two-digit rank cell',
+      );
       // Chart semantics carry the peak summary for screen readers.
       expect(
         find.bySemanticsLabel(

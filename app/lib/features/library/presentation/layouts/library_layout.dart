@@ -69,11 +69,17 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
       }
       _tabController.animateTo(next.index);
     });
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          padding: EdgeInsets.fromLTRB(
+            compact ? 16 : 24,
+            16,
+            compact ? 16 : 24,
+            0,
+          ),
           child: Text(
             l10n.navLibrary,
             style: Theme.of(context).textTheme.headlineSmall,

@@ -3843,6 +3843,10 @@
   "@playlistSmartBadge": {
     "description": "S6 smart playlist badge."
   },
+  "playlistTypeBadge": "Playlist",
+  "@playlistTypeBadge": {
+    "description": "S6 custom and Favorites playlist type badge."
+  },
   "playlistDetailLoadError": "Can't load this playlist",
   "@playlistDetailLoadError": {
     "description": "S6 error title."

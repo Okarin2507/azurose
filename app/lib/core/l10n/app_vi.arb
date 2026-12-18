@@ -798,6 +798,7 @@
   "playlistReorderHandle": "Kéo để sắp xếp",
   "playlistDetailSubtitle": "{count, plural, =0{Không có bài hát} other{{count} bài hát}} · {duration}",
   "playlistSmartBadge": "Danh sách phát thông minh",
+  "playlistTypeBadge": "Danh sách phát",
   "playlistDetailLoadError": "Không tải được danh sách phát này",
   "playlistDetailLoadErrorBody": "Hãy kiểm tra thư mục nhạc có đọc được không, rồi thử lại.",
   "playlistDetailNotFound": "Danh sách phát này không còn ở đây nữa",

@@ -1,6 +1,6 @@
-/// One ranked artist row (WP5.7): rank, cover (the sample track's album cover), name and
-/// plays. Display-only in WP5.7: the ranked artist carries no engine artist key to open
-/// (see the WP5.7 handoff's open questions).
+/// One ranked artist row (WP5.7, aligned to iced 1.0's ranked rows): rank, cover
+/// (the sample track's album cover), name and a fixed-width plays/duration
+/// block. Display-only: the ranked artist carries no engine artist key to open.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -34,18 +34,24 @@ class RankedArtistRow extends StatelessWidget {
       child: Row(
         children: <Widget>[
           SizedBox(
-            width: 32,
+            width: 40,
             child: Text(
-              '${rank + 1}',
+              '${rank + 1}'.padLeft(2, '0'),
+              textAlign: TextAlign.center,
               style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
-          SizedBox(
-            width: 44,
-            height: 44,
-            child: CoverImage(
-              path: coverPath,
-              letter: artist.name.isEmpty ? null : artist.name[0].toUpperCase(),
+          SizedBox.square(
+            dimension: 44,
+            child: Card.filled(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: CoverImage(
+                path: coverPath,
+                letter: artist.name.isEmpty
+                    ? null
+                    : artist.name[0].toUpperCase(),
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -54,23 +60,28 @@ class RankedArtistRow extends StatelessWidget {
               artist.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+              style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
           const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                statsThousands(artist.plays, locale),
-                style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              Text(
-                statsListeningDuration(artist.ms, locale, l10n),
-                style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            ],
+          SizedBox(
+            width: 96,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  statsThousands(artist.plays, locale),
+                  style: text.bodyMedium,
+                ),
+                Text(
+                  statsListeningDuration(artist.ms, locale, l10n),
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
