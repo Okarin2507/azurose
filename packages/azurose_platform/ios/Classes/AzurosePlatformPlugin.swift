@@ -1,0 +1,185 @@
+import Dispatch
+import Flutter
+import Foundation
+import UIKit
+import os
+
+private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-plugin")
+
+/// Flutter plugin entry point for iOS (WP9.4–WP9.6).
+///
+/// Registration order mirrors Android's one-engine rule (D-12):
+///
+/// 1. The Swift plugin is registered by the Flutter engine before Dart `main` runs. It parks
+///    the `AzuroseIosBackend` singleton and calls the uniffi `engineInit(appDir:backend:)`
+///    with `Application Support/Azurose` (so backups/settings stay out of the user-visible
+///    `Documents/` folder while music lives there). Dart's first bridge `init` then reuses
+///    this engine instance (`reused = true`).
+/// 2. Security-scoped bookmarks are restored synchronously so the engine's first scan can
+///    read every previously picked folder; `nowPlaying` subscribes to engine events.
+/// 3. The `dev.okarin.azurose/platform` channel serves `ensureEngine`, `engineInstanceId`,
+///    `pickIosMusicFolders`, `iosDocumentsPath` and `iosAccessibleRoots`.
+///
+/// The Swift side stays thin: all queue/shuffle/repeat/crossfade policy is in the Rust
+/// engine. Remote commands call the engine directly through uniffi, never Dart.
+@objc(AzurosePlatformPlugin)
+public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Sendable {
+    private static let channelName = "dev.okarin.azurose/platform"
+
+    private let backend = AzuroseIosBackend.shared
+    private let libraryRoots = IosLibraryRoots.shared
+    private let nowPlaying = IosNowPlaying.shared
+    private let engineQueue = DispatchQueue(
+        label: "dev.okarin.azurose.engine-bootstrap",
+        qos: .userInitiated
+    )
+    private var channel: FlutterMethodChannel?
+
+    public static func register(with registrar: FlutterPluginRegistrar) {
+        let channel = FlutterMethodChannel(
+            name: channelName,
+            binaryMessenger: registrar.messenger()
+        )
+        let instance = AzurosePlatformPlugin()
+        instance.channel = channel
+        registrar.addMethodCallDelegate(instance, channel: channel)
+        instance.bootstrap()
+    }
+
+    // MARK: - Bootstrap
+
+    private func bootstrap() {
+        // Restore security-scoped roots before the engine starts its first scan.
+        let roots = libraryRoots.restoreAccessibleRoots()
+        log.info("restored \(roots.count) accessible iOS library root(s)")
+
+        // Remote commands are configured on main during plugin registration.
+        nowPlaying.start()
+
+        let supportDir = Self.applicationSupportDirectory()
+        let registered = engineRegisterBackend(backend: backend)
+        var initDescription = "already-running"
+        if !engineIsRunning() {
+            do {
+                let info = try engineInit(appDir: supportDir, backend: backend)
+                initDescription = "appDir=\(info.appDir) backend=\(info.backend) reused=\(info.reused)"
+            } catch {
+                initDescription = "failed: \(String(describing: error))"
+                log.error("engineInit failed: \(String(describing: error), privacy: .public)")
+            }
+        }
+        log.info("plugin attached: backendRegistered=\(registered) supportDir=\(supportDir, privacy: .public) init=\(initDescription, privacy: .public) running=\(engineIsRunning()) id=\(engineInstanceId())")
+
+        nowPlaying.subscribeIfNeeded()
+        if engineIsRunning() {
+            log.info("engine running id=\(engineInstanceId()) with AVAudioEngine backend")
+        }
+    }
+
+    /// `<Application Support>/Azurose`: app-private (never user-visible in Files) and
+    /// distinct from the music library in `Documents/`.
+    private static func applicationSupportDirectory() -> String {
+        let fileManager = FileManager.default
+        let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory())
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
+        let directory = base.appendingPathComponent("Azurose", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
+        } catch {
+            log.error("creating Application Support/Azurose failed: \(error.localizedDescription, privacy: .public)")
+        }
+        return directory.path
+    }
+
+    private func ensureEngineSync() -> Bool {
+        if !engineIsRunning() {
+            do {
+                let info = try engineInit(
+                    appDir: Self.applicationSupportDirectory(),
+                    backend: backend
+                )
+                log.info("ensureEngine init: appDir=\(info.appDir, privacy: .public) backend=\(info.backend) reused=\(info.reused)")
+            } catch {
+                log.error("ensureEngine engineInit failed: \(String(describing: error), privacy: .public)")
+                return false
+            }
+        }
+        nowPlaying.start()
+        let running = engineIsRunning()
+        log.info("ensureEngine running=\(running) id=\(engineInstanceId())")
+        return running
+    }
+
+    // MARK: - FlutterPlugin
+
+    public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        switch call.method {
+        case "ensureEngine":
+            engineQueue.async { [weak self] in
+                let ok = self?.ensureEngineSync() ?? false
+                DispatchQueue.main.async {
+                    result(ok)
+                }
+            }
+        case "engineInstanceId":
+            result(Int64(bitPattern: engineInstanceId()))
+        case "pickIosMusicFolders":
+            DispatchQueue.main.async { [weak self] in
+                self?.pickMusicFolders(result: result)
+            }
+        case "iosDocumentsPath":
+            result(libraryRoots.documentsPath())
+        case "iosAccessibleRoots":
+            DispatchQueue.global(qos: .userInitiated).async {
+                let roots = IosLibraryRoots.shared.restoreAccessibleRoots()
+                DispatchQueue.main.async {
+                    result(roots)
+                }
+            }
+        default:
+            result(FlutterMethodNotImplemented)
+        }
+    }
+
+    public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+        channel?.setMethodCallHandler(nil)
+        channel = nil
+        nowPlaying.shutdown()
+        libraryRoots.stopAccess()
+        log.info("plugin detached")
+    }
+
+    // MARK: - UIDocumentPicker presentation
+
+    private func pickMusicFolders(result: @escaping FlutterResult) {
+        guard let presenter = Self.topViewController() else {
+            log.error("pickIosMusicFolders: no view controller available to present from")
+            result([String]())
+            return
+        }
+        libraryRoots.pickFolders(from: presenter) { paths in
+            log.info("picked \(paths.count) iOS library folder(s)")
+            result(paths)
+        }
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let windows = scenes.flatMap { $0.windows }
+        guard var controller = (windows.first { $0.isKeyWindow } ?? windows.first)?.rootViewController
+        else {
+            return nil
+        }
+        while let presented = controller.presentedViewController {
+            if let navigation = presented as? UINavigationController {
+                controller = navigation.visibleViewController ?? navigation
+            } else if let tabs = presented as? UITabBarController {
+                controller = tabs.selectedViewController ?? tabs
+            } else {
+                controller = presented
+            }
+        }
+        return controller
+    }
+}

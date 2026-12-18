@@ -25,7 +25,7 @@ class AndroidPermissions {
       'AndroidPermissions(audio: $audio, notifications: $notifications)';
 }
 
-/// Dart face of the Android platform plugin (WP6.2, WP6.4, WP6.5).
+/// Dart face of the platform plugin (WP6.2, WP6.4, WP6.5; WP9.4–WP9.6 on iOS).
 ///
 /// The plugin does the engine-heavy work natively: `AzurosePlatformPlugin` (Kotlin)
 /// registers the mobile playback backend with the Rust engine the moment the Flutter
@@ -38,10 +38,16 @@ class AndroidPermissions {
 /// await AzurosePlatform.ensureEngine();
 /// await RustLib.init(); // frb init adopts the registered backend
 /// ```
+///
+/// On iOS the Swift `AzurosePlatformPlugin` registers the `AVAudioEngine` backend and
+/// initializes the engine against `Application Support/Azurose` when the plugin attaches.
+/// The iOS helpers below add security-scoped library roots (`UIDocumentPicker` bookmarks +
+/// the app's Files-visible `Documents/` folder) and keep every Android method untouched.
 class AzurosePlatform {
   static const MethodChannel channel = MethodChannel(channelName);
 
-  /// The platform channel name shared with `AzurosePlatformPlugin.kt`.
+  /// The platform channel name shared with `AzurosePlatformPlugin.kt` and
+  /// `AzurosePlatformPlugin.swift`.
   static const String channelName = 'dev.okarin.azurose/platform';
 
   /// Starts the media service (which calls the uniffi `engine_init` itself if needed) and
@@ -74,6 +80,28 @@ class AzurosePlatform {
   /// caller hands the header to the engine and must never log or display it.
   static Future<String?> signInYtm() => _call<String>('signInYtm');
 
+  // ---- iOS (WP9.4–WP9.6) --------------------------------------------------------------
+
+  /// Presents `UIDocumentPickerViewController` for folders (multi-select, iOS 15+),
+  /// persists a security-scoped bookmark per picked folder under a stable `rootId`
+  /// (O-02) and returns the granted roots as resolved absolute paths so the engine's
+  /// `DirectoryWalker` can scan them. Returns an empty list when cancelled, or null on
+  /// hosts where the plugin is absent / the call failed.
+  static Future<List<String>?> pickIosMusicFolders() =>
+      _strings('pickIosMusicFolders');
+
+  /// The app's Files-visible `Documents/` path. iOS exposes this folder in Files when the
+  /// app declares `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`.
+  static Future<String?> iosDocumentsPath() =>
+      _call<String>('iosDocumentsPath');
+
+  /// Restores the active security-scoped bookmarks (calling
+  /// `startAccessingSecurityScopedResource()` on each) and returns the accessible roots:
+  /// the app's `Documents/` folder plus every resolved bookmark path. Use this to seed
+  /// `library_folders` on iOS after a restore or relaunch.
+  static Future<List<String>?> iosAccessibleRoots() =>
+      _strings('iosAccessibleRoots');
+
   static Future<T?> _call<T>(String method) async {
     try {
       return await channel.invokeMethod<T>(method);
@@ -82,6 +110,14 @@ class AzurosePlatform {
     } on PlatformException {
       return null;
     }
+  }
+
+  static Future<List<String>?> _strings(String method) async {
+    final Object? raw = await _call<Object?>(method);
+    if (raw is! List) {
+      return null;
+    }
+    return raw.whereType<String>().toList(growable: false);
   }
 
   static Future<AndroidPermissions?> _permissions(String method) async {

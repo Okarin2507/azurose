@@ -1,0 +1,274 @@
+import Dispatch
+import Foundation
+import UIKit
+import UniformTypeIdentifiers
+import os
+
+private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-library")
+
+/// The iOS library roots (WP9.6): the app's Files-visible `Documents/` folder plus user
+/// folders chosen through `UIDocumentPickerViewController`.
+///
+/// iOS has no stable absolute paths across installs, so every picked folder is persisted
+/// as a **security-scoped bookmark** in `UserDefaults` under
+/// `dev.okarin.azurose.ios.bookmarks`, keyed by a stable `rootId` (the O-02
+/// `root:<rootId>/<relPath>` identity). At startup (and whenever the roots are read) each
+/// bookmark is resolved and `url.startAccessingSecurityScopedResource()` is called; the
+/// access stays active for the process so the Rust `DirectoryWalker`/`AVAudioFile` can
+/// read the files, and is balanced by `stopAccessingSecurityScopedResource()` on teardown.
+///
+/// The platform adapter currently returns **resolved absolute paths** (the engine's
+/// `DirectoryWalker` walks real folders); the same `rootId` is also the stable root
+/// identity needed for the O-02 `root:` track-ID mapping. Re-picking an already stored
+/// folder reuses its `rootId` instead of creating a new one.
+final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Sendable {
+    static let shared = IosLibraryRoots()
+
+    /// `UserDefaults` key holding `[rootId: bookmarkData]`.
+    static let bookmarksKey = "dev.okarin.azurose.ios.bookmarks"
+
+    private struct ActiveScope {
+        let url: URL
+        let scoped: Bool
+    }
+
+    private let lock = NSLock()
+    private var activeScopes: [String: ActiveScope] = [:]
+    // Main-thread only: one document picker at a time.
+    private var pendingPickerCompletion: (([String]) -> Void)?
+
+    private override init() {
+        super.init()
+    }
+
+    // MARK: - Documents folder
+
+    /// The app's Files-visible `Documents/` path. iOS shows it in Files when the Runner's
+    /// `Info.plist` sets `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`.
+    func documentsPath() -> String {
+        documentsURL().path
+    }
+
+    private func documentsURL() -> URL {
+        let fileManager = FileManager.default
+        let url = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents", isDirectory: true)
+        if !fileManager.fileExists(atPath: url.path) {
+            try? fileManager.createDirectory(at: url, withIntermediateDirectories: true, attributes: nil)
+        }
+        return url
+    }
+
+    // MARK: - Restore / accessible roots
+
+    /// Resolves every persisted bookmark, starts security-scoped access for it (idempotent
+    /// while the same root is already active), refreshes stale bookmarks, and returns the
+    /// Documents folder followed by every accessible root as resolved absolute paths.
+    func restoreAccessibleRoots() -> [String] {
+        let documents = documentsURL().path
+        return withLock {
+            let stored = storedBookmarks()
+            var updated: [String: Data] = [:]
+            var paths: [String] = []
+            for (rootId, data) in stored {
+                var stale = false
+                do {
+                    let url = try URL(
+                        resolvingBookmarkData: data,
+                        options: [.withoutUI],
+                        relativeTo: nil,
+                        bookmarkDataIsStale: &stale
+                    )
+                    if stale,
+                       let refreshed = try? url.bookmarkData(
+                           options: .minimalBookmark,
+                           includingResourceValuesForKeys: nil,
+                           relativeTo: nil
+                       ) {
+                        updated[rootId] = refreshed
+                        log.info("refreshed stale bookmark for root \(rootId, privacy: .public)")
+                    } else {
+                        updated[rootId] = data
+                    }
+                    startAccessLocked(rootId: rootId, url: url)
+                    let path = url.standardizedFileURL.path
+                    if !path.isEmpty && !paths.contains(path) {
+                        paths.append(path)
+                    }
+                } catch {
+                    log.error("bookmark for root \(rootId, privacy: .public) failed to resolve: \(error.localizedDescription, privacy: .public)")
+                    // Keep the stored bookmark so a temporarily unavailable provider can
+                    // recover on a later launch.
+                    updated[rootId] = data
+                }
+            }
+            if updated != stored {
+                saveBookmarks(updated)
+            }
+            return [documents] + paths.sorted()
+        }
+    }
+
+    /// Balances every active security-scoped access (plugin detach / teardown).
+    func stopAccess() {
+        withLock {
+            for scope in activeScopes.values where scope.scoped {
+                scope.url.stopAccessingSecurityScopedResource()
+            }
+            activeScopes.removeAll()
+        }
+    }
+
+    // MARK: - Folder picker
+
+    /// Presents the multi-select folder picker from `presenter` (must be called on the main
+    /// thread). `completion` receives the newly granted roots as resolved absolute paths,
+    /// or an empty list when cancelled / another picker is already presented.
+    func pickFolders(from presenter: UIViewController, completion: @escaping ([String]) -> Void) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.pickFolders(from: presenter, completion: completion)
+            }
+            return
+        }
+        if pendingPickerCompletion != nil {
+            log.info("folder picker already presented; answering with empty list")
+            completion([])
+            return
+        }
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [UTType.folder],
+            asCopy: false
+        )
+        picker.allowsMultipleSelection = true
+        picker.delegate = self
+        pendingPickerCompletion = completion
+        presenter.present(picker, animated: true, completion: nil)
+        log.info("presented iOS folder picker")
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        let completion = pendingPickerCompletion
+        pendingPickerCompletion = nil
+        guard let completion = completion else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                DispatchQueue.main.async { completion([]) }
+                return
+            }
+            let paths = self.withLock { self.registerPickedFoldersLocked(urls) }
+            DispatchQueue.main.async {
+                completion(paths)
+            }
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        let completion = pendingPickerCompletion
+        pendingPickerCompletion = nil
+        log.info("iOS folder picker cancelled")
+        completion?([])
+    }
+
+    // MARK: - Bookmark storage
+
+    private func registerPickedFoldersLocked(_ urls: [URL]) -> [String] {
+        var bookmarks = storedBookmarks()
+        var existingByPath: [String: String] = [:]
+        for (rootId, data) in bookmarks {
+            var stale = false
+            if let resolved = try? URL(
+                resolvingBookmarkData: data,
+                options: [.withoutUI],
+                relativeTo: nil,
+                bookmarkDataIsStale: &stale
+            ) {
+                existingByPath[resolved.standardizedFileURL.path] = rootId
+            }
+        }
+        for (rootId, scope) in activeScopes {
+            let path = scope.url.standardizedFileURL.path
+            if existingByPath[path] == nil {
+                existingByPath[path] = rootId
+            }
+        }
+
+        var granted: [String] = []
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            guard !path.isEmpty else { continue }
+            let rootId: String
+            if let existing = existingByPath[path] {
+                rootId = existing
+            } else {
+                rootId = "r" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+                existingByPath[path] = rootId
+            }
+            // Hold the security scope for the process before any scan/read touches the
+            // folder; `restoreAccessibleRoots` keeps it alive across launches.
+            startAccessLocked(rootId: rootId, url: url)
+            do {
+                let data = try url.bookmarkData(
+                    options: .minimalBookmark,
+                    includingResourceValuesForKeys: nil,
+                    relativeTo: nil
+                )
+                bookmarks[rootId] = data
+            } catch {
+                log.error("saving bookmark for \(url.lastPathComponent, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            }
+            if !granted.contains(path) {
+                granted.append(path)
+            }
+            log.info("picked iOS root \(rootId, privacy: .public) at \(path, privacy: .public)")
+        }
+        saveBookmarks(bookmarks)
+        return granted
+    }
+
+    private func startAccessLocked(rootId: String, url: URL) {
+        let standardizedPath = url.standardizedFileURL.path
+        if let existing = activeScopes[rootId],
+           existing.url.standardizedFileURL.path == standardizedPath {
+            return // already holding this scope for the process
+        }
+        if let existing = activeScopes[rootId] {
+            if existing.scoped {
+                existing.url.stopAccessingSecurityScopedResource()
+            }
+            activeScopes.removeValue(forKey: rootId)
+        }
+        let scoped = url.startAccessingSecurityScopedResource()
+        if !scoped {
+            // URLs inside the app container (often the provider's own file) can be readable
+            // without a scope; remember not to call stop for access we never started.
+            log.info("root \(rootId, privacy: .public) accessible without explicit security scope: \(url.lastPathComponent, privacy: .public)")
+        }
+        activeScopes[rootId] = ActiveScope(url: url, scoped: scoped)
+    }
+
+    private func storedBookmarks() -> [String: Data] {
+        guard let raw = UserDefaults.standard.dictionary(forKey: Self.bookmarksKey) else {
+            return [:]
+        }
+        var bookmarks: [String: Data] = [:]
+        for (rootId, value) in raw {
+            if let data = value as? Data {
+                bookmarks[rootId] = data
+            }
+        }
+        return bookmarks
+    }
+
+    private func saveBookmarks(_ bookmarks: [String: Data]) {
+        UserDefaults.standard.set(bookmarks, forKey: Self.bookmarksKey)
+    }
+
+    // MARK: - Lock helper
+
+    private func withLock<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+}
