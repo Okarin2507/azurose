@@ -28,17 +28,35 @@ const String ytmDestinationPath = '/ytm';
 
 /// The compact-bar paths for the active feature set.
 List<String> destinationPathsFor({required bool ytmEnabled}) => ytmEnabled
-    ? const <String>['/library', '/playlists', '/search', ytmDestinationPath, '/settings']
+    ? const <String>[
+        '/library',
+        '/playlists',
+        '/search',
+        ytmDestinationPath,
+        '/settings',
+      ]
     : destinationPaths;
 
-/// The route of each desktop-rail destination, in the same order as
-/// [buildRailDestinations] (no `/search`: the title-bar field owns it).
+/// The route of each desktop-rail destination with YTM off, in the same order
+/// as [buildRailDestinations] (no `/search`: the title-bar field owns it).
 const List<String> railDestinationPaths = <String>[
   '/library',
   '/playlists',
   '/stats',
   '/settings',
 ];
+
+/// The desktop-rail paths for the active feature set: with YTM enabled the
+/// dedicated **YT Music** item joins the rail alongside Stats (D-30).
+List<String> railDestinationPathsFor({required bool ytmEnabled}) => ytmEnabled
+    ? const <String>[
+        '/library',
+        '/playlists',
+        ytmDestinationPath,
+        '/stats',
+        '/settings',
+      ]
+    : railDestinationPaths;
 
 /// One destination: the outline glyph at rest, the filled glyph
 /// (`fill: 1`) when selected.
@@ -64,14 +82,22 @@ List<AdaptiveDestination> buildDestinations(
   _destination(AzuroseIcons.settings, l10n.navSettings),
 ];
 
-/// The four destinations for the desktop rail, localised (no Search).
-List<AdaptiveDestination> buildRailDestinations(AppLocalizations l10n) =>
-    <AdaptiveDestination>[
-      _destination(AzuroseIcons.libraryMusic, l10n.navLibrary),
-      _destination(AzuroseIcons.queueMusic, l10n.navPlaylists),
-      _destination(AzuroseIcons.history, l10n.navStats),
-      _destination(AzuroseIcons.settings, l10n.navSettings),
-    ];
+/// The desktop-rail destinations, localised (no Search: the title-bar field
+/// owns it). With [ytmEnabled] a fifth **YT Music** item joins the rail (D-30);
+/// with YTM off the four destinations are unchanged.
+List<AdaptiveDestination> buildRailDestinations(
+  AppLocalizations l10n, {
+  bool ytmEnabled = false,
+}) => <AdaptiveDestination>[
+  _destination(AzuroseIcons.libraryMusic, l10n.navLibrary),
+  _destination(AzuroseIcons.queueMusic, l10n.navPlaylists),
+  if (ytmEnabled)
+    _destination(AzuroseIcons.musicNote, l10n.navYtMusic)
+  else
+    _destination(AzuroseIcons.history, l10n.navStats),
+  if (ytmEnabled) _destination(AzuroseIcons.history, l10n.navStats),
+  _destination(AzuroseIcons.settings, l10n.navSettings),
+];
 
 /// The destination index for [location]; Library for anything unknown.
 int destinationIndexFor(String location, {bool ytmEnabled = false}) {
@@ -87,9 +113,10 @@ int destinationIndexFor(String location, {bool ytmEnabled = false}) {
 
 /// The rail index for [location], or null when the route has no rail item
 /// (`/search` on desktop, where the title-bar field carries the highlight).
-int? railDestinationIndexFor(String location) {
-  for (int i = 0; i < railDestinationPaths.length; i++) {
-    final String path = railDestinationPaths[i];
+int? railDestinationIndexFor(String location, {bool ytmEnabled = false}) {
+  final List<String> paths = railDestinationPathsFor(ytmEnabled: ytmEnabled);
+  for (int i = 0; i < paths.length; i++) {
+    final String path = paths[i];
     if (location == path || location.startsWith('$path/')) {
       return i;
     }

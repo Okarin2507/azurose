@@ -243,6 +243,20 @@ final class FakeBridge implements Bridge {
   List<YtmBrowserSource> ytmBrowsers = const <YtmBrowserSource>[];
   Object? ytmError;
 
+  /// Optional responders for continuation / per-query YTM tests (fall back to the fields above).
+  YtmFeed Function(String? continuation)? ytmHomeResponder;
+  YtmFeed Function(String? continuation)? ytmExploreResponder;
+  YtmSearchResults Function(
+    String query,
+    YtmSearchFilter filter,
+    String? continuation,
+  )?
+  ytmSearchResponder;
+  YtmCollectionDetail Function(String browseId)? ytmAlbumResponder;
+  YtmCollectionDetail Function(String playlistId, String? continuation)?
+  ytmPlaylistResponder;
+  YtmArtistDetail Function(String browseId)? ytmArtistResponder;
+
   /// The persisted settings [settings] (bridge) reads and [saveSettings] replaces.
   AppSettings appSettings = AppSettings.defaults();
 
@@ -1185,40 +1199,45 @@ final class FakeBridge implements Bridge {
   @override
   Future<void> ytmImportCookiesFile(String path) async {
     calls.add(BridgeCall('ytmImportCookiesFile', path));
+    _throwYtmError();
   }
 
   @override
   Future<void> ytmImportCookiesHeader(String raw) async {
     calls.add(BridgeCall('ytmImportCookiesHeader', raw));
+    _throwYtmError();
   }
 
   @override
   Future<void> ytmImportCookiesBrowser(List<YtmBrowserSource> sources) async {
     calls.add(BridgeCall('ytmImportCookiesBrowser', sources));
+    _throwYtmError();
   }
 
   @override
   Future<void> ytmSignOut() async {
     calls.add(const BridgeCall('ytmSignOut'));
+    _throwYtmError();
   }
 
   @override
   Future<void> ytmDismissReauthNotice() async {
     calls.add(const BridgeCall('ytmDismissReauthNotice'));
+    _throwYtmError();
   }
 
   @override
   Future<YtmFeed> ytmHome({String? continuation}) async {
     calls.add(BridgeCall('ytmHome', continuation));
     _throwYtmError();
-    return ytmFeedResult;
+    return ytmHomeResponder?.call(continuation) ?? ytmFeedResult;
   }
 
   @override
   Future<YtmFeed> ytmExplore({String? continuation}) async {
     calls.add(BridgeCall('ytmExplore', continuation));
     _throwYtmError();
-    return ytmExploreResult;
+    return ytmExploreResponder?.call(continuation) ?? ytmExploreResult;
   }
 
   @override
@@ -1242,14 +1261,16 @@ final class FakeBridge implements Bridge {
       }),
     );
     _throwYtmError();
-    return ytmSearchResult;
+    return ytmSearchResponder?.call(query, filter, continuation) ??
+        ytmSearchResult;
   }
 
   @override
   Future<YtmCollectionDetail> ytmAlbumDetail(String browseId) async {
     calls.add(BridgeCall('ytmAlbumDetail', browseId));
     _throwYtmError();
-    return ytmCollectionResult ??
+    return ytmAlbumResponder?.call(browseId) ??
+        ytmCollectionResult ??
         YtmCollectionDetail(
           browseId: browseId,
           title: '',
@@ -1272,7 +1293,8 @@ final class FakeBridge implements Bridge {
       }),
     );
     _throwYtmError();
-    return ytmCollectionResult ??
+    return ytmPlaylistResponder?.call(playlistId, continuation) ??
+        ytmCollectionResult ??
         YtmCollectionDetail(
           browseId: playlistId,
           title: '',
@@ -1287,7 +1309,8 @@ final class FakeBridge implements Bridge {
   Future<YtmArtistDetail> ytmArtistDetail(String browseId) async {
     calls.add(BridgeCall('ytmArtistDetail', browseId));
     _throwYtmError();
-    return ytmArtistResult ??
+    return ytmArtistResponder?.call(browseId) ??
+        ytmArtistResult ??
         YtmArtistDetail(
           browseId: browseId,
           name: '',

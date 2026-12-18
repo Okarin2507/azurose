@@ -13,8 +13,9 @@
 /// content remains (window ≥ 920 dp with the compact rail); below that it
 /// overlays as a modal side sheet. The rail is a fixed compact rail with no
 /// expand/collapse toggle (WP5.19a): on desktop it carries Library,
-/// Playlists, Stats and Settings — Search lives only in the title-bar field
-/// (and, on compact windows, in the bottom bar's Search tab). On
+/// Playlists, Stats and Settings — plus **YT Music** when `ytmEnabled` (D-30);
+/// Search lives only in the title-bar field (and, on compact windows, in the
+/// bottom bar's Search tab). On
 /// medium/compact the queue and lyrics toggles
 /// open the full-player route instead. On wide windows the full player is
 /// a content-area layer (UX-D7, WP5.3): it covers the page (which stays
@@ -197,9 +198,11 @@ class _AppShellState extends ConsumerState<AppShell> {
       // Desktop keeps Search in the title bar only and drops it from the rail
       // (highlighting nothing on /search). Non-desktop (mobile/tablet ≥ 600 dp
       // without TitleBar) keeps all five destinations on its rail.
-      railDestinations: isDesktop ? buildRailDestinations(l10n) : null,
+      railDestinations: isDesktop
+          ? buildRailDestinations(l10n, ytmEnabled: ytmEnabled)
+          : null,
       railSelectedIndex: isDesktop
-          ? railDestinationIndexFor(widget.location)
+          ? railDestinationIndexFor(widget.location, ytmEnabled: ytmEnabled)
           : null,
       selectedIndex: selected,
       onDestinationSelected: (int index) {
@@ -209,7 +212,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       onRailDestinationSelected: isDesktop
           ? (int index) {
               ref.read(fullPlayerProvider.notifier).closeLayer();
-              context.go(railDestinationPaths[index]);
+              context.go(
+                railDestinationPathsFor(ytmEnabled: ytmEnabled)[index],
+              );
             }
           : null,
       // Fixed compact rail: never extended, and no hamburger toggle.

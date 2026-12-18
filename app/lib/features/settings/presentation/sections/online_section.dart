@@ -5,12 +5,14 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_action_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_api_key_field.dart';
 import 'package:azurose/features/settings/presentation/widgets/lyrics_batch_dialog.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_save_failure.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_switch_row.dart';
+import 'package:azurose/features/settings/presentation/sections/ytm_settings_section.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -278,6 +280,21 @@ class OnlineSection extends ConsumerWidget {
               ),
             ],
           ),
+        if (ref.watch(
+              projectionProvider.select(
+                (ProjectionState state) => state.ytmCompiled,
+              ),
+            ) &&
+            _showAny(const <String>[
+              'ytmEnabled',
+              'ytmAccount',
+              'ytmQuality',
+              'ytmAutoplayRadio',
+              'ytmVideoMaxHeight',
+              'ytmVideoAutoplay',
+              'ytmDiscordButton',
+            ]))
+          YtmSettingsSection(settings: s, onlyRowIds: onlyRowIds),
       ],
     );
   }

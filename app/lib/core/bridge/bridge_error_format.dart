@@ -38,3 +38,36 @@ String formatBridgeError(Object error, {String? libraryPath}) {
 bool isFolderPickerUnavailable(Object error) =>
     error is rust_engine.BridgeError &&
     error.code == rust_engine.BridgeErrorCode.folderPickerUnavailable;
+
+/// The YouTube Music bridge failure classes the UI can act on (WP10.2c).
+///
+/// Features never import the generated `BridgeErrorCode` directly (§3.8 rule 1);
+/// they map a thrown error through [ytmBridgeErrorKind] and switch on this enum.
+enum YtmBridgeErrorKind {
+  disabled,
+  notSignedIn,
+  authExpired,
+  offline,
+  unsupported,
+  cancelled,
+  other,
+}
+
+/// Classifies [error] into the YouTube Music failure vocabulary.
+YtmBridgeErrorKind ytmBridgeErrorKind(Object error) {
+  if (error is! rust_engine.BridgeError) {
+    return YtmBridgeErrorKind.other;
+  }
+  return switch (error.code) {
+    rust_engine.BridgeErrorCode.ytmDisabled => YtmBridgeErrorKind.disabled,
+    rust_engine.BridgeErrorCode.ytmNotSignedIn =>
+      YtmBridgeErrorKind.notSignedIn,
+    rust_engine.BridgeErrorCode.ytmAuthExpired =>
+      YtmBridgeErrorKind.authExpired,
+    rust_engine.BridgeErrorCode.ytmOffline => YtmBridgeErrorKind.offline,
+    rust_engine.BridgeErrorCode.ytmUnsupported =>
+      YtmBridgeErrorKind.unsupported,
+    rust_engine.BridgeErrorCode.queryCancelled => YtmBridgeErrorKind.cancelled,
+    _ => YtmBridgeErrorKind.other,
+  };
+}

@@ -76,10 +76,12 @@ Future<FakeBridge> pumpApp(
   bool hangEvents = false,
   Completer<Map<String, String>>? uiStateGate,
   PlatformCapabilities? capabilities,
+  AppSettings? settings,
+  double devicePixelRatio = 1,
   List<Override> overrides = const <Override>[],
 }) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = devicePixelRatio;
+  tester.view.physicalSize = size * devicePixelRatio;
   addTearDown(tester.view.reset);
 
   final FakeBridge bridge = FakeBridge(
@@ -94,6 +96,9 @@ Future<FakeBridge> pumpApp(
     startsStopped: startsStopped,
   );
   bridge.uiStateStore.addAll(uiState);
+  if (settings != null) {
+    bridge.appSettings = settings;
+  }
   bridge.hangEvents = hangEvents;
   bridge.uiStateGate = uiStateGate;
   addTearDown(bridge.dispose);

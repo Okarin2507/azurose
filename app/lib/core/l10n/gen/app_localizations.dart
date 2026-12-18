@@ -5203,6 +5203,690 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Select a playlist'**
   String get playlistsSelectPrompt;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube Music'**
+  String get settingsYtmGroupTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Browse, search and stream YouTube Music. Streams play in the queue and never join your library; plays stay in listening history.'**
+  String get settingsYtmGroupDescription;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Enable YouTube Music'**
+  String get settingsYtmEnable;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Show the YT Music destination and allow streaming YouTube Music. Replaces Stats in the mobile bar; Stats stays in the Library header.'**
+  String get settingsYtmEnableDescription;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Account'**
+  String get settingsYtmAccount;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Manage your YouTube Music sign-in.'**
+  String get settingsYtmAccountDescription;
+
+  /// YouTube Music account status with the account name.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in as {account}'**
+  String settingsYtmAccountSignedIn(String account);
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in'**
+  String get settingsYtmAccountSignedInGeneric;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Session expired'**
+  String get settingsYtmAccountExpired;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Signed out'**
+  String get settingsYtmAccountSignedOut;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in'**
+  String get settingsYtmSignIn;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again'**
+  String get settingsYtmSignInAgain;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get settingsYtmSignOut;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Signing in…'**
+  String get settingsYtmSigningIn;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get settingsYtmDismissNotice;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Audio quality'**
+  String get settingsYtmQuality;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Stream quality for YouTube Music playback.'**
+  String get settingsYtmQualityDescription;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Low'**
+  String get settingsYtmQualityLow;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get settingsYtmQualityNormal;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'High'**
+  String get settingsYtmQualityHigh;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-play radio at end of queue'**
+  String get settingsYtmAutoplayRadio;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'When the queue ends on a YouTube Music song, keep playing similar songs.'**
+  String get settingsYtmAutoplayRadioDescription;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Music video max height'**
+  String get settingsYtmVideoMaxHeight;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Highest video resolution used by the music video view.'**
+  String get settingsYtmVideoMaxHeightDescription;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'480p'**
+  String get settingsYtmVideoHeight480;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'720p'**
+  String get settingsYtmVideoHeight720;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'1080p'**
+  String get settingsYtmVideoHeight1080;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-play music video'**
+  String get settingsYtmVideoAutoplay;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Start the official music video automatically when a YouTube Music track has one.'**
+  String get settingsYtmVideoAutoplayDescription;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Show YouTube Music button on Discord'**
+  String get settingsYtmDiscordButton;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Add a YouTube Music listen button to Discord Rich Presence.'**
+  String get settingsYtmDiscordButtonDescription;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube Music'**
+  String get ytmTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Search songs, albums, artists'**
+  String get ytmSearchHint;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get ytmSearchClear;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get ytmSectionHome;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Explore'**
+  String get ytmSectionExplore;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Library'**
+  String get ytmSectionLibrary;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube Music account'**
+  String get ytmAccount;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in'**
+  String get ytmSignIn;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to YouTube Music'**
+  String get ytmSignInTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to get your mixes, library and liked songs. Without it, browsing and playback still work.'**
+  String get ytmSignInBanner;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Your YouTube Music sign-in expired. Sign in again to keep your library and Premium streams.'**
+  String get ytmReauthBanner;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get ytmDismiss;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube Music is off'**
+  String get ytmDisabledTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on YouTube Music in Settings → Online sources to browse and stream it.'**
+  String get ytmDisabledBody;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Open Online sources'**
+  String get ytmOpenOnlineSources;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get ytmLoadMore;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get ytmRetry;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to show here yet.'**
+  String get ytmEmptyFeed;
+
+  /// Empty YouTube Music search results for the query.
+  ///
+  /// In en, this message translates to:
+  /// **'No results for “{query}”.'**
+  String ytmEmptySearch(String query);
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get ytmSearchFilterAll;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Songs'**
+  String get ytmSearchFilterSongs;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get ytmSearchFilterAlbums;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Artists'**
+  String get ytmSearchFilterArtists;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Playlists'**
+  String get ytmSearchFilterPlaylists;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Searching YouTube Music…'**
+  String get ytmSearching;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to YouTube Music'**
+  String get ytmLibrarySignedOutTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to see your liked songs, playlists, albums and artists.'**
+  String get ytmLibrarySignedOutBody;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Liked songs'**
+  String get ytmLikedSongs;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'No liked songs yet.'**
+  String get ytmLikedEmpty;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Saved playlists'**
+  String get ytmSavedPlaylists;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'No saved playlists yet.'**
+  String get ytmSavedPlaylistsEmpty;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Saved albums'**
+  String get ytmSavedAlbums;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'No saved albums yet.'**
+  String get ytmSavedAlbumsEmpty;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Saved artists'**
+  String get ytmSavedArtists;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'No saved artists yet.'**
+  String get ytmSavedArtistsEmpty;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Start radio'**
+  String get ytmStartRadio;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Like'**
+  String get ytmLike;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Unlike'**
+  String get ytmUnlike;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Open in YouTube Music'**
+  String get ytmOpenInYoutubeMusic;
+
+  /// YouTube Music track row subtitle: artist and album.
+  ///
+  /// In en, this message translates to:
+  /// **'{artist} · {album}'**
+  String ytmTrackSubtitle(String artist, String album);
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Top songs'**
+  String get ytmTopSongs;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get ytmAlbums;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Singles & EPs'**
+  String get ytmSingles;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to YouTube Music'**
+  String get ytmSignInDialogTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose keeps cookies on this device only and never includes them in backups.'**
+  String get ytmSignInIntro;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with YouTube Music'**
+  String get ytmSignInWithYoutubeMusic;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Opens YouTube Music in an in-app browser. Sign in with your Google account, then return here.'**
+  String get ytmSignInWebViewHint;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Import from browser'**
+  String get ytmImportFromBrowser;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Browsers on this computer'**
+  String get ytmDetectedBrowsers;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'No browsers detected. Import a cookies.txt file or paste a Cookie header instead.'**
+  String get ytmNoBrowsersDetected;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for browsers…'**
+  String get ytmDetectingBrowsers;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Import cookies.txt'**
+  String get ytmImportCookiesFile;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Paste Cookie header'**
+  String get ytmPasteCookieHeader;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Import cookies.txt'**
+  String get ytmCookiesFileTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Path to cookies.txt'**
+  String get ytmCookiesFileLabel;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Export cookies for music.youtube.com as a Netscape cookies.txt file.'**
+  String get ytmCookiesFileHint;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Paste Cookie header'**
+  String get ytmPasteCookiesTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a Cookie header copied from music.youtube.com (browser developer tools), or the contents of a cookies.txt export.'**
+  String get ytmPasteCookiesBody;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'SAPISID=…; __Secure-3PAPISID=…'**
+  String get ytmPasteCookiesPlaceholder;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Import'**
+  String get ytmImport;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get ytmClose;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Or use another sign-in method'**
+  String get ytmSignInFallbacks;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in stays on this device only. It is never included in backups or exports.'**
+  String get ytmSignInPrivacyNote;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t import those cookies'**
+  String get ytmCookieImportFailed;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t sign out'**
+  String get ytmSignOutFailed;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube Music isn\'t available'**
+  String get ytmErrorDisabledTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'This build doesn\'t include YouTube Music support.'**
+  String get ytmErrorDisabledBody;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to YouTube Music'**
+  String get ytmErrorNotSignedInTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to use your YouTube Music library, liked songs and playlists.'**
+  String get ytmErrorNotSignedInBody;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Your YouTube Music sign-in expired'**
+  String get ytmErrorAuthExpiredTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in again to keep your library and Premium streams.'**
+  String get ytmErrorAuthExpiredBody;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Can\'t reach YouTube Music'**
+  String get ytmErrorOfflineTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Check your internet connection and try again.'**
+  String get ytmErrorOfflineBody;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Not available on this device'**
+  String get ytmErrorUnsupportedTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'This action isn\'t supported in YouTube Music here.'**
+  String get ytmErrorUnsupportedBody;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load YouTube Music'**
+  String get ytmErrorGenericTitle;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Try again.'**
+  String get ytmErrorGenericBody;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'That didn\'t work. Try again.'**
+  String get ytmActionFailed;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Cover'**
+  String get playerVideoModeCover;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get playerVideoModeVideo;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'Loading video…'**
+  String get playerVideoLoading;
+
+  /// YouTube Music UI (WP10.2c).
+  ///
+  /// In en, this message translates to:
+  /// **'No music video for this track'**
+  String get playerVideoUnavailable;
+
+  /// Tooltip of the sign-in dialog's close icon.
+  ///
+  /// In en, this message translates to:
+  /// **'Close sign-in dialog'**
+  String get ytmCloseDialog;
 }
 
 class _AppLocalizationsDelegate

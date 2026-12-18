@@ -54,6 +54,15 @@
             </intent-filter>
         </service>
 
+        <!-- In-app Google sign-in for YouTube Music (WP10.2c). Not exported: started by
+             AzurosePlatformPlugin on behalf of the app and returns the cookie header via
+             an Activity result only. The session is wiped on exit. -->
+        <activity
+            android:name="dev.okarin.azurose.platform.YtmSignInActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Invisible target of the USB_DEVICE_ATTACHED filter: being the registered
              handler makes Android offer "Always open" for a DAC, so later plug-ins are
              granted permission without a prompt. It pokes the service and finishes. -->

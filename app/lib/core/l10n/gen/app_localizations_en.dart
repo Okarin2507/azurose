@@ -3062,4 +3062,375 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playlistsSelectPrompt => 'Select a playlist';
+
+  @override
+  String get settingsYtmGroupTitle => 'YouTube Music';
+
+  @override
+  String get settingsYtmGroupDescription =>
+      'Browse, search and stream YouTube Music. Streams play in the queue and never join your library; plays stay in listening history.';
+
+  @override
+  String get settingsYtmEnable => 'Enable YouTube Music';
+
+  @override
+  String get settingsYtmEnableDescription =>
+      'Show the YT Music destination and allow streaming YouTube Music. Replaces Stats in the mobile bar; Stats stays in the Library header.';
+
+  @override
+  String get settingsYtmAccount => 'Account';
+
+  @override
+  String get settingsYtmAccountDescription =>
+      'Manage your YouTube Music sign-in.';
+
+  @override
+  String settingsYtmAccountSignedIn(String account) {
+    return 'Signed in as $account';
+  }
+
+  @override
+  String get settingsYtmAccountSignedInGeneric => 'Signed in';
+
+  @override
+  String get settingsYtmAccountExpired => 'Session expired';
+
+  @override
+  String get settingsYtmAccountSignedOut => 'Signed out';
+
+  @override
+  String get settingsYtmSignIn => 'Sign in';
+
+  @override
+  String get settingsYtmSignInAgain => 'Sign in again';
+
+  @override
+  String get settingsYtmSignOut => 'Sign out';
+
+  @override
+  String get settingsYtmSigningIn => 'Signing in…';
+
+  @override
+  String get settingsYtmDismissNotice => 'Dismiss';
+
+  @override
+  String get settingsYtmQuality => 'Audio quality';
+
+  @override
+  String get settingsYtmQualityDescription =>
+      'Stream quality for YouTube Music playback.';
+
+  @override
+  String get settingsYtmQualityLow => 'Low';
+
+  @override
+  String get settingsYtmQualityNormal => 'Normal';
+
+  @override
+  String get settingsYtmQualityHigh => 'High';
+
+  @override
+  String get settingsYtmAutoplayRadio => 'Auto-play radio at end of queue';
+
+  @override
+  String get settingsYtmAutoplayRadioDescription =>
+      'When the queue ends on a YouTube Music song, keep playing similar songs.';
+
+  @override
+  String get settingsYtmVideoMaxHeight => 'Music video max height';
+
+  @override
+  String get settingsYtmVideoMaxHeightDescription =>
+      'Highest video resolution used by the music video view.';
+
+  @override
+  String get settingsYtmVideoHeight480 => '480p';
+
+  @override
+  String get settingsYtmVideoHeight720 => '720p';
+
+  @override
+  String get settingsYtmVideoHeight1080 => '1080p';
+
+  @override
+  String get settingsYtmVideoAutoplay => 'Auto-play music video';
+
+  @override
+  String get settingsYtmVideoAutoplayDescription =>
+      'Start the official music video automatically when a YouTube Music track has one.';
+
+  @override
+  String get settingsYtmDiscordButton => 'Show YouTube Music button on Discord';
+
+  @override
+  String get settingsYtmDiscordButtonDescription =>
+      'Add a YouTube Music listen button to Discord Rich Presence.';
+
+  @override
+  String get ytmTitle => 'YouTube Music';
+
+  @override
+  String get ytmSearchHint => 'Search songs, albums, artists';
+
+  @override
+  String get ytmSearchClear => 'Clear search';
+
+  @override
+  String get ytmSectionHome => 'Home';
+
+  @override
+  String get ytmSectionExplore => 'Explore';
+
+  @override
+  String get ytmSectionLibrary => 'Library';
+
+  @override
+  String get ytmAccount => 'YouTube Music account';
+
+  @override
+  String get ytmSignIn => 'Sign in';
+
+  @override
+  String get ytmSignInTitle => 'Sign in to YouTube Music';
+
+  @override
+  String get ytmSignInBanner =>
+      'Sign in to get your mixes, library and liked songs. Without it, browsing and playback still work.';
+
+  @override
+  String get ytmReauthBanner =>
+      'Your YouTube Music sign-in expired. Sign in again to keep your library and Premium streams.';
+
+  @override
+  String get ytmDismiss => 'Dismiss';
+
+  @override
+  String get ytmDisabledTitle => 'YouTube Music is off';
+
+  @override
+  String get ytmDisabledBody =>
+      'Turn on YouTube Music in Settings → Online sources to browse and stream it.';
+
+  @override
+  String get ytmOpenOnlineSources => 'Open Online sources';
+
+  @override
+  String get ytmLoadMore => 'Load more';
+
+  @override
+  String get ytmRetry => 'Try again';
+
+  @override
+  String get ytmEmptyFeed => 'Nothing to show here yet.';
+
+  @override
+  String ytmEmptySearch(String query) {
+    return 'No results for “$query”.';
+  }
+
+  @override
+  String get ytmSearchFilterAll => 'All';
+
+  @override
+  String get ytmSearchFilterSongs => 'Songs';
+
+  @override
+  String get ytmSearchFilterAlbums => 'Albums';
+
+  @override
+  String get ytmSearchFilterArtists => 'Artists';
+
+  @override
+  String get ytmSearchFilterPlaylists => 'Playlists';
+
+  @override
+  String get ytmSearching => 'Searching YouTube Music…';
+
+  @override
+  String get ytmLibrarySignedOutTitle => 'Sign in to YouTube Music';
+
+  @override
+  String get ytmLibrarySignedOutBody =>
+      'Sign in to see your liked songs, playlists, albums and artists.';
+
+  @override
+  String get ytmLikedSongs => 'Liked songs';
+
+  @override
+  String get ytmLikedEmpty => 'No liked songs yet.';
+
+  @override
+  String get ytmSavedPlaylists => 'Saved playlists';
+
+  @override
+  String get ytmSavedPlaylistsEmpty => 'No saved playlists yet.';
+
+  @override
+  String get ytmSavedAlbums => 'Saved albums';
+
+  @override
+  String get ytmSavedAlbumsEmpty => 'No saved albums yet.';
+
+  @override
+  String get ytmSavedArtists => 'Saved artists';
+
+  @override
+  String get ytmSavedArtistsEmpty => 'No saved artists yet.';
+
+  @override
+  String get ytmStartRadio => 'Start radio';
+
+  @override
+  String get ytmLike => 'Like';
+
+  @override
+  String get ytmUnlike => 'Unlike';
+
+  @override
+  String get ytmOpenInYoutubeMusic => 'Open in YouTube Music';
+
+  @override
+  String ytmTrackSubtitle(String artist, String album) {
+    return '$artist · $album';
+  }
+
+  @override
+  String get ytmTopSongs => 'Top songs';
+
+  @override
+  String get ytmAlbums => 'Albums';
+
+  @override
+  String get ytmSingles => 'Singles & EPs';
+
+  @override
+  String get ytmSignInDialogTitle => 'Sign in to YouTube Music';
+
+  @override
+  String get ytmSignInIntro =>
+      'Azurose keeps cookies on this device only and never includes them in backups.';
+
+  @override
+  String get ytmSignInWithYoutubeMusic => 'Sign in with YouTube Music';
+
+  @override
+  String get ytmSignInWebViewHint =>
+      'Opens YouTube Music in an in-app browser. Sign in with your Google account, then return here.';
+
+  @override
+  String get ytmImportFromBrowser => 'Import from browser';
+
+  @override
+  String get ytmDetectedBrowsers => 'Browsers on this computer';
+
+  @override
+  String get ytmNoBrowsersDetected =>
+      'No browsers detected. Import a cookies.txt file or paste a Cookie header instead.';
+
+  @override
+  String get ytmDetectingBrowsers => 'Looking for browsers…';
+
+  @override
+  String get ytmImportCookiesFile => 'Import cookies.txt';
+
+  @override
+  String get ytmPasteCookieHeader => 'Paste Cookie header';
+
+  @override
+  String get ytmCookiesFileTitle => 'Import cookies.txt';
+
+  @override
+  String get ytmCookiesFileLabel => 'Path to cookies.txt';
+
+  @override
+  String get ytmCookiesFileHint =>
+      'Export cookies for music.youtube.com as a Netscape cookies.txt file.';
+
+  @override
+  String get ytmPasteCookiesTitle => 'Paste Cookie header';
+
+  @override
+  String get ytmPasteCookiesBody =>
+      'Paste a Cookie header copied from music.youtube.com (browser developer tools), or the contents of a cookies.txt export.';
+
+  @override
+  String get ytmPasteCookiesPlaceholder => 'SAPISID=…; __Secure-3PAPISID=…';
+
+  @override
+  String get ytmImport => 'Import';
+
+  @override
+  String get ytmClose => 'Close';
+
+  @override
+  String get ytmSignInFallbacks => 'Or use another sign-in method';
+
+  @override
+  String get ytmSignInPrivacyNote =>
+      'The sign-in stays on this device only. It is never included in backups or exports.';
+
+  @override
+  String get ytmCookieImportFailed => 'Couldn\'t import those cookies';
+
+  @override
+  String get ytmSignOutFailed => 'Couldn\'t sign out';
+
+  @override
+  String get ytmErrorDisabledTitle => 'YouTube Music isn\'t available';
+
+  @override
+  String get ytmErrorDisabledBody =>
+      'This build doesn\'t include YouTube Music support.';
+
+  @override
+  String get ytmErrorNotSignedInTitle => 'Sign in to YouTube Music';
+
+  @override
+  String get ytmErrorNotSignedInBody =>
+      'Sign in to use your YouTube Music library, liked songs and playlists.';
+
+  @override
+  String get ytmErrorAuthExpiredTitle => 'Your YouTube Music sign-in expired';
+
+  @override
+  String get ytmErrorAuthExpiredBody =>
+      'Sign in again to keep your library and Premium streams.';
+
+  @override
+  String get ytmErrorOfflineTitle => 'Can\'t reach YouTube Music';
+
+  @override
+  String get ytmErrorOfflineBody =>
+      'Check your internet connection and try again.';
+
+  @override
+  String get ytmErrorUnsupportedTitle => 'Not available on this device';
+
+  @override
+  String get ytmErrorUnsupportedBody =>
+      'This action isn\'t supported in YouTube Music here.';
+
+  @override
+  String get ytmErrorGenericTitle => 'Couldn\'t load YouTube Music';
+
+  @override
+  String get ytmErrorGenericBody => 'Something went wrong. Try again.';
+
+  @override
+  String get ytmActionFailed => 'That didn\'t work. Try again.';
+
+  @override
+  String get playerVideoModeCover => 'Cover';
+
+  @override
+  String get playerVideoModeVideo => 'Video';
+
+  @override
+  String get playerVideoLoading => 'Loading video…';
+
+  @override
+  String get playerVideoUnavailable => 'No music video for this track';
+
+  @override
+  String get ytmCloseDialog => 'Close sign-in dialog';
 }

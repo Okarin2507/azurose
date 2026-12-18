@@ -26,8 +26,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 enum AndroidAudioAccessResult {
   /// Runtime permission was granted and the library feed refreshed.
   granted,
+
   /// The media permission was denied (or the plugin is unavailable).
   denied,
+
   /// Permission was granted, but the library feed refresh failed.
   refreshFailed,
 }
@@ -165,6 +167,13 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
 
   /// Stops a running ReplayGain scan.
   Future<bool> cancelReplayGain() => _fire(_bridge.cancelReplayGain);
+
+  /// Signs out of YouTube Music (Settings → Online sources, WP10.2c).
+  Future<bool> ytmSignOut() => _fire(_bridge.ytmSignOut);
+
+  /// Dismisses the persisted YouTube Music re-auth notice.
+  Future<bool> ytmDismissReauthNotice() =>
+      _fire(_bridge.ytmDismissReauthNotice);
 
   /// Drops cached covers and re-extracts them.
   Future<bool> resyncCovers() => _fire(_bridge.resyncCovers);
