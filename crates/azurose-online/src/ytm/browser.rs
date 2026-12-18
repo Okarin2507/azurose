@@ -5,15 +5,34 @@
 
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
+
+#[cfg(any(target_os = "linux", test))]
+use std::time::Duration;
+#[cfg(target_os = "linux")]
+use std::ffi::OsString;
+#[cfg(target_os = "linux")]
 use std::process::Command;
+#[cfg(target_os = "linux")]
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, SystemTime};
+#[cfg(target_os = "linux")]
+use std::io::{BufReader, Read};
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::PermissionsExt;
+#[cfg(target_os = "linux")]
+use std::os::unix::process::CommandExt;
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
+#[cfg(target_os = "linux")]
+use std::sync::atomic::Ordering;
+#[cfg(target_os = "linux")]
+use std::time::Instant;
 
 pub use crate::ytm::shared::{BrowserDetection, BrowserInstall, YtmBrowser, YtmBrowserSource};
 
-use super::stream::run_command_with_pgid_timeout;
-
+#[cfg(target_os = "linux")]
 const XDG_SETTINGS_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(target_os = "linux")]
 const KEYRING_PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
 const MAX_PROFILE_SCAN_ENTRIES: usize = 512;
 
@@ -409,6 +428,7 @@ fn profile_cookie_dbs(root: &Path, chromium: bool) -> Vec<(PathBuf, SystemTime)>
 
 /// Returns secondary profile directories under `source.profile_root` (newest first, skipping
 /// the newest one that `yt-dlp` already reads from `profile_root`).
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn extra_profile_dirs(source: &YtmBrowserSource) -> Vec<PathBuf> {
     let Some(root) = source.profile_root.as_deref() else {
         return Vec::new();
@@ -525,6 +545,7 @@ pub struct DesktopEnv {
     pub kde_session_version: Option<String>,
 }
 
+#[cfg(target_os = "linux")]
 impl DesktopEnv {
     fn from_env() -> Self {
         Self {
@@ -669,6 +690,7 @@ pub fn keyring_plan(env: &DesktopEnv, active: ActiveKeyrings) -> Vec<Option<&'st
     plan
 }
 
+#[cfg(target_os = "linux")]
 async fn probe_active_keyrings_async() -> Option<ActiveKeyrings> {
     let conn = zbus::Connection::session().await.ok()?;
     let dbus = zbus::fdo::DBusProxy::new(&conn).await.ok()?;
@@ -691,6 +713,7 @@ async fn probe_active_keyrings_async() -> Option<ActiveKeyrings> {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn probe_active_keyrings_blocking() -> Option<ActiveKeyrings> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -706,6 +729,7 @@ fn probe_active_keyrings_blocking() -> Option<ActiveKeyrings> {
     res
 }
 
+#[cfg(target_os = "linux")]
 fn probe_active_keyrings() -> ActiveKeyrings {
     let probed = if tokio::runtime::Handle::try_current().is_ok() {
         std::thread::spawn(probe_active_keyrings_blocking)
@@ -726,8 +750,15 @@ fn probe_active_keyrings() -> ActiveKeyrings {
 
 /// Ordered `+KEYRING` plan for Chromium-based browsers on this desktop. Blocking (queries the
 /// session D-Bus without activating services): call from a background thread only.
+#[cfg(target_os = "linux")]
 pub fn ytdlp_keyrings() -> Vec<Option<&'static str>> {
     keyring_plan(&DesktopEnv::from_env(), probe_active_keyrings())
+}
+
+/// Non-Linux platforms have no Linux desktop keyring probe; browser import is a no-op there.
+#[cfg(not(target_os = "linux"))]
+pub fn ytdlp_keyrings() -> Vec<Option<&'static str>> {
+    vec![None]
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -846,6 +877,7 @@ pub fn default_index_for(sources: &[YtmBrowserSource], desktop_id: &str) -> Opti
         .map(|(i, _)| i)
 }
 
+#[cfg(target_os = "linux")]
 fn run_desktop_query(bin: &str, args: &[&str]) -> Option<String> {
     let cancel = AtomicBool::new(false);
     let mut cmd = Command::new(bin);
@@ -861,6 +893,7 @@ fn run_desktop_query(bin: &str, args: &[&str]) -> Option<String> {
         .map(str::to_owned)
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn desktop_prefixes(xdg_current_desktop: Option<&str>) -> Vec<String> {
     let Some(raw) = xdg_current_desktop else {
         return Vec::new();
@@ -880,6 +913,7 @@ fn desktop_prefixes(xdg_current_desktop: Option<&str>) -> Vec<String> {
     out
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn push_mimeapps_pair(out: &mut Vec<PathBuf>, dir: &Path, desktops: &[String]) {
     for d in desktops {
         out.push(dir.join(format!("{d}-mimeapps.list")));
@@ -887,6 +921,7 @@ fn push_mimeapps_pair(out: &mut Vec<PathBuf>, dir: &Path, desktops: &[String]) {
     out.push(dir.join("mimeapps.list"));
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn mimeapps_search_paths_from(
     home: Option<&Path>,
     xdg_config_home_env: Option<&OsStr>,
@@ -936,6 +971,7 @@ fn mimeapps_search_paths_from(
     paths
 }
 
+#[cfg(target_os = "linux")]
 fn mimeapps_search_paths() -> Vec<PathBuf> {
     let home = home_dir();
     let cfg = std::env::var_os("XDG_CONFIG_HOME");
@@ -954,6 +990,7 @@ fn mimeapps_search_paths() -> Vec<PathBuf> {
 }
 
 /// Reads `[Default Applications]` entries for HTTP(S) / HTML handlers from `mimeapps.list` files.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn mimeapps_default_browsers(paths: &[PathBuf]) -> Vec<String> {
     let mut out = Vec::new();
     for path in paths {
@@ -999,6 +1036,7 @@ pub(crate) fn mimeapps_default_browsers(paths: &[PathBuf]) -> Vec<String> {
 }
 
 /// Extracts the browser command basename from `$BROWSER` (colon-separated command templates).
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn browser_env_candidate(raw: &str) -> Option<String> {
     for entry in raw.split(':') {
         let trimmed = entry.trim().trim_matches(|c| c == '\'' || c == '"');
@@ -1018,6 +1056,7 @@ pub(crate) fn browser_env_candidate(raw: &str) -> Option<String> {
     None
 }
 
+#[cfg(target_os = "linux")]
 fn find_default_index(sources: &[YtmBrowserSource]) -> Option<usize> {
     for (bin, args) in [
         ("xdg-settings", &["get", "default-web-browser"][..]),
@@ -1050,6 +1089,7 @@ fn find_default_index(sources: &[YtmBrowserSource]) -> Option<usize> {
 
 /// Detects installed browsers and the desktop default. Blocking (spawns desktop queries /
 /// probes session D-Bus): call from a background thread only.
+#[cfg(target_os = "linux")]
 pub fn detect_browsers() -> BrowserDetection {
     let Some(home) = home_dir() else {
         return BrowserDetection::default();
@@ -1065,6 +1105,152 @@ pub fn detect_browsers() -> BrowserDetection {
         sources,
         default_index,
     }
+}
+
+/// Browser cookie import is Linux-only; other platforms use cookies.txt / pasted headers.
+#[cfg(not(target_os = "linux"))]
+pub fn detect_browsers() -> BrowserDetection {
+    BrowserDetection::default()
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Linux process helpers (browser cookie import / desktop queries)
+// ---------------------------------------------------------------------------------------------
+
+#[cfg(target_os = "linux")]
+pub(crate) const MAX_YTDLP_STDOUT_BYTES: usize = 8 * 1024 * 1024;
+#[cfg(target_os = "linux")]
+pub(crate) const MAX_YTDLP_STDERR_BYTES: usize = 256 * 1024;
+#[cfg(target_os = "linux")]
+const MAX_COMMAND_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
+#[cfg(target_os = "linux")]
+const CANCEL_POLL_STEP: Duration = Duration::from_millis(50);
+
+#[cfg(target_os = "linux")]
+fn read_capped<R: Read>(reader: R, limit: usize) -> Vec<u8> {
+    let mut br = BufReader::new(reader);
+    let mut out = Vec::new();
+    let _ = br.by_ref().take(limit as u64).read_to_end(&mut out);
+    // Drain excess bytes so child processes never block on a full stdout/stderr pipe.
+    let _ = std::io::copy(&mut br, &mut std::io::sink());
+    out
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) struct CappedOutput {
+    pub status_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+    pub cancelled: bool,
+}
+
+/// Runs a child in its own process group, capturing capped stdout/stderr, and kills the group
+/// on timeout or cancellation.
+#[cfg(target_os = "linux")]
+pub(crate) fn run_command_with_pgid_timeout(
+    cmd: &mut Command,
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> std::io::Result<CappedOutput> {
+    let _ = MAX_COMMAND_OUTPUT_BYTES;
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    let mut child = cmd.spawn()?;
+    let pgid = child.id() as libc::pid_t;
+
+    let stdout_handle = child
+        .stdout
+        .take()
+        .map(|out| std::thread::spawn(move || read_capped(out, MAX_YTDLP_STDOUT_BYTES)));
+    let stderr_handle = child
+        .stderr
+        .take()
+        .map(|err| std::thread::spawn(move || read_capped(err, MAX_YTDLP_STDERR_BYTES)));
+
+    let started = Instant::now();
+    let mut timed_out = false;
+    let mut cancelled = false;
+    let status = loop {
+        match child.try_wait()? {
+            Some(st) => break st,
+            None => {
+                if cancel.load(Ordering::Relaxed) {
+                    cancelled = true;
+                    unsafe {
+                        libc::killpg(pgid, libc::SIGKILL);
+                    }
+                    break child.wait()?;
+                }
+                if started.elapsed() >= timeout {
+                    timed_out = true;
+                    unsafe {
+                        libc::killpg(pgid, libc::SIGKILL);
+                    }
+                    break child.wait()?;
+                }
+                std::thread::sleep(CANCEL_POLL_STEP);
+            }
+        }
+    };
+
+    let stdout_bytes = stdout_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let stderr_bytes = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+
+    Ok(CappedOutput {
+        status_code: status.code(),
+        stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
+        timed_out,
+        cancelled,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn is_executable_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+}
+
+/// Resolves the `yt-dlp` executable: uses `"yt-dlp"` when present on `PATH`, else falls back to
+/// common user-local / distro locations missing from minimal GUI `.desktop` session `PATH`s.
+#[cfg(target_os = "linux")]
+pub(crate) fn resolve_ytdlp_program_in(path_env: Option<&OsStr>, home: Option<&Path>) -> OsString {
+    if let Some(paths) = path_env {
+        for dir in std::env::split_paths(paths) {
+            if is_executable_file(&dir.join("yt-dlp")) {
+                return OsString::from("yt-dlp");
+            }
+        }
+    }
+    let mut candidates: Vec<PathBuf> = Vec::with_capacity(4);
+    if let Some(home) = home {
+        candidates.push(home.join(".local/bin/yt-dlp"));
+        candidates.push(home.join(".nix-profile/bin/yt-dlp"));
+    }
+    candidates.push(PathBuf::from("/home/linuxbrew/.linuxbrew/bin/yt-dlp"));
+    candidates.push(PathBuf::from("/snap/bin/yt-dlp"));
+    for cand in candidates {
+        if is_executable_file(&cand) {
+            return cand.into_os_string();
+        }
+    }
+    OsString::from("yt-dlp")
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn ytdlp_program() -> OsString {
+    let path_env = std::env::var_os("PATH");
+    let home = std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from);
+    resolve_ytdlp_program_in(path_env.as_deref(), home.as_deref())
 }
 
 #[cfg(test)]
