@@ -4,9 +4,11 @@
 /// plugin, with iOS-only methods for the document picker, the app Documents
 /// folder and the accessible library roots. Every call is soft on a missing
 /// plugin (desktop, or a test without the channel): it returns `null` instead
-/// of throwing `MissingPluginException`, matching the Android facade. A real
-/// `PlatformException` from the plugin propagates so callers surface the
-/// transient picker failure and can offer Retry.
+/// of throwing `MissingPluginException`, matching the Android facade.
+/// `ensureEngine()` is also soft on `PlatformException` (matching Android
+/// bootstrap) so startup never aborts before `runApp`. Picker and root-query
+/// methods propagate `PlatformException` so callers surface transient picker
+/// failures and can offer Retry.
 library;
 
 import 'package:flutter/services.dart';
@@ -18,8 +20,9 @@ const String iosPlatformChannelName = 'dev.okarin.azurose/platform';
 abstract final class IosPlatform {
   static const MethodChannel channel = MethodChannel(iosPlatformChannelName);
 
-  /// Starts the iOS audio backend/engine; null when the plugin is absent.
-  static Future<bool?> ensureEngine() => _call<bool>('ensureEngine');
+  /// Starts the iOS audio backend/engine; null when the plugin is absent or
+  /// returns a platform error so `main()` can still fall through to `FrbBridge`.
+  static Future<bool?> ensureEngine() => _callSoft<bool>('ensureEngine');
 
   /// Opens the iOS document picker for music folders and returns the selected
   /// security-scoped roots; null when the plugin is absent, empty when cancelled.
@@ -35,6 +38,16 @@ abstract final class IosPlatform {
   /// or null when the plugin is absent.
   static Future<List<String>?> iosAccessibleRoots() =>
       _callList('iosAccessibleRoots');
+
+  static Future<T?> _callSoft<T>(String method) async {
+    try {
+      return await channel.invokeMethod<T>(method);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
 
   static Future<T?> _call<T>(String method) async {
     try {

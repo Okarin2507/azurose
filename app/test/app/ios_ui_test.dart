@@ -9,11 +9,15 @@ library;
 import 'package:azurose/app/app_theme.dart'
     show AnimationsAwarePageTransitionsBuilder;
 import 'package:azurose/app/router.dart';
+import 'package:azurose/core/actions/action_targets.dart';
+import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/queue_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/frb_bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations_en.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/platform/ios_platform.dart';
+import 'package:azurose/features/library/application/library_selection_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/widgets/artist_track_row.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
@@ -1097,5 +1101,149 @@ void main() {
       expect(find.textContaining('On My iPhone'), findsNothing);
       expect(platform.calls, isEmpty);
     });
+
+    testWidgets(
+      'ensureEngine is soft on PlatformException while pickIosMusicFolders propagates',
+      (WidgetTester tester) async {
+        await tester.runAsync(() async {
+          final _IosPlatformCalls platform = _IosPlatformCalls()
+            ..install(tester);
+          platform.errors['ensureEngine'] = PlatformException(
+            code: 'init_failed',
+            message: 'audio session unavailable',
+          );
+          platform.errors['pickIosMusicFolders'] = PlatformException(
+            code: 'transient',
+            message: 'picker busy',
+          );
+          expect(await IosPlatform.ensureEngine(), isNull);
+          await expectLater(
+            IosPlatform.pickIosMusicFolders(),
+            throwsA(isA<PlatformException>()),
+          );
+        });
+      },
+    );
+
+    test(
+      'supportsAudioFormat handles versioned codecs, bare names and dotfiles',
+      () {
+        expect(
+          _ios.supportsAudioFormat('root:music/track', codec: 'Ogg Vorbis 1.3'),
+          isFalse,
+        );
+        expect(
+          _ios.supportsAudioFormat('root:music/track', codec: 'Vorbis 1.3.7'),
+          isFalse,
+        );
+        expect(
+          _ios.supportsAudioFormat('root:music/track', codec: 'Opus 1.4'),
+          isFalse,
+        );
+        expect(
+          _ios.supportsAudioFormat('root:music/track', codec: 'APE 3.99'),
+          isFalse,
+        );
+        expect(
+          _ios.supportsAudioFormat('root:music/track', codec: 'DSD 2.8'),
+          isFalse,
+        );
+        expect(_ios.supportsAudioFormat('Ogg Vorbis 1.3'), isFalse);
+        expect(_ios.supportsAudioFormat('foggy', codec: 'FLAC'), isTrue);
+        expect(
+          _ios.supportsAudioFormat('root:music/.ogg', codec: 'FLAC'),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'LibrarySelection selectAll and rangeTo respect isSelectable filter',
+      () {
+        bool isPlayable(int i) => i != 1;
+        const LibrarySelection initial = LibrarySelection();
+        final LibrarySelection all = initial.selectAll(
+          3,
+          isSelectable: isPlayable,
+        );
+        expect(all.ordered, <int>[0, 2]);
+        final LibrarySelection range = initial
+            .selectOnly(0)
+            .rangeTo(2, isSelectable: isPlayable);
+        expect(range.ordered, <int>[0, 2]);
+      },
+    );
+
+    testWidgets('QueueActions hides Play now when playable is false', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        capabilities: _ios,
+        snapshot: _playing(),
+      );
+      final CatalogueCommands commands = containerOf(tester)
+          .read(catalogueCommandsProvider);
+      final AppLocalizationsEn l10n = AppLocalizationsEn();
+      final List<UiMenuSection> disabled = QueueActions.menu(
+        commands,
+        l10n,
+        const QueueTarget(
+          title: 'Lossy Two',
+          section: QueueSection.source,
+          index: 1,
+          playable: false,
+        ),
+      );
+      final List<String?> disabledIds = <String?>[
+        for (final UiMenuSection s in disabled)
+          for (final UiMenuAction a in s.actions) a.id,
+      ];
+      expect(disabledIds, isNot(contains(QueueActions.playNow.id)));
+      expect(disabledIds, contains(QueueActions.removeFromQueue.id));
+
+      final List<String?> enabled = <String?>[
+        for (final UiMenuSection s in QueueActions.menu(
+          commands,
+          l10n,
+          const QueueTarget(
+            title: 'Aster One',
+            section: QueueSection.source,
+            index: 0,
+          ),
+        ))
+          for (final UiMenuAction a in s.actions) a.id,
+      ];
+      expect(enabled, contains(QueueActions.playNow.id));
+    });
+
+    testWidgets(
+      'iOS Settings → Library shows non-retryable snackbar on PickerUnavailable',
+      (WidgetTester tester) async {
+        _useIosTargetPlatform(tester);
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          IosPlatform.channel,
+          (MethodCall call) async => throw MissingPluginException(),
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            IosPlatform.channel,
+            null,
+          ),
+        );
+        await pumpApp(
+          tester,
+          size: const Size(390, 844),
+          capabilities: _ios,
+          snapshot: testSnapshot(libraryFolderCount: 1, albumCount: 1),
+        );
+        await _go(tester, SettingsRoutes.group('library'));
+        await tester.tap(find.text('Choose folder…'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining("isn't available here"), findsOneWidget);
+        expect(find.text('Retry'), findsNothing);
+      },
+    );
   });
 }

@@ -93,10 +93,10 @@ class LibrarySection extends ConsumerWidget {
       if (!context.mounted) {
         return;
       }
-      showSettingsPickerFailure(
+      final AppLocalizations l10n = AppLocalizations.of(context);
+      ScaffoldMessenger.of(
         context,
-        () => _chooseIosFolder(context, ref),
-      );
+      ).showSnackBar(SnackBar(content: Text(l10n.libraryAddMusicUnavailable)));
       return;
     } on Object catch (error) {
       debugPrint('LibrarySection iOS picker failed: $error');
@@ -203,7 +203,8 @@ class LibrarySection extends ConsumerWidget {
                         child: Text(l10n.settingsAddFolders),
                       ),
                       FilledButton.tonal(
-                        onPressed: () => _addPaths(context, ref, folders: false),
+                        onPressed: () =>
+                            _addPaths(context, ref, folders: false),
                         child: Text(l10n.settingsAddFiles),
                       ),
                     ],

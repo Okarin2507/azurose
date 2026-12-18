@@ -111,9 +111,10 @@ abstract final class QueueActions {
     definitions: definitions,
     l10n: l10n,
     callbacks: <String, VoidCallback>{
-      playNow.id: () => unawaited(
-        commands.jumpToQueue(section: target.section, index: target.index),
-      ),
+      if (target.playable)
+        playNow.id: () => unawaited(
+          commands.jumpToQueue(section: target.section, index: target.index),
+        ),
       removeFromQueue.id: () => unawaited(
         commands.removeFromQueue(
           section: target.section,

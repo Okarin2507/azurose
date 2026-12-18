@@ -11,13 +11,21 @@ import 'package:azurose/core/platform/capabilities.dart';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Tooltip;
 
-/// Whether [track] is a format the iOS backend cannot play.
+/// Whether a track identified by [key] and optional [codec] is a format the
+/// iOS backend cannot play.
 ///
 /// Returns false on every other host (Linux, Android, Windows). On iOS the
 /// path is checked first and the codec label is the fallback for extensionless
 /// `root:` keys.
+bool isIosUnsupportedFormat(
+  PlatformCapabilities caps, {
+  required String key,
+  String? codec,
+}) => caps.isIos && !caps.supportsAudioFormat(key, codec: codec);
+
+/// Whether [track] is a format the iOS backend cannot play.
 bool isIosUnsupportedTrack(PlatformCapabilities caps, TrackRow track) =>
-    caps.isIos && !caps.supportsAudioFormat(track.key, codec: track.codec);
+    isIosUnsupportedFormat(caps, key: track.key, codec: track.codec);
 
 /// Appends the localized unsupported label to a row's subtitle on iOS.
 String? iosTrackSubtitle(

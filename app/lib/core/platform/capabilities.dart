@@ -126,7 +126,10 @@ final class PlatformCapabilities {
     if (!isIos) {
       return true;
     }
-    final String? primary = _iosFormatToken(pathOrCodec);
+    final String? primary = _iosFormatToken(
+      pathOrCodec,
+      allowCodecLabel: codec == null,
+    );
     if (_isKnownIosFormat(primary)) {
       return _iosSupportedFormats.contains(primary);
     }
@@ -144,15 +147,15 @@ bool _isKnownIosFormat(String? token) =>
         _iosUnsupportedFormats.contains(token));
 
 /// Extracts the extension of a path / filename, or normalizes an explicit
-/// codec label when [raw] is not path-shaped.
+/// codec label when [allowCodecLabel] is true and [raw] is not path-shaped.
 ///
 /// Paths use the last segment (so a dot in a directory name is ignored) and
-/// only produce a token when that segment contains `.` followed by a
-/// non-empty extension; track keys like `root:<rootId>/song.ogg` resolve to
+/// only produce a token when that segment contains a real extension (not a
+/// leading dotfile); track keys like `root:<rootId>/song.ogg` resolve to
 /// `ogg`, while `root:music/foggy` yields null instead of being mistaken for
 /// an Ogg codec. Bare filenames with an extension (`SONG.FLAC`) and explicit
-/// codec labels (`FLAC`, `Ogg Vorbis`) still resolve.
-String? _iosFormatToken(String? raw) {
+/// codec labels (`FLAC`, `Ogg Vorbis 1.3`) still resolve.
+String? _iosFormatToken(String? raw, {required bool allowCodecLabel}) {
   if (raw == null) {
     return null;
   }
@@ -167,13 +170,22 @@ String? _iosFormatToken(String? raw) {
   }
   final String? extension = _iosPathExtension(value);
   if (extension != null) {
+    if (_isKnownIosFormat(extension)) {
+      return extension;
+    }
+    if (allowCodecLabel && value.contains(' ')) {
+      return _iosCodecToken(value);
+    }
     return extension;
+  }
+  if (!allowCodecLabel) {
+    return null;
   }
   return _iosCodecToken(value);
 }
 
 /// The lower-case extension of [raw]'s last path segment, or null when that
-/// segment has no `.` or an empty extension.
+/// segment has no `.`, is a dotfile (`.ogg`), or has an empty extension.
 String? _iosPathExtension(String raw) {
   String value = raw.trim().toLowerCase();
   if (value.isEmpty) {
@@ -186,26 +198,20 @@ String? _iosPathExtension(String raw) {
     value = value.substring(separator + 1);
   }
   final int dot = value.lastIndexOf('.');
-  if (dot < 0) {
+  if (dot <= 0) {
     return null;
   }
   final String extension = value.substring(dot + 1).trim();
   return extension.isEmpty ? null : extension;
 }
 
-/// Normalizes a codec label (`FLAC`, `DSD64`, `Ogg Vorbis`, …) to one of the
-/// policy tokens.
+/// Normalizes a codec label (`FLAC`, `DSD64`, `Ogg Vorbis 1.3`, …) to one of
+/// the policy tokens.
 String? _iosCodecToken(String? raw) {
   if (raw == null) {
     return null;
   }
-  String value = raw.trim().toLowerCase();
-  if (value.isEmpty) {
-    return null;
-  }
-  if (value.contains('.')) {
-    value = _iosPathExtension(value) ?? '';
-  }
+  final String value = raw.trim().toLowerCase();
   if (value.isEmpty) {
     return null;
   }

@@ -18,6 +18,8 @@ import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/actions/queue_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/playlists.dart';
@@ -73,53 +75,70 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
     final QueueRef rowRef = widget.item.ref;
     final Track track = widget.item.track;
+    final bool unsupported = isIosUnsupportedFormat(
+      caps,
+      key: track.key,
+      codec: track.codec,
+    );
     void addToPlaylist() => unawaited(
       showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
     );
     return CatalogueKeyShortcuts(
       onAddToPlaylist: addToPlaylist,
-      child: ui.TrackRow(
-        title: track.title,
-        subtitle: track.artist,
-        number: widget.number,
-        durationLabel: formatDuration(track.durationS),
-        isSelected: widget.isSelected,
-        playingSemanticLabel: l10n.trackPlaying,
-        onTap: widget.onTap,
-        onPlay: widget.onTap,
-        onToggleSelected: widget.onToggleSelected,
-        menuController: _menuController,
-        menu: ActionMenuButton(
-          controller: _menuController,
-          tooltip: l10n.actionMoreOptions,
-          sections: QueueActions.menu(
-            ref.read(catalogueCommandsProvider),
-            l10n,
-            QueueTarget(
-              title: track.title,
-              section: rowRef.section,
-              index: rowRef.index,
-              canMoveUp: widget.canMoveUp,
-              canMoveDown: widget.canMoveDown,
-              onGoToAlbum: track.albumKey == null
-                  ? null
-                  : () => context.go(LibraryRoutes.album(track.albumKey!)),
-              onGoToArtist: track.artistKey == null
-                  ? null
-                  : () => context.go(LibraryRoutes.artist(track.artistKey!)),
-              onAddToPlaylist: addToPlaylist,
+      child: IosTrackSupport(
+        unsupported: unsupported,
+        label: l10n.iosUnsupportedFormatLabel,
+        child: ui.TrackRow(
+          title: track.title,
+          subtitle:
+              iosTrackSubtitle(
+                track.artist,
+                unsupported: unsupported,
+                label: l10n.iosUnsupportedFormatLabel,
+              ) ??
+              track.artist,
+          number: widget.number,
+          durationLabel: formatDuration(track.durationS),
+          isSelected: widget.isSelected,
+          playingSemanticLabel: l10n.trackPlaying,
+          onTap: unsupported ? null : widget.onTap,
+          onPlay: unsupported ? null : widget.onTap,
+          onToggleSelected: unsupported ? null : widget.onToggleSelected,
+          menuController: _menuController,
+          menu: ActionMenuButton(
+            controller: _menuController,
+            tooltip: l10n.actionMoreOptions,
+            sections: QueueActions.menu(
+              ref.read(catalogueCommandsProvider),
+              l10n,
+              QueueTarget(
+                title: track.title,
+                section: rowRef.section,
+                index: rowRef.index,
+                canMoveUp: widget.canMoveUp,
+                canMoveDown: widget.canMoveDown,
+                onGoToAlbum: track.albumKey == null
+                    ? null
+                    : () => context.go(LibraryRoutes.album(track.albumKey!)),
+                onGoToArtist: track.artistKey == null
+                    ? null
+                    : () => context.go(LibraryRoutes.artist(track.artistKey!)),
+                onAddToPlaylist: addToPlaylist,
+                playable: !unsupported,
+              ),
             ),
           ),
+          actions: <Widget>[
+            IconButton(
+              icon: const Icon(AzuroseIcons.close),
+              tooltip: l10n.actionRemoveFromQueue,
+              onPressed: widget.onRemove,
+            ),
+          ],
         ),
-        actions: <Widget>[
-          IconButton(
-            icon: const Icon(AzuroseIcons.close),
-            tooltip: l10n.actionRemoveFromQueue,
-            onPressed: widget.onRemove,
-          ),
-        ],
       ),
     );
   }

@@ -151,12 +151,20 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
     // Touch/compact multi-select (UX-D11, UX_SPEC §5.1 T3c): after the
     // long-press enters selection mode, further taps toggle rows instead of
     // replacing the selection; desktop keeps click-selects-one.
+    final PlatformCapabilities caps = ref.read(capabilitiesProvider);
+    final List<TrackRow>? rows = ref.read(tracksProvider).value?.tracks;
     final bool touchSelection =
-        MediaQuery.sizeOf(context).width < 600 ||
-        !ref.read(capabilitiesProvider).isDesktop;
+        MediaQuery.sizeOf(context).width < 600 || !caps.isDesktop;
     setState(() {
       _selection = keyboard.isShiftPressed
-          ? _selection.rangeTo(index)
+          ? _selection.rangeTo(
+              index,
+              isSelectable: rows == null
+                  ? null
+                  : (int i) =>
+                        i >= rows.length ||
+                        !isIosUnsupportedTrack(caps, rows[i]),
+            )
           : keyboard.isControlPressed
           ? _selection.toggled(index)
           : (touchSelection && _selection.isNotEmpty)
@@ -333,8 +341,13 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
       onSelectAll: () {
         final TracksState? state = tracks.value;
         if (state != null) {
+          final PlatformCapabilities caps = ref.read(capabilitiesProvider);
           setState(
-            () => _selection = _selection.selectAll(state.tracks.length),
+            () => _selection = _selection.selectAll(
+              state.tracks.length,
+              isSelectable: (int i) =>
+                  !isIosUnsupportedTrack(caps, state.tracks[i]),
+            ),
           );
         }
       },
