@@ -43,41 +43,47 @@ Map<Type, Action<Intent>> buildShortcutActions(
       enabled: (SeekIntent intent) => transportEnabled(intent.tier1),
       onInvoke: (SeekIntent intent) => player.seekBy(intent.deltaS).ignore(),
     ),
-    // Ctrl+F always works; `/` is tier 1 (I3).
+    // Ctrl+F always works outside mini mode; `/` is tier 1 (I3).
     FocusSearchIntent: _GuardedAction<FocusSearchIntent>(
+      enabled: (FocusSearchIntent intent) => !handlers.inMiniPlayerMode,
       onInvoke: (FocusSearchIntent intent) {
         handlers.focusSearch();
         return null;
       },
     ),
     SlashSearchIntent: _GuardedAction<SlashSearchIntent>(
-      enabled: (SlashSearchIntent intent) => shellHasFocus(),
+      enabled: (SlashSearchIntent intent) =>
+          !handlers.inMiniPlayerMode && shellHasFocus(),
       onInvoke: (SlashSearchIntent intent) {
         handlers.focusSearch();
         return null;
       },
     ),
     GoToDestinationIntent: _GuardedAction<GoToDestinationIntent>(
+      enabled: (GoToDestinationIntent intent) => !handlers.inMiniPlayerMode,
       onInvoke: (GoToDestinationIntent intent) {
         handlers.goToDestination(intent.index);
         return null;
       },
     ),
     BackIntent: _GuardedAction<BackIntent>(
+      enabled: (BackIntent intent) => !handlers.inMiniPlayerMode,
       onInvoke: (BackIntent intent) {
         handlers.back();
         return null;
       },
     ),
     TogglePaneIntent: _GuardedAction<TogglePaneIntent>(
-      enabled: (TogglePaneIntent intent) => shellHasFocus(),
+      enabled: (TogglePaneIntent intent) =>
+          !handlers.inMiniPlayerMode && shellHasFocus(),
       onInvoke: (TogglePaneIntent intent) {
         handlers.togglePane(intent.tab);
         return null;
       },
     ),
     ToggleFullPlayerIntent: _GuardedAction<ToggleFullPlayerIntent>(
-      enabled: (ToggleFullPlayerIntent intent) => shellHasFocus(),
+      enabled: (ToggleFullPlayerIntent intent) =>
+          !handlers.inMiniPlayerMode && shellHasFocus(),
       onInvoke: (ToggleFullPlayerIntent intent) {
         handlers.toggleFullPlayer();
         return null;
@@ -120,7 +126,7 @@ Map<Type, Action<Intent>> buildShortcutActions(
     ),
     GoToLibraryTabIntent: _GuardedAction<GoToLibraryTabIntent>(
       enabled: (GoToLibraryTabIntent intent) =>
-          notInTextField() && !modalLayerOpen(),
+          !handlers.inMiniPlayerMode && notInTextField() && !modalLayerOpen(),
       onInvoke: (GoToLibraryTabIntent intent) {
         handlers.goToLibraryTab(intent.index);
         return null;
@@ -128,14 +134,15 @@ Map<Type, Action<Intent>> buildShortcutActions(
     ),
     RescanLibraryIntent: _GuardedAction<RescanLibraryIntent>(
       enabled: (RescanLibraryIntent intent) =>
-          notInTextField() && !modalLayerOpen(),
+          !handlers.inMiniPlayerMode && notInTextField() && !modalLayerOpen(),
       onInvoke: (RescanLibraryIntent intent) {
         handlers.rescanLibrary();
         return null;
       },
     ),
     UndoIntent: _GuardedAction<UndoIntent>(
-      enabled: (UndoIntent intent) => handlers.undoEnabled(),
+      enabled: (UndoIntent intent) =>
+          !handlers.inMiniPlayerMode && handlers.undoEnabled(),
       onInvoke: (UndoIntent intent) {
         handlers.undo();
         return null;
@@ -165,7 +172,7 @@ Map<Type, Action<Intent>> buildShortcutActions(
     // shell fallback acts on the current track (§9.3, WP5.15b).
     CatalogueAddToPlaylistIntent: _GuardedAction<CatalogueAddToPlaylistIntent>(
       enabled: (CatalogueAddToPlaylistIntent intent) =>
-          handlers.catalogue.fallbackEnabled(),
+          !handlers.inMiniPlayerMode && handlers.catalogue.fallbackEnabled(),
       onInvoke: (CatalogueAddToPlaylistIntent intent) {
         handlers.catalogue.addCurrentToPlaylist();
         return null;
@@ -174,6 +181,7 @@ Map<Type, Action<Intent>> buildShortcutActions(
     CatalogueToggleFavoriteIntent:
         _GuardedAction<CatalogueToggleFavoriteIntent>(
           enabled: (CatalogueToggleFavoriteIntent intent) =>
+              !handlers.inMiniPlayerMode &&
               handlers.catalogue.fallbackEnabled(),
           onInvoke: (CatalogueToggleFavoriteIntent intent) {
             handlers.catalogue.toggleCurrentFavorite();
@@ -182,7 +190,7 @@ Map<Type, Action<Intent>> buildShortcutActions(
         ),
     CatalogueEditTagsIntent: _GuardedAction<CatalogueEditTagsIntent>(
       enabled: (CatalogueEditTagsIntent intent) =>
-          handlers.catalogue.editTagsEnabled(),
+          !handlers.inMiniPlayerMode && handlers.catalogue.editTagsEnabled(),
       onInvoke: (CatalogueEditTagsIntent intent) {
         handlers.catalogue.editCurrentTags();
         return null;

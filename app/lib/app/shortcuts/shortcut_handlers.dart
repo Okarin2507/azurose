@@ -26,6 +26,7 @@ import 'package:azurose/core/state/projection_providers.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/onboarding/onboarding.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
@@ -180,9 +181,11 @@ final class ShortcutHandlers {
     }
   }
 
-  /// Ctrl+M (S12, D-30): desktop-only; text fields and modals keep their keys.
+  /// Ctrl+M (S12, D-30): desktop-only; disabled during onboarding, text fields
+  /// and modals.
   bool miniPlayerEnabled() =>
-      _ref.read(capabilitiesProvider).isDesktop &&
+      _ref.read(capabilitiesProvider).supportsMiniPlayerWindow &&
+      _currentPath != OnboardingRoutes.onboarding &&
       notInTextField() &&
       !modalLayerOpen();
 
@@ -193,7 +196,8 @@ final class ShortcutHandlers {
     }
   }
 
-  bool get _miniPlayerMode => _ref.read(miniPlayerModeProvider);
+  /// Whether the compact desktop mini-player card is currently active.
+  bool get inMiniPlayerMode => _ref.read(miniPlayerModeProvider);
 
   /// Esc (§2.3): enabled only when a closable layer is showing (mini player,
   /// visible layer, open pane or player route) and no modal sits above it.
@@ -201,12 +205,13 @@ final class ShortcutHandlers {
     if (!notInTextField() || modalLayerOpen()) {
       return false;
     }
-    return _miniPlayerMode || _layerVisible || _paneVisible || _onPlayerRoute;
+    return inMiniPlayerMode || _layerVisible || _paneVisible || _onPlayerRoute;
   }
 
   /// `?` opens the O10 sheet; a text field keeps its `?`, and an open modal layer keeps
   /// its own keys (the guard in the action is the same rule as tier 1).
-  bool showShortcutsEnabled() => notInTextField() && !modalLayerOpen();
+  bool showShortcutsEnabled() =>
+      !inMiniPlayerMode && notInTextField() && !modalLayerOpen();
 
   void showShortcuts() {
     // The handler's own context sits above the Navigator (`AppShortcuts`
@@ -277,6 +282,11 @@ final class ShortcutHandlers {
 
   Future<void> _quit() async {
     try {
+      if (_ref.read(miniPlayerModeProvider)) {
+        await _ref
+            .read(miniPlayerModeProvider.notifier)
+            .exit(awaitPersist: true);
+      }
       await _ref.read(bridgeProvider).shutdown();
     } on Object catch (error) {
       debugPrint('ShortcutHandlers.quit failed: $error');
@@ -286,7 +296,7 @@ final class ShortcutHandlers {
   /// Esc closes one transient layer and never switches destination — except
   /// the full-player route (exits to Library); mini returns to the main window.
   void closeTopLayer() {
-    if (_miniPlayerMode) {
+    if (inMiniPlayerMode) {
       _ref.read(miniPlayerModeProvider.notifier).exit().ignore();
     } else if (_layerVisible) {
       _ref.read(fullPlayerProvider.notifier).closeLayer();

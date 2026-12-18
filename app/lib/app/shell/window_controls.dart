@@ -125,7 +125,11 @@ final class WindowControls {
         'enterMiniMode',
         <String, Object?>{'x': ?x, 'y': ?y, 'width': width, 'height': height},
       );
-      return entered ?? true;
+      final bool ok = entered ?? true;
+      if (ok) {
+        visible.value = true;
+      }
+      return ok;
     } on MissingPluginException {
       return false;
     } on PlatformException catch (error) {

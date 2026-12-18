@@ -110,9 +110,12 @@ class _AppShellState extends ConsumerState<AppShell> {
     final int selected = destinationIndexFor(widget.location);
     final double width = MediaQuery.sizeOf(context).width;
     final bool isDesktop = ref.watch(capabilitiesProvider).isDesktop;
+    final bool supportsMiniPlayer = ref
+        .watch(capabilitiesProvider)
+        .supportsMiniPlayerWindow;
     // WP5.20b (S12, D-30): the desktop mini player replaces the whole shell
     // chrome with the compact card surface; the runner has shrunk the window.
-    if (isDesktop && ref.watch(miniPlayerModeProvider)) {
+    if (supportsMiniPlayer && ref.watch(miniPlayerModeProvider)) {
       return const DesktopMiniPlayerSurface();
     }
 
@@ -246,7 +249,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     // WP5.20b: the shell owns the mini-player toggle; the overflow menu lives
     // in the player feature, so it receives the callback through its scope
     // rather than importing app/ (§3.8 rule 1).
-    if (!isDesktop) {
+    if (!supportsMiniPlayer) {
       return content;
     }
     return PlayerOverflowMenu.provideMiniPlayerToggle(

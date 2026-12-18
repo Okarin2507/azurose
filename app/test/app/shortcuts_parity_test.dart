@@ -303,11 +303,9 @@ void main() {
     await tester.enterText(search(), 'mini');
     await tester.pumpAndSettle();
     expect(
-      find.text('No matching shortcuts'),
+      find.text('Toggle the mini player'),
       findsOneWidget,
-      reason:
-          'Ctrl+M is bound (WP5.20b); its shortcuts-table row belongs to the '
-          'settings feature',
+      reason: 'Ctrl+M is bound and listed in the shortcuts table (WP5.20b)',
     );
 
     await tester.enterText(search(), 'F6');

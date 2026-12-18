@@ -489,5 +489,82 @@ void main() {
         },
       );
     }
+
+    testWidgets('wide desktop title bar exposes Mini player', (
+      WidgetTester tester,
+    ) async {
+      _mockWindowChannel(tester);
+      await pumpApp(
+        tester,
+        size: const Size(1440, 900),
+        snapshot: _playing(),
+      );
+      final Finder titleMini = find.byTooltip('Mini player (Ctrl+M)');
+      expect(titleMini, findsOneWidget);
+      await tester.tap(titleMini);
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopMiniPlayerSurface), findsOneWidget);
+    });
+
+    testWidgets('non-desktop overflow menu hides Mini player', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(800, 800),
+        snapshot: _playing(),
+        capabilities: const PlatformCapabilities(HostOs.android),
+      );
+      await tester.tap(find.byTooltip('More options').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Mini player'), findsNothing);
+    });
+
+    testWidgets(
+      'enter does not switch to mini surface when runner refuses enterMiniMode',
+      (WidgetTester tester) async {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          _windowChannel,
+          (MethodCall call) async =>
+              call.method == 'enterMiniMode' ? false : null,
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            _windowChannel,
+            null,
+          ),
+        );
+        await pumpApp(
+          tester,
+          size: const Size(1000, 800),
+          snapshot: _playing(),
+        );
+        await _enterMini(tester);
+        expect(containerOf(tester).read(miniPlayerModeProvider), isFalse);
+        expect(find.byType(DesktopMiniPlayerSurface), findsNothing);
+      },
+    );
+
+    testWidgets('non-mini shortcuts stay inert inside mini mode', (
+      WidgetTester tester,
+    ) async {
+      _mockWindowChannel(tester);
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: _playing(),
+      );
+      await _enterMini(tester);
+      await _resizeTo(tester, const Size(380, 148));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopMiniPlayerSurface), findsOneWidget);
+
+      await _resizeTo(tester, const Size(1000, 800));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(containerOf(tester).read(miniPlayerModeProvider), isFalse);
+    });
   });
 }

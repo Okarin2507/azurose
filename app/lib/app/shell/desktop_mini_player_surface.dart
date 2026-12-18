@@ -62,15 +62,6 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
     final String title = track?.title ?? l10n.playerNothingPlaying;
     final String artist = track?.artist ?? l10n.playerMiniEmptyArtist;
 
-    Future<void> closeWindow() async {
-      if (ref.read(miniPlayerModeProvider)) {
-        // Restore the main geometry first so a first-close prompt or the
-        // tray hand-off never sits in a 380x148 card.
-        await ref.read(miniPlayerModeProvider.notifier).exit();
-      }
-      await requestWindowClose();
-    }
-
     final Widget topRow = Row(
       children: <Widget>[
         Expanded(
@@ -107,6 +98,7 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
             fill: liked ? 1 : 0,
             color: liked ? scheme.tertiary : null,
           ),
+          isSelected: liked,
           tooltip: liked
               ? l10n.actionRemoveFromFavorites
               : l10n.actionAddToFavorites,
@@ -123,7 +115,7 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
         _miniIconButton(
           icon: const Icon(AzuroseIcons.close),
           tooltip: l10n.windowClose,
-          onPressed: () => unawaited(closeWindow()),
+          onPressed: () => unawaited(requestWindowClose()),
         ),
       ],
     );
@@ -219,6 +211,7 @@ Widget _miniIconButton({
   required String tooltip,
   required VoidCallback? onPressed,
   bool filled = false,
+  bool? isSelected,
   double size = 32,
 }) {
   final ButtonStyle style = IconButton.styleFrom(
@@ -232,6 +225,7 @@ Widget _miniIconButton({
       style: style,
       icon: icon,
       iconSize: 20,
+      isSelected: isSelected,
       tooltip: tooltip,
       onPressed: onPressed,
     );
@@ -240,6 +234,7 @@ Widget _miniIconButton({
     style: style,
     icon: icon,
     iconSize: 18,
+    isSelected: isSelected,
     tooltip: tooltip,
     onPressed: onPressed,
   );

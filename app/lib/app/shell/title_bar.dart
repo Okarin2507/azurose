@@ -19,6 +19,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/window_close.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -260,10 +261,19 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     // §2.5: the field lives in the title bar on medium and wide windows; a
     // compact desktop window keeps only the name, drag area and buttons.
     final bool showSearch = widget.showSearchField && width >= 600;
+    final bool showMiniButton =
+        showSearch && ref.watch(capabilitiesProvider).supportsMiniPlayerWindow;
 
     final Widget windowButtons = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        if (showMiniButton)
+          IconButton(
+            icon: const Icon(AzuroseIcons.subtitles),
+            tooltip: '${l10n.playerMiniPlayer} (Ctrl+M)',
+            onPressed: () =>
+                ref.read(miniPlayerModeProvider.notifier).toggle().ignore(),
+          ),
         IconButton(
           icon: const Icon(AzuroseIcons.minimize),
           tooltip: l10n.windowMinimize,

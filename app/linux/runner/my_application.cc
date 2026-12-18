@@ -4,6 +4,9 @@
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
 
 #include <clocale>
 
@@ -110,10 +113,10 @@ static void apply_window_size_limits(GtkWindow* window, int min_w, int min_h,
   gtk_window_set_geometry_hints(window, nullptr, &geometry, hints);
 }
 
-// Whether a remembered mini-player position still lands on a monitor. A stale
-// or off-screen saved coordinate is ignored instead of hiding the window; a
-// bare X/headless session with no monitor info also fails safely.
-static gboolean mini_position_on_screen(int x, int y) {
+// Clamps a remembered mini-player position so the entire (width x height) card
+// stays inside the matched monitor's workarea. Returns FALSE if the coordinate
+// does not fall on any known monitor or no monitor info is available.
+static gboolean clamp_mini_position(int* x, int* y, int width, int height) {
   GdkDisplay* display = gdk_display_get_default();
   if (display == nullptr) {
     return FALSE;
@@ -132,12 +135,29 @@ static gboolean mini_position_on_screen(int x, int y) {
     if (area.width <= 0 || area.height <= 0) {
       continue;
     }
-    if (x >= area.x && x < area.x + area.width && y >= area.y &&
-        y < area.y + area.height) {
+    if (*x >= area.x && *x < area.x + area.width && *y >= area.y &&
+        *y < area.y + area.height) {
+      const int max_x = area.x + (area.width > width ? area.width - width : 0);
+      const int max_y =
+          area.y + (area.height > height ? area.height - height : 0);
+      if (*x > max_x) *x = max_x;
+      if (*y > max_y) *y = max_y;
       return TRUE;
     }
   }
   return FALSE;
+}
+
+static gboolean is_wayland_display() {
+  GdkDisplay* display = gdk_display_get_default();
+  if (display == nullptr) {
+    return FALSE;
+  }
+#ifdef GDK_WINDOWING_WAYLAND
+  return GDK_IS_WAYLAND_DISPLAY(display);
+#else
+  return FALSE;
+#endif
 }
 
 static void window_method_call(FlMethodChannel* channel,
@@ -246,24 +266,36 @@ static void window_method_call(FlMethodChannel* channel,
       gtk_window_set_keep_above(window, TRUE);
       int64_t x = 0;
       int64_t y = 0;
-      if (window_arg_int(args, "x", &x) && window_arg_int(args, "y", &y) &&
-          mini_position_on_screen(static_cast<int>(x), static_cast<int>(y))) {
-        gtk_window_move(window, static_cast<int>(x), static_cast<int>(y));
+      if (window_arg_int(args, "x", &x) && window_arg_int(args, "y", &y)) {
+        int clamped_x = static_cast<int>(x);
+        int clamped_y = static_cast<int>(y);
+        if (clamp_mini_position(&clamped_x, &clamped_y, static_cast<int>(width),
+                                static_cast<int>(height))) {
+          gtk_window_move(window, clamped_x, clamped_y);
+        }
       }
+      gtk_widget_show(GTK_WIDGET(window));
+      gtk_window_deiconify(window);
       gtk_window_present(window);
       entered = true;
     }
     result = fl_value_new_bool(entered);
   } else if (strcmp(method, "exitMiniMode") == 0) {
-    // WP5.20b (S12): capture the mini card's position for ui.mini_x/y, then
-    // restore the main window's normal limits, size and maximized state.
+    // WP5.20b (S12): capture the mini card's position for ui.mini_x/y (X11
+    // only; Wayland always reports 0,0), then restore the main window's normal
+    // limits, size and maximized state.
+    gboolean has_position = FALSE;
     int x = 0;
     int y = 0;
     if (window != nullptr) {
-      gtk_window_get_position(window, &x, &y);
+      const gboolean was_mini = self->mini_mode;
+      if (was_mini && !is_wayland_display()) {
+        gtk_window_get_position(window, &x, &y);
+        has_position = TRUE;
+      }
       gtk_window_set_keep_above(window, FALSE);
       apply_window_size_limits(window, 480, 560, 0, 0);
-      if (self->mini_mode) {
+      if (was_mini) {
         self->mini_mode = FALSE;
         const int restore_w = self->saved_width >= 480 ? self->saved_width : 480;
         const int restore_h =
@@ -277,9 +309,13 @@ static void window_method_call(FlMethodChannel* channel,
       }
       gtk_window_present(window);
     }
-    result = fl_value_new_map();
-    fl_value_set_string_take(result, "x", fl_value_new_int(x));
-    fl_value_set_string_take(result, "y", fl_value_new_int(y));
+    if (has_position) {
+      result = fl_value_new_map();
+      fl_value_set_string_take(result, "x", fl_value_new_int(x));
+      fl_value_set_string_take(result, "y", fl_value_new_int(y));
+    } else {
+      result = fl_value_new_null();
+    }
   }
   if (result != nullptr) {
     response =

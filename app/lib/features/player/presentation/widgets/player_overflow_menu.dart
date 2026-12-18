@@ -56,6 +56,12 @@ class PlayerOverflowMenu extends StatelessWidget {
     required Widget child,
   }) => _MiniPlayerToggleScope(onToggle: onToggle, child: child);
 
+  /// Reads the desktop mini-player toggle provided by the shell, or `null`
+  /// off-desktop / when no shell scope is mounted.
+  static VoidCallback? miniPlayerToggleOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_MiniPlayerToggleScope>()
+      ?.onToggle;
+
   final QueueState queue;
   final bool muted;
   final VoidCallback onShuffle;
@@ -139,11 +145,12 @@ class PlayerOverflowMenu extends StatelessWidget {
           onPressed: onAudio,
           child: Text(l10n.playerAudio),
         ),
-        MenuItemButton(
-          leadingIcon: const Icon(AzuroseIcons.filterNone),
-          onPressed: miniPlayer,
-          child: Text(l10n.playerMiniPlayer),
-        ),
+        if (miniPlayer != null)
+          MenuItemButton(
+            leadingIcon: const Icon(AzuroseIcons.subtitles),
+            onPressed: miniPlayer,
+            child: Text(l10n.playerMiniPlayer),
+          ),
       ],
     );
   }

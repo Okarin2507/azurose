@@ -11,12 +11,16 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/features/onboarding/onboarding.dart';
+import 'package:azurose/features/player/player.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 /// The UI-state keys of the mini-player window position (UX_SPEC §6.6).
 const String miniXUiKey = 'ui.mini_x';
@@ -37,11 +41,26 @@ final class MiniPlayerModeController extends Notifier<bool> {
     return false;
   }
 
-  bool get _isDesktop => ref.read(capabilitiesProvider).isDesktop;
+  bool get _supported =>
+      ref.read(capabilitiesProvider).supportsMiniPlayerWindow;
+
+  bool _onOnboardingRoute(GoRouter router) {
+    final String path = router.routerDelegate.currentConfiguration.uri.path;
+    return path == OnboardingRoutes.onboarding;
+  }
+
+  bool _isNonShellTopRoute(GoRouter router) {
+    final matches = router.routerDelegate.currentConfiguration.matches;
+    if (matches.isEmpty) {
+      return false;
+    }
+    final String top = matches.last.matchedLocation;
+    return top == PlayerRoutes.fullPlayer || top.startsWith('/stats/recap/');
+  }
 
   /// Ctrl+M / tray `ToggleMiniPlayer` / the overflow menu: enter or exit.
   Future<void> toggle() async {
-    if (_busy || _disposed || !_isDesktop) {
+    if (_busy || _disposed || !_supported) {
       return;
     }
     if (state) {
@@ -53,8 +72,17 @@ final class MiniPlayerModeController extends Notifier<bool> {
 
   /// Enters mini mode at the remembered position, if any.
   Future<void> enter() async {
-    if (_busy || _disposed || state || !_isDesktop) {
+    if (_busy || _disposed || state || !_supported) {
       return;
+    }
+    if (appNavigatorKey.currentContext != null) {
+      final GoRouter router = ref.read(routerProvider);
+      if (_onOnboardingRoute(router)) {
+        return;
+      }
+      while (router.canPop() && _isNonShellTopRoute(router)) {
+        router.pop();
+      }
     }
     _busy = true;
     try {
@@ -75,8 +103,10 @@ final class MiniPlayerModeController extends Notifier<bool> {
         x = null;
         y = null;
       }
-      await ref.read(windowControlsProvider).enterMiniMode(x: x, y: y);
-      if (_disposed) {
+      final bool entered = await ref
+          .read(windowControlsProvider)
+          .enterMiniMode(x: x, y: y);
+      if (!entered || _disposed) {
         return;
       }
       state = true;
@@ -86,7 +116,10 @@ final class MiniPlayerModeController extends Notifier<bool> {
   }
 
   /// Restores the main window and remembers where the mini card was left.
-  Future<void> exit() async {
+  ///
+  /// Pass [awaitPersist] during app shutdown so `ui.mini_x`/`ui.mini_y` land
+  /// before the engine stops.
+  Future<void> exit({bool awaitPersist = false}) async {
     if (_busy || _disposed || !state) {
       return;
     }
@@ -100,7 +133,12 @@ final class MiniPlayerModeController extends Notifier<bool> {
       }
       state = false;
       if (position != null) {
-        unawaited(_persistPosition(bridge, position));
+        final Future<void> save = _persistPosition(bridge, position);
+        if (awaitPersist) {
+          await save;
+        } else {
+          unawaited(save);
+        }
       }
     } finally {
       _busy = false;
