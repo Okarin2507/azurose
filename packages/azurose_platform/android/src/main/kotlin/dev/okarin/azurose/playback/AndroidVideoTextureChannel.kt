@@ -5,6 +5,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import io.flutter.view.TextureRegistry
+import kotlin.math.roundToInt
 
 /**
  * WP10.4: feeds ExoPlayer's decoded video into Flutter's `Texture` widget through a
@@ -22,6 +23,8 @@ class AndroidVideoTextureChannel(
 ) {
     private var channel: MethodChannel? = null
     private var producer: TextureRegistry.SurfaceProducer? = null
+    private var lastWidth = 0
+    private var lastHeight = 0
 
     private val surfaceCallback = object : TextureRegistry.SurfaceProducer.Callback {
         override fun onSurfaceAvailable() {
@@ -68,6 +71,8 @@ class AndroidVideoTextureChannel(
             val created = textureRegistry.createSurfaceProducer()
             created.setCallback(surfaceCallback)
             producer = created
+            lastWidth = 0
+            lastHeight = 0
             backend.setVideoSurface(created.surface)
             result.success(created.id())
         } catch (e: Exception) {
@@ -77,16 +82,27 @@ class AndroidVideoTextureChannel(
     }
 
     private fun setSize(call: MethodCall, result: MethodChannel.Result) {
-        val width = (call.argument<Any>("width") as? Number)?.toInt() ?: 0
-        val height = (call.argument<Any>("height") as? Number)?.toInt() ?: 0
-        if (width > 0 && height > 0) {
-            runCatching { producer?.setSize(width, height) }
+        val widthValue = (call.argument<Any>("width") as? Number)?.toDouble()
+        val heightValue = (call.argument<Any>("height") as? Number)?.toDouble()
+        val current = producer
+        if (current != null && widthValue != null && heightValue != null &&
+            widthValue.isFinite() && heightValue.isFinite()
+        ) {
+            val width = widthValue.coerceIn(1.0, MAX_TEXTURE_SIDE.toDouble()).roundToInt()
+            val height = heightValue.coerceIn(1.0, MAX_TEXTURE_SIDE.toDouble()).roundToInt()
+            if (width != lastWidth || height != lastHeight) {
+                lastWidth = width
+                lastHeight = height
+                runCatching { current.setSize(width, height) }
+            }
         }
         result.success(null)
     }
 
     private fun detachProducer() {
         backend.setVideoSurface(null)
+        lastWidth = 0
+        lastHeight = 0
         val current = producer ?: return
         producer = null
         runCatching { current.setCallback(null) }
@@ -95,5 +111,6 @@ class AndroidVideoTextureChannel(
 
     companion object {
         const val CHANNEL = "dev.okarin.azurose/video"
+        private const val MAX_TEXTURE_SIDE = 16384
     }
 }

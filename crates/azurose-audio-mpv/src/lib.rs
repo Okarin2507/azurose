@@ -23,7 +23,10 @@ impl azurose_core::backend::VideoSurface for VideoFrameSlot {
         VideoFrameSlot::frame_generation(self)
     }
 
-    fn copy_rgba_frame(&self, dst: &mut Vec<u8>) -> Option<(u32, u32, u64)> {
+    fn copy_rgba_frame(
+        &self,
+        dst: &mut [u8],
+    ) -> azurose_core::backend::CopyRgbaResult {
         VideoFrameSlot::copy_rgba_frame(self, dst)
     }
 }

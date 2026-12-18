@@ -1301,7 +1301,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
     }
 
-    /** Re-attaches the active video surface to a swapped/committed player (main thread). */
+    /**
+     * Re-attaches the active video surface to a swapped/committed player, or clears it when
+     * video output is disabled/no surface is present (main thread).
+     */
     private fun attachVideoSurfaceToHandleOnMain(target: PlayerHandle) {
         val surface = videoOutput.surface
         if (videoOutput.enabled && surface != null) {
@@ -1891,7 +1894,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         old.exo.playWhenReady = false
         old.exo.stop()
         old.exo.clearVideoSurface()
-        attemptVideoSurfaceAttachOnMain(newHandle)
+        attachVideoSurfaceToHandleOnMain(newHandle)
         onPlayerSwapped?.invoke(newHandle.exo)
         old.exo.release()
         applyVolumeToCurrentPlayer()
@@ -2017,19 +2020,6 @@ class AzuroseMobileBackend private constructor(context: Context) :
             if (handle.usbDirect) return@post // bit-perfect path: the sink never scales samples
             if (fadeActiveMain) return@post // the fade curve owns both volumes until it ends
             handle.exo.volume = effectiveVolume()
-        }
-    }
-
-    private fun attemptVideoSurfaceAttachOnMain(target: PlayerHandle) {
-        if (videoOutput.enabled) {
-            val surface = videoOutput.surface
-            if (surface != null) {
-                target.exo.setVideoSurface(surface)
-            } else {
-                target.exo.clearVideoSurface()
-            }
-        } else {
-            target.exo.clearVideoSurface()
         }
     }
 
@@ -2181,7 +2171,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             val position = exo.currentPosition.coerceAtLeast(0L)
             val wasPlaying = exo.playWhenReady
             fileLoadedKey = null
-            exo.setMediaItems(items, index, position)
+            exo.setMediaSources(mediaSources.sourcesFor(items), index, position)
             exo.prepare()
             exo.playWhenReady = wasPlaying
         }

@@ -17,7 +17,8 @@ G_DECLARE_FINAL_TYPE(AzuroseVideoTexture,
 
 AzuroseVideoTexture* azurose_video_texture_new(void);
 
-// Frees the RGBA pixel buffer and stops returning frames (safe from the main thread).
+// Stops returning frames; the RGBA pixel buffer is freed when the texture is finalized
+// (safe from the main thread).
 void azurose_video_texture_clear(AzuroseVideoTexture* texture);
 
 G_END_DECLS

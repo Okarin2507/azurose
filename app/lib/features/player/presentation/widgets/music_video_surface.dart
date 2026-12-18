@@ -147,7 +147,7 @@ class MusicVideoSurface extends ConsumerWidget {
         borderRadius: BorderRadius.circular(cornerRadius!),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
+            color: Theme.of(context).colorScheme.shadow.withValues(alpha: 0.18),
             blurRadius: 24,
             offset: const Offset(0, 8),
           ),
@@ -172,9 +172,11 @@ class MusicVideoSurface extends ConsumerWidget {
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double dpr = MediaQuery.devicePixelRatioOf(context);
-            final int width = (constraints.maxWidth * dpr).round();
-            final int height = (constraints.maxHeight * dpr).round();
-            if (width > 0 && height > 0) {
+            final double rawWidth = constraints.maxWidth * dpr;
+            final double rawHeight = constraints.maxHeight * dpr;
+            if (rawWidth.isFinite && rawHeight.isFinite) {
+              final int width = rawWidth.clamp(1.0, 16384.0).round();
+              final int height = rawHeight.clamp(1.0, 16384.0).round();
               unawaited(
                 ref
                     .read(videoTextureControllerProvider.notifier)

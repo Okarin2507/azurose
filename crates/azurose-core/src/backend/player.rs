@@ -19,6 +19,12 @@ pub type BackendEventSink = Arc<dyn Fn(BackendEvent) + Send + Sync>;
 /// A boxed backend future, so [`PlaybackBackend`] stays object-safe without a new dependency.
 pub type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// Outcome of [`VideoSurface::copy_rgba_frame`]: `None` when there is no showable frame,
+/// `Some(Err(required))` when `dst` is smaller than `required` bytes (the caller resizes and
+/// retries), or `Some(Ok((width, height, generation, written)))` after writing tightly packed
+/// RGBA into `dst` (`written == width * height * 4`).
+pub type CopyRgbaResult = Option<Result<(u32, u32, u64, usize), usize>>;
+
 /// A decoded-video surface the UI may draw (P10). The backend keeps ownership of the frames;
 /// hosts read them through the platform texture pipeline (Linux `FlPixelBufferTexture`, Android
 /// `SurfaceProducer`). The default implementations are no-ops/empty so Android and other
@@ -36,9 +42,10 @@ pub trait VideoSurface: Send + Sync {
     }
 
     /// Copies the current frame as tightly packed RGBA (`width * height * 4`, alpha `0xFF`)
-    /// into `dst`, returning `(width, height, generation)`. `None` when there is no visible
-    /// frame (including hidden-time thumbnails).
-    fn copy_rgba_frame(&self, dst: &mut Vec<u8>) -> Option<(u32, u32, u64)> {
+    /// directly into `dst`. Returns `None` when there is no visible frame (including
+    /// hidden-time thumbnails), `Some(Err(required))` when `dst` is too small, and
+    /// `Some(Ok((width, height, generation, written)))` on success.
+    fn copy_rgba_frame(&self, dst: &mut [u8]) -> CopyRgbaResult {
         let _ = dst;
         None
     }

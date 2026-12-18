@@ -24,6 +24,7 @@ final class VideoTextureController extends Notifier<int?> {
 
   int _openCount = 0;
   int _epoch = 0;
+  int _viewEpoch = 0;
   bool _disposed = false;
   bool _attachInFlight = false;
   bool _attachFailed = false;
@@ -56,6 +57,7 @@ final class VideoTextureController extends Notifier<int?> {
       _disposed = true;
       _openCount = 0;
       _epoch++;
+      _viewEpoch++;
       final int? id = _textureId;
       _textureId = null;
       if (id != null) {
@@ -68,9 +70,12 @@ final class VideoTextureController extends Notifier<int?> {
   /// Fullscreen mounted/visible: look up the current track's music video.
   Future<void> openView() async {
     _openCount++;
+    _viewEpoch++;
     if (_openCount > 1) {
       return;
     }
+    _attachFailed = false;
+    _syncVideo(_video);
     await _guard(() => _activeBridge.ytmSetVideoView(true));
   }
 
@@ -80,13 +85,23 @@ final class VideoTextureController extends Notifier<int?> {
       return;
     }
     _openCount--;
+    final int viewEpoch = ++_viewEpoch;
     if (_openCount > 0) {
       return;
     }
     // Called from widget dispose, where Riverpod forbids synchronous state
     // updates: yield one microtask before touching the notifier state.
     await Future<void>.value();
+    if (_disposed || _openCount > 0 || viewEpoch != _viewEpoch) {
+      return;
+    }
     await _detachTexture();
+    if (_disposed || _openCount > 0 || viewEpoch != _viewEpoch) {
+      if (!_disposed && _openCount > 0 && _video.shown) {
+        _syncVideo(_video);
+      }
+      return;
+    }
     await _guard(() => _activeBridge.ytmSetVideoView(false));
   }
 
@@ -97,7 +112,7 @@ final class VideoTextureController extends Notifier<int?> {
 
   void _syncVideo(YtmVideoInfo video) {
     _video = video;
-    if (video.shown) {
+    if (video.shown && _openCount > 0) {
       if (_textureId == null && !_attachInFlight && !_attachFailed) {
         _attachTexture();
       }
@@ -132,11 +147,11 @@ final class VideoTextureController extends Notifier<int?> {
         return;
       }
       _attachInFlight = false;
-      if (epoch != _epoch || !_video.shown) {
+      if (epoch != _epoch || !_video.shown || _openCount == 0) {
         if (id != null) {
           await _invokeVoid('detach');
         }
-        if (!_disposed && _video.shown) {
+        if (!_disposed && _video.shown && _openCount > 0) {
           _syncVideo(_video);
         }
         return;
@@ -175,15 +190,17 @@ final class VideoTextureController extends Notifier<int?> {
     if (width <= 0 || height <= 0) {
       return;
     }
-    if (_width == width && _height == height) {
+    final int clampedWidth = width.clamp(1, 16384);
+    final int clampedHeight = height.clamp(1, 16384);
+    if (_width == clampedWidth && _height == clampedHeight) {
       return;
     }
-    _width = width;
-    _height = height;
+    _width = clampedWidth;
+    _height = clampedHeight;
     if (_textureId != null) {
       await _invokeVoid('setSize', <String, Object>{
-        'width': width,
-        'height': height,
+        'width': clampedWidth,
+        'height': clampedHeight,
       });
     }
   }

@@ -4,6 +4,7 @@
 #include <limits.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -83,7 +84,12 @@ bool map_int(FlValue* args, const char* key, int64_t* out) {
     return true;
   }
   if (type == FL_VALUE_TYPE_FLOAT) {
-    *out = static_cast<int64_t>(fl_value_get_float(value));
+    const double value_double = fl_value_get_float(value);
+    if (!std::isfinite(value_double) || value_double < 0.0 ||
+        value_double > 16384.0) {
+      return false;
+    }
+    *out = static_cast<int64_t>(value_double);
     return true;
   }
   return false;
@@ -96,8 +102,6 @@ struct _AzuroseVideoTexture {
   GMutex mutex;
   uint8_t* pixels;
   size_t capacity;
-  uint32_t width;
-  uint32_t height;
   gboolean active;
 };
 
@@ -126,8 +130,6 @@ static gboolean azurose_video_texture_copy_pixels(FlPixelBufferTexture* texture,
                                            &frame_width, &frame_height, &generation);
       if (result > 0 && self->pixels != nullptr &&
           static_cast<size_t>(result) <= self->capacity) {
-        self->width = frame_width;
-        self->height = frame_height;
         *out_buffer = self->pixels;
         *width = frame_width;
         *height = frame_height;
@@ -171,6 +173,12 @@ static void azurose_video_texture_dispose(GObject* object) {
 
 static void azurose_video_texture_finalize(GObject* object) {
   AzuroseVideoTexture* self = AZUROSE_VIDEO_TEXTURE(object);
+  // Flutter's registrar releases its final reference only after the raster thread is done
+  // reading the buffer returned by copy_pixels; freeing `pixels` here avoids a UAF that
+  // freeing it right after unregister would cause.
+  g_free(self->pixels);
+  self->pixels = nullptr;
+  self->capacity = 0;
   g_mutex_clear(&self->mutex);
   G_OBJECT_CLASS(azurose_video_texture_parent_class)->finalize(object);
 }
@@ -186,8 +194,6 @@ static void azurose_video_texture_init(AzuroseVideoTexture* self) {
   g_mutex_init(&self->mutex);
   self->pixels = nullptr;
   self->capacity = 0;
-  self->width = 0;
-  self->height = 0;
   self->active = TRUE;
 }
 
@@ -201,11 +207,8 @@ void azurose_video_texture_clear(AzuroseVideoTexture* texture) {
     return;
   }
   g_mutex_lock(&texture->mutex);
-  g_free(texture->pixels);
-  texture->pixels = nullptr;
-  texture->capacity = 0;
-  texture->width = 0;
-  texture->height = 0;
+  // Only stop publishing frames here: the pixel buffer may still be read by Flutter's
+  // raster thread and is freed in finalize once the registrar drops its reference.
   texture->active = FALSE;
   g_mutex_unlock(&texture->mutex);
 }
@@ -233,13 +236,15 @@ void drop_texture(AzuroseVideoSession* self) {
   if (self->texture == nullptr) {
     return;
   }
+  // Stop copy_pixels from touching the buffer before unregistering; the GObject finalizer
+  // frees `pixels` once Flutter's registrar releases the texture.
+  azurose_video_texture_clear(self->texture);
   if (self->registrar != nullptr) {
     fl_texture_registrar_unregister_texture(self->registrar,
                                             FL_TEXTURE(self->texture));
   }
-  azurose_video_texture_clear(self->texture);
   g_clear_object(&self->texture);
-  // Also releases the Rust staging buffer when the runner detaches.
+  // Clears the reported surface size so the renderer stops scaling for a detached view.
   VideoApi& api = video_api();
   if (api.set_surface_size != nullptr) {
     api.set_surface_size(0, 0);
@@ -360,12 +365,15 @@ AzuroseVideoSession* azurose_video_session_new(FlEngine* engine) {
     return nullptr;
   }
   AzuroseVideoSession* self = g_new0(AzuroseVideoSession, 1);
-  self->registrar = fl_engine_get_texture_registrar(engine);
+  if (FlTextureRegistrar* registrar = fl_engine_get_texture_registrar(engine)) {
+    self->registrar = static_cast<FlTextureRegistrar*>(g_object_ref(registrar));
+  }
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->channel = fl_method_channel_new(
       fl_engine_get_binary_messenger(engine), "dev.okarin.azurose/video",
       FL_METHOD_CODEC(codec));
   if (self->channel == nullptr) {
+    g_clear_object(&self->registrar);
     g_free(self);
     return nullptr;
   }
@@ -384,5 +392,6 @@ void azurose_video_session_dispose(AzuroseVideoSession* session) {
   }
   drop_texture(session);
   g_clear_object(&session->channel);
+  g_clear_object(&session->registrar);
   g_free(session);
 }

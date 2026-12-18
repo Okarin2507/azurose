@@ -9,6 +9,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use azurose_core::backend::CopyRgbaResult;
+
 /// Bytes per pixel of the `rgb0` software render format.
 pub const VIDEO_BYTES_PER_PIXEL: usize = 4;
 /// Row alignment asked for by libmpv's software renderer for its fast SIMD paths.
@@ -340,10 +342,12 @@ impl VideoFrameSlot {
     }
 
     /// Copies the current `rgb0` frame into tightly packed RGBA bytes (`width * height * 4`,
-    /// alpha `0xFF`). Returns `None` when there is no showable frame (empty buffer or a
-    /// hidden-time thumbnail).
-    pub fn copy_rgba_frame(&self, dst: &mut Vec<u8>) -> Option<(u32, u32, u64)> {
-        if !self.is_active() {
+    /// alpha `0xFF`) directly in the caller's `dst` buffer, with no intermediate allocation.
+    /// Returns `None` when there is no showable frame (empty buffer, hidden slot or a
+    /// hidden-time thumbnail), `Some(Err(required))` when `dst` is too small, and
+    /// `Some(Ok((width, height, generation, written)))` on success.
+    pub fn copy_rgba_frame(&self, dst: &mut [u8]) -> CopyRgbaResult {
+        if !self.is_active() || self.is_hidden() || !self.has_visible_frame() {
             return None;
         }
         let frame = self.frame.lock().unwrap_or_else(|p| p.into_inner());
@@ -359,7 +363,9 @@ impl VideoFrameSlot {
         if stride < row_bytes || source.len() < stride.checked_mul(height)? {
             return None;
         }
-        dst.resize(len, 0);
+        if dst.len() < len {
+            return Some(Err(len));
+        }
         for y in 0..height {
             let src_row = &source[y * stride..y * stride + row_bytes];
             let dst_row = &mut dst[y * row_bytes..(y + 1) * row_bytes];
@@ -371,7 +377,7 @@ impl VideoFrameSlot {
                 dst_row[i + 3] = 0xFF;
             }
         }
-        Some((width as u32, height as u32, self.generation()))
+        Some(Ok((width as u32, height as u32, self.generation(), len)))
     }
 
     /// The size the next frame should be rendered at.
@@ -666,15 +672,20 @@ mod tests {
         write(1, 1, [10, 11, 12]);
 
         let slot = VideoFrameSlot::new(720);
-        let mut dst = Vec::new();
-        assert_eq!(slot.copy_rgba_frame(&mut dst), None);
+        let mut empty: [u8; 0] = [];
+        assert_eq!(slot.copy_rgba_frame(&mut empty), None);
         assert_eq!(slot.frame_generation(), 0);
 
         let mut back = frame;
         slot.publish(&mut back);
         assert_eq!(slot.frame_generation(), 1);
-        let (w, h, generation) = slot.copy_rgba_frame(&mut dst).expect("showable frame");
-        assert_eq!((w, h, generation), (2, 2, 1));
+        assert_eq!(slot.copy_rgba_frame(&mut empty), Some(Err(16)));
+        let mut dst = [0u8; 16];
+        let (w, h, generation, written) = slot
+            .copy_rgba_frame(&mut dst)
+            .expect("showable frame")
+            .expect("frame fits");
+        assert_eq!((w, h, generation, written), (2, 2, 1, 16));
         assert_eq!(dst.len(), 16);
         assert_eq!(&dst[0..4], &[1, 2, 3, 255]);
         assert_eq!(&dst[4..8], &[4, 5, 6, 255]);
@@ -690,18 +701,20 @@ mod tests {
         hidden.set_rendered_hidden(true);
         slot.publish(&mut hidden);
         assert_eq!(slot.frame_generation(), 0);
-        let mut dst = Vec::new();
+        let mut dst = [0u8; 8];
         assert_eq!(slot.copy_rgba_frame(&mut dst), None);
 
         let mut visible = VideoFrame::new();
         visible.reshape(2, 1);
         slot.publish(&mut visible);
         assert!(slot.frame_generation() >= 2);
-        assert!(slot.copy_rgba_frame(&mut dst).is_some());
+        assert!(matches!(slot.copy_rgba_frame(&mut dst), Some(Ok(_))));
         slot.set_hidden(true);
         assert_eq!(slot.frame_generation(), 0);
+        assert_eq!(slot.copy_rgba_frame(&mut dst), None);
         slot.set_hidden(false);
         assert!(slot.frame_generation() >= 2);
+        assert!(matches!(slot.copy_rgba_frame(&mut dst), Some(Ok(_))));
         slot.deactivate();
         assert_eq!(slot.frame_generation(), 0);
         assert_eq!(slot.copy_rgba_frame(&mut dst), None);

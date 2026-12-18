@@ -7,20 +7,16 @@
 //! dynamically by the runner (`dlsym`), so no hard link to `libazurose_bridge.so` is needed at
 //! CMake link time.
 //!
-//! The CPU RGBA scratch buffer is thread-local and freed on the first `set_surface_size(0, 0)`
-//! (sent by the runner's `detach`) or when no surface is active, keeping the idle path
-//! allocation-free. Every entry point catches panics (D-11): no unwind crosses the C ABI.
+//! The runner supplies its own RGBA pixel buffer and [`azurose_video_copy_rgba`] converts the
+//! current `rgb0` frame directly into it, with no thread-local staging allocation: nothing is
+//! retained between calls, so detaching returns idle memory to zero.
+//!
+//! Every entry point catches panics (D-11): no unwind crosses the C ABI.
 
-use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use azurose_core::backend::VideoSurface;
-
-thread_local! {
-    /// Reused RGBA staging buffer for the last copied frame; empty until a frame is copied.
-    static RGBA_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-}
 
 #[cfg(test)]
 static TEST_SURFACE: std::sync::Mutex<Option<Arc<dyn VideoSurface>>> = std::sync::Mutex::new(None);
@@ -39,12 +35,6 @@ fn active_surface() -> Option<Arc<dyn VideoSurface>> {
     crate::api::engine::engine_opt().and_then(|engine| engine.video_surface())
 }
 
-fn release_scratch() {
-    let _ = RGBA_SCRATCH.try_with(|cell| {
-        *cell.borrow_mut() = Vec::new();
-    });
-}
-
 /// Monotonic generation of the current showable video frame; 0 when no video is active or no
 /// full-size frame has been rendered yet. Used by the runner's frame pump to avoid marking the
 /// texture when nothing changed.
@@ -54,21 +44,17 @@ pub extern "C" fn azurose_video_generation() -> u64 {
 }
 
 /// Reports the on-screen surface size (physical pixels) to the renderer. Passing a zero width or
-/// height also frees the Rust RGBA scratch buffer (sent on detach so idle memory returns to zero).
+/// height clears it.
 #[unsafe(no_mangle)]
 pub extern "C" fn azurose_video_set_surface_size(width: u32, height: u32) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        if width == 0 || height == 0 {
-            release_scratch();
-        }
-        match active_surface() {
-            Some(surface) => surface.set_surface_size(width, height),
-            None => release_scratch(),
+        if let Some(surface) = active_surface() {
+            surface.set_surface_size(width, height);
         }
     }));
 }
 
-/// Copies the current frame as tightly packed RGBA into `dst`.
+/// Copies the current frame as tightly packed RGBA directly into `dst`.
 ///
 /// Returns:
 /// * `> 0`: bytes written (always `width * height * 4`);
@@ -78,7 +64,7 @@ pub extern "C" fn azurose_video_set_surface_size(width: u32, height: u32) {
 ///
 /// Every entry point catches panics; a failure degrades to `0`/`-1`, never unwinds into C++.
 /// The null-pointer checks below are the C-ABI contract; the C++ caller passes buffers of the
-/// reported `capacity`/size.
+/// reported `capacity`/size (a null `dst` is accepted only with `capacity == 0`).
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[unsafe(no_mangle)]
 pub extern "C" fn azurose_video_copy_rgba(
@@ -89,43 +75,48 @@ pub extern "C" fn azurose_video_copy_rgba(
     out_gen: *mut u64,
 ) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
-        if dst.is_null() || out_width.is_null() || out_height.is_null() || out_gen.is_null() {
+        if (dst.is_null() && capacity > 0)
+            || out_width.is_null()
+            || out_height.is_null()
+            || out_gen.is_null()
+        {
+            return -1;
+        }
+        if capacity > isize::MAX as usize {
             return -1;
         }
         let Some(surface) = active_surface() else {
-            release_scratch();
             return -1;
         };
-        RGBA_SCRATCH.with(|cell| {
-            let mut scratch = cell.borrow_mut();
-            let Some((width, height, generation)) = surface.copy_rgba_frame(&mut scratch) else {
-                return 0;
-            };
-            let Some(required) = (width as usize)
-                .checked_mul(height as usize)
-                .and_then(|pixels| pixels.checked_mul(4))
-            else {
-                return -1;
-            };
-            let Ok(written) = i32::try_from(required) else {
-                return -1;
-            };
-            if capacity < required {
-                return -written;
+        let dst_slice: &mut [u8] = if capacity == 0 {
+            &mut []
+        } else {
+            // SAFETY: `dst` is non-null (checked above), aligned for `u8`, and the caller passed
+            // a valid buffer of `capacity` bytes; `capacity` is bounded above by `isize::MAX`.
+            unsafe { std::slice::from_raw_parts_mut(dst, capacity) }
+        };
+        match surface.copy_rgba_frame(dst_slice) {
+            None => 0,
+            Some(Err(required)) => match i32::try_from(required) {
+                Ok(required) if required > 0 => -required,
+                _ => -1,
+            },
+            Some(Ok((width, height, generation, written))) => {
+                if written == 0 || written > capacity {
+                    return -1;
+                }
+                let Ok(written) = i32::try_from(written) else {
+                    return -1;
+                };
+                // SAFETY: the out pointers were checked non-null above.
+                unsafe {
+                    *out_width = width;
+                    *out_height = height;
+                    *out_gen = generation;
+                }
+                written
             }
-            if scratch.len() < required {
-                return -1;
-            }
-            // SAFETY: the caller passed `dst` with `capacity >= required` bytes; `scratch` is a
-            // valid buffer of at least `required` bytes and does not overlap the caller's buffer.
-            unsafe {
-                std::ptr::copy_nonoverlapping(scratch.as_ptr(), dst, required);
-                *out_width = width;
-                *out_height = height;
-                *out_gen = generation;
-            }
-            written
-        })
+        }
     }))
     .unwrap_or(-1)
 }
@@ -133,6 +124,7 @@ pub extern "C" fn azurose_video_copy_rgba(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use azurose_core::backend::CopyRgbaResult;
     use std::ptr;
 
     static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -205,7 +197,7 @@ mod tests {
             if state.hidden { 0 } else { state.generation }
         }
 
-        fn copy_rgba_frame(&self, dst: &mut Vec<u8>) -> Option<(u32, u32, u64)> {
+        fn copy_rgba_frame(&self, dst: &mut [u8]) -> CopyRgbaResult {
             let state = self.state.lock().unwrap();
             if state.panic {
                 panic!("fake copy panic");
@@ -214,9 +206,12 @@ mod tests {
                 return None;
             }
             let (width, height, bytes) = state.frame.as_ref()?;
-            dst.clear();
-            dst.extend_from_slice(bytes);
-            Some((*width, *height, state.generation))
+            let required = bytes.len();
+            if dst.len() < required {
+                return Some(Err(required));
+            }
+            dst[..required].copy_from_slice(bytes);
+            Some(Ok((*width, *height, state.generation, required)))
         }
     }
 
@@ -277,6 +272,16 @@ mod tests {
 
         let mut small = [0u8; 4];
         let (mut width, mut height, mut generation) = out_ptrs();
+        assert_eq!(
+            azurose_video_copy_rgba(
+                ptr::null_mut(),
+                0,
+                &mut width,
+                &mut height,
+                &mut generation
+            ),
+            -8
+        );
         assert_eq!(
             azurose_video_copy_rgba(
                 small.as_mut_ptr(),

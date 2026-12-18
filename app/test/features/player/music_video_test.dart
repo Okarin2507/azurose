@@ -6,6 +6,7 @@ library;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/application/video_texture_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
@@ -273,6 +274,131 @@ void main() {
       _calls(bridge, 'ytmSetVideoView').map((BridgeCall c) => c.argument),
       <Object?>[true, false],
     );
+  });
+
+  testWidgets('rapid close and reopen keeps the reopened video view alive', (
+    WidgetTester tester,
+  ) async {
+    final List<MethodCall> videoCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      _videoChannel,
+      (MethodCall call) async {
+        videoCalls.add(call);
+        return call.method == 'attach' ? 13 : null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _videoChannel,
+        null,
+      ),
+    );
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _snapshot(
+        video: const YtmVideoInfo(
+          key: 'ytm:one',
+          available: true,
+          shown: true,
+          aspect: 16 / 9,
+        ),
+      ),
+    );
+    final VideoTextureController controller = containerOf(tester)
+        .read(videoTextureControllerProvider.notifier);
+    await controller.openView();
+    await tester.pumpAndSettle();
+    expect(
+      videoCalls.where((MethodCall call) => call.method == 'attach'),
+      hasLength(1),
+    );
+
+    // closeView yields one microtask before detaching; reopening in that window
+    // must cancel the teardown instead of stopping the new view.
+    final Future<void> closing = controller.closeView();
+    final Future<void> reopening = controller.openView();
+    await Future.wait(<Future<void>>[closing, reopening]);
+    await tester.pumpAndSettle();
+
+    expect(
+      videoCalls.where((MethodCall call) => call.method == 'detach'),
+      isEmpty,
+    );
+    expect(
+      _calls(bridge, 'ytmSetVideoView').map((BridgeCall c) => c.argument),
+      <Object?>[true, true],
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('late shown event after closing never re-attaches the texture', (
+    WidgetTester tester,
+  ) async {
+    final List<MethodCall> videoCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      _videoChannel,
+      (MethodCall call) async {
+        videoCalls.add(call);
+        return call.method == 'attach' ? 17 : null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _videoChannel,
+        null,
+      ),
+    );
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: _snapshot(
+        video: const YtmVideoInfo(
+          key: 'ytm:one',
+          available: true,
+          shown: true,
+          aspect: 16 / 9,
+        ),
+      ),
+    );
+    await _openWideLayer(tester);
+    expect(find.byType(Texture), findsOneWidget);
+    expect(
+      videoCalls.where((MethodCall call) => call.method == 'attach'),
+      hasLength(1),
+    );
+    containerOf(tester).read(fullPlayerProvider.notifier).closeLayer();
+    await tester.pumpAndSettle();
+    expect(find.byType(Texture), findsNothing);
+    expect(
+      videoCalls.where((MethodCall call) => call.method == 'detach'),
+      hasLength(1),
+    );
+
+    // A queued shown=true event arriving after closeView must not restart the
+    // texture or its frame pump while the full player is closed.
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        ytmVideo: YtmVideoInfo(
+          key: 'ytm:one',
+          available: true,
+          shown: true,
+          aspect: 16 / 9,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      videoCalls.where((MethodCall call) => call.method == 'attach'),
+      hasLength(1),
+    );
+    expect(find.byType(Texture), findsNothing);
+    expect(
+      _calls(bridge, 'ytmSetVideoView').map((BridgeCall c) => c.argument),
+      <Object?>[true, false],
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('loading overlay and cover fallback when attach returns null', (
