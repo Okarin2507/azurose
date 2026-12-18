@@ -97,6 +97,7 @@ pub struct SettingsDto {
     pub ytm_autoplay_radio: bool,
     pub ytm_discord_button: bool,
     pub ytm_connect_banner_dismissed: bool,
+    pub ytm_video_autoplay: bool,
     pub ytm_video_max_height: YtmVideoMaxHeight,
     pub ytm_video_panel_hidden: bool,
     pub ytm_video_panel_hint_shown: bool,
@@ -158,6 +159,7 @@ impl SettingsDto {
             ytm_autoplay_radio: settings.ytm_autoplay_radio,
             ytm_discord_button: settings.ytm_discord_button,
             ytm_connect_banner_dismissed: settings.ytm_connect_banner_dismissed,
+            ytm_video_autoplay: settings.ytm_video_autoplay,
             ytm_video_max_height: settings.ytm_video_max_height,
             ytm_video_panel_hidden: settings.ytm_video_panel_hidden,
             ytm_video_panel_hint_shown: settings.ytm_video_panel_hint_shown,
@@ -219,6 +221,7 @@ impl SettingsDto {
         settings.ytm_autoplay_radio = self.ytm_autoplay_radio;
         settings.ytm_discord_button = self.ytm_discord_button;
         settings.ytm_connect_banner_dismissed = self.ytm_connect_banner_dismissed;
+        settings.ytm_video_autoplay = self.ytm_video_autoplay;
         settings.ytm_video_max_height = self.ytm_video_max_height;
         settings.ytm_video_panel_hidden = self.ytm_video_panel_hidden;
         settings.ytm_video_panel_hint_shown = self.ytm_video_panel_hint_shown;

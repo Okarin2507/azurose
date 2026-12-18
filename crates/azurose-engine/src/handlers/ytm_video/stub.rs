@@ -12,7 +12,7 @@ pub(crate) struct YtmVideoState {
 }
 
 impl YtmVideoState {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(_autoplay: bool) -> Self {
         Self { msg_rx: None }
     }
 
@@ -27,6 +27,7 @@ impl Coordinator {
     pub(crate) async fn on_ytm_video_file_loaded(&mut self) {}
     pub(crate) fn on_ytm_video_track_changed(&mut self) {}
     pub(crate) fn on_ytm_video_settings_changed(&mut self) {}
+    pub(crate) async fn on_ytm_video_autoplay_changed(&mut self) {}
     pub(crate) fn reset_ytm_video(&mut self) {}
     pub(crate) fn expire_hidden_ytm_video(&mut self) {}
     pub(crate) fn ytm_song_position(&self) -> f64 {

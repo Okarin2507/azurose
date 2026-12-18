@@ -80,6 +80,7 @@ final class AppSettings {
     required this.ytmAutoplayRadio,
     required this.ytmDiscordButton,
     required this.ytmConnectBannerDismissed,
+    required this.ytmVideoAutoplay,
     required this.ytmVideoMaxHeight,
     required this.ytmVideoPanelHidden,
     required this.ytmVideoPanelHintShown,
@@ -141,6 +142,7 @@ final class AppSettings {
     ytmAutoplayRadio: true,
     ytmDiscordButton: true,
     ytmConnectBannerDismissed: false,
+    ytmVideoAutoplay: false,
     ytmVideoMaxHeight: YtmVideoMaxHeight.p1080,
     ytmVideoPanelHidden: false,
     ytmVideoPanelHintShown: false,
@@ -220,6 +222,7 @@ final class AppSettings {
   final bool ytmAutoplayRadio;
   final bool ytmDiscordButton;
   final bool ytmConnectBannerDismissed;
+  final bool ytmVideoAutoplay;
   final YtmVideoMaxHeight ytmVideoMaxHeight;
   final bool ytmVideoPanelHidden;
   final bool ytmVideoPanelHintShown;
@@ -278,6 +281,7 @@ final class AppSettings {
     bool? ytmAutoplayRadio,
     bool? ytmDiscordButton,
     bool? ytmConnectBannerDismissed,
+    bool? ytmVideoAutoplay,
     YtmVideoMaxHeight? ytmVideoMaxHeight,
     bool? ytmVideoPanelHidden,
     bool? ytmVideoPanelHintShown,
@@ -338,6 +342,7 @@ final class AppSettings {
     ytmDiscordButton: ytmDiscordButton ?? this.ytmDiscordButton,
     ytmConnectBannerDismissed:
         ytmConnectBannerDismissed ?? this.ytmConnectBannerDismissed,
+    ytmVideoAutoplay: ytmVideoAutoplay ?? this.ytmVideoAutoplay,
     ytmVideoMaxHeight: ytmVideoMaxHeight ?? this.ytmVideoMaxHeight,
     ytmVideoPanelHidden: ytmVideoPanelHidden ?? this.ytmVideoPanelHidden,
     ytmVideoPanelHintShown:
@@ -401,6 +406,7 @@ final class AppSettings {
           ytmAutoplayRadio == other.ytmAutoplayRadio &&
           ytmDiscordButton == other.ytmDiscordButton &&
           ytmConnectBannerDismissed == other.ytmConnectBannerDismissed &&
+          ytmVideoAutoplay == other.ytmVideoAutoplay &&
           ytmVideoMaxHeight == other.ytmVideoMaxHeight &&
           ytmVideoPanelHidden == other.ytmVideoPanelHidden &&
           ytmVideoPanelHintShown == other.ytmVideoPanelHintShown;
@@ -460,6 +466,7 @@ final class AppSettings {
     ytmAutoplayRadio,
     ytmDiscordButton,
     ytmConnectBannerDismissed,
+    ytmVideoAutoplay,
     ytmVideoMaxHeight,
     ytmVideoPanelHidden,
     ytmVideoPanelHintShown,

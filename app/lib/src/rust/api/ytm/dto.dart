@@ -231,6 +231,7 @@ class YtmFeedDto {
           continuation == other.continuation;
 }
 
+/// The signed-in YouTube Music library: playlists, saved albums/artists and liked songs.
 class YtmLibraryDto {
   final List<YtmPlaylistCardDto> playlists;
   final List<YtmAlbumCardDto> albums;

@@ -11,8 +11,9 @@ use crate::innertube_http::{
 };
 
 use super::models::{
-    YtmArtistDetail, YtmAuthContext, YtmCollectionDetail, YtmError, YtmHomeFeed, YtmPlaylistCard,
-    YtmRadioPage, YtmSearchFilter, YtmSearchResults, YtmShelfItem, YtmTimedLyrics,
+    YtmAlbumCard, YtmArtistCard, YtmArtistDetail, YtmAuthContext, YtmCollectionDetail, YtmError,
+    YtmHomeFeed, YtmPlaylistCard, YtmRadioPage, YtmSearchFilter, YtmSearchResults, YtmShelfItem,
+    YtmTimedLyrics,
 };
 use super::parse::{
     normalize_collection_browse_id, parse_artist_detail, parse_collection_detail,
@@ -175,6 +176,30 @@ impl InnertubeClient {
             }
         }
         Ok(playlists)
+    }
+
+    pub fn fetch_library_albums(
+        &self,
+        auth: &YtmAuthContext,
+    ) -> Result<Vec<YtmAlbumCard>, YtmError> {
+        let body = self.post_remix(
+            "browse",
+            json!({ "browseId": "FEmusic_liked_albums" }),
+            Some(auth),
+        )?;
+        Ok(parse_library_albums(&body))
+    }
+
+    pub fn fetch_library_artists(
+        &self,
+        auth: &YtmAuthContext,
+    ) -> Result<Vec<YtmArtistCard>, YtmError> {
+        let body = self.post_remix(
+            "browse",
+            json!({ "browseId": "FEmusic_library_corpus_track_artists" }),
+            Some(auth),
+        )?;
+        Ok(parse_library_artists(&body))
     }
 
     pub fn set_like_status(
@@ -440,6 +465,36 @@ fn map_http_error(err: InnertubeHttpError) -> YtmError {
         InnertubeHttpError::Network => YtmError::Offline("YouTube Music unreachable".to_owned()),
         InnertubeHttpError::Parse => YtmError::Parse("Malformed Innertube JSON".to_owned()),
     }
+}
+
+fn parse_library_albums(body: &Value) -> Vec<YtmAlbumCard> {
+    let mut items = Vec::new();
+    parse_shelf_items(body, &mut items);
+    let mut seen = HashSet::new();
+    let mut albums = Vec::new();
+    for item in items {
+        if let YtmShelfItem::Album(album) = item
+            && seen.insert(album.browse_id.clone())
+        {
+            albums.push(album);
+        }
+    }
+    albums
+}
+
+fn parse_library_artists(body: &Value) -> Vec<YtmArtistCard> {
+    let mut items = Vec::new();
+    parse_shelf_items(body, &mut items);
+    let mut seen = HashSet::new();
+    let mut artists = Vec::new();
+    for item in items {
+        if let YtmShelfItem::Artist(artist) = item
+            && seen.insert(artist.browse_id.clone())
+        {
+            artists.push(artist);
+        }
+    }
+    artists
 }
 
 pub fn download_ytm_artwork_bytes(raw_url: &str) -> Result<Vec<u8>, YtmError> {
@@ -845,6 +900,146 @@ mod tests {
             items.as_slice(),
             [YtmShelfItem::Playlist(p)] if p.browse_id == "VLPLlib12345" && p.title == "Favorites Mix"
         ));
+    }
+
+    #[test]
+    fn library_album_parser_extracts_dedups_and_ignores_other_shelf_items() {
+        let body = json!({
+            "contents": {
+                "singleColumnBrowseResultsRenderer": {
+                    "tabs": [{
+                        "tabRenderer": {
+                            "content": {
+                                "sectionListRenderer": {
+                                    "contents": [{
+                                        "gridRenderer": {
+                                            "items": [
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "Kyougen" }] },
+                                                        "subtitle": { "runs": [{ "text": "Album • Ado • 2022" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_123456" } },
+                                                        "thumbnailRenderer": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [{ "url": "https://lh3.googleusercontent.com/cov=w226-h226-l90-rj", "width": 226 }] } } }
+                                                    }
+                                                },
+                                                {
+                                                    "musicResponsiveListItemRenderer": {
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_123456" } },
+                                                        "flexColumns": [
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Kyougen duplicate" }] } } },
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Album • Ado • 2022" }] } } }
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "Blue" }] },
+                                                        "subtitle": { "runs": [{ "text": "Album • Miles • 1959" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_654321" } }
+                                                    }
+                                                },
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "Ado" }] },
+                                                        "subtitle": { "runs": [{ "text": "Artist" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "UCArtist12345" } }
+                                                    }
+                                                },
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "Favorites Mix" }] },
+                                                        "subtitle": { "runs": [{ "text": "Playlist" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "VLPLlib12345" } }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    }]
+                                }
+                            }
+                        }
+                    }]
+                }
+            }
+        });
+        let albums = parse_library_albums(&body);
+        let ids: Vec<&str> = albums.iter().map(|a| a.browse_id.as_str()).collect();
+        assert_eq!(ids, ["MPREb_123456", "MPREb_654321"]);
+        assert_eq!(albums[0].title, "Kyougen");
+        assert_eq!(albums[0].artist, "Ado");
+        assert_eq!(albums[0].year.as_deref(), Some("2022"));
+        assert_eq!(
+            albums[0].artwork_url.as_deref(),
+            Some("https://lh3.googleusercontent.com/cov=w512-h512-l90-rj")
+        );
+        assert_eq!(albums[1].title, "Blue");
+        assert_eq!(albums[1].year.as_deref(), Some("1959"));
+
+        assert!(parse_library_albums(&json!({})).is_empty());
+        assert!(parse_library_albums(&json!({ "contents": {} })).is_empty());
+    }
+
+    #[test]
+    fn library_artist_parser_extracts_dedups_and_ignores_other_shelf_items() {
+        let body = json!({
+            "contents": {
+                "singleColumnBrowseResultsRenderer": {
+                    "tabs": [{
+                        "tabRenderer": {
+                            "content": {
+                                "sectionListRenderer": {
+                                    "contents": [{
+                                        "gridRenderer": {
+                                            "items": [
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "Ado" }] },
+                                                        "subtitle": { "runs": [{ "text": "Artist" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "UCArtist12345" } }
+                                                    }
+                                                },
+                                                {
+                                                    "musicResponsiveListItemRenderer": {
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "UCArtist12345" } },
+                                                        "flexColumns": [
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Ado duplicate" }] } } },
+                                                            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Artist" }] } } }
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "Miles" }] },
+                                                        "subtitle": { "runs": [{ "text": "Artist" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "UCArtist54321" } }
+                                                    }
+                                                },
+                                                {
+                                                    "musicTwoRowItemRenderer": {
+                                                        "title": { "runs": [{ "text": "Kyougen" }] },
+                                                        "subtitle": { "runs": [{ "text": "Album • Ado • 2022" }] },
+                                                        "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_123456" } }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    }]
+                                }
+                            }
+                        }
+                    }]
+                }
+            }
+        });
+        let artists = parse_library_artists(&body);
+        let ids: Vec<&str> = artists.iter().map(|a| a.browse_id.as_str()).collect();
+        assert_eq!(ids, ["UCArtist12345", "UCArtist54321"]);
+        assert_eq!(artists[0].name, "Ado");
+        assert_eq!(artists[0].subtitle, "Artist");
+        assert_eq!(artists[1].name, "Miles");
+
+        assert!(parse_library_artists(&json!({})).is_empty());
+        assert!(parse_library_artists(&json!({ "contents": {} })).is_empty());
     }
 
     #[test]

@@ -160,6 +160,11 @@ impl Coordinator {
             if prev.ytm_video_max_height != next.ytm_video_max_height {
                 self.on_ytm_video_settings_changed();
             }
+            if prev.ytm_video_autoplay != next.ytm_video_autoplay
+                || (!prev.ytm_enabled && next.ytm_enabled)
+            {
+                self.on_ytm_video_autoplay_changed().await;
+            }
             if prev.ytm_discord_button != next.ytm_discord_button {
                 self.sync_discord_rpc();
             }

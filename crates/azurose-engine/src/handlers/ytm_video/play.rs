@@ -345,6 +345,29 @@ impl Coordinator {
             .set_video_max_height(self.settings.ytm_video_max_height.height());
     }
 
+    /// The persisted `ytm_video_autoplay` setting changed (D-31).
+    ///
+    /// Turning it on arms Video mode and, while a YouTube Music track is playing with the
+    /// Fullscreen view open, starts its music video right away. Turning it off leaves Video mode
+    /// for the following tracks without touching the runtime Cover/Video toggle.
+    pub(crate) async fn on_ytm_video_autoplay_changed(&mut self) {
+        if !self.settings.ytm_video_autoplay {
+            self.ytm_video.want_video = false;
+            return;
+        }
+        self.ytm_video.want_video = true;
+        if !self.ytm_video.view_open
+            || self
+                .current_ytm()
+                .filter(|_| self.settings.ytm_enabled)
+                .is_none()
+        {
+            return;
+        }
+        self.refresh_ytm_video_probe();
+        self.start_wanted_ytm_video(false).await;
+    }
+
     /// The current position on the song's timeline (mapped back while the music video's
     /// audio plays), for reloading the song version.
     pub(crate) fn ytm_song_position(&self) -> f64 {

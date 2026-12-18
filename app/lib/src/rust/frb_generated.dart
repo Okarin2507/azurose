@@ -8491,8 +8491,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SettingsDto dco_decode_settings_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 56)
-      throw Exception('unexpected arr length: expect 56 but see ${arr.length}');
+    if (arr.length != 57)
+      throw Exception('unexpected arr length: expect 57 but see ${arr.length}');
     return SettingsDto(
       volume: dco_decode_f_64(arr[0]),
       audioDevice: dco_decode_String(arr[1]),
@@ -8547,9 +8547,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ytmAutoplayRadio: dco_decode_bool(arr[50]),
       ytmDiscordButton: dco_decode_bool(arr[51]),
       ytmConnectBannerDismissed: dco_decode_bool(arr[52]),
-      ytmVideoMaxHeight: dco_decode_ytm_video_max_height(arr[53]),
-      ytmVideoPanelHidden: dco_decode_bool(arr[54]),
-      ytmVideoPanelHintShown: dco_decode_bool(arr[55]),
+      ytmVideoAutoplay: dco_decode_bool(arr[53]),
+      ytmVideoMaxHeight: dco_decode_ytm_video_max_height(arr[54]),
+      ytmVideoPanelHidden: dco_decode_bool(arr[55]),
+      ytmVideoPanelHintShown: dco_decode_bool(arr[56]),
     );
   }
 
@@ -12976,6 +12977,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_ytmAutoplayRadio = sse_decode_bool(deserializer);
     var var_ytmDiscordButton = sse_decode_bool(deserializer);
     var var_ytmConnectBannerDismissed = sse_decode_bool(deserializer);
+    var var_ytmVideoAutoplay = sse_decode_bool(deserializer);
     var var_ytmVideoMaxHeight = sse_decode_ytm_video_max_height(deserializer);
     var var_ytmVideoPanelHidden = sse_decode_bool(deserializer);
     var var_ytmVideoPanelHintShown = sse_decode_bool(deserializer);
@@ -13033,6 +13035,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ytmAutoplayRadio: var_ytmAutoplayRadio,
       ytmDiscordButton: var_ytmDiscordButton,
       ytmConnectBannerDismissed: var_ytmConnectBannerDismissed,
+      ytmVideoAutoplay: var_ytmVideoAutoplay,
       ytmVideoMaxHeight: var_ytmVideoMaxHeight,
       ytmVideoPanelHidden: var_ytmVideoPanelHidden,
       ytmVideoPanelHintShown: var_ytmVideoPanelHintShown,
@@ -17285,6 +17288,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.ytmAutoplayRadio, serializer);
     sse_encode_bool(self.ytmDiscordButton, serializer);
     sse_encode_bool(self.ytmConnectBannerDismissed, serializer);
+    sse_encode_bool(self.ytmVideoAutoplay, serializer);
     sse_encode_ytm_video_max_height(self.ytmVideoMaxHeight, serializer);
     sse_encode_bool(self.ytmVideoPanelHidden, serializer);
     sse_encode_bool(self.ytmVideoPanelHintShown, serializer);
