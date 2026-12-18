@@ -17,9 +17,8 @@
 /// `F5`, `Ctrl+Q`, `Ctrl+Z`, `Alt+1…3` and the O10 `?` sheet land with WP5.9.
 /// `Ctrl+P` / `Ctrl+L` / `Ctrl+E` act on the focused catalogue item; when no
 /// item consumes the chord they fall back to the current track (§9.3,
-/// WP5.15b). `Ctrl+M` stays unbound until the mini-player window exists
-/// (owner question, UX-D8); the sheet does not claim it. Handlers live in
-/// `shortcut_handlers.dart`.
+/// WP5.15b). `Ctrl+M` toggles the desktop mini-player mode (WP5.20b, D-30);
+/// handlers live in `shortcut_handlers.dart`.
 library;
 
 import 'package:azurose/app/shortcuts/shortcut_actions.dart';
@@ -115,6 +114,10 @@ class AppShortcuts extends ConsumerWidget {
     SingleActivator(LogicalKeyboardKey.keyK): VolumeStepIntent(1, tier1: true),
     SingleActivator(LogicalKeyboardKey.keyJ): VolumeStepIntent(-1, tier1: true),
     SingleActivator(LogicalKeyboardKey.keyM): ToggleMuteIntent(),
+    // Mini-player window (UX_SPEC §2.4 item 6, §9.2, D-30): a desktop chord,
+    // like Ctrl+Q available below transient layers.
+    SingleActivator(LogicalKeyboardKey.keyM, control: true):
+        ToggleMiniPlayerIntent(),
     // Shuffle and repeat (§9.2) are chords, so they also work from a list.
     SingleActivator(LogicalKeyboardKey.keyS, control: true):
         ToggleShuffleIntent(),

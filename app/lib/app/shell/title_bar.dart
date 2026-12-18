@@ -17,9 +17,9 @@
 library;
 
 import 'dart:async';
-import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/window_close.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
@@ -220,26 +220,6 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     );
   }
 
-  Future<void> _close() async {
-    try {
-      // The same cancelable request the embedder sends for a window close
-      // (`System.requestAppExit`): the shutdown observer answers cancel (hide to
-      // tray / prompt dismissed — nothing more to do) or exit, by then already
-      // flushed, and only then do we ask the embedder to exit for real. Going
-      // through `exitApplication(cancelable)` from here would deadlock in widget
-      // tests (the test binding overrides it to a bare cancel) and double-ask in
-      // production; `SystemNavigator.pop` would bypass the observer entirely
-      // (review r1 blocker).
-      final AppExitResponse response = await WidgetsBinding.instance
-          .handleRequestAppExit();
-      if (response == AppExitResponse.exit) {
-        await ServicesBinding.instance.exitApplication(AppExitType.required);
-      }
-    } on Object catch (error) {
-      debugPrint('TitleBar close failed: $error');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -303,7 +283,7 @@ class _TitleBarState extends ConsumerState<TitleBar> {
         IconButton(
           icon: const Icon(AzuroseIcons.close),
           tooltip: l10n.windowClose,
-          onPressed: () => _close().ignore(),
+          onPressed: closeWindow,
         ),
       ],
     );

@@ -84,6 +84,12 @@ class ToggleFullPlayerIntent extends Intent {
   const ToggleFullPlayerIntent();
 }
 
+/// Ctrl+M: toggle the desktop mini-player window (UX_SPEC §2.4 item 6,
+/// §9.2, D-30 / WP5.20b).
+class ToggleMiniPlayerIntent extends Intent {
+  const ToggleMiniPlayerIntent();
+}
+
 /// Esc (tier 1): close the top-most transient layer — the supporting pane,
 /// then the full-player route — and never switch destination (§2.3).
 class CloseTopLayerIntent extends Intent {

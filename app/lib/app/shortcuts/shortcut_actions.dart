@@ -83,6 +83,13 @@ Map<Type, Action<Intent>> buildShortcutActions(
         return null;
       },
     ),
+    ToggleMiniPlayerIntent: _GuardedAction<ToggleMiniPlayerIntent>(
+      enabled: (ToggleMiniPlayerIntent intent) => handlers.miniPlayerEnabled(),
+      onInvoke: (ToggleMiniPlayerIntent intent) {
+        handlers.toggleMiniPlayer();
+        return null;
+      },
+    ),
     VolumeStepIntent: _GuardedAction<VolumeStepIntent>(
       enabled: (VolumeStepIntent intent) => transportEnabled(intent.tier1),
       onInvoke: (VolumeStepIntent intent) {

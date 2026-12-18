@@ -18,9 +18,11 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:azurose/app/close_to_tray.dart';
+import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -190,9 +192,13 @@ class _AppShutdownObserverState extends ConsumerState<AppShutdownObserver> {
         case WindowAction.toggle:
           unawaited(ref.read(windowControlsProvider).toggleVisible());
         case WindowAction.toggleMiniPlayer:
-          // No separate mini-player window yet (UX-D8 parity window; see handoff):
-          // raising the main window is the visible half of the legacy toggle.
-          unawaited(ref.read(windowControlsProvider).raise());
+          // WP5.20b (S12, D-30): tray/MPRIS switches the desktop mini player.
+          // Non-desktop hosts have no mini-card mode, so keep the old raise.
+          if (ref.read(capabilitiesProvider).isDesktop) {
+            unawaited(ref.read(miniPlayerModeProvider.notifier).toggle());
+          } else {
+            unawaited(ref.read(windowControlsProvider).raise());
+          }
         case WindowAction.quit || null:
           break;
       }
