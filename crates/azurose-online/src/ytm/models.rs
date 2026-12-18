@@ -2,10 +2,33 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use azurose_core::{YtmQuality, is_valid_video_id};
 use thiserror::Error;
 
-use super::shared::YtmTrack;
+pub use azurose_core::{YtmQuality, YtmVideoMaxHeight, is_valid_video_id};
+pub use super::shared::YtmTrack;
+
+/// Prefix of the RAM-only queue id of a YouTube Music track (`ytm:<video_id>`).
+pub const YTM_ID_PREFIX: &str = "ytm:";
+
+/// The RAM-only queue id of a video (`ytm:<video_id>`).
+pub fn ytm_track_id(video_id: &str) -> String {
+    format!("{YTM_ID_PREFIX}{video_id}")
+}
+
+/// The video id inside a `ytm:<video_id>` queue id.
+pub fn video_id_of(track_id: &str) -> Option<&str> {
+    track_id
+        .strip_prefix(YTM_ID_PREFIX)
+        .filter(|v| is_valid_video_id(v))
+}
+
+/// Validates a playlist / browse id (`[A-Za-z0-9_-]{8,128}`).
+pub fn is_valid_list_id(id: &str) -> bool {
+    (8..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum YtmError {
@@ -63,13 +86,6 @@ pub enum YtmParsedUrl {
     Playlist {
         list_id: String,
     },
-}
-
-fn is_valid_list_id(id: &str) -> bool {
-    (8..=128).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// Parses a direct `music.youtube.com` / `youtube.com` / `youtu.be` URL into a validated video or playlist target.
@@ -324,6 +340,14 @@ pub struct YtmRadioPage {
     pub lyrics_browse_id: Option<String>,
 }
 
+
+/// Timed lyrics as LRC text plus the provider label (e.g. "Musixmatch").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YtmTimedLyrics {
+    pub lrc: String,
+    pub source: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedStream {
     pub video_id: String,
@@ -369,4 +393,31 @@ mod tests {
         assert!(parse_ytm_url("file:///etc/passwd").is_err());
         assert!(parse_ytm_url("https://music.youtube.com/watch?v=short").is_err());
     }
+    #[test]
+    fn validates_ids_and_queue_ids() {
+        assert!(is_valid_video_id("dQw4w9WgXcQ"));
+        assert!(!is_valid_video_id("dQw4w9WgXc"));
+        assert!(!is_valid_video_id("dQw4w9WgXc!"));
+        assert_eq!(ytm_track_id("dQw4w9WgXcQ"), "ytm:dQw4w9WgXcQ");
+        assert_eq!(video_id_of("ytm:dQw4w9WgXcQ"), Some("dQw4w9WgXcQ"));
+        assert_eq!(video_id_of("/music/a.flac"), None);
+        assert_eq!(video_id_of("ytm:../../etc"), None);
+    }
+
+    #[test]
+    fn quality_and_video_height_serde_match_desktop() {
+        assert_eq!(
+            serde_json::to_string(&YtmQuality::Normal).unwrap(),
+            r#""normal""#
+        );
+        assert_eq!(
+            serde_json::to_string(&YtmVideoMaxHeight::P720).unwrap(),
+            r#""720p""#
+        );
+        assert_eq!(
+            serde_json::from_str::<YtmQuality>(r#""low""#).unwrap(),
+            YtmQuality::Low
+        );
+    }
+
 }

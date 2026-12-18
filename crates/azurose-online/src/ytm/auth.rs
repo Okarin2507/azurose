@@ -1,31 +1,44 @@
+//! YouTube Music authentication: cookie parsing (Netscape `cookies.txt` and raw `Cookie:`
+//! headers), `SAPISIDHASH`, private cookie storage, and Linux browser-cookie import.
+//!
+//! Parsing helpers are pure: no files, processes or network. Error messages never include cookie
+//! names or values. `YtmAuthStore` owns the on-disk cookies file and metadata.
+
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write as _};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+#[cfg(target_os = "linux")]
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+#[cfg(target_os = "linux")]
+use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use azurose_core::CoverPaths;
 use serde::{Deserialize, Serialize};
 
+#[cfg(target_os = "linux")]
 use super::browser::{
-    YtmBrowserSource, cookies_from_browser_arg, extra_profile_dirs, ytdlp_keyrings,
+    cookies_from_browser_arg, extra_profile_dirs, run_command_with_pgid_timeout, ytdlp_keyrings,
+    ytdlp_program,
 };
 use super::models::{YtmAuthContext, YtmAuthStatus, YtmError};
-use super::stream::{
-    COOKIE_RUN_LOCK, enforce_cookie_permissions, run_command_with_pgid_timeout,
-};
+use super::shared::YtmBrowserSource;
 
-const MAX_COOKIES_FILE_BYTES: usize = 2 * 1024 * 1024;
-const MAX_COOKIE_HEADER_BYTES: usize = 256 * 1024;
+pub(crate) static COOKIE_RUN_LOCK: Mutex<()> = Mutex::new(());
+static AUTH_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "linux")]
 const BROWSER_IMPORT_TIMEOUT: Duration = Duration::from_secs(25);
 /// Never fetched: yt-dlp loads the browser cookies, then errors on the unsupported scheme.
+#[cfg(target_os = "linux")]
 const FAST_IMPORT_URL: &str = "about:blank";
+#[cfg(target_os = "linux")]
 const WATCH_IMPORT_URL: &str = "https://music.youtube.com/watch?v=dQw4w9WgXcQ";
-static AUTH_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadedYtmAuth {
@@ -46,11 +59,61 @@ struct PersistedAuthMeta {
     pub auth_user: Option<String>,
 }
 
-#[derive(Clone)]
-pub(crate) struct ParsedCookies {
+/// Maximum size of a Netscape cookies file accepted by
+/// [`parse_netscape_cookies`] / [`parse_cookies_auto`].
+pub const MAX_COOKIES_FILE_BYTES: usize = 2 * 1024 * 1024;
+
+/// Maximum size of a raw `Cookie:` header accepted by
+/// [`parse_raw_cookie_header`] / [`parse_cookies_auto`].
+pub const MAX_COOKIE_HEADER_BYTES: usize = 256 * 1024;
+
+/// Errors from the YouTube Music cookie/auth helpers.
+///
+/// Messages are user-presentable English and never include cookie values
+/// (or names), so they are safe to show in the UI and to log.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum YtmAuthError {
+    /// Input exceeds the supported size for its format.
+    #[error("cookies are too large to import")]
+    TooLarge,
+    /// No usable signed-in YouTube cookies were found in the input.
+    #[error("no signed-in YouTube cookies found; sign in to YouTube Music and try again")]
+    NoYoutubeCookies,
+    /// Cookies were present, but none was a SAPISID-family cookie.
+    #[error("missing SAPISID / __Secure-3PAPISID cookie; sign in to YouTube Music and try again")]
+    MissingSapisid,
+    /// The input was malformed in some other way (static message, no input echoed).
+    #[error("invalid cookie data: {0}")]
+    Invalid(String),
+}
+
+/// Cookies parsed from a Netscape file or a raw `Cookie:` header.
+///
+/// `cookie_header` is the normalized `Cookie` header value sent to
+/// `music.youtube.com`. `Debug` redacts every cookie value.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ParsedCookies {
+    /// Normalized Netscape-format jar (always headed by
+    /// `# Netscape HTTP Cookie File`).
     pub netscape_text: String,
+    /// Normalized `name=value; name2=value2` header built from the
+    /// YouTube-scoped cookies (raw-header input counts as YouTube-scoped).
     pub cookie_header: String,
+    /// Value of the picked SAPISID-family cookie (`SAPISID`, else
+    /// `__Secure-3PAPISID`, else `__Secure-1PAPISID`).
     pub sapisid: String,
+    /// Number of unique cookies in `cookie_header` (last occurrence of a
+    /// name wins, matching [`format_cookie_header`]).
+    pub cookie_count: usize,
+    /// Earliest non-zero expiry (unix secs, as stored in the jar) among the
+    /// unique cookies in `cookie_header` — or, for a Netscape file whose
+    /// only SAPISID-family cookie is a `google.com` cookie, among the
+    /// cookies that supplied the SAPISID. `None` when those cookies carry
+    /// no expiry: session cookies (expiry 0) in a Netscape file, or any
+    /// raw `Cookie:` header, which has no expiry information (the
+    /// synthetic expiry written into its generated `netscape_text` is not
+    /// reported here).
+    pub expires_at: Option<u64>,
 }
 
 impl fmt::Debug for ParsedCookies {
@@ -59,13 +122,21 @@ impl fmt::Debug for ParsedCookies {
             .field("netscape_text", &"<redacted>")
             .field("cookie_header", &"<redacted>")
             .field("sapisid", &"<redacted>")
+            .field("cookie_count", &self.cookie_count)
+            .field("expires_at", &self.expires_at)
             .finish()
     }
 }
 
 /// Computes pure-Rust RFC 3174 SHA-1 lowercase hex digest.
 pub fn sha1_hex(data: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476, 0xc3d2_e1f0];
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xefcd_ab89,
+        0x98ba_dcfe,
+        0x1032_5476,
+        0xc3d2_e1f0,
+    ];
 
     let bit_len = (data.len() as u64).wrapping_mul(8);
     let rem = (data.len() + 1) % 64;
@@ -80,7 +151,8 @@ pub fn sha1_hex(data: &[u8]) -> String {
         let mut w = [0u32; 80];
         for (i, word) in w.iter_mut().take(16).enumerate() {
             let off = i * 4;
-            *word = u32::from_be_bytes([chunk[off], chunk[off + 1], chunk[off + 2], chunk[off + 3]]);
+            *word =
+                u32::from_be_bytes([chunk[off], chunk[off + 1], chunk[off + 2], chunk[off + 3]]);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -120,12 +192,25 @@ pub fn sha1_hex(data: &[u8]) -> String {
     hex
 }
 
+/// The SAPISIDHASH Authorization header value:
+/// `SAPISIDHASH <unix_secs>_<sha1("{unix_secs} {sapisid} {origin}")>`.
 pub fn sapisidhash_header(sapisid: &str, origin: &str, unix_secs: u64) -> String {
     let payload = format!("{unix_secs} {sapisid} {origin}");
     let digest = sha1_hex(payload.as_bytes());
     format!("SAPISIDHASH {unix_secs}_{digest}")
 }
 
+/// The full `Authorization` header value sent to `music.youtube.com`.
+///
+/// This matches the desktop exactly: a single `SAPISIDHASH` header derived
+/// from the picked SAPISID-family cookie value (see [`pick_sapisid`]). The
+/// desktop sends no `SAPISID1PHASH` / `SAPISID3PHASH` variants, so none are
+/// produced here either.
+pub fn sapisidhash_authorization(sapisid: &str, origin: &str, unix_secs: u64) -> String {
+    sapisidhash_header(sapisid, origin, unix_secs)
+}
+
+/// Current-time [`sapisidhash_header`] for requests to `music.youtube.com`.
 pub fn sapisidhash_header_now(sapisid: &str, origin: &str) -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -133,29 +218,38 @@ pub fn sapisidhash_header_now(sapisid: &str, origin: &str) -> String {
     sapisidhash_header(sapisid, origin, secs)
 }
 
-pub(crate) fn is_youtube_cookie_domain(raw: &str) -> bool {
+/// Whether `raw` is a YouTube cookie domain (`youtube.com` or a subdomain,
+/// optionally with a leading dot, case-insensitive).
+pub fn is_youtube_cookie_domain(raw: &str) -> bool {
     let host = raw.trim().trim_start_matches('.').to_ascii_lowercase();
     host == "youtube.com" || host.ends_with(".youtube.com")
 }
 
-pub(crate) fn is_allowed_cookie_domain(raw: &str) -> bool {
+/// Whether `raw` is a cookie domain accepted from a jar: YouTube domains
+/// plus `google.com` and its subdomains.
+pub fn is_allowed_cookie_domain(raw: &str) -> bool {
     let host = raw.trim().trim_start_matches('.').to_ascii_lowercase();
     is_youtube_cookie_domain(&host) || host == "google.com" || host.ends_with(".google.com")
 }
 
-fn is_valid_cookie_name(name: &str) -> bool {
+/// Whether `name` is a valid cookie name (non-empty printable ASCII token
+/// without `;`, `=`, `(` or `)`).
+pub fn is_valid_cookie_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .bytes()
             .all(|b| matches!(b, 0x21..=0x7e) && !matches!(b, b';' | b'=' | b'(' | b')'))
 }
 
-fn is_valid_cookie_value(val: &str) -> bool {
+/// Whether `val` contains no control characters, DEL, CR, LF or NUL.
+pub fn is_valid_cookie_value(val: &str) -> bool {
     !val.bytes()
         .any(|b| b < 0x20 || b == 0x7f || b == b'\r' || b == b'\n' || b == b'\0')
 }
 
-fn pick_sapisid(pairs: &[(String, String)]) -> Option<String> {
+/// Picks the SAPISID-family cookie value: last non-empty `SAPISID`, else
+/// `__Secure-3PAPISID`, else `__Secure-1PAPISID`.
+pub fn pick_sapisid(pairs: &[(String, String)]) -> Option<String> {
     for target in ["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"] {
         if let Some((_, val)) = pairs
             .iter()
@@ -168,7 +262,9 @@ fn pick_sapisid(pairs: &[(String, String)]) -> Option<String> {
     None
 }
 
-fn format_cookie_header(pairs: &[(String, String)]) -> String {
+/// Formats `pairs` as a `Cookie` header value, deduplicating by name with
+/// the last occurrence winning (order of last occurrences preserved).
+pub fn format_cookie_header(pairs: &[(String, String)]) -> String {
     let mut seen = HashSet::new();
     let mut rev_unique = Vec::new();
     for (k, v) in pairs.iter().rev() {
@@ -180,7 +276,11 @@ fn format_cookie_header(pairs: &[(String, String)]) -> String {
     rev_unique.join("; ")
 }
 
-fn parse_netscape_expiry(raw: &str) -> u64 {
+/// Parses a Netscape expiry field into unix secs: plain digits, or a
+/// `digits.digits` float (Firefox 142) truncated to its integer part.
+/// Anything else (including empty and negative values) yields 0
+/// (session cookie).
+pub fn parse_netscape_expiry(raw: &str) -> u64 {
     let s = raw.trim();
     if s.is_empty() {
         return 0;
@@ -199,16 +299,40 @@ fn parse_netscape_expiry(raw: &str) -> u64 {
     0
 }
 
-pub(crate) fn parse_netscape_cookies(raw: &str) -> Result<ParsedCookies, YtmError> {
+/// Unique `(count, earliest non-zero expiry)` over `pairs` with their
+/// parallel `expiries`, deduplicating by name with the last occurrence
+/// winning (matching [`format_cookie_header`]). `pairs` and `expiries`
+/// must have the same length.
+fn deduped_cookie_stats(pairs: &[(String, String)], expiries: &[u64]) -> (usize, Option<u64>) {
+    debug_assert_eq!(pairs.len(), expiries.len());
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut earliest: Option<u64> = None;
+    for ((name, _), &expiry) in pairs.iter().zip(expiries).rev() {
+        if seen.insert(name.as_str()) && expiry > 0 {
+            earliest = Some(earliest.map_or(expiry, |e: u64| e.min(expiry)));
+        }
+    }
+    (seen.len(), earliest)
+}
+
+/// Parses a Netscape-format cookies file.
+///
+/// Only YouTube/Google domains with valid names/values survive; other
+/// domains (e.g. `evil.com`) are dropped. The returned `Cookie` header is
+/// built strictly from `.youtube.com` cookies so `.google.com`
+/// SID/HSID/SSID values never overwrite YouTube-scoped session cookies
+/// sent to `music.youtube.com` (the SAPISID lookup still falls back to
+/// Google cookies, as on the desktop).
+pub fn parse_netscape_cookies(raw: &str) -> Result<ParsedCookies, YtmAuthError> {
     if raw.len() > MAX_COOKIES_FILE_BYTES {
-        return Err(YtmError::Permanent(
-            "Cookies file exceeds maximum supported size".to_owned(),
-        ));
+        return Err(YtmAuthError::TooLarge);
     }
 
     let mut out_lines = vec!["# Netscape HTTP Cookie File".to_owned()];
-    let mut yt_pairs = Vec::new();
-    let mut all_pairs = Vec::new();
+    let mut yt_pairs: Vec<(String, String)> = Vec::new();
+    let mut yt_expiries: Vec<u64> = Vec::new();
+    let mut all_pairs: Vec<(String, String)> = Vec::new();
+    let mut all_expiries: Vec<u64> = Vec::new();
 
     for line in raw.lines() {
         let trimmed = line.trim();
@@ -259,14 +383,18 @@ pub(crate) fn parse_netscape_cookies(raw: &str) -> Result<ParsedCookies, YtmErro
         let pair = (name.to_owned(), value.to_owned());
         if is_youtube_cookie_domain(domain) {
             yt_pairs.push(pair.clone());
+            yt_expiries.push(expires);
         }
         all_pairs.push(pair);
+        all_expiries.push(expires);
     }
 
     let Some(sapisid) = pick_sapisid(&yt_pairs).or_else(|| pick_sapisid(&all_pairs)) else {
-        return Err(YtmError::Permanent(
-            "No signed-in YouTube SAPISID / __Secure-3PAPISID cookie found".to_owned(),
-        ));
+        return Err(if all_pairs.is_empty() {
+            YtmAuthError::NoYoutubeCookies
+        } else {
+            YtmAuthError::MissingSapisid
+        });
     };
 
     let mut netscape_text = out_lines.join("\n");
@@ -274,28 +402,44 @@ pub(crate) fn parse_netscape_cookies(raw: &str) -> Result<ParsedCookies, YtmErro
     // Build `Cookie:` strictly from `.youtube.com` cookies so `.google.com` SID/HSID/SSID values
     // never overwrite YouTube-scoped session cookies sent to `music.youtube.com`.
     let cookie_header = format_cookie_header(&yt_pairs);
+    let (cookie_count, yt_expiry) = deduped_cookie_stats(&yt_pairs, &yt_expiries);
+    let expires_at = if yt_pairs.is_empty() {
+        deduped_cookie_stats(&all_pairs, &all_expiries).1
+    } else {
+        yt_expiry
+    };
     Ok(ParsedCookies {
         netscape_text,
         cookie_header,
         sapisid,
+        cookie_count,
+        expires_at,
     })
 }
 
-pub(crate) fn parse_raw_cookie_header(raw: &str) -> Result<ParsedCookies, YtmError> {
+/// Parses a raw `Cookie:` header value (an optional leading `Cookie:`
+/// prefix is stripped). All pairs are treated as YouTube cookies;
+/// duplicate names keep their last value. The generated `netscape_text`
+/// carries a synthetic expiry 180 days out (as on the desktop), but
+/// `expires_at` is `None` because a raw header carries no expiry.
+pub fn parse_raw_cookie_header(raw: &str) -> Result<ParsedCookies, YtmAuthError> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.len() > MAX_COOKIE_HEADER_BYTES {
-        return Err(YtmError::Permanent("Cookie header is empty or too large".to_owned()));
+    if trimmed.is_empty() {
+        return Err(YtmAuthError::Invalid("Cookie header is empty".to_owned()));
+    }
+    if trimmed.len() > MAX_COOKIE_HEADER_BYTES {
+        return Err(YtmAuthError::TooLarge);
     }
     if !is_valid_cookie_value(trimmed) {
-        return Err(YtmError::Permanent(
+        return Err(YtmAuthError::Invalid(
             "Cookie header contains invalid control characters or line breaks".to_owned(),
         ));
     }
 
-    let stripped = if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("cookie:") {
-        trimmed[7..].trim()
-    } else {
-        trimmed
+    let stripped = match trimmed.get(..7) {
+        // `get` + the ASCII match guarantee `7` is a char boundary below.
+        Some(prefix) if prefix.eq_ignore_ascii_case("cookie:") => trimmed[7..].trim(),
+        _ => trimmed,
     };
 
     let mut map_order = Vec::new();
@@ -306,16 +450,15 @@ pub(crate) fn parse_raw_cookie_header(raw: &str) -> Result<ParsedCookies, YtmErr
             continue;
         }
         let Some((k, v)) = seg.split_once('=') else {
-            return Err(YtmError::Permanent(
-                "Malformed Cookie pair (expected name=value separated by `;`)".to_owned(),
+            return Err(YtmAuthError::Invalid(
+                "Malformed cookie pair (expected name=value separated by `;`)".to_owned(),
             ));
         };
         let name = k.trim();
         let value = v.trim();
         if !is_valid_cookie_name(name) || !is_valid_cookie_value(value) {
-            return Err(YtmError::Permanent(format!(
-                "Invalid cookie entry `{name}`"
-            )));
+            // Never echo the name or value: errors must not leak cookie data.
+            return Err(YtmAuthError::Invalid("Invalid cookie entry".to_owned()));
         }
         if !latest.contains_key(name) {
             map_order.push(name.to_owned());
@@ -329,9 +472,7 @@ pub(crate) fn parse_raw_cookie_header(raw: &str) -> Result<ParsedCookies, YtmErr
         .collect();
 
     let Some(sapisid) = pick_sapisid(&pairs) else {
-        return Err(YtmError::Permanent(
-            "Missing SAPISID / __Secure-3PAPISID in Cookie header".to_owned(),
-        ));
+        return Err(YtmAuthError::MissingSapisid);
     };
 
     let expires = SystemTime::now()
@@ -351,7 +492,94 @@ pub(crate) fn parse_raw_cookie_header(raw: &str) -> Result<ParsedCookies, YtmErr
         netscape_text,
         cookie_header,
         sapisid,
+        cookie_count: pairs.len(),
+        expires_at: None,
     })
+}
+
+/// Parses cookies from either supported text form, auto-detected:
+///
+/// - a Netscape `cookies.txt` (a `# Netscape HTTP Cookie File` header line,
+///   or any line with at least 7 tab-separated fields, `#HttpOnly_` lines
+///   included), dispatched to [`parse_netscape_cookies`];
+/// - otherwise a raw `Cookie:` header / `name=value; name2=value2` string
+///   (an optional leading `Cookie:` prefix is stripped), dispatched to
+///   [`parse_raw_cookie_header`] — this is also the form returned by
+///   Android WebView's
+///   `CookieManager.getCookie("https://music.youtube.com")`.
+///
+/// Input over the larger (file) size cap is rejected as
+/// [`YtmAuthError::TooLarge`] before detection; each parser then enforces
+/// its own format-specific cap.
+pub fn parse_cookies_auto(raw: &str) -> Result<ParsedCookies, YtmAuthError> {
+    if raw.len() > MAX_COOKIES_FILE_BYTES {
+        return Err(YtmAuthError::TooLarge);
+    }
+    if looks_like_netscape(raw) {
+        parse_netscape_cookies(raw)
+    } else {
+        parse_raw_cookie_header(raw)
+    }
+}
+
+/// Whether `raw` looks like a Netscape cookies file: the
+/// `# Netscape HTTP Cookie File` header, or any data line (including
+/// `#HttpOnly_`-prefixed ones) with at least 7 tab-separated fields.
+fn looks_like_netscape(raw: &str) -> bool {
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.eq_ignore_ascii_case("# Netscape HTTP Cookie File") {
+            return true;
+        }
+        let body = trimmed.strip_prefix("#HttpOnly_").unwrap_or(trimmed);
+        if body.split('\t').count() >= 7 {
+            return true;
+        }
+    }
+    false
+}
+
+
+#[cfg(unix)]
+pub(crate) fn enforce_cookie_permissions(path: &Path) {
+    if path.exists() {
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn enforce_cookie_permissions(_path: &Path) {}
+
+#[cfg(unix)]
+fn create_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn create_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(path)
+}
+
+#[cfg(unix)]
+fn set_private_permissions(path: &Path) -> std::io::Result<()> {
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+}
+
+#[cfg(not(unix))]
+fn set_private_permissions(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 fn atomic_write_0600(path: &Path, bytes: &[u8]) -> Result<(), YtmError> {
@@ -367,16 +595,11 @@ fn atomic_write_0600(path: &Path, bytes: &[u8]) -> Result<(), YtmError> {
         AUTH_TMP_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
     let write_res = (|| -> std::io::Result<()> {
-        let mut f = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut f = create_private_file(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
         fs::rename(&tmp, path)?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        set_private_permissions(path)?;
         Ok(())
     })();
     if let Err(e) = write_res {
@@ -511,24 +734,28 @@ impl YtmAuthStore {
             .map_err(|e| YtmError::Permanent(format!("Failed to open cookies file: {e}")))?;
         if meta.len() > MAX_COOKIES_FILE_BYTES as u64 {
             return Err(YtmError::Permanent(
-                "Cookies file exceeds maximum supported size".to_owned(),
+                YtmAuthError::TooLarge.to_string(),
             ));
         }
         let raw = fs::read_to_string(path)
             .map_err(|e| YtmError::Permanent(format!("Failed reading cookies file: {e}")))?;
-        let parsed = parse_netscape_cookies(&raw)?;
+        let parsed = parse_cookies_auto(&raw)
+            .map_err(|e| YtmError::Permanent(e.to_string()))?;
         Self::install_parsed(parsed, Some("Imported cookies.txt".to_owned()))
     }
 
     pub fn import_raw_header(raw: &str) -> Result<LoadedYtmAuth, YtmError> {
-        let parsed = parse_raw_cookie_header(raw)?;
+        let parsed = parse_cookies_auto(raw)
+            .map_err(|e| YtmError::Permanent(e.to_string()))?;
         Self::install_parsed(parsed, Some("Cookie header".to_owned()))
     }
 
+    #[cfg(target_os = "linux")]
     pub fn import_from_browser(
         source: &YtmBrowserSource,
         cancel: &AtomicBool,
     ) -> Result<LoadedYtmAuth, YtmError> {
+
         let label = source.label();
         let keyrings = if source.browser.is_chromium_based() {
             ytdlp_keyrings()
@@ -586,6 +813,17 @@ impl YtmAuthStore {
             .map(|(m, _)| m)
             .unwrap_or_else(|| browser_import_error(&label, ""));
         Err(YtmError::Permanent(msg))
+        }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn import_from_browser(
+        source: &YtmBrowserSource,
+        cancel: &AtomicBool,
+    ) -> Result<LoadedYtmAuth, YtmError> {
+        let _ = (source, cancel);
+        Err(YtmError::Permanent(
+            "Browser cookie import is only available on Linux; import cookies.txt or paste a Cookie header".to_owned(),
+        ))
     }
 
     /// Tries each source in order (the caller passes the selected / default browser first)
@@ -626,6 +864,7 @@ impl YtmAuthStore {
         Err(err)
     }
 
+    #[cfg(target_os = "linux")]
     fn browser_import_attempt(
         source: &YtmBrowserSource,
         keyring: Option<&str>,
@@ -670,6 +909,7 @@ impl YtmAuthStore {
 
     /// Runs `yt-dlp --cookies-from-browser <arg> --cookies <tmp> -- <url>` and returns its
     /// stderr plus whatever it saved to the temp jar.
+    #[cfg(target_os = "linux")]
     fn run_cookie_jar(
         browser_arg: &str,
         url: &str,
@@ -690,19 +930,14 @@ impl YtmAuthStore {
             // yt-dlp loads an existing `--cookies` file before writing it back, and rejects
             // an empty one: seed the 0600 jar with the Netscape header (it then truncates
             // and rewrites the file in place, keeping the mode).
-            OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .mode(0o600)
-                .open(&tmp)
+            create_private_file(&tmp)
                 .and_then(|mut f| f.write_all(b"# Netscape HTTP Cookie File\n"))
                 .map_err(|e| {
                     let _ = fs::remove_file(&tmp);
                     YtmError::Permanent(format!("Failed creating temp cookie jar: {e}"))
                 })?;
 
-            let mut cmd = Command::new(super::stream::ytdlp_program());
+            let mut cmd = Command::new(ytdlp_program());
             cmd.args(["--ignore-config", "--no-progress"]);
             if url == WATCH_IMPORT_URL {
                 cmd.args(["--no-playlist", "--skip-download", "-J"]);
@@ -777,6 +1012,7 @@ impl YtmAuthStore {
     }
 }
 
+#[cfg(target_os = "linux")]
 enum AttemptFailure {
     Fatal(YtmError),
     NoSession(String),
@@ -788,6 +1024,7 @@ enum AttemptFailure {
     OtherPermanent(String),
 }
 
+#[cfg(target_os = "linux")]
 fn jar_has_any_cookies(raw: &str) -> bool {
     raw.lines().any(|line| {
         let trimmed = line.trim();
@@ -805,6 +1042,7 @@ fn jar_has_any_cookies(raw: &str) -> bool {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn classify_attempt_failure(label: &str, stderr: &str, raw: Option<&str>) -> AttemptFailure {
     let lower = stderr.to_ascii_lowercase();
     let msg = browser_import_error(label, stderr);
@@ -840,6 +1078,7 @@ fn classify_attempt_failure(label: &str, stderr: &str, raw: Option<&str>) -> Att
 
 /// The text of an `ERROR:` or `yt-dlp: error:` line, except the expected one the fast import's
 /// `about:` URL causes.
+#[cfg(target_os = "linux")]
 fn real_error_line(line: &str) -> Option<&str> {
     let trimmed = line.trim();
     let err = if let Some(rest) = trimmed.strip_prefix("ERROR:") {
@@ -865,6 +1104,7 @@ fn real_error_line(line: &str) -> Option<&str> {
 
 /// True when the fast import left no signed-in jar but stderr shows no cookie, profile or
 /// keyring problem, so a retry with a real watch URL is worth one more run.
+#[cfg(target_os = "linux")]
 fn fast_import_needs_fallback(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     let cookie_trouble = [
@@ -882,6 +1122,7 @@ fn fast_import_needs_fallback(stderr: &str) -> bool {
 
 /// Explains a failed `--cookies-from-browser` run from yt-dlp's stderr (`-J` keeps it quiet,
 /// so only `WARNING:` / `ERROR:` lines reach it): the cause plus what the user can do.
+#[cfg(target_os = "linux")]
 fn browser_import_error(label: &str, stderr: &str) -> String {
     let lower = stderr.to_ascii_lowercase();
     let error_line = stderr
@@ -970,6 +1211,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn browser_import_errors_explain_the_cause() {
         let missing = "[debug] Chosen keyring: GNOMEKEYRING\nERROR: secretstorage not available as \
                        the `secretstorage` module is not installed.\n  File \"x.py\"";
@@ -992,6 +1234,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn browser_import_errors_ignore_the_about_scheme_error() {
         let about = "ERROR: Unable to handle request: Unsupported url scheme: \"about\"";
         let msg = browser_import_error("Zen", about);
@@ -1004,6 +1247,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn fast_import_falls_back_only_without_cookie_trouble() {
         let about = "ERROR: Unable to handle request: Unsupported url scheme: \"about\"";
         assert!(fast_import_needs_fallback(""));
@@ -1046,6 +1290,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn netscape_and_raw_parsers_filter_domains_and_enforce_0600_and_signout() {
         let dir = std::env::temp_dir().join(format!("azurose-ytm-auth-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -1065,6 +1310,8 @@ mod tests {
         assert!(!parsed.cookie_header.contains("google_sid"));
         assert!(parsed.netscape_text.contains("google_sid"));
         assert_eq!(parsed.sapisid, "secret_sap");
+        assert_eq!(parsed.cookie_count, 2);
+        assert_eq!(parsed.expires_at, Some(1_900_000_000));
         assert!(format!("{parsed:?}").contains("<redacted>"));
         assert!(!format!("{parsed:?}").contains("secret_sap"));
 
@@ -1077,6 +1324,8 @@ mod tests {
         let raw = parse_raw_cookie_header("Cookie: __Secure-3PAPISID=abc123; PREF=tz=UTC").unwrap();
         assert_eq!(raw.sapisid, "abc123");
         assert!(raw.netscape_text.contains(".youtube.com\tTRUE\t/\tTRUE"));
+        assert_eq!(raw.cookie_count, 2);
+        assert_eq!(raw.expires_at, None);
 
         let ctx = YtmAuthContext {
             cookies_file: None,
@@ -1108,6 +1357,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn jar_has_any_cookies_and_classify_attempt_failure_work_accurately() {
         assert!(!jar_has_any_cookies("# Netscape HTTP Cookie File\n# comment\n\n"));
         assert!(jar_has_any_cookies(
@@ -1156,6 +1406,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn distro_specific_error_messages_and_argparse_lines() {
         assert_eq!(
             real_error_line("yt-dlp: error: unsupported keyring specified for cookies: \"KWALLET6\""),
@@ -1194,4 +1445,189 @@ mod tests {
         let msg = browser_import_error("Brave", unsup);
         assert!(msg.contains("unsupported keyring") && !msg.contains("Unlock"), "{msg}");
     }
+    #[test]
+    fn sapisidhash_authorization_is_the_sapisidhash_header_value() {
+        assert_eq!(
+            sapisidhash_authorization("my_sapisid", "https://music.youtube.com", 1_700_000_000),
+            sapisidhash_header("my_sapisid", "https://music.youtube.com", 1_700_000_000)
+        );
+        assert!(
+            sapisidhash_authorization("s", "https://music.youtube.com", 42)
+                .starts_with("SAPISIDHASH 42_")
+        );
+    }
+
+    #[test]
+    fn parse_cookies_auto_detects_netscape_with_httponly_lines() {
+        let netscape = "\
+#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\thttp_sap
+.youtube.com\tTRUE\t/\tTRUE\t1800000000\tSID\tyt_sid
+";
+        let parsed = parse_cookies_auto(netscape).unwrap();
+        assert_eq!(parsed.sapisid, "http_sap");
+        assert!(parsed.cookie_header.contains("SAPISID=http_sap"));
+        assert!(parsed.netscape_text.contains("#HttpOnly_.youtube.com"));
+        assert_eq!(parsed.cookie_count, 2);
+        assert_eq!(parsed.expires_at, Some(1_800_000_000));
+    }
+
+    #[test]
+    fn parse_cookies_auto_detects_netscape_by_header_line_alone() {
+        let netscape = "# Netscape HTTP Cookie File\n\
+            .youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\theader_sap\n";
+        let parsed = parse_cookies_auto(netscape).unwrap();
+        assert_eq!(parsed.sapisid, "header_sap");
+    }
+
+    #[test]
+    fn parse_cookies_auto_raw_header_with_cookie_prefix() {
+        let parsed = parse_cookies_auto("Cookie: SAPISID=raw_sap; PREF=tz=UTC").unwrap();
+        assert_eq!(parsed.sapisid, "raw_sap");
+        assert_eq!(parsed.cookie_header, "SAPISID=raw_sap; PREF=tz=UTC");
+        assert_eq!(parsed.cookie_count, 2);
+        assert_eq!(parsed.expires_at, None);
+    }
+
+    #[test]
+    fn parse_cookies_auto_webview_cookie_manager_form() {
+        let parsed =
+            parse_cookies_auto("a=b; SAPISID=webview_sap; __Secure-3PAPISID=webview_3p").unwrap();
+        assert_eq!(parsed.sapisid, "webview_sap");
+        assert_eq!(parsed.cookie_count, 3);
+        assert!(parsed.cookie_header.contains("__Secure-3PAPISID=webview_3p"));
+    }
+
+    #[test]
+    fn parse_cookies_auto_rejects_non_youtube_domains() {
+        let evil_only = "\
+# Netscape HTTP Cookie File
+.evil.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\tevil_sap
+.example.org\tTRUE\t/\tTRUE\t1900000000\tSID\tevil_sid
+";
+        assert_eq!(
+            parse_cookies_auto(evil_only),
+            Err(YtmAuthError::NoYoutubeCookies)
+        );
+
+        let youtube_without_sapisid = "\
+.youtube.com\tTRUE\t/\tTRUE\t1900000000\tPREF\ttz=UTC
+";
+        assert_eq!(
+            parse_cookies_auto(youtube_without_sapisid),
+            Err(YtmAuthError::MissingSapisid)
+        );
+    }
+
+    #[test]
+    fn parse_cookies_auto_rejects_oversize_input() {
+        let oversize_raw = format!("SAPISID={}", "x".repeat(MAX_COOKIE_HEADER_BYTES));
+        assert_eq!(
+            parse_cookies_auto(&oversize_raw),
+            Err(YtmAuthError::TooLarge)
+        );
+
+        let oversize_file = format!(
+            "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\t{}",
+            "x".repeat(MAX_COOKIES_FILE_BYTES)
+        );
+        assert_eq!(
+            parse_cookies_auto(&oversize_file),
+            Err(YtmAuthError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn session_cookies_report_no_expiry() {
+        let netscape = ".youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tsession_sap\n";
+        let parsed = parse_cookies_auto(netscape).unwrap();
+        assert_eq!(parsed.sapisid, "session_sap");
+        assert_eq!(parsed.expires_at, None);
+    }
+
+    #[test]
+    fn debug_output_never_contains_cookie_values() {
+        let raw = parse_raw_cookie_header("SAPISID=topsecret_sap; SID=topsecret_sid").unwrap();
+        let dbg = format!("{raw:?}");
+        assert!(dbg.contains("<redacted>"));
+        assert!(!dbg.contains("topsecret_sap"));
+        assert!(!dbg.contains("topsecret_sid"));
+    }
+
+    #[test]
+    fn error_messages_never_contain_cookie_values() {
+        let oversize = format!("SAPISID={}", "s3cr3t".repeat(MAX_COOKIE_HEADER_BYTES));
+        let err = parse_cookies_auto(&oversize).unwrap_err();
+        assert!(!err.to_string().contains("s3cr3t"), "{err}");
+
+        let err = parse_raw_cookie_header("SAPISID=s3cr3t; bad(name=s3cr3t").unwrap_err();
+        assert!(!err.to_string().contains("s3cr3t"), "{err}");
+        assert!(!format!("{err:?}").contains("s3cr3t"), "{err:?}");
+
+        let err = parse_raw_cookie_header("PREF=tz=UTC").unwrap_err();
+        assert_eq!(err, YtmAuthError::MissingSapisid);
+    }
+
+    #[test]
+    fn valid_cookie_name_and_value_checks() {
+        assert!(is_valid_cookie_name("SAPISID"));
+        assert!(is_valid_cookie_name("__Secure-3PAPISID"));
+        assert!(!is_valid_cookie_name(""));
+        assert!(!is_valid_cookie_name("a;b"));
+        assert!(!is_valid_cookie_name("a=b"));
+        assert!(is_valid_cookie_value("tz=UTC"));
+        assert!(!is_valid_cookie_value("a\tb"));
+        assert!(!is_valid_cookie_value("a\nb"));
+    }
+
+    #[test]
+    fn pick_sapisid_prefers_sapisid_then_3p_then_1p_last_wins() {
+        let pairs = vec![
+            ("__Secure-1PAPISID".to_owned(), "one_p".to_owned()),
+            ("__Secure-3PAPISID".to_owned(), "three_p".to_owned()),
+        ];
+        assert_eq!(pick_sapisid(&pairs).as_deref(), Some("three_p"));
+
+        let pairs = vec![
+            ("SAPISID".to_owned(), "old".to_owned()),
+            ("SAPISID".to_owned(), "new".to_owned()),
+            ("SAPISID".to_owned(), "  ".to_owned()),
+        ];
+        assert_eq!(pick_sapisid(&pairs).as_deref(), Some("new"));
+
+        let pairs = vec![
+            ("SAPISID".to_owned(), "old".to_owned()),
+            ("SID".to_owned(), "sid".to_owned()),
+            ("SAPISID".to_owned(), "new".to_owned()),
+        ];
+        assert_eq!(format_cookie_header(&pairs), "SID=sid; SAPISID=new");
+    }
+
+    #[test]
+    fn netscape_and_raw_parsers_filter_domains_and_signout() {
+        let netscape = "\
+# Netscape HTTP Cookie File
+.evil.com\tTRUE\t/\tTRUE\t1900000000\tevil\t1
+.youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\tsecret_sap
+.youtube.com\tTRUE\t/\tTRUE\t1900000000\tSID\tyt_sid
+#HttpOnly_.google.com\tTRUE\t/\tTRUE\t1900000000\tSID\tgoogle_sid
+";
+        let parsed = parse_netscape_cookies(netscape).unwrap();
+        assert!(!parsed.cookie_header.contains("evil="));
+        assert!(parsed.cookie_header.contains("SAPISID=secret_sap"));
+        assert!(parsed.cookie_header.contains("SID=yt_sid"));
+        assert!(!parsed.cookie_header.contains("google_sid"));
+        assert!(parsed.netscape_text.contains("google_sid"));
+        assert_eq!(parsed.sapisid, "secret_sap");
+        assert!(format!("{parsed:?}").contains("<redacted>"));
+        assert!(!format!("{parsed:?}").contains("secret_sap"));
+        assert_eq!(parsed.cookie_count, 2);
+        assert_eq!(parsed.expires_at, Some(1_900_000_000));
+
+        let raw = parse_raw_cookie_header("Cookie: __Secure-3PAPISID=abc123; PREF=tz=UTC").unwrap();
+        assert_eq!(raw.sapisid, "abc123");
+        assert!(raw.netscape_text.contains(".youtube.com\tTRUE\t/\tTRUE"));
+        assert_eq!(raw.cookie_count, 2);
+        assert_eq!(raw.expires_at, None);
+    }
+
 }
