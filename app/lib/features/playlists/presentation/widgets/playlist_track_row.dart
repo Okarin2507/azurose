@@ -12,6 +12,7 @@ import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
@@ -93,10 +94,15 @@ class PlaylistTrackRow extends ConsumerWidget {
     return CatalogueKeyShortcuts(
       onAddToFavorites: () => commands.toggleLikeTracks(keys),
       onAddToPlaylist: () => showAddToPlaylist(context, ref, trackKeys: keys),
-      onPlayNext: () =>
-          commands.playNext(keys, confirmation: l10n.snackPlaysNext(1)),
-      onAddToQueue: () =>
-          commands.addToQueue(keys, confirmation: l10n.snackAddedToQueue(1)),
+      onPlayNext: unsupported
+          ? null
+          : () => commands.playNext(keys, confirmation: l10n.snackPlaysNext(1)),
+      onAddToQueue: unsupported
+          ? null
+          : () => commands.addToQueue(
+              keys,
+              confirmation: l10n.snackAddedToQueue(1),
+            ),
       onDelete: onRemove,
       onMoveUp: onMoveUp,
       onMoveDown: onMoveDown,
@@ -137,6 +143,7 @@ class PlaylistTrackRow extends ConsumerWidget {
               TrackTarget(
                 trackKey: track.key,
                 title: track.title,
+                playable: !unsupported,
                 sourceKind: switch (playlist.kind) {
                   PlaylistDetailKind.liked => PlaySourceKind.liked,
                   PlaylistDetailKind.custom => PlaySourceKind.playlist,

@@ -4,7 +4,6 @@ library;
 export 'package:azurose/features/library/presentation/pages/album_detail_page.dart';
 export 'package:azurose/features/library/presentation/pages/artist_detail_page.dart';
 export 'package:azurose/features/library/presentation/pages/library_page.dart';
-export 'package:azurose/features/library/presentation/widgets/ios_track_support.dart';
 
 /// Library's routes (UX_SPEC §2.3, §3.1).
 abstract final class LibraryRoutes {

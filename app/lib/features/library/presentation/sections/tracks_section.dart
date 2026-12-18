@@ -16,6 +16,7 @@ import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/state/transient_back_controller.dart';
@@ -279,6 +280,7 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
               TrackTarget(
                 trackKey: track.key,
                 title: track.title,
+                playable: !unsupported,
                 onPlay: unsupported ? null : () => _playFrom(state, index),
                 onGoToArtist: artistKey == null
                     ? null

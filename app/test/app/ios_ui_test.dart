@@ -15,6 +15,7 @@ import 'package:azurose/core/l10n/gen/app_localizations_en.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/platform/ios_platform.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/library/presentation/widgets/artist_track_row.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
@@ -24,11 +25,13 @@ import 'package:azurose/features/player/presentation/widgets/now_playing_strip.d
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
+import 'package:azurose/features/search/presentation/widgets/search_track_tile.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/application/settings_row_text_controller.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/stats.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
@@ -137,11 +140,18 @@ final class _IosPlatformCalls {
     'iosAccessibleRoots': <String>['root:bookmarked-music', 'root:documents'],
   };
 
+  /// Method names that throw instead of returning a response.
+  final Map<String, Object> errors = <String, Object>{};
+
   void install(WidgetTester tester) {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       IosPlatform.channel,
       (MethodCall call) async {
         calls.add(call);
+        final Object? error = errors[call.method];
+        if (error != null) {
+          throw error;
+        }
         return responses[call.method];
       },
     );
@@ -239,6 +249,23 @@ void main() {
       expect(
         _ios.supportsAudioFormat('root:music/three', codec: 'FLAC'),
         isTrue,
+      );
+      for (final String name in <String>[
+        'foggy',
+        'octopus',
+        'aperture',
+        'monkeys',
+      ]) {
+        expect(
+          _ios.supportsAudioFormat('root:music/$name', codec: 'FLAC'),
+          isTrue,
+          reason: 'extensionless filename $name is not a codec label',
+        );
+      }
+      expect(
+        _ios.supportsAudioFormat('root:music/flac_test', codec: 'Ogg Vorbis'),
+        isFalse,
+        reason: 'extensionless filename is not a FLAC extension',
       );
       expect(_ios.supportsAudioFormat(null), isTrue);
       expect(_ios.supportsAudioFormat(''), isTrue);
@@ -513,6 +540,35 @@ void main() {
         });
       }
     }
+
+    testWidgets('iPad body meets the PlayerBar without a double bottom inset', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      const double bottomInset = 20;
+      _installIosInsets(tester, iphone: false);
+      await pumpApp(
+        tester,
+        size: const Size(820, 1180),
+        snapshot: _playing(),
+        capabilities: _ios,
+        albums: const <AlbumSummary>[_album],
+        libraryTracks: const <TrackRow>[_flac],
+      );
+      final Rect page = tester.getRect(find.byType(LibraryPage));
+      final Rect bar = tester.getRect(find.byType(PlayerBar));
+      final Rect content = tester.getRect(find.byType(DesktopPlayerBar));
+      expect(
+        content.bottom,
+        closeTo(bar.bottom - bottomInset, 0.5),
+        reason: 'the PlayerBar applies the bottom safe-area inset once',
+      );
+      expect(
+        page.bottom,
+        closeTo(bar.top, 0.5),
+        reason: 'the body adds no second bottom inset above the PlayerBar',
+      );
+    });
   });
 
   group('iOS unsupported format rows', () {
@@ -656,6 +712,164 @@ void main() {
         );
       });
     }
+
+    testWidgets('unsupported row overflow menu hides play actions on iOS', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(
+          libraryGeneration: 1,
+          albumCount: 1,
+          libraryTrackCount: 2,
+        ),
+        capabilities: _ios,
+        albums: const <AlbumSummary>[_album],
+        libraryTracks: const <TrackRow>[_flac, _ogg],
+      );
+      await _go(tester, LibraryRoutes.libraryTab('tracks'));
+
+      Finder rowMenu(String title) => find.descendant(
+        of: find
+            .ancestor(of: find.text(title), matching: find.byType(ListTile))
+            .first,
+        matching: find.byType(ActionMenuButton),
+      );
+
+      Finder menuText(String text) => find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text(text),
+      );
+
+      await tester.tap(rowMenu('Lossy Two'));
+      await tester.pumpAndSettle();
+      expect(menuText('Add to favorites'), findsOneWidget);
+      expect(menuText('Play'), findsNothing);
+      expect(menuText('Play next'), findsNothing);
+      expect(menuText('Add to queue'), findsNothing);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+
+      await tester.tap(rowMenu('Aster One'));
+      await tester.pumpAndSettle();
+      expect(menuText('Play'), findsOneWidget);
+      expect(menuText('Play next'), findsOneWidget);
+      expect(menuText('Add to queue'), findsOneWidget);
+    });
+
+    testWidgets('artist track rows and search tiles grey out on iOS', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(
+          libraryGeneration: 1,
+          albumCount: 1,
+          libraryTrackCount: 2,
+        ),
+        capabilities: _ios,
+        albums: const <AlbumSummary>[_album],
+        artists: const <ArtistSummary>[_artist],
+        libraryTracks: const <TrackRow>[_flac, _ogg],
+        albumTracks: <String, List<TrackRow>>{
+          _album.key: const <TrackRow>[_flac, _ogg],
+        },
+        artistTracks: <String, List<TrackRow>>{
+          'aster': const <TrackRow>[_flac, _ogg],
+        },
+      );
+
+      await _go(tester, LibraryRoutes.artist('aster'));
+      expect(find.byType(ArtistTrackRow), findsNWidgets(2));
+      expect(
+        tester
+            .widget<ListTile>(
+              find
+                  .ancestor(
+                    of: find.text('Aster One'),
+                    matching: find.byType(ListTile),
+                  )
+                  .first,
+            )
+            .onTap,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<ListTile>(
+              find
+                  .ancestor(
+                    of: find.text('Lossy Two'),
+                    matching: find.byType(ListTile),
+                  )
+                  .first,
+            )
+            .onTap,
+        isNull,
+      );
+      expect(find.byTooltip('Not supported on iOS'), findsOneWidget);
+      expect(find.textContaining('Not supported on iOS'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<Opacity>(
+              find.ancestor(
+                of: find.text('Lossy Two'),
+                matching: find.byType(Opacity),
+              ),
+            )
+            .where((Opacity o) => o.opacity < 1),
+        isNotEmpty,
+      );
+
+      await _go(tester, SearchRoutes.search);
+      containerOf(tester)
+          .read(searchControllerProvider.notifier)
+          .setQuery('aster');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.byType(SearchTrackTile), findsNWidgets(2));
+      expect(
+        tester
+            .widget<ListTile>(
+              find
+                  .ancestor(
+                    of: find.text('Aster One'),
+                    matching: find.byType(ListTile),
+                  )
+                  .first,
+            )
+            .onTap,
+        isNotNull,
+      );
+      expect(
+        tester
+            .widget<ListTile>(
+              find
+                  .ancestor(
+                    of: find.text('Lossy Two'),
+                    matching: find.byType(ListTile),
+                  )
+                  .first,
+            )
+            .onTap,
+        isNull,
+      );
+      expect(find.byTooltip('Not supported on iOS'), findsOneWidget);
+      expect(find.textContaining('Not supported on iOS'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<Opacity>(
+              find.ancestor(
+                of: find.text('Lossy Two'),
+                matching: find.byType(Opacity),
+              ),
+            )
+            .where((Opacity o) => o.opacity < 1),
+        isNotEmpty,
+      );
+    });
   });
 
   group('iOS YTM hiding and platform channel flows', () {
@@ -762,6 +976,80 @@ void main() {
       expect(find.text('Library is empty'), findsOneWidget);
     });
 
+    testWidgets('PlatformException keeps onboarding retry enabled on iOS', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      platform.errors['pickIosMusicFolders'] = PlatformException(
+        code: 'transient',
+        message: 'picker busy',
+      );
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 0, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      expect(find.byType(OnboardingPage), findsOneWidget);
+      expect(find.text('Choose folder…'), findsOneWidget);
+
+      await tester.tap(find.text('Choose folder…'));
+      await tester.pumpAndSettle();
+
+      expect(platform.methods, contains('pickIosMusicFolders'));
+      expect(find.byType(OnboardingPage), findsOneWidget);
+      expect(
+        find.text("Azurose couldn't open the folder picker. Try again."),
+        findsOneWidget,
+      );
+      expect(find.text('Choose folder…'), findsOneWidget);
+      expect(find.textContaining("isn't available here"), findsNothing);
+      expect(find.text('Skip for now'), findsOneWidget);
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'scanFolders'),
+        isEmpty,
+      );
+
+      platform.errors.clear();
+      await tester.tap(find.text('Choose folder…'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OnboardingPage), findsNothing);
+      expect(find.byType(LibraryPage), findsOneWidget);
+      expect(
+        bridge.calls.any((BridgeCall c) => c.name == 'scanFolders'),
+        isTrue,
+      );
+    });
+
+    testWidgets('empty iOS Library Add music uses the iOS folder picker', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 1, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      expect(find.text('Library is empty'), findsOneWidget);
+
+      await tester.tap(find.text('Add music'));
+      await tester.pumpAndSettle();
+
+      expect(platform.methods, contains('pickIosMusicFolders'));
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'pickMusicFolders'),
+        isEmpty,
+      );
+      final List<BridgeCall> scans = bridge.calls
+          .where((BridgeCall c) => c.name == 'scanFolders')
+          .toList(growable: false);
+      expect(scans, hasLength(1));
+      expect(scans.single.argument, <String>['root:bookmarked-music']);
+    });
+
     testWidgets('iOS Settings → Library adds picked folders and guides Files', (
       WidgetTester tester,
     ) async {
@@ -777,7 +1065,6 @@ void main() {
       expect(find.text('Library folders'), findsOneWidget);
       expect(find.textContaining('On My iPhone'), findsOneWidget);
       expect(find.text('Add files…'), findsNothing);
-      expect(find.text('Library folders'), findsOneWidget);
 
       await tester.tap(find.text('Choose folder…'));
       await tester.pumpAndSettle();

@@ -61,6 +61,7 @@ class AzuroseApp extends ConsumerWidget {
     // the back-gesture detector to MaterialPageRoute); every other platform keeps the
     // animations-aware fade. The Cupertino builder is the stock Material default for
     // iOS, read here without importing a Cupertino widget into the app layer.
+    // iOS deliberately uses the stock Cupertino builder for native swipe-back and reduced motion.
     final PageTransitionsBuilder iosPageTransitions =
         const PageTransitionsTheme().builders[TargetPlatform.iOS]!;
     final PageTransitionsTheme pageTransitions = PageTransitionsTheme(

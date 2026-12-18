@@ -54,11 +54,7 @@ class IosTrackSupport extends StatelessWidget {
     }
     return Tooltip(
       message: label,
-      child: Semantics(
-        // Dimmed rows stay readable to assistive tech with the explanation.
-        label: label,
-        child: Opacity(opacity: 0.55, child: child),
-      ),
+      child: Opacity(opacity: 0.55, child: child),
     );
   }
 }

@@ -116,10 +116,12 @@ final class PlatformCapabilities {
   /// AAC/M4A, MP3, WAV and AIFF; Ogg Vorbis/Opus, DSD (`.dsf`/`.dff`), APE,
   /// WavPack and Musepack are not supported (WP9.4 format policy).
   ///
-  /// [pathOrCodec] may be a platform track key / file path or a codec label
-  /// (`FLAC`, `DSD64`, `Ogg Vorbis`, …). When a path has no recognizable
-  /// extension, pass the track's [codec] label as the fallback; unknown or
-  /// empty values stay playable so a new container is never hidden by mistake.
+  /// [pathOrCodec] may be a platform track key / file path or an explicit
+  /// codec label (`FLAC`, `DSD64`, `Ogg Vorbis`, …). Only a real extension is
+  /// taken from a path; an extensionless filename is never treated as a codec
+  /// label. The track's [codec] label is the fallback for extensionless
+  /// paths; unknown or empty values stay playable so a new container is never
+  /// hidden by mistake.
   bool supportsAudioFormat(String? pathOrCodec, {String? codec}) {
     if (!isIos) {
       return true;
@@ -128,7 +130,7 @@ final class PlatformCapabilities {
     if (_isKnownIosFormat(primary)) {
       return _iosSupportedFormats.contains(primary);
     }
-    final String? fallback = _iosFormatToken(codec);
+    final String? fallback = _iosCodecToken(codec);
     if (_isKnownIosFormat(fallback)) {
       return _iosSupportedFormats.contains(fallback);
     }
@@ -141,14 +143,38 @@ bool _isKnownIosFormat(String? token) =>
     (_iosSupportedFormats.contains(token) ||
         _iosUnsupportedFormats.contains(token));
 
-/// Extracts the extension or normalizes the codec label to one of the policy tokens.
+/// Extracts the extension of a path / filename, or normalizes an explicit
+/// codec label when [raw] is not path-shaped.
 ///
-/// Paths use the last segment (so a dot in a directory name is ignored) and then
-/// the extension; track keys like `root:<rootId>/song.ogg` resolve to `ogg`.
+/// Paths use the last segment (so a dot in a directory name is ignored) and
+/// only produce a token when that segment contains `.` followed by a
+/// non-empty extension; track keys like `root:<rootId>/song.ogg` resolve to
+/// `ogg`, while `root:music/foggy` yields null instead of being mistaken for
+/// an Ogg codec. Bare filenames with an extension (`SONG.FLAC`) and explicit
+/// codec labels (`FLAC`, `Ogg Vorbis`) still resolve.
 String? _iosFormatToken(String? raw) {
   if (raw == null) {
     return null;
   }
+  final String value = raw.trim();
+  if (value.isEmpty) {
+    return null;
+  }
+  // A path / track key (slash, backslash or `root:` prefix) only yields a
+  // real extension; codec-label normalization never applies to filenames.
+  if (value.contains('/') || value.contains(r'\') || value.contains(':')) {
+    return _iosPathExtension(value);
+  }
+  final String? extension = _iosPathExtension(value);
+  if (extension != null) {
+    return extension;
+  }
+  return _iosCodecToken(value);
+}
+
+/// The lower-case extension of [raw]'s last path segment, or null when that
+/// segment has no `.` or an empty extension.
+String? _iosPathExtension(String raw) {
   String value = raw.trim().toLowerCase();
   if (value.isEmpty) {
     return null;
@@ -160,10 +186,26 @@ String? _iosFormatToken(String? raw) {
     value = value.substring(separator + 1);
   }
   final int dot = value.lastIndexOf('.');
-  if (dot >= 0) {
-    value = value.substring(dot + 1);
+  if (dot < 0) {
+    return null;
   }
-  value = value.trim();
+  final String extension = value.substring(dot + 1).trim();
+  return extension.isEmpty ? null : extension;
+}
+
+/// Normalizes a codec label (`FLAC`, `DSD64`, `Ogg Vorbis`, …) to one of the
+/// policy tokens.
+String? _iosCodecToken(String? raw) {
+  if (raw == null) {
+    return null;
+  }
+  String value = raw.trim().toLowerCase();
+  if (value.isEmpty) {
+    return null;
+  }
+  if (value.contains('.')) {
+    value = _iosPathExtension(value) ?? '';
+  }
   if (value.isEmpty) {
     return null;
   }

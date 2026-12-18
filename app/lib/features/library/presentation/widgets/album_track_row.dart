@@ -12,6 +12,7 @@ import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/util/catalogue_drag.dart';
 import 'package:azurose/core/util/catalogue_drag_source.dart';
 import 'package:azurose/core/util/format.dart';
@@ -154,6 +155,7 @@ class AlbumTrackRow extends ConsumerWidget {
                 TrackTarget(
                   trackKey: track.key,
                   title: track.title,
+                  playable: !unsupported,
                   albumKey: albumKey,
                   albumStart: index,
                   onGoToArtist: artistKey == null

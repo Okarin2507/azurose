@@ -11,8 +11,8 @@ import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/util/format.dart';
-import 'package:azurose/features/library/presentation/widgets/ios_track_support.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/tag_editor/tag_editor.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -112,6 +112,7 @@ class ArtistTrackRow extends ConsumerWidget {
               TrackTarget(
                 trackKey: track.key,
                 title: track.title,
+                playable: !unsupported,
                 onPlay: unsupported ? null : onPlay,
                 onAddToPlaylist: addToPlaylist,
                 onEditTags: editTags,

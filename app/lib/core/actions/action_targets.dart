@@ -30,6 +30,7 @@ final class TrackTarget {
     this.onAddToPlaylist,
     this.onRemoveFromPlaylist,
     this.onEditTags,
+    this.playable = true,
   });
 
   /// The opaque track key.
@@ -73,6 +74,10 @@ final class TrackTarget {
 
   /// Opens the O5 tag editor for this track (WP5.6).
   final VoidCallback? onEditTags;
+
+  /// Whether the row's track can play on this host; false hides Play,
+  /// Play next and Add to queue from the catalogue (iOS unsupported formats).
+  final bool playable;
 }
 
 /// One album card or row.

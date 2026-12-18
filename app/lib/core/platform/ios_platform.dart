@@ -2,9 +2,11 @@
 ///
 /// Uses the same `dev.okarin.azurose/platform` method channel as the Android
 /// plugin, with iOS-only methods for the document picker, the app Documents
-/// folder and the accessible library roots. Every call is soft: a missing
-/// plugin (desktop, or a test without the channel) returns `null` instead of
-/// throwing `MissingPluginException`, matching the Android facade.
+/// folder and the accessible library roots. Every call is soft on a missing
+/// plugin (desktop, or a test without the channel): it returns `null` instead
+/// of throwing `MissingPluginException`, matching the Android facade. A real
+/// `PlatformException` from the plugin propagates so callers surface the
+/// transient picker failure and can offer Retry.
 library;
 
 import 'package:flutter/services.dart';
@@ -39,8 +41,6 @@ abstract final class IosPlatform {
       return await channel.invokeMethod<T>(method);
     } on MissingPluginException {
       return null;
-    } on PlatformException {
-      return null;
     }
   }
 
@@ -48,8 +48,6 @@ abstract final class IosPlatform {
     try {
       return await channel.invokeListMethod<String>(method);
     } on MissingPluginException {
-      return null;
-    } on PlatformException {
       return null;
     }
   }

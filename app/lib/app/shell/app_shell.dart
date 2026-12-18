@@ -222,12 +222,17 @@ class _AppShellState extends ConsumerState<AppShell> {
       // WP6.5/WP9.7: edge-to-edge safe area for every shell surface. The top
       // inset covers the status bar / notch on Android and iOS. On compact
       // widths the NavigationBar handles the bottom inset itself; on iPad
-      // (rail layout) the page content takes it too so scrolling never hides
-      // the last row under the Home Indicator, and the wide full-player layer
-      // replaces the player bar so it takes the bottom inset itself.
+      // (rail layout) the page content takes it only when no PlayerBar is
+      // showing (the bar has its own SafeArea, so both would double it); the
+      // wide full-player layer replaces the player bar so it takes the bottom
+      // inset itself.
       body: SafeArea(
         top: true,
-        bottom: layerVisible || (capabilities.isIos && width >= 600),
+        bottom:
+            layerVisible ||
+            (capabilities.isIos &&
+                width >= 600 &&
+                projection.snapshot?.playback.current == null),
         left: true,
         right: true,
         child: body,
