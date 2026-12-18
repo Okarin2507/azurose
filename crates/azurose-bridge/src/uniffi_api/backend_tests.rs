@@ -14,6 +14,8 @@ struct MockBackend {
     paused: StdMutex<bool>,
     /// When true, the guarded methods panic (a Kotlin throw crossing uniffi).
     panics: bool,
+    /// Whether the mock claims video support and enables it successfully.
+    video: bool,
 }
 
 impl MockBackend {
@@ -22,6 +24,14 @@ impl MockBackend {
             events: StdMutex::new(Vec::new()),
             paused: StdMutex::new(false),
             panics: false,
+            video: false,
+        }
+    }
+
+    fn with_video() -> Self {
+        Self {
+            video: true,
+            ..Self::new()
         }
     }
 
@@ -155,7 +165,19 @@ impl MobilePlaybackBackend for MockBackend {
     }
     fn supports_video(&self) -> bool {
         self.boom("supports_video");
-        false
+        self.video
+    }
+    fn enable_video(&self, max_height: u32) -> Result<bool, ForeignCallErrorU> {
+        self.boom("enable_video");
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("enable_video:{max_height}"));
+        Ok(self.video)
+    }
+    fn disable_video(&self) {
+        self.boom("disable_video");
+        self.events.lock().unwrap().push("disable_video".to_owned());
     }
 }
 
@@ -235,8 +257,45 @@ fn sync_calls_survive_a_panicking_foreign_backend() {
     assert_eq!(backend.complete_crossfade(0.5, false), None);
     backend.cancel_crossfade(0.5, false);
     assert!(!backend.supports_video());
+    assert!(backend.enable_video(720).is_err());
+    backend.disable_video();
     let sink: BackendEventSink = Arc::new(|_| {});
     backend.start(sink); // panicking start is swallowed (no unwind out of start)
+}
+
+#[test]
+fn wrapper_forwards_video_surface_lifecycle() {
+    let mock = Arc::new(MockBackend::with_video());
+    let mut backend = ForeignBackend::new(mock.clone());
+    assert!(backend.supports_video());
+    let surface = backend.enable_video(720).expect("video enabled");
+    // Android/iOS render into their own surface: the engine handle is a safe no-op.
+    surface.set_hidden(true);
+    surface.set_surface_size(1280, 720);
+    let mut frame = Vec::new();
+    assert_eq!(surface.frame_generation(), 0);
+    assert_eq!(surface.copy_rgba_frame(&mut frame), None);
+    backend.disable_video();
+    assert_eq!(
+        mock.events.lock().unwrap().as_slice(),
+        ["enable_video:720", "disable_video"]
+    );
+}
+
+#[test]
+fn enable_video_reports_a_foreign_refusal() {
+    let mock = Arc::new(MockBackend::new());
+    let mut backend = ForeignBackend::new(mock.clone());
+    assert!(!backend.supports_video());
+    let err = match backend.enable_video(480) {
+        Ok(_) => panic!("video should be refused"),
+        Err(err) => err,
+    };
+    assert!(err.contains("not available"), "{err}");
+    assert_eq!(
+        mock.events.lock().unwrap().as_slice(),
+        ["enable_video:480"]
+    );
 }
 
 fn futures_block_on<F: std::future::Future>(future: F) -> F::Output {

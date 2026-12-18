@@ -64,6 +64,11 @@ impl From<BridgeError> for EngineErrorU {
             BridgeErrorCode::LibraryUnavailable
             | BridgeErrorCode::OnlineFailed
             | BridgeErrorCode::FolderPickerUnavailable
+            | BridgeErrorCode::YtmDisabled
+            | BridgeErrorCode::YtmNotSignedIn
+            | BridgeErrorCode::YtmAuthExpired
+            | BridgeErrorCode::YtmOffline
+            | BridgeErrorCode::YtmUnsupported
             | BridgeErrorCode::Internal => Self::Internal(err.message),
         }
     }

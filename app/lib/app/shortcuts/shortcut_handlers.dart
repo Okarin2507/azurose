@@ -124,11 +124,21 @@ final class ShortcutHandlers {
   }
 
   /// Ctrl+1…5 / Ctrl+, (§9.2). Closes the layer explicitly: going to the
-  /// destination already shown changes no location (fix 5).
+  /// destination already shown changes no location (fix 5). On desktop the
+  /// rail order differs from the compact bar (Search lives in the title bar,
+  /// and YTM adds a rail item), so chords follow the visible rail.
   void goToDestination(int index) {
     _closeLayerExplicitly();
     final bool ytmEnabled = _ref.read(ytmEnabledProvider);
-    _router.go(destinationPathsFor(ytmEnabled: ytmEnabled)[index]);
+    final bool desktopRail =
+        _width >= 600 && _ref.read(capabilitiesProvider).isDesktop;
+    final List<String> paths = desktopRail
+        ? railDestinationPathsFor(ytmEnabled: ytmEnabled)
+        : destinationPathsFor(ytmEnabled: ytmEnabled);
+    final int target = index < 0
+        ? 0
+        : (index >= paths.length ? paths.length - 1 : index);
+    _router.go(paths[target]);
   }
 
   /// Q / L (§2.4, §9.2): toggle the pane on wide windows, select the

@@ -386,7 +386,7 @@ pub enum WindowAction {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct YtmAuthUiState {
     pub signed_in: bool,
-    pub account_hint: Option<String>,
+    pub account_name: Option<String>,
     pub needs_reauth: Option<String>,
     pub auth_epoch: u64,
 }

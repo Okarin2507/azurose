@@ -19,10 +19,36 @@ pub type BackendEventSink = Arc<dyn Fn(BackendEvent) + Send + Sync>;
 /// A boxed backend future, so [`PlaybackBackend`] stays object-safe without a new dependency.
 pub type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// A decoded-video surface the UI may draw (P10). The engine only needs to hide/show it until
-/// the platform surface is designed; the backend keeps ownership of the frames.
+/// Outcome of [`VideoSurface::copy_rgba_frame`]: `None` when there is no showable frame,
+/// `Some(Err(required))` when `dst` is smaller than `required` bytes (the caller resizes and
+/// retries), or `Some(Ok((width, height, generation, written)))` after writing tightly packed
+/// RGBA into `dst` (`written == width * height * 4`).
+pub type CopyRgbaResult = Option<Result<(u32, u32, u64, usize), usize>>;
+
+/// A decoded-video surface the UI may draw (P10). The backend keeps ownership of the frames;
+/// hosts read them through the platform texture pipeline (Linux `FlPixelBufferTexture`, Android
+/// `SurfaceProducer`). The default implementations are no-ops/empty so Android and other
+/// non-software surfaces need not implement a CPU copy path.
 pub trait VideoSurface: Send + Sync {
+    /// Hides (`true`) or shows (`false`) the surface without stopping decoding.
     fn set_hidden(&self, hidden: bool);
+
+    /// Logical size of the video surface in physical pixels, for the renderer's scaling.
+    fn set_surface_size(&self, _width: u32, _height: u32) {}
+
+    /// Monotonic frame generation; 0 means no showable frame yet.
+    fn frame_generation(&self) -> u64 {
+        0
+    }
+
+    /// Copies the current frame as tightly packed RGBA (`width * height * 4`, alpha `0xFF`)
+    /// directly into `dst`. Returns `None` when there is no visible frame (including
+    /// hidden-time thumbnails), `Some(Err(required))` when `dst` is too small, and
+    /// `Some(Ok((width, height, generation, written)))` on success.
+    fn copy_rgba_frame(&self, dst: &mut [u8]) -> CopyRgbaResult {
+        let _ = dst;
+        None
+    }
 }
 
 /// The audio backend contract.

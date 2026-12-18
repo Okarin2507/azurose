@@ -11,6 +11,20 @@ description = "flutter_rust_bridge surface of the Azurose engine for the Flutter
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+default = []
+# Explicit YouTube Music switch (non-iOS targets enable it automatically below; iOS stays
+# default-off per D-24 / WP10.3 unless this feature is requested).
+ytm = ["azurose-engine/ytm"]
+# Builds `src/bin/uniffi-bindgen.rs` (Kotlin/Swift binding generation, WP6.2). Off by default;
+# enable only on a host generating bindings (tools/android/generate-uniffi-bindings.sh).
+bindgen-cli = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen-cli"]
+
 [dependencies]
 # Feature `dsd` (pure Rust, no extra deps) for the uniffi DSD->PCM wrapper in
 # `uniffi_api/dsd.rs`; enabling it on every platform keeps host tests for that wrapper real.
@@ -30,15 +44,10 @@ thiserror.workspace = true
 tracing.workspace = true
 tokio.workspace = true
 
-[features]
-# Builds `src/bin/uniffi-bindgen.rs` (Kotlin/Swift binding generation, WP6.2). Off by default;
-# enable only on a host generating bindings (tools/android/generate-uniffi-bindings.sh).
-bindgen-cli = ["uniffi/cli"]
-
-[[bin]]
-name = "uniffi-bindgen"
-path = "src/bin/uniffi-bindgen.rs"
-required-features = ["bindgen-cli"]
+# YouTube Music ships on Linux, Android and Windows (D-24 / D-29 / D-30); iOS stays default-off
+# until WP10.3 decides.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+azurose-engine = { workspace = true, features = ["ytm"] }
 
 # The userspace USB audio driver is Android-only (WP6.2): the uniffi USB wrapper in
 # `uniffi_api/usb.rs` is gated to Android too, so Linux/Windows/iOS builds never link it.

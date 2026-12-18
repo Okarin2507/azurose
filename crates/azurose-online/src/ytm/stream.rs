@@ -1,32 +1,33 @@
+//! Pure-Rust YouTube Music stream resolution.
+//!
+//! The resolver talks to Innertube `/player` with the client cascade from the Android app
+//! (anonymous VISIONOS, then signed-in WEB_REMIX), picks formats with [`super::player`] and
+//! executes the vendored yt-dlp EJS `base.js` solver in-process for `signatureCipher` and `n`
+//! throttling bypass. No `yt-dlp`, Node.js or other subprocess is launched.
+
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
-use std::io::{BufReader, Read};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use azurose_core::{YtmQuality, is_valid_video_id};
 use serde_json::{Value, json};
 use tracing::debug;
 
-use super::models::{ResolvedStream, YtmAuthContext, YtmError, YtmToolStatus};
 use crate::artwork_lookup::normalize::resolve_redirect_url;
-use crate::innertube_http::{
-    MAX_INNERTUBE_BODY_BYTES, current_client_version, extract_visitor_id,
-};
+use crate::innertube_http::current_client_version;
 
-pub(crate) const YTDLP_TIMEOUT: Duration = Duration::from_secs(20);
-const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
-const MAX_YTDLP_STDOUT_BYTES: usize = 8 * 1024 * 1024;
-const MAX_YTDLP_STDERR_BYTES: usize = 256 * 1024;
-const CACHE_EXPIRY_MARGIN: Duration = Duration::from_secs(300);
+use super::decipher::{self, SignatureCipher};
+use super::models::{ResolvedStream, YtmAuthContext, YtmError, YtmToolStatus};
+use super::parse::{extract_visitor_id, is_auth_expired_response};
+use super::player::{
+    self, AudioChoice, Playability, analyze_player_response, classify_playability, is_live,
+    parse_expire_unix,
+};
+use super::solver;
+
 const CACHE_MAX_TTL: Duration = Duration::from_secs(4 * 3600);
 const CACHE_DEFAULT_TTL: Duration = Duration::from_secs(2 * 3600);
-const MAX_HTTP_STREAM_URL_LEN: usize = 8192;
 
 // Must match `FIXED_YTM_USER_AGENT` in `azurose-audio-mpv/src/mpv_engine/mod.rs` so readiness
 // probes hit `googlevideo.com` with the exact same User-Agent as libmpv.
@@ -40,42 +41,50 @@ const UNANNOUNCED_403_WAIT: Duration = Duration::from_secs(8);
 const PROBE_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const CANCEL_POLL_STEP: Duration = Duration::from_millis(50);
 
-static STREAM_PROBE_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-static DIRECT_PLAYER_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-static DIRECT_VISITOR_CACHE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
-static HIGH_COOKIES_HAS_PREMIUM: Mutex<Option<(u64, bool)>> = Mutex::new(None);
+/// Desktop browser user agent for `music.youtube.com` (WEB_REMIX); matches Android/Kopuz.
+const WEB_USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
+const MUSIC_ORIGIN: &str = "https://music.youtube.com";
+const FALLBACK_WEB_REMIX_VERSION: &str = "1.20250101.01.00";
 
-const DIRECT_PLAYER_TIMEOUT: Duration = Duration::from_secs(6);
-const DIRECT_VISITOR_TTL: Duration = Duration::from_secs(30 * 60);
 const VISIONOS_CLIENT_NAME: &str = "VISIONOS";
 const VISIONOS_CLIENT_ID: &str = "101";
 const VISIONOS_CLIENT_VERSION: &str = "1.02";
-const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+const VISIONOS_UA: &str =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
-fn direct_player_agent() -> &'static ureq::Agent {
-    DIRECT_PLAYER_AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
-            .timeout_global(Some(DIRECT_PLAYER_TIMEOUT))
-            .https_only(true)
-            .max_redirects(2)
-            .http_status_as_error(false)
-            .build()
-            .new_agent()
-    })
+const PLAYER_HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+/// Innertube JSON answers are a few MB at most; anything bigger is refused (Android limit).
+const MAX_PLAYER_BODY_BYTES: u64 = 12 * 1024 * 1024;
+const MAX_PLAYER_ERROR_BYTES: u64 = 64 * 1024;
+/// Watch pages and `base.js` are ~3 MB; the Android client caps both at 8 MB.
+const MAX_PAGE_BYTES: u64 = 8 * 1024 * 1024;
+const PLAYER_TTL: Duration = Duration::from_secs(60 * 60);
+const VISITOR_TTL: Duration = Duration::from_secs(30 * 60);
+
+static STREAM_PROBE_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+static PLAYER_API_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+static PLAYER_PAGE_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+static VISITOR_CACHE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+
+fn build_agent(max_redirects: u32, timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .https_only(true)
+        .max_redirects(max_redirects)
+        .max_redirects_will_error(false)
+        .http_status_as_error(false)
+        .user_agent(WEB_USER_AGENT)
+        .build()
+        .new_agent()
 }
 
-fn high_cookies_may_have_premium(auth_epoch: u64) -> bool {
-    let guard = HIGH_COOKIES_HAS_PREMIUM
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    !matches!(*guard, Some((ep, false)) if ep == auth_epoch)
+fn player_api_agent() -> &'static ureq::Agent {
+    PLAYER_API_AGENT.get_or_init(|| build_agent(0, PLAYER_HTTP_TIMEOUT))
 }
 
-fn record_high_cookies_premium(auth_epoch: u64, has_premium: bool) {
-    let mut guard = HIGH_COOKIES_HAS_PREMIUM
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    *guard = Some((auth_epoch, has_premium));
+fn player_page_agent() -> &'static ureq::Agent {
+    PLAYER_PAGE_AGENT.get_or_init(|| build_agent(2, PLAYER_HTTP_TIMEOUT))
 }
 
 pub(crate) fn stream_probe_agent() -> &'static ureq::Agent {
@@ -92,10 +101,6 @@ pub(crate) fn stream_probe_agent() -> &'static ureq::Agent {
     })
 }
 
-/// `yt-dlp --cookies` rewrites the cookie jar on exit; serialize invocations so parallel runs
-/// never race on or corrupt the file.
-pub(crate) static COOKIE_RUN_LOCK: Mutex<()> = Mutex::new(());
-
 pub trait StreamResolver: Send + Sync {
     fn resolve(
         &self,
@@ -105,10 +110,10 @@ pub trait StreamResolver: Send + Sync {
         cancel: &AtomicBool,
     ) -> Result<ResolvedStream, YtmError>;
 
-    /// Like [`Self::resolve`], tuned for a track the user is waiting on: never spends seconds
-    /// on the signed-in Premium probe (`yt-dlp` with cookies) before trying the fast direct
-    /// path. Background pre-resolves keep using [`Self::resolve`], so Premium quality still
-    /// reaches the tracks that follow.
+    /// Like [`Self::resolve`], tuned for a track the user is waiting on: prefers the fast
+    /// anonymous VISIONOS path even for a signed-in High-quality request. Background
+    /// pre-resolves keep using [`Self::resolve`], so Premium quality still reaches the next
+    /// tracks.
     fn resolve_now(
         &self,
         video_id: &str,
@@ -134,16 +139,749 @@ pub const fn format_selector_for_quality(quality: YtmQuality) -> &'static str {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct YtDlpResolver;
+/// Validate a googlevideo stream URL (delegates to the pure player helper).
+pub fn validate_googlevideo_https_url(url: &str) -> Result<String, YtmError> {
+    player::validate_googlevideo_https_url(url).map_err(|msg| {
+        if msg.starts_with("stream host") {
+            YtmError::Permanent(msg)
+        } else {
+            YtmError::Parse(msg)
+        }
+    })
+}
 
-impl YtDlpResolver {
-    pub fn new() -> Self {
-        Self
+/// HTTP transport used by [`PureRustResolver`]. Kept behind a trait so unit tests can feed
+/// canned `/player` responses, watch pages and `base.js` fixtures without network access.
+pub(crate) trait PlayerTransport: Send + Sync {
+    fn visionos_player(&self, video_id: &str, cancel: &AtomicBool) -> Result<String, YtmError>;
+
+    fn web_remix_player(
+        &self,
+        video_id: &str,
+        auth: &YtmAuthContext,
+        signature_timestamp: u64,
+        cancel: &AtomicBool,
+    ) -> Result<String, YtmError>;
+
+    fn watch_page(&self, video_id: &str, cancel: &AtomicBool) -> Result<String, YtmError>;
+
+    fn player_js(&self, url: &str, cancel: &AtomicBool) -> Result<String, YtmError>;
+}
+
+pub(crate) struct HttpPlayerTransport;
+
+fn read_small_body(
+    resp: &mut ureq::http::Response<ureq::Body>,
+    limit: u64,
+    offline_message: &str,
+) -> Result<Vec<u8>, YtmError> {
+    resp.body_mut()
+        .with_config()
+        .limit(limit)
+        .read_to_vec()
+        .map_err(|_| YtmError::Offline(offline_message.to_owned()))
+}
+
+fn fetch_visitor_id(agent: &ureq::Agent, cancel: &AtomicBool) -> Option<String> {
+    if let Ok(guard) = VISITOR_CACHE.lock()
+        && let Some((vid, at)) = guard.as_ref()
+        && at.elapsed() < VISITOR_TTL
+    {
+        return Some(vid.clone());
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    let payload = serde_json::to_vec(&json!({
+        "context": {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": current_client_version(1),
+                "hl": "en",
+                "gl": "US"
+            }
+        }
+    }))
+    .ok()?;
+    let mut resp = agent
+        .post("https://music.youtube.com/youtubei/v1/visitor_id?prettyPrint=false")
+        .header("Content-Type", "application/json")
+        .header("User-Agent", WEB_USER_AGENT)
+        .header("Origin", MUSIC_ORIGIN)
+        .send(&payload)
+        .ok()?;
+    if resp.status().as_u16() != 200 || cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    let header_visitor = resp
+        .headers()
+        .get("X-Goog-Visitor-Id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let bytes = resp
+        .body_mut()
+        .with_config()
+        .limit(MAX_PLAYER_BODY_BYTES)
+        .read_to_vec()
+        .ok()?;
+    let val: Value = serde_json::from_slice(&bytes).ok()?;
+    let vid = extract_visitor_id(&val, header_visitor.as_deref())?;
+    if let Ok(mut guard) = VISITOR_CACHE.lock() {
+        *guard = Some((vid.clone(), Instant::now()));
+    }
+    Some(vid)
+}
+
+fn map_player_status(status: u16, bytes: &[u8], signed: bool) -> Result<(), YtmError> {
+    match status {
+        200 => Ok(()),
+        400 => Err(YtmError::Parse(
+            "YouTube rejected the player request".to_owned(),
+        )),
+        401 => Err(YtmError::AuthExpired),
+        403 => {
+            if signed && is_auth_expired_response(bytes) {
+                Err(YtmError::AuthExpired)
+            } else {
+                Err(YtmError::Permanent("YouTube refused the request".to_owned()))
+            }
+        }
+        404 => Err(YtmError::Permanent(
+            "This track is not found or private".to_owned(),
+        )),
+        429 => Err(YtmError::Transient(
+            "YouTube Music is rate limiting requests; try again shortly".to_owned(),
+        )),
+        _ => Err(YtmError::Offline(
+            "YouTube Music is unreachable".to_owned(),
+        )),
     }
 }
 
-impl StreamResolver for YtDlpResolver {
+fn decode_player_body(status: u16, bytes: Vec<u8>, signed: bool) -> Result<String, YtmError> {
+    map_player_status(status, &bytes, signed)?;
+    String::from_utf8(bytes)
+        .map_err(|_| YtmError::Parse("YouTube Music returned invalid UTF-8".to_owned()))
+}
+
+fn visionos_player_request(
+    video_id: &str,
+    cancel: &AtomicBool,
+) -> Result<String, YtmError> {
+    let agent = player_api_agent();
+    let visitor = fetch_visitor_id(agent, cancel);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(YtmError::Cancelled);
+    }
+    let mut client = json!({
+        "clientName": VISIONOS_CLIENT_NAME,
+        "clientVersion": VISIONOS_CLIENT_VERSION,
+        "deviceMake": "Apple",
+        "deviceModel": "RealityDevice17,1",
+        "userAgent": VISIONOS_UA,
+        "osName": "visionOS",
+        "osVersion": "26.5.23O471",
+        "hl": "en",
+        "gl": "US"
+    });
+    if let Some(vid) = visitor.as_deref()
+        && let Some(m) = client.as_object_mut()
+    {
+        m.insert("visitorData".to_owned(), Value::String(vid.to_owned()));
+    }
+    let payload = serde_json::to_vec(&json!({
+        "videoId": video_id,
+        "context": { "client": client },
+        "contentCheckOk": true,
+        "racyCheckOk": true
+    }))
+    .map_err(|e| YtmError::Parse(format!("player payload encode: {e}")))?;
+    let mut req = agent
+        .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+        .header("Content-Type", "application/json")
+        .header("User-Agent", VISIONOS_UA)
+        .header("X-YouTube-Client-Name", VISIONOS_CLIENT_ID)
+        .header("X-YouTube-Client-Version", VISIONOS_CLIENT_VERSION);
+    if let Some(vid) = visitor.as_deref() {
+        req = req.header("X-Goog-Visitor-Id", vid);
+    }
+    let mut resp = req
+        .send(&payload)
+        .map_err(|_| YtmError::Offline("YouTube Music is unreachable".to_owned()))?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(YtmError::Cancelled);
+    }
+    let status = resp.status().as_u16();
+    let limit = if status == 200 {
+        MAX_PLAYER_BODY_BYTES
+    } else {
+        MAX_PLAYER_ERROR_BYTES
+    };
+    let bytes = read_small_body(&mut resp, limit, "YouTube Music is unreachable")?;
+    decode_player_body(status, bytes, false)
+}
+
+fn web_remix_player_request(
+    video_id: &str,
+    auth: &YtmAuthContext,
+    signature_timestamp: u64,
+    cancel: &AtomicBool,
+) -> Result<String, YtmError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(YtmError::Cancelled);
+    }
+    let agent = player_api_agent();
+    let visitor = fetch_visitor_id(agent, cancel);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(YtmError::Cancelled);
+    }
+    let versions = [current_client_version(1), FALLBACK_WEB_REMIX_VERSION.to_owned()];
+    for (idx, version) in versions.iter().enumerate() {
+        let mut client = json!({
+            "clientName": "WEB_REMIX",
+            "clientVersion": version,
+            "hl": "en",
+            "gl": "US"
+        });
+        if let Some(vid) = visitor.as_deref()
+            && let Some(m) = client.as_object_mut()
+        {
+            m.insert("visitorData".to_owned(), Value::String(vid.to_owned()));
+        }
+        let payload = serde_json::to_vec(&json!({
+            "videoId": video_id,
+            "context": {
+                "client": client,
+                "user": { "lockedSafetyMode": false }
+            },
+            "contentCheckOk": true,
+            "racyCheckOk": true,
+            "playbackContext": {
+                "contentPlaybackContext": { "signatureTimestamp": signature_timestamp }
+            }
+        }))
+        .map_err(|e| YtmError::Parse(format!("player payload encode: {e}")))?;
+        let origin = MUSIC_ORIGIN;
+        let auth_header = auth
+            .sapisid
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|sap| super::auth::sapisidhash_header_now(sap, origin));
+        let mut req = agent
+            .post("https://music.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", WEB_USER_AGENT)
+            .header("Origin", MUSIC_ORIGIN)
+            .header("X-Goog-Api-Format-Version", "1")
+            .header("X-YouTube-Client-Name", "67")
+            .header("X-YouTube-Client-Version", version)
+            .header("Referer", "https://music.youtube.com/")
+            .header("Accept-Language", "en-US,en;q=0.9");
+        if let Some(vid) = visitor.as_deref() {
+            req = req.header("X-Goog-Visitor-Id", vid);
+        }
+        if let Some(cookie) = auth.cookie_header.as_deref().filter(|s| !s.is_empty()) {
+            req = req.header("Cookie", cookie);
+        }
+        if let Some(authorization) = auth_header.as_deref() {
+            req = req.header("Authorization", authorization);
+        }
+        req = req
+            .header("X-Origin", origin)
+            .header("X-Goog-AuthUser", auth.auth_user.as_deref().unwrap_or("0"));
+        let mut resp = req
+            .send(&payload)
+            .map_err(|_| YtmError::Offline("YouTube Music is unreachable".to_owned()))?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        let status = resp.status().as_u16();
+        let limit = if status == 200 {
+            MAX_PLAYER_BODY_BYTES
+        } else {
+            MAX_PLAYER_ERROR_BYTES
+        };
+        let bytes = read_small_body(&mut resp, limit, "YouTube Music is unreachable")?;
+        if status == 400 && idx == 0 {
+            continue;
+        }
+        return decode_player_body(status, bytes, true);
+    }
+    Err(YtmError::Parse(
+        "YouTube rejected the player request".to_owned(),
+    ))
+}
+
+impl PlayerTransport for HttpPlayerTransport {
+    fn visionos_player(&self, video_id: &str, cancel: &AtomicBool) -> Result<String, YtmError> {
+        visionos_player_request(video_id, cancel)
+    }
+
+    fn web_remix_player(
+        &self,
+        video_id: &str,
+        auth: &YtmAuthContext,
+        signature_timestamp: u64,
+        cancel: &AtomicBool,
+    ) -> Result<String, YtmError> {
+        web_remix_player_request(video_id, auth, signature_timestamp, cancel)
+    }
+
+    fn watch_page(&self, video_id: &str, cancel: &AtomicBool) -> Result<String, YtmError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        let url = format!("https://www.youtube.com/watch?v={video_id}&bpctr=9999999999");
+        let mut resp = player_page_agent()
+            .get(&url)
+            .header("User-Agent", WEB_USER_AGENT)
+            .header("Cookie", "SOCS=CAI")
+            .call()
+            .map_err(|_| YtmError::Offline("YouTube Music is unreachable".to_owned()))?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        if resp.status().as_u16() != 200 {
+            return Err(YtmError::Offline("YouTube Music is unreachable".to_owned()));
+        }
+        let bytes = read_small_body(&mut resp, MAX_PAGE_BYTES, "YouTube Music is unreachable")?;
+        String::from_utf8(bytes)
+            .map_err(|_| YtmError::Parse("watch page is not UTF-8".to_owned()))
+    }
+
+    fn player_js(&self, url: &str, cancel: &AtomicBool) -> Result<String, YtmError> {
+        if !url.starts_with("https://www.youtube.com/s/player/") {
+            return Err(YtmError::Parse("invalid player script URL".to_owned()));
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        let mut resp = player_page_agent()
+            .get(url)
+            .header("User-Agent", WEB_USER_AGENT)
+            .call()
+            .map_err(|_| YtmError::Offline("YouTube Music is unreachable".to_owned()))?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        if resp.status().as_u16() != 200 {
+            return Err(YtmError::Offline("YouTube Music is unreachable".to_owned()));
+        }
+        let bytes = read_small_body(&mut resp, MAX_PAGE_BYTES, "YouTube Music is unreachable")?;
+        String::from_utf8(bytes)
+            .map_err(|_| YtmError::Parse("player script is not UTF-8".to_owned()))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct CachedPlayer {
+    pub(crate) id: String,
+    pub(crate) js: Arc<str>,
+    pub(crate) sts: u64,
+    url: String,
+    fetched_at: Instant,
+}
+
+pub(crate) struct PlayerSession {
+    cache: Mutex<Option<CachedPlayer>>,
+}
+
+impl PlayerSession {
+    pub(crate) fn new() -> Self {
+        Self {
+            cache: Mutex::new(None),
+        }
+    }
+
+    fn cached_if_fresh(&self) -> Option<CachedPlayer> {
+        let guard = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard
+            .as_ref()
+            .filter(|p| p.fetched_at.elapsed() < PLAYER_TTL)
+            .cloned()
+    }
+
+    /// Returns the current `base.js` revision, fetching the watch page and script when stale.
+    pub(crate) fn player(
+        &self,
+        transport: &dyn PlayerTransport,
+        video_id: &str,
+        cancel: &AtomicBool,
+    ) -> Result<CachedPlayer, YtmError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        if let Some(cached) = self.cached_if_fresh() {
+            return Ok(cached);
+        }
+        let watch = transport.watch_page(video_id, cancel)?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        let url = decipher::extract_player_js_url(&watch)
+            .ok_or_else(|| YtmError::Parse("No player script in the watch page".to_owned()))?;
+        if let Some(cached) = self.same_url_cached(&url) {
+            return Ok(cached);
+        }
+        let js = transport.player_js(&url, cancel)?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        let sts = decipher::extract_signature_timestamp(&js)
+            .ok_or_else(|| YtmError::Parse("No signature timestamp in the player script".to_owned()))?;
+        let id = decipher::player_id(&js);
+        let cached = CachedPlayer {
+            id,
+            js: Arc::from(js),
+            sts,
+            url,
+            fetched_at: Instant::now(),
+        };
+        let mut guard = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some(cached.clone());
+        Ok(cached)
+    }
+
+    fn same_url_cached(&self, url: &str) -> Option<CachedPlayer> {
+        let mut guard = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let cached = guard.as_mut()?;
+        if cached.url != url {
+            return None;
+        }
+        cached.fetched_at = Instant::now();
+        Some(cached.clone())
+    }
+
+    pub(crate) fn solve_with_player(
+        &self,
+        player: &CachedPlayer,
+        cipher: &SignatureCipher,
+        cancel: &AtomicBool,
+    ) -> Result<String, YtmError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        let solved = solver::solve_cipher(&player.id, Arc::clone(&player.js), cipher, cancel)
+            .map_err(|e| {
+                if e == solver::SOLVER_CANCELLED || cancel.load(Ordering::Relaxed) {
+                    YtmError::Cancelled
+                } else {
+                    YtmError::Transient(format!("signature solver failed: {e}"))
+                }
+            })?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        validate_googlevideo_https_url(&solved)
+    }
+
+    /// Solve `cipher` after fetching/caching the player script for `video_id`.
+    pub(crate) fn solve_cipher(
+        &self,
+        transport: &dyn PlayerTransport,
+        video_id: &str,
+        cipher: &SignatureCipher,
+        cancel: &AtomicBool,
+    ) -> Result<String, YtmError> {
+        let player = self.player(transport, video_id, cancel)?;
+        self.solve_with_player(&player, cipher, cancel)
+    }
+}
+
+pub(crate) fn playability_error(playability: &Playability) -> Option<YtmError> {
+    match playability {
+        Playability::Ok => None,
+        Playability::Live => Some(YtmError::Permanent(
+            "Live streams are not supported".to_owned(),
+        )),
+        Playability::LoginRequired(reason) => Some(YtmError::Permanent(
+            if reason.trim().is_empty() {
+                "Sign in to play this track".to_owned()
+            } else {
+                reason.clone()
+            },
+        )),
+        Playability::BotCheck(reason) => Some(YtmError::Permanent(
+            if reason.trim().is_empty() {
+                "YouTube asked to confirm you are not a bot; try again later or sign in"
+                    .to_owned()
+            } else {
+                reason.clone()
+            },
+        )),
+        Playability::Unplayable(reason) => Some(YtmError::Permanent(
+            if reason.trim().is_empty() {
+                "This track is not available".to_owned()
+            } else {
+                reason.clone()
+            },
+        )),
+        Playability::Error(reason) => Some(YtmError::Permanent(
+            if reason.trim().is_empty() {
+                "This track is not available".to_owned()
+            } else {
+                reason.clone()
+            },
+        )),
+    }
+}
+
+pub(crate) fn plain_cipher(url: &str) -> SignatureCipher {
+    SignatureCipher {
+        url: url.to_owned(),
+        s: String::new(),
+        sp: "sig".to_owned(),
+    }
+}
+
+pub(crate) fn solve_n_best_effort(
+    session: &PlayerSession,
+    transport: &dyn PlayerTransport,
+    video_id: &str,
+    url: &str,
+    cancel: &AtomicBool,
+) -> Result<String, YtmError> {
+    let cipher = plain_cipher(url);
+    match session.solve_cipher(transport, video_id, &cipher, cancel) {
+        Ok(solved) => Ok(solved),
+        Err(YtmError::Cancelled) => Err(YtmError::Cancelled),
+        Err(err) => {
+            debug!(video_id, error = %err, "YTM n-parameter solve failed; keeping throttled URL");
+            Ok(url.to_owned())
+        }
+    }
+}
+
+fn build_resolved_stream(
+    video_id: &str,
+    url: String,
+    audio: &AudioChoice,
+    duration_s: Option<f64>,
+    quality: YtmQuality,
+    auth_epoch: u64,
+    now: SystemTime,
+) -> ResolvedStream {
+    let expires_at = parse_stream_expiry(&url, now);
+    ResolvedStream {
+        video_id: video_id.to_owned(),
+        url,
+        format_id: audio.itag.to_string(),
+        acodec: audio.codec.clone(),
+        abr_kbps: i32::try_from(audio.abr_kbps).unwrap_or(i32::MAX),
+        asr_hz: i32::try_from(audio.sample_rate).unwrap_or(i32::MAX),
+        duration_s: audio.duration_s.or(duration_s),
+        quality,
+        auth_epoch,
+        expires_at,
+    }
+}
+
+#[derive(Clone)]
+pub struct PureRustResolver {
+    transport: Arc<dyn PlayerTransport>,
+    session: Arc<PlayerSession>,
+}
+
+impl PureRustResolver {
+    pub fn new() -> Self {
+        Self {
+            transport: Arc::new(HttpPlayerTransport),
+            session: Arc::new(PlayerSession::new()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_transport(transport: Arc<dyn PlayerTransport>) -> Self {
+        Self {
+            transport,
+            session: Arc::new(PlayerSession::new()),
+        }
+    }
+
+    pub(crate) fn transport(&self) -> &dyn PlayerTransport {
+        self.transport.as_ref()
+    }
+
+    pub(crate) fn session(&self) -> &PlayerSession {
+        self.session.as_ref()
+    }
+
+    fn resolve_with(
+        &self,
+        video_id: &str,
+        quality: YtmQuality,
+        auth: Option<&YtmAuthContext>,
+        cancel: &AtomicBool,
+        fast: bool,
+    ) -> Result<ResolvedStream, YtmError> {
+        if !is_valid_video_id(video_id) {
+            return Err(YtmError::InvalidVideoId);
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        let signed_in = auth.is_some();
+        let remix_first = signed_in && quality == YtmQuality::High && !fast;
+        let use_remix = signed_in;
+        let order: &[bool] = match (remix_first, use_remix) {
+            (true, _) => &[true, false], // true = Remix path
+            (false, true) => &[false, true],
+            (false, false) => &[false],
+        };
+        let mut failure: Option<YtmError> = None;
+        for &remix_path in order {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(YtmError::Cancelled);
+            }
+            let result = if remix_path {
+                match auth {
+                    Some(auth_ctx) => self.via_remix(video_id, quality, auth_ctx, cancel),
+                    None => Ok(None),
+                }
+            } else {
+                self.via_visionos(video_id, quality, auth, cancel)
+            };
+            match result {
+                Ok(Some(stream)) => {
+                    debug!(
+                        video_id = %stream.video_id,
+                        format_id = %stream.format_id,
+                        abr_kbps = stream.abr_kbps,
+                        remix = remix_path,
+                        "Resolved YTM stream via pure-Rust resolver"
+                    );
+                    return Ok(stream);
+                }
+                Ok(None) => {}
+                Err(YtmError::Cancelled) => return Err(YtmError::Cancelled),
+                Err(err @ YtmError::AuthExpired) => {
+                    // Let the engine expire the session and fall back to Guest mode.
+                    return Err(err);
+                }
+                Err(err) => {
+                    if failure.is_none()
+                        || failure.as_ref().is_some_and(YtmError::is_offline) && !err.is_offline()
+                    {
+                        failure = Some(err);
+                    }
+                }
+            }
+        }
+        Err(failure.unwrap_or_else(|| {
+            if signed_in {
+                YtmError::Permanent("This track is not available".to_owned())
+            } else {
+                YtmError::Permanent("This track needs a YouTube Music sign-in".to_owned())
+            }
+        }))
+    }
+
+    fn via_visionos(
+        &self,
+        video_id: &str,
+        quality: YtmQuality,
+        auth: Option<&YtmAuthContext>,
+        cancel: &AtomicBool,
+    ) -> Result<Option<ResolvedStream>, YtmError> {
+        let raw = self.transport.visionos_player(video_id, cancel)?;
+        let analysis = analyze_player_response(&raw, video_id, quality, false);
+        if let Some(err) = playability_error(&analysis.playability) {
+            return Err(err);
+        }
+        let Some(audio) = analysis.audio else {
+            return Ok(None);
+        };
+        let Some(raw_url) = audio.url.as_deref() else {
+            return Ok(None);
+        };
+        let mut url = validate_googlevideo_https_url(raw_url)?;
+        if audio.needs_n {
+            url = solve_n_best_effort(self.session.as_ref(), self.transport.as_ref(), video_id, &url, cancel)?;
+        }
+        let auth_epoch = auth.map_or(0, |a| a.auth_epoch);
+        Ok(Some(build_resolved_stream(
+            video_id,
+            url,
+            &audio,
+            analysis.duration_s,
+            quality,
+            auth_epoch,
+            SystemTime::now(),
+        )))
+    }
+
+    fn via_remix(
+        &self,
+        video_id: &str,
+        quality: YtmQuality,
+        auth: &YtmAuthContext,
+        cancel: &AtomicBool,
+    ) -> Result<Option<ResolvedStream>, YtmError> {
+        let player = self
+            .session
+            .player(self.transport.as_ref(), video_id, cancel)?;
+        let raw = self.transport.web_remix_player(
+            video_id,
+            auth,
+            player.sts,
+            cancel,
+        )?;
+        let analysis = analyze_player_response(&raw, video_id, quality, true);
+        if let Some(err) = playability_error(&analysis.playability) {
+            return Err(err);
+        }
+        let Some(audio) = analysis.audio else {
+            return Ok(None);
+        };
+        let url = if let Some(cipher) = audio.cipher.as_ref() {
+            if cipher.has_signature() || cipher.needs_n() {
+                self.session
+                    .solve_with_player(&player, cipher, cancel)?
+            } else {
+                validate_googlevideo_https_url(&cipher.url)?
+            }
+        } else if let Some(url) = audio.url.as_deref() {
+            if audio.needs_n {
+                let cipher = plain_cipher(url);
+                self.session
+                    .solve_with_player(&player, &cipher, cancel)?
+            } else {
+                validate_googlevideo_https_url(url)?
+            }
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(build_resolved_stream(
+            video_id,
+            url,
+            &audio,
+            analysis.duration_s,
+            quality,
+            auth.auth_epoch,
+            SystemTime::now(),
+        )))
+    }
+}
+
+impl Default for PureRustResolver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Backwards-compatible name used by the engine; resolution is pure Rust now.
+pub type YtDlpResolver = PureRustResolver;
+
+impl StreamResolver for PureRustResolver {
     fn resolve(
         &self,
         video_id: &str,
@@ -165,149 +903,74 @@ impl StreamResolver for YtDlpResolver {
     }
 }
 
-impl YtDlpResolver {
-    /// `fast`: try the direct VISIONOS player first even when a signed-in High-quality
-    /// resolve would otherwise probe for Premium formats through `yt-dlp` first.
-    fn resolve_with(
+pub(crate) fn shared_resolver() -> &'static PureRustResolver {
+    static SHARED: OnceLock<PureRustResolver> = OnceLock::new();
+    SHARED.get_or_init(PureRustResolver::new)
+}
+
+pub(crate) fn parse_stream_expiry(url: &str, now: SystemTime) -> SystemTime {
+    let max_expiry = now + CACHE_MAX_TTL;
+    match parse_expire_unix(url) {
+        Some(secs) => {
+            let Some(server_exp) = UNIX_EPOCH.checked_add(Duration::from_secs(secs)) else {
+                return max_expiry;
+            };
+            let safe = server_exp
+                .checked_sub(Duration::from_secs(300))
+                .unwrap_or(now);
+            safe.min(max_expiry)
+        }
+        None => (now + CACHE_DEFAULT_TTL).min(max_expiry),
+    }
+}
+
+/// Reports the built-in resolver as ready without probing for `yt-dlp` or Node.js.
+pub fn check_ytdlp_tools() -> YtmToolStatus {
+    YtmToolStatus {
+        ytdlp_version: Some("pure-rust".to_owned()),
+        js_runtime: Some("embedded".to_owned()),
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct StreamUrlCache {
+    entries: HashMap<(String, YtmQuality, u64), ResolvedStream>,
+}
+
+impl StreamUrlCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn get(
         &self,
         video_id: &str,
         quality: YtmQuality,
-        auth: Option<&YtmAuthContext>,
-        cancel: &AtomicBool,
-        fast: bool,
-    ) -> Result<ResolvedStream, YtmError> {
-        if !is_valid_video_id(video_id) {
-            return Err(YtmError::InvalidVideoId);
-        }
-        if cancel.load(Ordering::Relaxed) {
-            return Err(YtmError::Cancelled);
-        }
-
-        let cookies_path = auth
-            .and_then(|a| a.cookies_file.as_ref())
-            .filter(|p| p.is_file())
-            .cloned();
-        let auth_epoch = auth.map_or(0, |a| a.auth_epoch);
-
-        let skip_direct_for_premium_probe = !fast
-            && cookies_path.is_some()
-            && quality == YtmQuality::High
-            && high_cookies_may_have_premium(auth_epoch);
-
-        if !skip_direct_for_premium_probe
-            && let Some(stream) = try_direct_visionos_resolve(video_id, quality, auth_epoch, cancel)?
-        {
-            return Ok(stream);
-        }
-
-        let parsed = {
-            let _cookie_guard = if cookies_path.is_some() {
-                Some(
-                    COOKIE_RUN_LOCK
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()),
-                )
-            } else {
-                None
-            };
-
-            let res = run_ytdlp_resolve(video_id, quality, cookies_path.as_deref(), auth_epoch, cancel);
-            if let Some(ref path) = cookies_path {
-                enforce_cookie_permissions(path);
-            }
-            res?
-        };
-        let stream = wait_until_stream_ready(parsed, cancel)?;
-        if cookies_path.is_some() && quality == YtmQuality::High {
-            record_high_cookies_premium(auth_epoch, stream.abr_kbps >= 200);
-        }
-        Ok(stream)
+        auth_epoch: u64,
+        now: SystemTime,
+    ) -> Option<&ResolvedStream> {
+        let key = (video_id.to_owned(), quality, auth_epoch);
+        let entry = self.entries.get(&key)?;
+        (entry.expires_at > now).then_some(entry)
     }
-}
 
-pub(crate) fn enforce_cookie_permissions(path: &Path) {
-    if path.exists() {
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    pub fn insert(&mut self, stream: ResolvedStream) {
+        self.retain_unexpired(SystemTime::now());
+        let key = (stream.video_id.clone(), stream.quality, stream.auth_epoch);
+        self.entries.insert(key, stream);
     }
-}
 
-fn read_capped<R: Read>(reader: R, limit: usize) -> Vec<u8> {
-    let mut br = BufReader::new(reader);
-    let mut out = Vec::new();
-    let _ = br.by_ref().take(limit as u64).read_to_end(&mut out);
-    // Drain excess bytes so child processes never block on a full stdout/stderr pipe.
-    let _ = std::io::copy(&mut br, &mut std::io::sink());
-    out
-}
+    pub fn invalidate_video(&mut self, video_id: &str) {
+        self.entries.retain(|(vid, _, _), _| vid != video_id);
+    }
 
-pub(crate) struct CappedOutput {
-    pub status_code: Option<i32>,
-    pub stdout: String,
-    pub stderr: String,
-    pub timed_out: bool,
-    pub cancelled: bool,
-}
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
 
-pub(crate) fn run_command_with_pgid_timeout(
-    cmd: &mut Command,
-    timeout: Duration,
-    cancel: &AtomicBool,
-) -> std::io::Result<CappedOutput> {
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
-
-    let mut child = cmd.spawn()?;
-    let pgid = child.id() as libc::pid_t;
-
-    let stdout_handle = child.stdout.take().map(|out| {
-        std::thread::spawn(move || read_capped(out, MAX_YTDLP_STDOUT_BYTES))
-    });
-    let stderr_handle = child.stderr.take().map(|err| {
-        std::thread::spawn(move || read_capped(err, MAX_YTDLP_STDERR_BYTES))
-    });
-
-    let started = Instant::now();
-    let mut timed_out = false;
-    let mut cancelled = false;
-    let status = loop {
-        match child.try_wait()? {
-            Some(st) => break st,
-            None => {
-                if cancel.load(Ordering::Relaxed) {
-                    cancelled = true;
-                    unsafe {
-                        libc::killpg(pgid, libc::SIGKILL);
-                    }
-                    break child.wait()?;
-                }
-                if started.elapsed() >= timeout {
-                    timed_out = true;
-                    unsafe {
-                        libc::killpg(pgid, libc::SIGKILL);
-                    }
-                    break child.wait()?;
-                }
-                std::thread::sleep(Duration::from_millis(35));
-            }
-        }
-    };
-
-    let stdout_bytes = stdout_handle
-        .and_then(|h| h.join().ok())
-        .unwrap_or_default();
-    let stderr_bytes = stderr_handle
-        .and_then(|h| h.join().ok())
-        .unwrap_or_default();
-
-    Ok(CappedOutput {
-        status_code: status.code(),
-        stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
-        timed_out,
-        cancelled,
-    })
+    pub fn retain_unexpired(&mut self, now: SystemTime) {
+        self.entries.retain(|_, v| v.expires_at > now);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -321,119 +984,6 @@ struct ParsedResolvedStream {
     stream: ResolvedStream,
     available_at: Option<SystemTime>,
     fallback: Option<FallbackStream>,
-}
-
-fn run_ytdlp_resolve(
-    video_id: &str,
-    quality: YtmQuality,
-    cookies: Option<&Path>,
-    auth_epoch: u64,
-    cancel: &AtomicBool,
-) -> Result<ParsedResolvedStream, YtmError> {
-    let url = format!("https://music.youtube.com/watch?v={video_id}");
-    let mut cmd = Command::new(ytdlp_program());
-    cmd.args([
-        "--ignore-config",
-        "--no-playlist",
-        "-J",
-        "--no-progress",
-        "--extractor-args",
-        "youtube:formats=duplicate;skip=hls,dash",
-        "-f",
-        format_selector_for_quality(quality),
-    ]);
-    if let Some(cookie_path) = cookies {
-        cmd.arg("--cookies").arg(cookie_path);
-    }
-    cmd.arg("--").arg(&url);
-
-    let out = match run_command_with_pgid_timeout(&mut cmd, YTDLP_TIMEOUT, cancel) {
-        Ok(o) => o,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(YtmError::ToolMissing(
-                "yt-dlp executable was not found on PATH".to_owned(),
-            ));
-        }
-        Err(e) => return Err(YtmError::Transient(format!("failed to start yt-dlp: {e}"))),
-    };
-
-    if out.cancelled {
-        return Err(YtmError::Cancelled);
-    }
-    if out.timed_out {
-        return Err(YtmError::Transient(
-            "yt-dlp timed out while resolving audio stream".to_owned(),
-        ));
-    }
-
-    if out.status_code != Some(0) {
-        return Err(classify_ytdlp_stderr(&out.stderr, cookies.is_some()));
-    }
-
-    parse_ytdlp_json_inner(&out.stdout, video_id, quality, auth_epoch, SystemTime::now())
-}
-
-pub fn validate_googlevideo_https_url(url: &str) -> Result<String, YtmError> {
-    let trimmed = url.trim();
-    if trimmed.len() > MAX_HTTP_STREAM_URL_LEN
-        || !trimmed.starts_with("https://")
-        || !trimmed.bytes().all(|b| matches!(b, 0x21..=0x7e))
-    {
-        return Err(YtmError::Parse("invalid stream URL".to_owned()));
-    }
-    let after = &trimmed["https://".len()..];
-    let authority_end = after.find(['/', '?', '#']).unwrap_or(after.len());
-    let authority = &after[..authority_end];
-    if authority.is_empty() || authority.contains(['@', '\\', '%']) {
-        return Err(YtmError::Parse("invalid stream URL authority".to_owned()));
-    }
-    let (host, port) = match authority.split_once(':') {
-        Some((h, p)) => (h, Some(p)),
-        None => (authority, None),
-    };
-    if host.is_empty()
-        || port.is_some_and(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return Err(YtmError::Parse("invalid stream URL host/port".to_owned()));
-    }
-    let host_lc = host.to_ascii_lowercase();
-    if host_lc != "googlevideo.com" && !host_lc.ends_with(".googlevideo.com") {
-        return Err(YtmError::Permanent(format!(
-            "stream host `{host_lc}` is not *.googlevideo.com"
-        )));
-    }
-    Ok(trimmed.to_owned())
-}
-
-pub(crate) fn parse_stream_expiry(url: &str, now: SystemTime) -> SystemTime {
-    let before_frag = url.split('#').next().unwrap_or("");
-    let (path_part, query) = before_frag.split_once('?').unwrap_or((before_frag, ""));
-    let expire_secs = query
-        .split('&')
-        .find_map(|pair| {
-            pair.strip_prefix("expire=")
-                .and_then(|v| v.parse::<u64>().ok())
-        })
-        .or_else(|| {
-            let mut segs = path_part.split('/');
-            while let Some(seg) = segs.next() {
-                if seg == "expire" {
-                    return segs.next().and_then(|v| v.parse::<u64>().ok());
-                }
-            }
-            None
-        });
-    let max_expiry = now + CACHE_MAX_TTL;
-    match expire_secs {
-        Some(secs) => {
-            let server_exp = UNIX_EPOCH + Duration::from_secs(secs);
-            let safe = server_exp
-                .checked_sub(CACHE_EXPIRY_MARGIN)
-                .unwrap_or(now);
-            safe.min(max_expiry)
-        }
-        None => (now + CACHE_DEFAULT_TTL).min(max_expiry),
-    }
 }
 
 fn parse_available_at(val: Option<&Value>) -> Option<SystemTime> {
@@ -658,6 +1208,7 @@ fn parse_ytdlp_json_inner(
     })
 }
 
+#[allow(dead_code)]
 #[derive(Debug, PartialEq)]
 pub(crate) enum DirectPlayerOutcome {
     Resolved(ResolvedStream),
@@ -665,53 +1216,7 @@ pub(crate) enum DirectPlayerOutcome {
     Fallback,
 }
 
-pub(crate) fn parse_codec_from_mime(mime: &str) -> String {
-    if let Some(after) = mime.split("codecs=").nth(1) {
-        let trimmed = after.trim().trim_start_matches(['"', '\'']);
-        if let Some(end) = trimmed.find(['"', '\'', ';']) {
-            let codec = trimmed[..end].trim();
-            if !codec.is_empty() {
-                return codec.to_owned();
-            }
-        } else if !trimmed.is_empty() {
-            return trimmed.to_owned();
-        }
-    }
-    if mime.starts_with("audio/webm") {
-        "opus".to_owned()
-    } else if mime.starts_with("audio/mp4") {
-        "mp4a".to_owned()
-    } else {
-        "audio".to_owned()
-    }
-}
-
-pub(crate) fn parse_num_f64(val: Option<&Value>) -> Option<f64> {
-    let val = val?;
-    val.as_f64()
-        .or_else(|| val.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
-        .filter(|n| n.is_finite() && *n > 0.0)
-}
-
-pub(crate) fn parse_num_i32(val: Option<&Value>) -> i32 {
-    let Some(val) = val else {
-        return 0;
-    };
-    val.as_i64()
-        .or_else(|| val.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
-        .map(|v| v.clamp(0, i32::MAX as i64) as i32)
-        .unwrap_or(0)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct DirectScore {
-    is_default: bool,
-    in_cap: bool,
-    abr_rank: i32,
-    is_opus: bool,
-    asr_hz: i32,
-}
-
+#[allow(dead_code)]
 pub(crate) fn parse_direct_player_json(
     raw_json: &str,
     video_id: &str,
@@ -725,288 +1230,31 @@ pub(crate) fn parse_direct_player_json(
     let Ok(root) = serde_json::from_str::<Value>(raw_json) else {
         return DirectPlayerOutcome::Fallback;
     };
-
-    if root.pointer("/videoDetails/isLive").and_then(Value::as_bool) == Some(true)
-        || root.pointer("/playabilityStatus/liveStreamability").is_some()
-    {
+    if is_live(&root) {
         return DirectPlayerOutcome::LiveStream;
     }
-
-    if root
-        .pointer("/playabilityStatus/status")
-        .and_then(Value::as_str)
-        != Some("OK")
-    {
+    if !classify_playability(&root).is_ok() {
         return DirectPlayerOutcome::Fallback;
     }
-
-    let Some(formats) = root
-        .pointer("/streamingData/adaptiveFormats")
-        .and_then(Value::as_array)
-    else {
+    let analysis = analyze_player_response(raw_json, video_id, quality, false);
+    let Some(audio) = analysis.audio else {
         return DirectPlayerOutcome::Fallback;
     };
-
-    let root_duration_s = parse_num_f64(root.pointer("/videoDetails/lengthSeconds"));
-    let mut best: Option<(DirectScore, ResolvedStream)> = None;
-
-    for fmt in formats {
-        let Some(mime) = fmt.get("mimeType").and_then(Value::as_str) else {
-            continue;
-        };
-        if !mime.starts_with("audio/") {
-            continue;
-        }
-        let Some(raw_url) = fmt.get("url").and_then(Value::as_str) else {
-            continue;
-        };
-        let Ok(url) = validate_googlevideo_https_url(raw_url) else {
-            continue;
-        };
-        if fmt.get("isDrc").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-        if fmt
-            .get("xtags")
-            .and_then(Value::as_str)
-            .is_some_and(|x| x.to_ascii_lowercase().contains("drc=1"))
-        {
-            continue;
-        }
-        let url_lc = url.to_ascii_lowercase();
-        if url_lc.contains("drc=1") || url_lc.contains("drc%3d1") {
-            continue;
-        }
-        let Some(itag) = fmt.get("itag").and_then(Value::as_i64).filter(|&i| i > 0) else {
-            continue;
-        };
-
-        let is_default = if fmt.get("audioTrack").is_some() {
-            fmt.pointer("/audioTrack/audioIsDefault")
-                .and_then(Value::as_bool)
-                == Some(true)
-        } else {
-            true
-        };
-        let acodec = parse_codec_from_mime(mime);
-        let is_opus = acodec.eq_ignore_ascii_case("opus");
-        let abr_bps = parse_num_f64(fmt.get("averageBitrate"))
-            .or_else(|| parse_num_f64(fmt.get("bitrate")))
-            .unwrap_or(0.0);
-        let abr_kbps = (abr_bps / 1000.0).round() as i32;
-        let asr_hz = parse_num_i32(fmt.get("audioSampleRate"));
-        let duration_s = parse_num_f64(fmt.get("approxDurationMs"))
-            .map(|ms| ms / 1000.0)
-            .or(root_duration_s);
-        let expires_at = parse_stream_expiry(&url, now);
-
-        let (in_cap, abr_rank) = match quality {
-            YtmQuality::Low => {
-                let cap = abr_kbps > 0 && abr_kbps <= 80;
-                (cap, if cap { abr_kbps } else { -abr_kbps })
-            }
-            YtmQuality::Normal => {
-                let cap = abr_kbps > 0 && abr_kbps <= 170;
-                (cap, abr_kbps)
-            }
-            YtmQuality::High => (true, abr_kbps),
-        };
-        let score = DirectScore {
-            is_default,
-            in_cap,
-            abr_rank,
-            is_opus,
-            asr_hz,
-        };
-
-        if best
-            .as_ref()
-            .is_none_or(|(best_score, _)| score > *best_score)
-        {
-            best = Some((
-                score,
-                ResolvedStream {
-                    video_id: video_id.to_owned(),
-                    url,
-                    format_id: itag.to_string(),
-                    acodec,
-                    abr_kbps,
-                    asr_hz,
-                    duration_s,
-                    quality,
-                    auth_epoch,
-                    expires_at,
-                },
-            ));
-        }
-    }
-
-    match best {
-        Some((_, stream)) => DirectPlayerOutcome::Resolved(stream),
-        None => DirectPlayerOutcome::Fallback,
-    }
-}
-
-fn fetch_direct_visitor_id(agent: &ureq::Agent, cancel: &AtomicBool) -> Option<String> {
-    if let Ok(guard) = DIRECT_VISITOR_CACHE.lock()
-        && let Some((vid, at)) = guard.as_ref()
-        && at.elapsed() < DIRECT_VISITOR_TTL
-    {
-        return Some(vid.clone());
-    }
-    if cancel.load(Ordering::Relaxed) {
-        return None;
-    }
-
-    let payload = serde_json::to_vec(&json!({
-        "context": {
-            "client": {
-                "clientName": "WEB_REMIX",
-                "clientVersion": current_client_version(1),
-                "hl": "en",
-                "gl": "US"
-            }
-        }
-    }))
-    .ok()?;
-
-    let mut resp = agent
-        .post("https://music.youtube.com/youtubei/v1/visitor_id?prettyPrint=false")
-        .header("Content-Type", "application/json")
-        .header("Origin", "https://music.youtube.com")
-        .send(&payload)
-        .ok()?;
-    if resp.status().as_u16() != 200 || cancel.load(Ordering::Relaxed) {
-        return None;
-    }
-
-    let header_visitor = resp
-        .headers()
-        .get("X-Goog-Visitor-Id")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
-    let bytes = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_INNERTUBE_BODY_BYTES)
-        .read_to_vec()
-        .ok()?;
-    let val: Value = serde_json::from_slice(&bytes).ok()?;
-    let vid = extract_visitor_id(&val, header_visitor.as_deref())?;
-    if let Ok(mut guard) = DIRECT_VISITOR_CACHE.lock() {
-        *guard = Some((vid.clone(), Instant::now()));
-    }
-    Some(vid)
-}
-
-/// Fetches the VISIONOS `/player` response for `video_id` (no cookies). `Ok(None)` when the
-/// request fails or is refused, so callers fall back to `yt-dlp`.
-pub(crate) fn fetch_visionos_player_json(
-    video_id: &str,
-    cancel: &AtomicBool,
-) -> Result<Option<String>, YtmError> {
-    if cancel.load(Ordering::Relaxed) {
-        return Err(YtmError::Cancelled);
-    }
-    let agent = direct_player_agent();
-    let visitor_id = fetch_direct_visitor_id(agent, cancel);
-    if cancel.load(Ordering::Relaxed) {
-        return Err(YtmError::Cancelled);
-    }
-
-    let mut client = json!({
-        "clientName": VISIONOS_CLIENT_NAME,
-        "clientVersion": VISIONOS_CLIENT_VERSION,
-        "deviceMake": "Apple",
-        "deviceModel": "RealityDevice17,1",
-        "userAgent": VISIONOS_UA,
-        "osName": "visionOS",
-        "osVersion": "26.5.23O471",
-        "hl": "en",
-        "gl": "US"
-    });
-    if let Some(vid) = visitor_id.as_deref()
-        && let Some(m) = client.as_object_mut()
-    {
-        m.insert("visitorData".to_owned(), Value::String(vid.to_owned()));
-    }
-
-    let Ok(payload) = serde_json::to_vec(&json!({
-        "videoId": video_id,
-        "context": { "client": client },
-        "contentCheckOk": true,
-        "racyCheckOk": true
-    })) else {
-        return Ok(None);
+    let Some(url) = audio.url.as_deref() else {
+        return DirectPlayerOutcome::Fallback;
     };
-
-    let mut req = agent
-        .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-        .header("Content-Type", "application/json")
-        .header("User-Agent", VISIONOS_UA)
-        .header("X-Youtube-Client-Name", VISIONOS_CLIENT_ID)
-        .header("X-Youtube-Client-Version", VISIONOS_CLIENT_VERSION);
-    if let Some(vid) = visitor_id.as_deref() {
-        req = req.header("X-Goog-Visitor-Id", vid);
-    }
-
-    let Ok(mut resp) = req.send(&payload) else {
-        return Ok(None);
+    let Ok(url) = validate_googlevideo_https_url(url) else {
+        return DirectPlayerOutcome::Fallback;
     };
-    if cancel.load(Ordering::Relaxed) {
-        return Err(YtmError::Cancelled);
-    }
-    if resp.status().as_u16() != 200 {
-        return Ok(None);
-    }
-
-    let Ok(bytes) = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_INNERTUBE_BODY_BYTES)
-        .read_to_vec()
-    else {
-        return Ok(None);
-    };
-    let Ok(raw_json) = String::from_utf8(bytes) else {
-        return Ok(None);
-    };
-
-    Ok(Some(raw_json))
-}
-
-fn try_direct_visionos_resolve(
-    video_id: &str,
-    quality: YtmQuality,
-    auth_epoch: u64,
-    cancel: &AtomicBool,
-) -> Result<Option<ResolvedStream>, YtmError> {
-    let Some(raw_json) = fetch_visionos_player_json(video_id, cancel)? else {
-        return Ok(None);
-    };
-
-    match parse_direct_player_json(&raw_json, video_id, quality, auth_epoch, SystemTime::now()) {
-        DirectPlayerOutcome::LiveStream => Err(YtmError::Permanent(
-            "Live streams are not supported".to_owned(),
-        )),
-        DirectPlayerOutcome::Fallback => Ok(None),
-        DirectPlayerOutcome::Resolved(stream) => {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(YtmError::Cancelled);
-            }
-            if probe_stream_url_status(stream_probe_agent(), &stream.url) == ProbeOutcome::Ready {
-                debug!(
-                    video_id = %stream.video_id,
-                    format_id = %stream.format_id,
-                    abr_kbps = stream.abr_kbps,
-                    "Resolved YTM stream via direct VISIONOS player"
-                );
-                Ok(Some(stream))
-            } else {
-                Ok(None)
-            }
-        }
-    }
+    DirectPlayerOutcome::Resolved(build_resolved_stream(
+        video_id,
+        url,
+        &audio,
+        analysis.duration_s,
+        quality,
+        auth_epoch,
+        now,
+    ))
 }
 
 pub fn parse_ytdlp_json(
@@ -1026,6 +1274,7 @@ pub(crate) enum ProbeOutcome {
     TransportOrOther,
 }
 
+#[allow(dead_code)]
 pub(crate) fn probe_stream_url_status(agent: &ureq::Agent, url: &str) -> ProbeOutcome {
     let Ok(mut current) = validate_googlevideo_https_url(url) else {
         return ProbeOutcome::TransportOrOther;
@@ -1056,6 +1305,7 @@ pub(crate) fn probe_stream_url_status(agent: &ureq::Agent, url: &str) -> ProbeOu
     ProbeOutcome::TransportOrOther
 }
 
+#[allow(dead_code)]
 fn sleep_cancellable(dur: Duration, cancel: &AtomicBool) -> bool {
     let mut remaining = dur;
     while !remaining.is_zero() {
@@ -1069,6 +1319,7 @@ fn sleep_cancellable(dur: Duration, cancel: &AtomicBool) -> bool {
     !cancel.load(Ordering::Relaxed)
 }
 
+#[allow(dead_code)]
 fn wait_until_stream_ready(
     parsed: ParsedResolvedStream,
     cancel: &AtomicBool,
@@ -1083,6 +1334,7 @@ fn wait_until_stream_ready(
     )
 }
 
+#[allow(dead_code)]
 fn wait_until_stream_ready_with<P, S>(
     mut parsed: ParsedResolvedStream,
     now: SystemTime,
@@ -1221,8 +1473,6 @@ pub fn classify_ytdlp_stderr(stderr: &str, used_cookies: bool) -> YtmError {
         return YtmError::Offline("Network unreachable while contacting YouTube Music".to_owned());
     }
 
-    // Check deterministic track-specific permanent errors before auth/cookie heuristics
-    // ("Sign in to confirm your age", "Private video. Sign in if you've been granted access").
     if lc.contains("video unavailable")
         || lc.contains("private video")
         || lc.contains("this video is not available")
@@ -1277,123 +1527,13 @@ pub fn classify_ytdlp_stderr(stderr: &str, used_cookies: bool) -> YtmError {
     YtmError::Transient(detail)
 }
 
-fn is_executable_file(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
-}
-
-/// Resolves the `yt-dlp` executable: uses `"yt-dlp"` when present on `PATH`, else falls back to
-/// common user-local / distro locations missing from minimal GUI `.desktop` session `PATH`s.
-pub(crate) fn resolve_ytdlp_program_in(path_env: Option<&OsStr>, home: Option<&Path>) -> OsString {
-    if let Some(paths) = path_env {
-        for dir in std::env::split_paths(paths) {
-            if is_executable_file(&dir.join("yt-dlp")) {
-                return OsString::from("yt-dlp");
-            }
-        }
-    }
-    let mut candidates: Vec<PathBuf> = Vec::with_capacity(4);
-    if let Some(home) = home {
-        candidates.push(home.join(".local/bin/yt-dlp"));
-        candidates.push(home.join(".nix-profile/bin/yt-dlp"));
-    }
-    candidates.push(PathBuf::from("/home/linuxbrew/.linuxbrew/bin/yt-dlp"));
-    candidates.push(PathBuf::from("/snap/bin/yt-dlp"));
-    for cand in candidates {
-        if is_executable_file(&cand) {
-            return cand.into_os_string();
-        }
-    }
-    OsString::from("yt-dlp")
-}
-
-pub(crate) fn ytdlp_program() -> OsString {
-    let path_env = std::env::var_os("PATH");
-    let home = std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from);
-    resolve_ytdlp_program_in(path_env.as_deref(), home.as_deref())
-}
-
-fn probe_one(bin: impl AsRef<OsStr>, arg: &str) -> Option<String> {
-    let cancel = AtomicBool::new(false);
-    let mut cmd = Command::new(bin.as_ref());
-    cmd.arg(arg);
-    let out = run_command_with_pgid_timeout(&mut cmd, PROBE_TIMEOUT, &cancel).ok()?;
-    if out.timed_out || out.cancelled || out.status_code != Some(0) {
-        return None;
-    }
-    let first = out.stdout.lines().next()?.trim();
-    if first.is_empty() {
-        None
-    } else {
-        Some(first.to_owned())
-    }
-}
-
-pub fn check_ytdlp_tools() -> YtmToolStatus {
-    let ytdlp_version = probe_one(ytdlp_program(), "--version");
-    let js_runtime = [
-        ("deno", "--version", "deno"),
-        ("node", "--version", "node"),
-        ("bun", "--version", "bun"),
-    ]
-    .into_iter()
-    .find_map(|(bin, arg, label)| {
-        probe_one(bin, arg).map(|ver| {
-            let short = ver.strip_prefix(label).map(str::trim).unwrap_or(&ver);
-            format!("{label} {short}")
-        })
-    });
-    YtmToolStatus {
-        ytdlp_version,
-        js_runtime,
-    }
-}
-
-#[derive(Debug, Default)]
-pub struct StreamUrlCache {
-    entries: HashMap<(String, YtmQuality, u64), ResolvedStream>,
-}
-
-impl StreamUrlCache {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn get(
-        &self,
-        video_id: &str,
-        quality: YtmQuality,
-        auth_epoch: u64,
-        now: SystemTime,
-    ) -> Option<&ResolvedStream> {
-        let key = (video_id.to_owned(), quality, auth_epoch);
-        let entry = self.entries.get(&key)?;
-        (entry.expires_at > now).then_some(entry)
-    }
-
-    pub fn insert(&mut self, stream: ResolvedStream) {
-        self.retain_unexpired(SystemTime::now());
-        let key = (stream.video_id.clone(), stream.quality, stream.auth_epoch);
-        self.entries.insert(key, stream);
-    }
-
-    pub fn invalidate_video(&mut self, video_id: &str) {
-        self.entries.retain(|(vid, _, _), _| vid != video_id);
-    }
-
-    pub fn clear(&mut self) {
-        self.entries.clear();
-    }
-
-    pub fn retain_unexpired(&mut self, now: SystemTime) {
-        self.entries.retain(|_, v| v.expires_at > now);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    use std::ffi::OsString;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn parse_ytdlp_json_validates_audio_url_and_computes_capped_expiry() {
@@ -1952,9 +2092,12 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "hits live YouTube Music CDN via yt-dlp and spawns mpv"]
-    fn live_ytdlp_resolver_and_mpv_play_five_tracks() {
-        let resolver = YtDlpResolver::new();
+    #[ignore = "hits live YouTube Music Innertube / CDN endpoints"]
+    fn live_pure_rust_resolver_resolves_tracks() {
+        if std::env::var_os("AZUROSE_TEST_NET").is_none() {
+            return;
+        }
+        let resolver = PureRustResolver::new();
         let cancel = AtomicBool::new(false);
         let vids = [
             "RVFo1gt82yI",
@@ -1968,29 +2111,14 @@ mod tests {
             let stream = resolver
                 .resolve(vid, YtmQuality::High, None, &cancel)
                 .unwrap_or_else(|e| panic!("resolve failed for {vid}: {e}"));
-            let resolve_ms = t0.elapsed().as_millis();
-            let ua_arg = format!("--user-agent={STREAM_PROBE_USER_AGENT}");
-            let status = Command::new("mpv")
-                .args([
-                    "--no-config",
-                    "--ytdl=no",
-                    "--video=no",
-                    "--ao=null",
-                    "--end=0.5",
-                    "--network-timeout=15",
-                    "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
-                    &ua_arg,
-                    &stream.url,
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .expect("mpv binary runnable");
             eprintln!(
-                "LIVE OK {vid}: resolve={resolve_ms}ms fmt={} acodec={} abr={}k asr={}Hz mpv={status}",
-                stream.format_id, stream.acodec, stream.abr_kbps, stream.asr_hz
+                "LIVE OK {vid}: resolve={}ms fmt={} acodec={} abr={}k asr={}Hz",
+                t0.elapsed().as_millis(),
+                stream.format_id,
+                stream.acodec,
+                stream.abr_kbps,
+                stream.asr_hz
             );
-            assert!(status.success(), "mpv failed for {vid}: {status}");
         }
         for q in [YtmQuality::Low, YtmQuality::Normal] {
             let stream = resolver
@@ -2004,6 +2132,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn resolves_ytdlp_from_path_or_fallback_locations() {
         let root = std::env::temp_dir().join(format!(
             "azurose-ytdlp-resolve-test-{}",
@@ -2032,7 +2161,7 @@ mod tests {
 
         let joined_path = std::env::join_paths([&path_dir, &dir_path]).unwrap();
         assert_eq!(
-            resolve_ytdlp_program_in(Some(joined_path.as_os_str()), Some(&home_dir)),
+            crate::ytm::browser::resolve_ytdlp_program_in(Some(joined_path.as_os_str()), Some(&home_dir)),
             nix_ytdlp.as_os_str()
         );
 
@@ -2041,17 +2170,339 @@ mod tests {
         std::fs::write(&local_ytdlp, b"#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&local_ytdlp, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
-            resolve_ytdlp_program_in(Some(joined_path.as_os_str()), Some(&home_dir)),
+            crate::ytm::browser::resolve_ytdlp_program_in(Some(joined_path.as_os_str()), Some(&home_dir)),
             local_ytdlp.as_os_str()
         );
 
         // When executable on PATH, returns `"yt-dlp"` directly.
         std::fs::set_permissions(&non_exec_path, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
-            resolve_ytdlp_program_in(Some(joined_path.as_os_str()), Some(&home_dir)),
+            crate::ytm::browser::resolve_ytdlp_program_in(Some(joined_path.as_os_str()), Some(&home_dir)),
             OsString::from("yt-dlp")
         );
 
         let _ = std::fs::remove_dir_all(&root);
     }
+    // --- Pure-Rust resolver offline tests (mock transport) ---
+
+    struct MockTransport {
+        visionos: Result<String, YtmError>,
+        remix: Result<String, YtmError>,
+        watch: Result<String, YtmError>,
+        js: Result<String, YtmError>,
+        calls: Mutex<Vec<String>>,
+        remix_sts: Mutex<Option<u64>>,
+    }
+
+    impl MockTransport {
+        fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+
+        fn record(&self, name: &str) {
+            self.calls.lock().unwrap().push(name.to_owned());
+        }
+    }
+
+    fn watch_page_html() -> String {
+        r#"<html>{"jsUrl":"\/s\/player\/test1234\/player_es6_tcl.vflset\/en_US\/base.js"}</html>"#.to_owned()
+    }
+
+    fn test_auth_context(epoch: u64) -> YtmAuthContext {
+        YtmAuthContext {
+            cookies_file: None,
+            cookie_header: Some("SAPISID=test_sap".to_owned()),
+            sapisid: Some("test_sap".to_owned()),
+            auth_user: Some("0".to_owned()),
+            account_hint: Some("Test".to_owned()),
+            auth_epoch: epoch,
+        }
+    }
+
+    fn player_response(formats: serde_json::Value) -> String {
+        serde_json::json!({
+            "playabilityStatus": {"status": "OK"},
+            "videoDetails": {"lengthSeconds": "240"},
+            "streamingData": {"adaptiveFormats": formats},
+        })
+        .to_string()
+    }
+
+    fn plain_audio_formats() -> serde_json::Value {
+        serde_json::json!([
+            {
+                "itag": 139,
+                "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+                "bitrate": 58000,
+                "averageBitrate": 49000,
+                "audioSampleRate": "22050",
+                "approxDurationMs": "240100",
+                "url": "https://rr1.googlevideo.com/videoplayback?itag=139&expire=4102444800"
+            },
+            {
+                "itag": 250,
+                "mimeType": "audio/webm; codecs=\"opus\"",
+                "bitrate": 74000,
+                "averageBitrate": 68000,
+                "audioSampleRate": "48000",
+                "approxDurationMs": "240100",
+                "url": "https://rr1.googlevideo.com/videoplayback?itag=250&expire=4102444800"
+            },
+            {
+                "itag": 140,
+                "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                "bitrate": 148000,
+                "averageBitrate": 130000,
+                "audioSampleRate": "44100",
+                "approxDurationMs": "240100",
+                "url": "https://rr1.googlevideo.com/videoplayback?itag=140&expire=4102444800"
+            },
+            {
+                "itag": 251,
+                "mimeType": "audio/webm; codecs=\"opus\"",
+                "bitrate": 145000,
+                "averageBitrate": 134000,
+                "audioSampleRate": "48000",
+                "approxDurationMs": "240100",
+                "url": "https://rr1.googlevideo.com/videoplayback?itag=251&expire=4102444800"
+            },
+            {
+                "itag": 251,
+                "mimeType": "audio/webm; codecs=\"opus\"",
+                "bitrate": 220000,
+                "averageBitrate": 210000,
+                "audioSampleRate": "48000",
+                "isDrc": true,
+                "url": "https://rr1.googlevideo.com/videoplayback?itag=251&drc=1&expire=4102444800"
+            }
+        ])
+    }
+
+    impl PlayerTransport for MockTransport {
+        fn visionos_player(&self, _video_id: &str, _cancel: &AtomicBool) -> Result<String, YtmError> {
+            self.record("visionos");
+            self.visionos.clone()
+        }
+
+        fn web_remix_player(
+            &self,
+            _video_id: &str,
+            _auth: &YtmAuthContext,
+            signature_timestamp: u64,
+            _cancel: &AtomicBool,
+        ) -> Result<String, YtmError> {
+            self.record("remix");
+            *self.remix_sts.lock().unwrap() = Some(signature_timestamp);
+            self.remix.clone()
+        }
+
+        fn watch_page(&self, _video_id: &str, _cancel: &AtomicBool) -> Result<String, YtmError> {
+            self.record("watch");
+            self.watch.clone()
+        }
+
+        fn player_js(&self, _url: &str, _cancel: &AtomicBool) -> Result<String, YtmError> {
+            self.record("js");
+            self.js.clone()
+        }
+    }
+
+    fn mock_with_solver(mut mock: MockTransport) -> Arc<MockTransport> {
+        mock.watch = Ok(watch_page_html());
+        mock.js = Ok(crate::ytm::solver::FAKE_PLAYER_JS.to_owned());
+        Arc::new(mock)
+    }
+
+    #[test]
+    fn pure_resolver_selects_visionos_quality_without_web_remix() {
+        let raw = player_response(plain_audio_formats());
+        let mock = mock_with_solver(MockTransport {
+            visionos: Ok(raw),
+            remix: Err(YtmError::Transient("should not be called".to_owned())),
+            watch: Err(YtmError::Transient("should not be called".to_owned())),
+            js: Err(YtmError::Transient("should not be called".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let resolver = PureRustResolver::with_transport(mock.clone());
+
+        let low = resolver
+            .resolve("dQw4w9WgXcQ", YtmQuality::Low, None, &AtomicBool::new(false))
+            .unwrap();
+        assert_eq!(low.format_id, "250");
+        assert_eq!(low.acodec, "opus");
+        assert_eq!(low.abr_kbps, 68);
+        assert_eq!(low.duration_s, Some(240.1));
+
+        let normal = resolver
+            .resolve("dQw4w9WgXcQ", YtmQuality::Normal, None, &AtomicBool::new(false))
+            .unwrap();
+        assert_eq!(normal.format_id, "251");
+        assert_eq!(normal.abr_kbps, 134);
+
+        let high = resolver
+            .resolve("dQw4w9WgXcQ", YtmQuality::High, None, &AtomicBool::new(false))
+            .unwrap();
+        // DRC 210k format must be skipped.
+        assert_eq!(high.format_id, "251");
+        assert_eq!(high.abr_kbps, 134);
+
+        assert_eq!(mock.calls(), vec!["visionos", "visionos", "visionos"]);
+        assert_eq!(
+            resolver
+                .resolve("bad", YtmQuality::High, None, &AtomicBool::new(false))
+                .unwrap_err(),
+            YtmError::InvalidVideoId
+        );
+    }
+
+    #[test]
+    fn pure_resolver_solves_n_with_embedded_solver_and_caches_player_js() {
+        let raw = player_response(serde_json::json!([{
+            "itag": 251,
+            "mimeType": "audio/webm; codecs=\"opus\"",
+            "averageBitrate": 134000,
+            "audioSampleRate": "48000",
+            "url": "https://rr1.googlevideo.com/videoplayback?itag=251&n=abc&expire=4102444800"
+        }]));
+        let mock = mock_with_solver(MockTransport {
+            visionos: Ok(raw),
+            remix: Err(YtmError::Permanent("unused".to_owned())),
+            watch: Err(YtmError::Permanent("unused".to_owned())),
+            js: Err(YtmError::Permanent("unused".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let resolver = PureRustResolver::with_transport(mock.clone());
+        let cancel = AtomicBool::new(false);
+        let first = resolver
+            .resolve("dQw4w9WgXcQ", YtmQuality::High, None, &cancel)
+            .unwrap();
+        assert!(first.url.contains("n=Tcba"), "{}", first.url);
+        assert_eq!(first.format_id, "251");
+
+        let second = resolver
+            .resolve("Qp3b-RXtz4w", YtmQuality::High, None, &cancel)
+            .unwrap();
+        assert!(second.url.contains("n=Tcba"), "{}", second.url);
+        let calls = mock.calls();
+        assert_eq!(calls.iter().filter(|c| c.as_str() == "watch").count(), 1);
+        assert_eq!(calls.iter().filter(|c| c.as_str() == "js").count(), 1);
+    }
+
+    #[test]
+    fn signed_in_high_uses_web_remix_and_deciphers_cipher() {
+        let cipher_url = "https%3A%2F%2Frr1.googlevideo.com%2Fvideoplayback%3Fitag%3D251%26n%3Dabc%26expire%3D4102444800";
+        let remix_raw = player_response(serde_json::json!([{
+            "itag": 251,
+            "mimeType": "audio/webm; codecs=\"opus\"",
+            "averageBitrate": 134000,
+            "audioSampleRate": "48000",
+            "signatureCipher": format!("s=SIG&sp=sig&url={cipher_url}")
+        }]));
+        let visionos_raw = player_response(plain_audio_formats());
+        let mock = mock_with_solver(MockTransport {
+            visionos: Ok(visionos_raw),
+            remix: Ok(remix_raw),
+            watch: Err(YtmError::Permanent("unused".to_owned())),
+            js: Err(YtmError::Permanent("unused".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let resolver = PureRustResolver::with_transport(mock.clone());
+        let auth = test_auth_context(7);
+        let cancel = AtomicBool::new(false);
+        let stream = resolver
+            .resolve("dQw4w9WgXcQ", YtmQuality::High, Some(&auth), &cancel)
+            .unwrap();
+        assert_eq!(stream.auth_epoch, 7);
+        assert_eq!(stream.format_id, "251");
+        assert!(stream.url.contains("n=Tcba"), "{}", stream.url);
+        assert!(stream.url.ends_with("&sig=SIG-S"), "{}", stream.url);
+        assert_eq!(*mock.remix_sts.lock().unwrap(), Some(12345));
+        let calls = mock.calls();
+        assert!(calls.contains(&"remix".to_owned()));
+        assert!(!calls.contains(&"visionos".to_owned()));
+
+        // resolve_now prefers the fast anonymous path for signed-in High.
+        let fast_mock = mock_with_solver(MockTransport {
+            visionos: Ok(player_response(plain_audio_formats())),
+            remix: Err(YtmError::Permanent("unused".to_owned())),
+            watch: Err(YtmError::Permanent("unused".to_owned())),
+            js: Err(YtmError::Permanent("unused".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let fast_resolver = PureRustResolver::with_transport(fast_mock.clone());
+        let fast = fast_resolver
+            .resolve_now("dQw4w9WgXcQ", YtmQuality::High, Some(&auth), &cancel)
+            .unwrap();
+        assert_eq!(fast.format_id, "251");
+        assert_eq!(fast_mock.calls(), vec!["visionos"]);
+    }
+
+    #[test]
+    fn signed_in_remix_failure_falls_back_and_auth_expiry_propagates() {
+        let auth = test_auth_context(3);
+        let cancel = AtomicBool::new(false);
+        let visionos_raw = player_response(plain_audio_formats());
+        let fallback_mock = mock_with_solver(MockTransport {
+            visionos: Ok(visionos_raw),
+            remix: Err(YtmError::Transient("remix unavailable".to_owned())),
+            watch: Err(YtmError::Permanent("unused".to_owned())),
+            js: Err(YtmError::Permanent("unused".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let resolver = PureRustResolver::with_transport(fallback_mock.clone());
+        let stream = resolver
+            .resolve("dQw4w9WgXcQ", YtmQuality::High, Some(&auth), &cancel)
+            .unwrap();
+        assert_eq!(stream.format_id, "251");
+        assert!(fallback_mock.calls().contains(&"visionos".to_owned()));
+        assert!(fallback_mock.calls().contains(&"remix".to_owned()));
+
+        let expired_mock = mock_with_solver(MockTransport {
+            visionos: Ok(player_response(plain_audio_formats())),
+            remix: Err(YtmError::AuthExpired),
+            watch: Err(YtmError::Permanent("unused".to_owned())),
+            js: Err(YtmError::Permanent("unused".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let resolver = PureRustResolver::with_transport(expired_mock.clone());
+        let err = resolver
+            .resolve("dQw4w9WgXcQ", YtmQuality::High, Some(&auth), &cancel)
+            .unwrap_err();
+        assert_eq!(err, YtmError::AuthExpired);
+        assert!(!expired_mock.calls().contains(&"visionos".to_owned()));
+
+        // An offline guest failure is reported as Offline; unplayable is Permanent.
+        let live_mock = mock_with_solver(MockTransport {
+            visionos: Ok(serde_json::json!({
+                "playabilityStatus": {"status": "OK"},
+                "videoDetails": {"isLive": true}
+            })
+            .to_string()),
+            remix: Err(YtmError::Permanent("unused".to_owned())),
+            watch: Err(YtmError::Permanent("unused".to_owned())),
+            js: Err(YtmError::Permanent("unused".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let resolver = PureRustResolver::with_transport(live_mock);
+        let err = resolver
+            .resolve("dQw4w9WgXcQ", YtmQuality::High, None, &cancel)
+            .unwrap_err();
+        assert!(err.is_permanent());
+    }
+
+    #[test]
+    fn check_ytdlp_tools_reports_ready_without_external_tools() {
+        let status = check_ytdlp_tools();
+        assert!(status.is_ready());
+        assert_eq!(status.ytdlp_version.as_deref(), Some("pure-rust"));
+        assert_eq!(status.js_runtime.as_deref(), Some("embedded"));
+    }
+
 }

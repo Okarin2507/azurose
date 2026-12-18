@@ -11,14 +11,17 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_head_section.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
+import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_glass_tabs.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Cover row, flexible glass tabs, pinned transport.
-class FullPlayerStackedLayout extends StatelessWidget {
+class FullPlayerStackedLayout extends ConsumerWidget {
   const FullPlayerStackedLayout({
     required this.playback,
     required this.queue,
@@ -52,7 +55,8 @@ class FullPlayerStackedLayout extends StatelessWidget {
   final VoidCallback onAudioPressed;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool showVideoSurface = ref.watch(ytmVideoSurfaceVisibleProvider);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         // Short windows (900×500, fix 8): shrink the cover with the
@@ -69,12 +73,20 @@ class FullPlayerStackedLayout extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  FullPlayerCover(
-                    coverPath: coverPath,
-                    coverLetter: track.album,
-                    coverSemanticLabel: track.title,
-                    extent: extent,
-                  ),
+                  if (showVideoSurface)
+                    MusicVideoSurface(
+                      coverPath: coverPath,
+                      coverLetter: track.album,
+                      coverSemanticLabel: track.title,
+                      extent: extent,
+                    )
+                  else
+                    FullPlayerCover(
+                      coverPath: coverPath,
+                      coverLetter: track.album,
+                      coverSemanticLabel: track.title,
+                      extent: extent,
+                    ),
                   const SizedBox(width: 16),
                   Expanded(
                     child: FullPlayerHeadSection(

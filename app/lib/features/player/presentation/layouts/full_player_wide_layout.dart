@@ -38,6 +38,7 @@ import 'package:azurose/features/player/presentation/widgets/full_player_backdro
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_glass_tabs.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_header.dart';
+import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -80,6 +81,7 @@ class FullPlayerWideLayout extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final Track? track = playback.current;
     final bool stacked = MediaQuery.sizeOf(context).width < 1000;
+    final bool showVideoSurface = ref.watch(ytmVideoSurfaceVisibleProvider);
     // The blurred-cover backdrop only while animations run; the app folds
     // its animations setting and the power tier into `disableAnimations`,
     // so this one check is the whole gate (WP5.19b).
@@ -146,6 +148,7 @@ class FullPlayerWideLayout extends ConsumerWidget {
                       mediaForeground,
                       liked,
                       onLikePressed,
+                      showVideoSurface,
                     ),
             ),
           ],
@@ -161,6 +164,7 @@ class FullPlayerWideLayout extends ConsumerWidget {
     Color? mediaForeground,
     bool liked,
     VoidCallback onLikePressed,
+    bool showVideoSurface,
   ) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -214,13 +218,22 @@ class FullPlayerWideLayout extends ConsumerWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  FullPlayerCover(
-                    coverPath: coverPath,
-                    coverLetter: track.album,
-                    coverSemanticLabel: track.title,
-                    extent: blockH,
-                    cornerRadius: 16,
-                  ),
+                  if (showVideoSurface)
+                    MusicVideoSurface(
+                      coverPath: coverPath,
+                      coverLetter: track.album,
+                      coverSemanticLabel: track.title,
+                      extent: blockH,
+                      cornerRadius: 16,
+                    )
+                  else
+                    FullPlayerCover(
+                      coverPath: coverPath,
+                      coverLetter: track.album,
+                      coverSemanticLabel: track.title,
+                      extent: blockH,
+                      cornerRadius: 16,
+                    ),
                   SizedBox(width: gap),
                   SizedBox(
                     width: rightW,

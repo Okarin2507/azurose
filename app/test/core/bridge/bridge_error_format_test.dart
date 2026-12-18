@@ -62,6 +62,25 @@ void main() {
     expect(isFolderPickerUnavailable(StateError('x')), isFalse);
   });
 
+  test('YouTube Music codes format with their stable names', () {
+    const Map<rust_engine.BridgeErrorCode, String> codes =
+        <rust_engine.BridgeErrorCode, String>{
+          rust_engine.BridgeErrorCode.ytmDisabled: 'ytmDisabled',
+          rust_engine.BridgeErrorCode.ytmNotSignedIn: 'ytmNotSignedIn',
+          rust_engine.BridgeErrorCode.ytmAuthExpired: 'ytmAuthExpired',
+          rust_engine.BridgeErrorCode.ytmOffline: 'ytmOffline',
+          rust_engine.BridgeErrorCode.ytmUnsupported: 'ytmUnsupported',
+        };
+    for (final MapEntry<rust_engine.BridgeErrorCode, String> entry
+        in codes.entries) {
+      final rust_engine.BridgeError error = rust_engine.BridgeError(
+        code: entry.key,
+        message: 'message',
+      );
+      expect(formatBridgeError(error), '${entry.value}: message');
+    }
+  });
+
   test('libraryPathFor joins the app directory', () {
     expect(libraryPathFor(null), isNull);
     expect(

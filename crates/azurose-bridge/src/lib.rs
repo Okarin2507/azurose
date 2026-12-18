@@ -76,6 +76,10 @@ uniffi::setup_scaffolding!();
 #[cfg(target_os = "linux")]
 pub mod preinit;
 
+/// The C-ABI video frame bridge for the Linux Flutter `FlPixelBufferTexture` (WP10.4).
+/// The runner resolves these symbols dynamically (`dlsym`), never by link-time dependency.
+pub mod video_ffi;
+
 #[cfg(test)]
 mod tests;
 

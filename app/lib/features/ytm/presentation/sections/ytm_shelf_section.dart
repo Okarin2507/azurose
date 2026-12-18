@@ -1,0 +1,176 @@
+/// One titled YouTube Music shelf: a horizontal row on compact widths and a
+/// responsive multi-column grid on medium/expanded/desktop screens (D-30).
+library;
+
+import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/features/ytm/presentation/widgets/ytm_shelf_card.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// A shelf of tracks, albums, artists or playlists.
+class YtmShelfSection extends StatelessWidget {
+  const YtmShelfSection({
+    required this.shelf,
+    required this.onOpenAlbum,
+    required this.onOpenArtist,
+    required this.onOpenPlaylist,
+    required this.onPlayTracks,
+    super.key,
+  });
+
+  final YtmShelf shelf;
+  final ValueChanged<YtmAlbumCard> onOpenAlbum;
+  final ValueChanged<YtmArtistCard> onOpenArtist;
+  final ValueChanged<YtmPlaylistCard> onOpenPlaylist;
+
+  /// Plays the shelf's tracks starting at [index] (only track items use this).
+  final void Function(List<YtmTrack> tracks, int index, String sourceTitle)
+  onPlayTracks;
+
+  static const double _compactCardWidth = 156;
+  static const double _gridCardWidth = 176;
+  static const double _gap = 12;
+  static const double _maxCardWidth = 240;
+
+  @override
+  Widget build(BuildContext context) {
+    if (shelf.items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final TextTheme text = Theme.of(context).textTheme;
+    final List<YtmTrack> tracks = <YtmTrack>[];
+    for (final YtmShelfItem item in shelf.items) {
+      if (item.kind != YtmShelfItemKind.track) {
+        continue;
+      }
+      final YtmTrack? track = item.track;
+      if (track != null) {
+        tracks.add(track);
+      }
+    }
+    Widget card(YtmShelfItem item, double width) {
+      switch (item.kind) {
+        case YtmShelfItemKind.track:
+          final YtmTrack? track = item.track;
+          if (track == null) {
+            return const SizedBox.shrink();
+          }
+          return YtmShelfCard(
+            width: width,
+            artworkUrl: track.artworkUrl,
+            title: track.title,
+            subtitle: track.artist,
+            onTap: () {
+              final int index = tracks.indexOf(track);
+              onPlayTracks(
+                tracks,
+                index < 0 ? 0 : index,
+                shelf.title.isEmpty ? track.artist : shelf.title,
+              );
+            },
+          );
+        case YtmShelfItemKind.album:
+          final YtmAlbumCard? album = item.album;
+          if (album == null) {
+            return const SizedBox.shrink();
+          }
+          final String? year = album.year;
+          final String subtitle = <String>[
+            album.artist,
+            if (year != null && year.isNotEmpty) year,
+          ].where((String part) => part.isNotEmpty).join(' · ');
+          return YtmShelfCard(
+            width: width,
+            artworkUrl: album.artworkUrl,
+            title: album.title,
+            subtitle: subtitle,
+            onTap: () => onOpenAlbum(album),
+          );
+        case YtmShelfItemKind.artist:
+          final YtmArtistCard? artist = item.artist;
+          if (artist == null) {
+            return const SizedBox.shrink();
+          }
+          return YtmShelfCard(
+            width: width,
+            artworkUrl: artist.artworkUrl,
+            title: artist.name,
+            subtitle: artist.subtitle,
+            round: true,
+            onTap: () => onOpenArtist(artist),
+          );
+        case YtmShelfItemKind.playlist:
+          final YtmPlaylistCard? playlist = item.playlist;
+          if (playlist == null) {
+            return const SizedBox.shrink();
+          }
+          return YtmShelfCard(
+            width: width,
+            artworkUrl: playlist.artworkUrl,
+            title: playlist.title,
+            subtitle: playlist.subtitle,
+            onTap: () => onOpenPlaylist(playlist),
+          );
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (shelf.title.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Text(
+                shelf.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleMedium,
+              ),
+            ),
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final double width = constraints.maxWidth;
+              if (width < 600) {
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      for (int i = 0; i < shelf.items.length; i++) ...<Widget>[
+                        if (i > 0) const SizedBox(width: _gap),
+                        card(shelf.items[i], _compactCardWidth),
+                      ],
+                    ],
+                  ),
+                );
+              }
+              final int columns =
+                  ((width - 32 + _gap) / (_gridCardWidth + _gap)).floor().clamp(
+                    2,
+                    6,
+                  );
+              final double cardWidth =
+                  ((width - 32 - _gap * (columns - 1)) / columns).clamp(
+                    _gridCardWidth,
+                    _maxCardWidth,
+                  );
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: _gap,
+                  runSpacing: _gap,
+                  children: <Widget>[
+                    for (final YtmShelfItem item in shelf.items)
+                      card(item, cardWidth),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}

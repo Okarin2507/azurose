@@ -19,6 +19,18 @@ pub(crate) use stub::{YtmVideoMsg, YtmVideoState};
 use crate::coordinator::Coordinator;
 
 impl Coordinator {
+    /// Publishes (or clears) the active decoded-video surface for the platform texture bridge.
+    pub(crate) fn publish_video_surface(
+        &self,
+        surface: Option<std::sync::Arc<dyn crate::backend::VideoSurface>>,
+    ) {
+        let mut slot = self
+            .video_surface
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *slot = surface;
+    }
+
     pub(crate) async fn handle_ytm_video_msg(&mut self, msg: Option<YtmVideoMsg>) {
         #[cfg(feature = "ytm")]
         match msg {

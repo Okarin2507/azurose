@@ -19,6 +19,7 @@ import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_audio_section.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
+import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
 import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
 import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
@@ -105,6 +106,7 @@ class _FullPlayerCompactLayoutState
       }
     });
     final Track? track = widget.playback.current;
+    final bool showVideoSurface = ref.watch(ytmVideoSurfaceVisibleProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -134,6 +136,7 @@ class _FullPlayerCompactLayoutState
                 audio: widget.audio,
                 platform: widget.platform,
                 coverPath: widget.coverPath,
+                showVideoSurface: showVideoSurface,
                 onClose: widget.onClose,
                 onAudioPressed: widget.onAudioPressed,
               ),
@@ -165,6 +168,7 @@ class _PlayingTab extends StatelessWidget {
     required this.audio,
     required this.platform,
     required this.coverPath,
+    required this.showVideoSurface,
     required this.onClose,
     required this.onAudioPressed,
   });
@@ -174,6 +178,7 @@ class _PlayingTab extends StatelessWidget {
   final AudioState audio;
   final PlatformState platform;
   final String? coverPath;
+  final bool showVideoSurface;
   final VoidCallback onClose;
   final VoidCallback onSwipePrevious;
   final VoidCallback onSwipeNext;
@@ -209,15 +214,25 @@ class _PlayingTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
                     Center(
-                      child: FullPlayerCover(
-                        coverPath: coverPath,
-                        coverLetter: track.album,
-                        coverSemanticLabel: track.title,
-                        extent: extent,
-                        onSwipePrevious: onSwipePrevious,
-                        onSwipeNext: onSwipeNext,
-                        onSwipeDown: onClose,
-                      ),
+                      child: showVideoSurface
+                          ? MusicVideoSurface(
+                              coverPath: coverPath,
+                              coverLetter: track.album,
+                              coverSemanticLabel: track.title,
+                              extent: extent,
+                              onSwipePrevious: onSwipePrevious,
+                              onSwipeNext: onSwipeNext,
+                              onSwipeDown: onClose,
+                            )
+                          : FullPlayerCover(
+                              coverPath: coverPath,
+                              coverLetter: track.album,
+                              coverSemanticLabel: track.title,
+                              extent: extent,
+                              onSwipePrevious: onSwipePrevious,
+                              onSwipeNext: onSwipeNext,
+                              onSwipeDown: onClose,
+                            ),
                     ),
                     const SizedBox(height: 20),
                     Text(

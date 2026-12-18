@@ -196,6 +196,34 @@ SettingsRowText settingsRowText(AppLocalizations l10n, String rowId) =>
         title: l10n.settingsApiKeys,
         description: l10n.settingsApiKeysDescription,
       ),
+      'ytmEnabled' => (
+        title: l10n.settingsYtmEnable,
+        description: l10n.settingsYtmEnableDescription,
+      ),
+      'ytmAccount' => (
+        title: l10n.settingsYtmAccount,
+        description: l10n.settingsYtmAccountDescription,
+      ),
+      'ytmQuality' => (
+        title: l10n.settingsYtmQuality,
+        description: l10n.settingsYtmQualityDescription,
+      ),
+      'ytmAutoplayRadio' => (
+        title: l10n.settingsYtmAutoplayRadio,
+        description: l10n.settingsYtmAutoplayRadioDescription,
+      ),
+      'ytmVideoMaxHeight' => (
+        title: l10n.settingsYtmVideoMaxHeight,
+        description: l10n.settingsYtmVideoMaxHeightDescription,
+      ),
+      'ytmVideoAutoplay' => (
+        title: l10n.settingsYtmVideoAutoplay,
+        description: l10n.settingsYtmVideoAutoplayDescription,
+      ),
+      'ytmDiscordButton' => (
+        title: l10n.settingsYtmDiscordButton,
+        description: l10n.settingsYtmDiscordButtonDescription,
+      ),
       'enableTray' => (
         title: l10n.settingsEnableTray,
         description: l10n.settingsEnableTrayDescription,
@@ -276,13 +304,19 @@ List<SettingsRowDef> searchSettingsRows({
   required AppLocalizations l10n,
   required PlatformCapabilities capabilities,
   required PlatformState platform,
+  bool ytmCompiled = false,
 }) {
   if (normalizeSettingsSearchText(query).isEmpty) {
     return const <SettingsRowDef>[];
   }
   return settingsCatalog
       .where((SettingsRowDef row) {
-        if (!rowVisible(row, capabilities, platform)) {
+        if (!rowVisible(
+          row,
+          capabilities,
+          platform,
+          ytmCompiled: ytmCompiled,
+        )) {
           return false;
         }
         final SettingsRowText text = settingsRowText(l10n, row.id);

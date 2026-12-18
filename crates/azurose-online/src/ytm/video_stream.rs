@@ -2,8 +2,6 @@
 //! together by mpv (`audio-files-append`). H.264 (`avc1`) is preferred over VP9; AV1 is never
 //! picked (software decoding is too heavy for the software render path).
 
-use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
@@ -12,12 +10,10 @@ use serde_json::Value;
 use tracing::debug;
 
 use super::models::{YtmAuthContext, YtmError};
+use super::player::{self, AudioChoice, VideoChoice};
 use super::stream::{
-    COOKIE_RUN_LOCK, DirectPlayerOutcome, ProbeOutcome, YTDLP_TIMEOUT, classify_ytdlp_stderr,
-    enforce_cookie_permissions, fetch_visionos_player_json, parse_codec_from_mime,
-    parse_direct_player_json, parse_num_f64, parse_num_i32, parse_stream_expiry,
-    probe_stream_url_status, run_command_with_pgid_timeout, stream_probe_agent,
-    validate_googlevideo_https_url,
+    PlayerSession, PlayerTransport, PureRustResolver, parse_stream_expiry, plain_cipher,
+    playability_error, shared_resolver, solve_n_best_effort, validate_googlevideo_https_url,
 };
 
 /// A resolved music video: separate video and audio stream URLs.
@@ -39,79 +35,8 @@ pub struct ResolvedVideoStream {
     pub expires_at: SystemTime,
 }
 
-/// Codec preference: H.264 first, then VP9; anything else is skipped.
-fn codec_rank(codec: &str) -> Option<u8> {
-    let c = codec.to_ascii_lowercase();
-    if c.starts_with("avc1") || c.starts_with("avc3") {
-        Some(2)
-    } else if c.starts_with("vp9") || c.starts_with("vp09") {
-        Some(1)
-    } else {
-        None
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct VideoScore {
-    codec: u8,
-    height: u32,
-    /// Standard frame rates first: 60 fps doubles the software render work.
-    standard_fps: bool,
-}
-
-struct PickedVideo {
-    url: String,
-    height: u32,
-    width: u32,
-    vcodec: String,
-}
-
-fn pick_direct_video(formats: &[Value], max_height: u32) -> Option<PickedVideo> {
-    let mut best: Option<(VideoScore, PickedVideo)> = None;
-    for fmt in formats {
-        let Some(mime) = fmt.get("mimeType").and_then(Value::as_str) else {
-            continue;
-        };
-        if !mime.starts_with("video/") {
-            continue;
-        }
-        let vcodec = parse_codec_from_mime(mime);
-        let Some(codec) = codec_rank(&vcodec) else {
-            continue;
-        };
-        let height = parse_num_i32(fmt.get("height")).max(0) as u32;
-        if height == 0 || height > max_height {
-            continue;
-        }
-        let Some(url) = fmt
-            .get("url")
-            .and_then(Value::as_str)
-            .and_then(|u| validate_googlevideo_https_url(u).ok())
-        else {
-            continue;
-        };
-        let fps = parse_num_i32(fmt.get("fps"));
-        let score = VideoScore {
-            codec,
-            height,
-            standard_fps: fps <= 30,
-        };
-        if best.as_ref().is_none_or(|(b, _)| score > *b) {
-            best = Some((
-                score,
-                PickedVideo {
-                    url,
-                    height,
-                    width: parse_num_i32(fmt.get("width")).max(0) as u32,
-                    vcodec,
-                },
-            ));
-        }
-    }
-    best.map(|(_, v)| v)
-}
-
 /// Picks the video and audio formats from a `/player` response.
+#[allow(dead_code)]
 pub(crate) fn parse_direct_video_json(
     raw_json: &str,
     video_id: &str,
@@ -119,28 +44,23 @@ pub(crate) fn parse_direct_video_json(
     auth_epoch: u64,
     now: SystemTime,
 ) -> Option<ResolvedVideoStream> {
-    let DirectPlayerOutcome::Resolved(audio) =
-        parse_direct_player_json(raw_json, video_id, YtmQuality::High, auth_epoch, now)
-    else {
-        return None;
-    };
-    let root: Value = serde_json::from_str(raw_json).ok()?;
-    let formats = root
-        .pointer("/streamingData/adaptiveFormats")
-        .and_then(Value::as_array)?;
-    let video = pick_direct_video(formats, max_height)?;
-    let expires_at = parse_stream_expiry(&video.url, now).min(audio.expires_at);
+    let pair = player::parse_direct_video_json(raw_json, video_id, max_height, false)?;
+    let video_url = pair.video.url.as_deref()?;
+    let audio_url = pair.audio.url.as_deref()?;
+    let video_url = validate_googlevideo_https_url(video_url).ok()?;
+    let audio_url = validate_googlevideo_https_url(audio_url).ok()?;
+    let expires_at = parse_stream_expiry(&video_url, now).min(parse_stream_expiry(&audio_url, now));
     Some(ResolvedVideoStream {
         video_id: video_id.to_owned(),
-        video_url: video.url,
-        audio_url: audio.url,
-        height: video.height,
-        width: video.width,
-        vcodec: video.vcodec,
-        acodec: audio.acodec,
-        abr_kbps: audio.abr_kbps,
-        asr_hz: audio.asr_hz,
-        duration_s: audio.duration_s,
+        video_url,
+        audio_url,
+        height: pair.video.height,
+        width: pair.video.width,
+        vcodec: pair.video.codec,
+        acodec: pair.audio.codec,
+        abr_kbps: i32::try_from(pair.audio.abr_kbps).unwrap_or(i32::MAX),
+        asr_hz: i32::try_from(pair.audio.sample_rate).unwrap_or(i32::MAX),
+        duration_s: pair.duration_s.or(pair.audio.duration_s),
         auth_epoch,
         expires_at,
     })
@@ -156,6 +76,7 @@ pub fn video_format_selector(max_height: u32) -> String {
 }
 
 /// Reads `requested_formats` (video, then audio) from `yt-dlp -J` output.
+#[allow(dead_code)]
 pub(crate) fn parse_ytdlp_video_json(
     raw_json: &str,
     video_id: &str,
@@ -183,7 +104,7 @@ pub(crate) fn parse_ytdlp_video_json(
         .find(|f| codec(f, "vcodec").is_none() && codec(f, "acodec").is_some())
         .ok_or_else(|| YtmError::Parse("yt-dlp picked no audio format".to_owned()))?;
     let vcodec = codec(video, "vcodec").unwrap_or_default();
-    if codec_rank(&vcodec).is_none() {
+    if player::codec_rank(&vcodec).is_none() {
         return Err(YtmError::Permanent(format!(
             "unsupported video codec {vcodec}"
         )));
@@ -201,248 +122,290 @@ pub(crate) fn parse_ytdlp_video_json(
         video_id: video_id.to_owned(),
         video_url,
         audio_url,
-        height: parse_num_i32(video.get("height")).max(0) as u32,
-        width: parse_num_i32(video.get("width")).max(0) as u32,
+        height: parse_num_u32(video.get("height")),
+        width: parse_num_u32(video.get("width")),
         vcodec,
         acodec: codec(audio, "acodec").unwrap_or_else(|| "audio".to_owned()),
-        abr_kbps: parse_num_f64(audio.get("abr")).map_or(0, |v| v.round() as i32),
-        asr_hz: parse_num_i32(audio.get("asr")),
-        duration_s: parse_num_f64(root.get("duration")),
+        abr_kbps: player::parse_num_f64(audio.get("abr")).map_or(0, |v| v.round() as i32),
+        asr_hz: player::parse_num_i32(audio.get("asr")),
+        duration_s: player::parse_num_f64(root.get("duration")),
         auth_epoch,
         expires_at,
     })
 }
 
-/// Probes both URLs at once (two round trips in parallel instead of in sequence).
-fn both_ready(stream: &ResolvedVideoStream) -> bool {
-    let agent = stream_probe_agent();
-    std::thread::scope(|s| {
-        let audio = s.spawn(|| probe_stream_url_status(agent, &stream.audio_url));
-        let video = probe_stream_url_status(agent, &stream.video_url) == ProbeOutcome::Ready;
-        let audio = audio.join().is_ok_and(|o| o == ProbeOutcome::Ready);
-        video && audio
-    })
+#[allow(dead_code)]
+fn parse_num_u32(val: Option<&Value>) -> u32 {
+    u32::try_from(player::parse_num_i32(val).max(0)).unwrap_or(0)
 }
 
-fn run_ytdlp_video(
+#[allow(clippy::too_many_arguments)]
+fn build_video_stream(
+    video_id: &str,
+    video_url: String,
+    audio_url: String,
+    video: &VideoChoice,
+    audio: &AudioChoice,
+    duration_s: Option<f64>,
+    auth_epoch: u64,
+    now: SystemTime,
+) -> ResolvedVideoStream {
+    let expires_at = parse_stream_expiry(&video_url, now).min(parse_stream_expiry(&audio_url, now));
+    ResolvedVideoStream {
+        video_id: video_id.to_owned(),
+        video_url,
+        audio_url,
+        height: video.height,
+        width: video.width,
+        vcodec: video.codec.clone(),
+        acodec: audio.codec.clone(),
+        abr_kbps: i32::try_from(audio.abr_kbps).unwrap_or(i32::MAX),
+        asr_hz: i32::try_from(audio.sample_rate).unwrap_or(i32::MAX),
+        duration_s: duration_s.or(audio.duration_s),
+        auth_epoch,
+        expires_at,
+    }
+}
+
+fn solve_plain_choice_url(
+    session: &PlayerSession,
+    transport: &dyn PlayerTransport,
+    video_id: &str,
+    url: &str,
+    needs_n: bool,
+    cancel: &AtomicBool,
+) -> Result<String, YtmError> {
+    let url = validate_googlevideo_https_url(url)?;
+    if needs_n {
+        solve_n_best_effort(session, transport, video_id, &url, cancel)
+    } else {
+        Ok(url)
+    }
+}
+
+fn solve_choice_urls(
+    session: &PlayerSession,
+    transport: &dyn PlayerTransport,
+    video_id: &str,
+    video: &VideoChoice,
+    audio: &AudioChoice,
+    allow_cipher: bool,
+    cancel: &AtomicBool,
+) -> Result<Option<(String, String)>, YtmError> {
+    if !allow_cipher {
+        let Some(video_url) = video.url.as_deref() else {
+            return Ok(None);
+        };
+        let Some(audio_url) = audio.url.as_deref() else {
+            return Ok(None);
+        };
+        let video_url = solve_plain_choice_url(
+            session,
+            transport,
+            video_id,
+            video_url,
+            video.needs_n,
+            cancel,
+        )?;
+        let audio_url = solve_plain_choice_url(
+            session,
+            transport,
+            video_id,
+            audio_url,
+            audio.needs_n,
+            cancel,
+        )?;
+        return Ok(Some((video_url, audio_url)));
+    }
+
+    let player = session.player(transport, video_id, cancel)?;
+    let solve = |cipher: &super::decipher::SignatureCipher, cancel: &AtomicBool| {
+        if cipher.has_signature() || cipher.needs_n() {
+            session.solve_with_player(&player, cipher, cancel)
+        } else {
+            validate_googlevideo_https_url(&cipher.url)
+        }
+    };
+    let video_url = if let Some(cipher) = video.cipher.as_ref() {
+        solve(cipher, cancel)?
+    } else if let Some(url) = video.url.as_deref() {
+        let url = validate_googlevideo_https_url(url)?;
+        if video.needs_n {
+            session.solve_with_player(&player, &plain_cipher(&url), cancel)?
+        } else {
+            url
+        }
+    } else {
+        return Ok(None);
+    };
+    let audio_url = if let Some(cipher) = audio.cipher.as_ref() {
+        solve(cipher, cancel)?
+    } else if let Some(url) = audio.url.as_deref() {
+        let url = validate_googlevideo_https_url(url)?;
+        if audio.needs_n {
+            session.solve_with_player(&player, &plain_cipher(&url), cancel)?
+        } else {
+            url
+        }
+    } else {
+        return Ok(None);
+    };
+    Ok(Some((video_url, audio_url)))
+}
+
+fn resolve_video_remix(
+    resolver: &PureRustResolver,
     video_id: &str,
     max_height: u32,
-    cookies: Option<&Path>,
-    auth_epoch: u64,
+    auth: &YtmAuthContext,
     cancel: &AtomicBool,
-) -> Result<ResolvedVideoStream, YtmError> {
-    let url = format!("https://www.youtube.com/watch?v={video_id}");
-    let mut cmd = Command::new(super::stream::ytdlp_program());
-    cmd.args([
-        "--ignore-config",
-        "--no-playlist",
-        "-J",
-        "--no-progress",
-        "--extractor-args",
-        "youtube:skip=hls,dash",
-        "-f",
-        &video_format_selector(max_height),
-    ]);
-    if let Some(cookie_path) = cookies {
-        cmd.arg("--cookies").arg(cookie_path);
-    }
-    cmd.arg("--").arg(&url);
-    let out = match run_command_with_pgid_timeout(&mut cmd, YTDLP_TIMEOUT, cancel) {
-        Ok(o) => o,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Err(YtmError::ToolMissing(
-                "yt-dlp executable was not found on PATH".to_owned(),
-            ));
-        }
-        Err(e) => return Err(YtmError::Transient(format!("failed to start yt-dlp: {e}"))),
+) -> Result<Option<ResolvedVideoStream>, YtmError> {
+    let transport = resolver.transport();
+    let session = resolver.session();
+    let raw = {
+        let player = session.player(transport, video_id, cancel)?;
+        transport.web_remix_player(video_id, auth, player.sts, cancel)?
     };
-    if out.cancelled {
-        return Err(YtmError::Cancelled);
+    let analysis = player::analyze_player_response(&raw, video_id, YtmQuality::High, true);
+    if let Some(err) = playability_error(&analysis.playability) {
+        return Err(err);
     }
-    if out.timed_out {
-        return Err(YtmError::Transient(
-            "yt-dlp timed out while resolving the music video".to_owned(),
-        ));
-    }
-    if out.status_code != Some(0) {
-        return Err(classify_ytdlp_stderr(&out.stderr, cookies.is_some()));
-    }
-    parse_ytdlp_video_json(&out.stdout, video_id, auth_epoch, SystemTime::now())
+    let Some(pair) = player::parse_direct_video_json(&raw, video_id, max_height, true) else {
+        return Ok(None);
+    };
+    let Some((video_url, audio_url)) = solve_choice_urls(
+        session,
+        transport,
+        video_id,
+        &pair.video,
+        &pair.audio,
+        true,
+        cancel,
+    )? else {
+        return Ok(None);
+    };
+    Ok(Some(build_video_stream(
+        video_id,
+        video_url,
+        audio_url,
+        &pair.video,
+        &pair.audio,
+        pair.duration_s,
+        auth.auth_epoch,
+        SystemTime::now(),
+    )))
 }
 
-/// Resolves the streams of a music video at most `max_height` tall: the direct VISIONOS
-/// player first, `yt-dlp` as the fallback. Blocking; call off the UI thread.
+fn resolve_video_visionos(
+    resolver: &PureRustResolver,
+    video_id: &str,
+    max_height: u32,
+    auth_epoch: u64,
+    cancel: &AtomicBool,
+) -> Result<Option<ResolvedVideoStream>, YtmError> {
+    let transport = resolver.transport();
+    let session = resolver.session();
+    let raw = transport.visionos_player(video_id, cancel)?;
+    let analysis = player::analyze_player_response(&raw, video_id, YtmQuality::High, false);
+    if let Some(err) = playability_error(&analysis.playability) {
+        return Err(err);
+    }
+    let Some(pair) = player::parse_direct_video_json(&raw, video_id, max_height, false) else {
+        return Ok(None);
+    };
+    let Some((video_url, audio_url)) = solve_choice_urls(
+        session,
+        transport,
+        video_id,
+        &pair.video,
+        &pair.audio,
+        false,
+        cancel,
+    )? else {
+        return Ok(None);
+    };
+    Ok(Some(build_video_stream(
+        video_id,
+        video_url,
+        audio_url,
+        &pair.video,
+        &pair.audio,
+        pair.duration_s,
+        auth_epoch,
+        SystemTime::now(),
+    )))
+}
+
+impl PureRustResolver {
+    pub(crate) fn resolve_video(
+        &self,
+        video_id: &str,
+        max_height: u32,
+        auth: Option<&YtmAuthContext>,
+        cancel: &AtomicBool,
+    ) -> Result<ResolvedVideoStream, YtmError> {
+        if !is_valid_video_id(video_id) {
+            return Err(YtmError::InvalidVideoId);
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        let auth_epoch = auth.map_or(0, |a| a.auth_epoch);
+        let mut failure: Option<YtmError> = None;
+        match resolve_video_visionos(self, video_id, max_height, auth_epoch, cancel) {
+            Ok(Some(stream)) => {
+                debug!(
+                    video_id,
+                    height = stream.height,
+                    vcodec = %stream.vcodec,
+                    "Resolved YTM music video via VISIONOS player"
+                );
+                return Ok(stream);
+            }
+            Ok(None) => {}
+            Err(YtmError::Cancelled) => return Err(YtmError::Cancelled),
+            Err(err) => failure = Some(err),
+        }
+        if let Some(auth) = auth {
+            match resolve_video_remix(self, video_id, max_height, auth, cancel) {
+                Ok(Some(stream)) => {
+                    debug!(
+                        video_id,
+                        height = stream.height,
+                        vcodec = %stream.vcodec,
+                        "Resolved YTM music video via WEB_REMIX player"
+                    );
+                    return Ok(stream);
+                }
+                Ok(None) => {}
+                Err(YtmError::Cancelled) => return Err(YtmError::Cancelled),
+                Err(YtmError::AuthExpired) => return Err(YtmError::AuthExpired),
+                Err(err) => {
+                    if failure.is_none()
+                        || failure.as_ref().is_some_and(YtmError::is_offline) && !err.is_offline()
+                    {
+                        failure = Some(err);
+                    }
+                }
+            }
+        }
+        Err(failure.unwrap_or_else(|| {
+            YtmError::Permanent("No music video stream is available".to_owned())
+        }))
+    }
+}
+
+/// Resolves the streams of a music video at most `max_height` tall: anonymous VISIONOS first,
+/// signed-in WEB_REMIX with cipher solving as fallback. Blocking; call off the UI thread.
 pub fn resolve_music_video(
     video_id: &str,
     max_height: u32,
     auth: Option<&YtmAuthContext>,
     cancel: &AtomicBool,
 ) -> Result<ResolvedVideoStream, YtmError> {
-    if !is_valid_video_id(video_id) {
-        return Err(YtmError::InvalidVideoId);
-    }
-    let auth_epoch = auth.map_or(0, |a| a.auth_epoch);
-    if let Some(raw) = fetch_visionos_player_json(video_id, cancel)?
-        && let Some(stream) =
-            parse_direct_video_json(&raw, video_id, max_height, auth_epoch, SystemTime::now())
-    {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(YtmError::Cancelled);
-        }
-        if both_ready(&stream) {
-            debug!(
-                video_id,
-                height = stream.height,
-                vcodec = %stream.vcodec,
-                "Resolved YTM music video via direct VISIONOS player"
-            );
-            return Ok(stream);
-        }
-    }
-
-    let cookies_path = auth
-        .and_then(|a| a.cookies_file.as_ref())
-        .filter(|p| p.is_file())
-        .cloned();
-    let stream = {
-        let _cookie_guard = cookies_path
-            .as_ref()
-            .map(|_| COOKIE_RUN_LOCK.lock().unwrap_or_else(|p| p.into_inner()));
-        let res = run_ytdlp_video(
-            video_id,
-            max_height,
-            cookies_path.as_deref(),
-            auth_epoch,
-            cancel,
-        );
-        if let Some(ref path) = cookies_path {
-            enforce_cookie_permissions(path);
-        }
-        res?
-    };
-    if cancel.load(Ordering::Relaxed) {
-        return Err(YtmError::Cancelled);
-    }
-    if !both_ready(&stream) {
-        return Err(YtmError::Transient(
-            "Music video stream is not available yet".to_owned(),
-        ));
-    }
-    Ok(stream)
+    shared_resolver().resolve_video(video_id, max_height, auth, cancel)
 }
 
+#[path = "video_stream_tests.rs"]
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    use std::time::{Duration, UNIX_EPOCH};
-
-    fn fmt(itag: u32, mime: &str, height: Option<u32>, fps: u32) -> Value {
-        let mut f = json!({
-            "itag": itag,
-            "mimeType": mime,
-            "url": format!("https://rr1---sn-x.googlevideo.com/videoplayback?itag={itag}&expire=1700003600"),
-            "bitrate": 130000,
-            "averageBitrate": 128000,
-            "audioSampleRate": "48000",
-            "approxDurationMs": "212000",
-            "fps": fps,
-        });
-        if let Some(h) = height {
-            f["height"] = json!(h);
-        }
-        f
-    }
-
-    fn player(formats: Vec<Value>) -> String {
-        json!({
-            "playabilityStatus": {"status": "OK"},
-            "videoDetails": {"lengthSeconds": "212"},
-            "streamingData": {"adaptiveFormats": formats},
-        })
-        .to_string()
-    }
-
-    /// `AZUROSE_TEST_NET=1 cargo test -p azurose-online -- --ignored resolves_a_real`
-    #[test]
-    #[ignore = "network"]
-    fn resolves_a_real_music_video() {
-        if std::env::var_os("AZUROSE_TEST_NET").is_none() {
-            return;
-        }
-        let cancel = AtomicBool::new(false);
-        let s = resolve_music_video("dQw4w9WgXcQ", 720, None, &cancel).expect("resolves");
-        assert!(s.height <= 720 && s.height >= 360, "height {}", s.height);
-        assert!(codec_rank(&s.vcodec).is_some());
-        if let Some(out) = std::env::var_os("AZUROSE_TEST_VIDEO_OUT") {
-            let _ = std::fs::write(out, format!("{}\n{}\n", s.video_url, s.audio_url));
-        }
-    }
-
-    #[test]
-    fn direct_pick_prefers_h264_within_the_height_cap_and_never_av1() {
-        let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let raw = player(vec![
-            fmt(401, "video/mp4; codecs=\"av01.0.12M.08\"", Some(2160), 30),
-            fmt(248, "video/webm; codecs=\"vp9\"", Some(1080), 30),
-            fmt(137, "video/mp4; codecs=\"avc1.640028\"", Some(1080), 30),
-            fmt(299, "video/mp4; codecs=\"avc1.64002a\"", Some(1080), 60),
-            fmt(136, "video/mp4; codecs=\"avc1.4D401F\"", Some(720), 30),
-            fmt(251, "audio/webm; codecs=\"opus\"", None, 0),
-        ]);
-        let s = parse_direct_video_json(&raw, "dQw4w9WgXcQ", 1080, 3, now).unwrap();
-        assert!(s.video_url.contains("itag=137"));
-        assert!(s.audio_url.contains("itag=251"));
-        assert_eq!((s.height, s.auth_epoch), (1080, 3));
-        assert_eq!(s.acodec, "opus");
-
-        let s = parse_direct_video_json(&raw, "dQw4w9WgXcQ", 720, 0, now).unwrap();
-        assert!(s.video_url.contains("itag=136"));
-
-        // Only AV1 / no audio: nothing usable.
-        let av1_only = player(vec![
-            fmt(401, "video/mp4; codecs=\"av01.0.12M.08\"", Some(1080), 30),
-            fmt(251, "audio/webm; codecs=\"opus\"", None, 0),
-        ]);
-        assert!(parse_direct_video_json(&av1_only, "dQw4w9WgXcQ", 1080, 0, now).is_none());
-        let no_audio = player(vec![fmt(137, "video/mp4; codecs=\"avc1\"", Some(1080), 30)]);
-        assert!(parse_direct_video_json(&no_audio, "dQw4w9WgXcQ", 1080, 0, now).is_none());
-    }
-
-    #[test]
-    fn vp9_is_used_when_no_h264_fits() {
-        let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let raw = player(vec![
-            fmt(247, "video/webm; codecs=\"vp9\"", Some(720), 30),
-            fmt(140, "audio/mp4; codecs=\"mp4a.40.2\"", None, 0),
-        ]);
-        let s = parse_direct_video_json(&raw, "dQw4w9WgXcQ", 1080, 0, now).unwrap();
-        assert_eq!((s.height, s.vcodec.as_str()), (720, "vp9"));
-    }
-
-    #[test]
-    fn ytdlp_requested_formats_give_video_and_audio_urls() {
-        let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let raw = json!({
-            "duration": 213.0,
-            "requested_formats": [
-                {"format_id": "137", "vcodec": "avc1.640028", "acodec": "none", "height": 1080,
-                 "url": "https://rr2---sn-y.googlevideo.com/videoplayback?itag=137&expire=1700007200"},
-                {"format_id": "251", "vcodec": "none", "acodec": "opus", "abr": 129.5, "asr": 48000,
-                 "url": "https://rr2---sn-y.googlevideo.com/videoplayback?itag=251&expire=1700003600"},
-            ]
-        })
-        .to_string();
-        let s = parse_ytdlp_video_json(&raw, "dQw4w9WgXcQ", 1, now).unwrap();
-        assert!(s.video_url.contains("itag=137") && s.audio_url.contains("itag=251"));
-        assert_eq!((s.height, s.abr_kbps, s.asr_hz), (1080, 130, 48000));
-        assert_eq!(s.duration_s, Some(213.0));
-        // The earlier expiry wins.
-        assert!(s.expires_at < UNIX_EPOCH + Duration::from_secs(1_700_003_600));
-
-        let bad_host = raw.replace("rr2---sn-y.googlevideo.com", "evil.example.com");
-        assert!(parse_ytdlp_video_json(&bad_host, "dQw4w9WgXcQ", 1, now).is_err());
-        assert!(video_format_selector(720).contains("height<=720"));
-        assert!(!video_format_selector(720).contains("av01"));
-    }
-}
+mod tests;

@@ -734,6 +734,12 @@ internal interface UniffiCallbackInterfaceMobilePlaybackBackendMethod25 : com.su
 internal interface UniffiCallbackInterfaceMobilePlaybackBackendMethod26 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceMobilePlaybackBackendMethod27 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`maxHeight`: Int,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceMobilePlaybackBackendMethod28 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceEngineEventSinkMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`snapshot`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -765,7 +771,7 @@ internal open class UniffiVTableCallbackInterfaceEngineBackendEventSink(
     }
 
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "caps", "start", "isRunning", "ensureRunning", "selectOutput", "outputs", "status", "savedOutputReplacement", "waitForCardFree", "load", "setNext", "isStream", "setPaused", "togglePause", "seek", "stop", "setVolume", "setMute", "setDsp", "setPollInterval", "beginCrossfade", "stepCrossfade", "completeCrossfade", "cancelCrossfade", "tick", "shutdown", "supportsVideo")
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "caps", "start", "isRunning", "ensureRunning", "selectOutput", "outputs", "status", "savedOutputReplacement", "waitForCardFree", "load", "setNext", "isStream", "setPaused", "togglePause", "seek", "stop", "setVolume", "setMute", "setDsp", "setPollInterval", "beginCrossfade", "stepCrossfade", "completeCrossfade", "cancelCrossfade", "tick", "shutdown", "supportsVideo", "enableVideo", "disableVideo")
 internal open class UniffiVTableCallbackInterfaceMobilePlaybackBackend(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
     @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
@@ -796,6 +802,8 @@ internal open class UniffiVTableCallbackInterfaceMobilePlaybackBackend(
     @JvmField internal var `tick`: UniffiCallbackInterfaceMobilePlaybackBackendMethod24? = null,
     @JvmField internal var `shutdown`: UniffiCallbackInterfaceMobilePlaybackBackendMethod25? = null,
     @JvmField internal var `supportsVideo`: UniffiCallbackInterfaceMobilePlaybackBackendMethod26? = null,
+    @JvmField internal var `enableVideo`: UniffiCallbackInterfaceMobilePlaybackBackendMethod27? = null,
+    @JvmField internal var `disableVideo`: UniffiCallbackInterfaceMobilePlaybackBackendMethod28? = null,
 ) : Structure() {
     class UniffiByValue(
         `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -827,7 +835,9 @@ internal open class UniffiVTableCallbackInterfaceMobilePlaybackBackend(
         `tick`: UniffiCallbackInterfaceMobilePlaybackBackendMethod24? = null,
         `shutdown`: UniffiCallbackInterfaceMobilePlaybackBackendMethod25? = null,
         `supportsVideo`: UniffiCallbackInterfaceMobilePlaybackBackendMethod26? = null,
-    ): UniffiVTableCallbackInterfaceMobilePlaybackBackend(`uniffiFree`,`uniffiClone`,`caps`,`start`,`isRunning`,`ensureRunning`,`selectOutput`,`outputs`,`status`,`savedOutputReplacement`,`waitForCardFree`,`load`,`setNext`,`isStream`,`setPaused`,`togglePause`,`seek`,`stop`,`setVolume`,`setMute`,`setDsp`,`setPollInterval`,`beginCrossfade`,`stepCrossfade`,`completeCrossfade`,`cancelCrossfade`,`tick`,`shutdown`,`supportsVideo`,), Structure.ByValue
+        `enableVideo`: UniffiCallbackInterfaceMobilePlaybackBackendMethod27? = null,
+        `disableVideo`: UniffiCallbackInterfaceMobilePlaybackBackendMethod28? = null,
+    ): UniffiVTableCallbackInterfaceMobilePlaybackBackend(`uniffiFree`,`uniffiClone`,`caps`,`start`,`isRunning`,`ensureRunning`,`selectOutput`,`outputs`,`status`,`savedOutputReplacement`,`waitForCardFree`,`load`,`setNext`,`isStream`,`setPaused`,`togglePause`,`seek`,`stop`,`setVolume`,`setMute`,`setDsp`,`setPollInterval`,`beginCrossfade`,`stepCrossfade`,`completeCrossfade`,`cancelCrossfade`,`tick`,`shutdown`,`supportsVideo`,`enableVideo`,`disableVideo`,), Structure.ByValue
 
    internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceMobilePlaybackBackend) {
         `uniffiFree` = other.`uniffiFree`
@@ -859,6 +869,8 @@ internal open class UniffiVTableCallbackInterfaceMobilePlaybackBackend(
         `tick` = other.`tick`
         `shutdown` = other.`shutdown`
         `supportsVideo` = other.`supportsVideo`
+        `enableVideo` = other.`enableVideo`
+        `disableVideo` = other.`disableVideo`
     }
 
 }
@@ -1047,6 +1059,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_azurose_bridge_checksum_method_mobileplaybackbackend_supports_video(
     ): Int
+    external fun uniffi_azurose_bridge_checksum_method_mobileplaybackbackend_enable_video(
+    ): Int
+    external fun uniffi_azurose_bridge_checksum_method_mobileplaybackbackend_disable_video(
+    ): Int
     external fun uniffi_azurose_bridge_checksum_method_dsdpcmdecoder_latency_us(
     ): Int
     external fun uniffi_azurose_bridge_checksum_method_dsdpcmdecoder_process(
@@ -1217,6 +1233,10 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_azurose_bridge_fn_method_mobileplaybackbackend_supports_video(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_azurose_bridge_fn_method_mobileplaybackbackend_enable_video(`ptr`: Long,`maxHeight`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_azurose_bridge_fn_method_mobileplaybackbackend_disable_video(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_azurose_bridge_fn_clone_dsdpcmdecoder(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_azurose_bridge_fn_free_dsdpcmdecoder(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1669,7 +1689,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_azurose_bridge_checksum_method_mobileplaybackbackend_shutdown() and 0xFFFF) != 18361) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_azurose_bridge_checksum_method_mobileplaybackbackend_supports_video() and 0xFFFF) != 44908) {
+    if ((lib.uniffi_azurose_bridge_checksum_method_mobileplaybackbackend_supports_video() and 0xFFFF) != 15346) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_azurose_bridge_checksum_method_mobileplaybackbackend_enable_video() and 0xFFFF) != 61624) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_azurose_bridge_checksum_method_mobileplaybackbackend_disable_video() and 0xFFFF) != 25720) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_azurose_bridge_checksum_method_dsdpcmdecoder_latency_us() and 0xFFFF) != 31886) {
@@ -3500,9 +3526,20 @@ public interface MobilePlaybackBackend {
     fun `shutdown`()
     
     /**
-     * Whether the backend can draw decoded video (P10; false until then).
+     * Whether the backend can draw decoded video (P10).
      */
     fun `supportsVideo`(): kotlin.Boolean
+    
+    /**
+     * Enables video output for the current stream at most `max_height` tall. Returns whether
+     * the platform video surface is ready to accept frames.
+     */
+    fun `enableVideo`(`maxHeight`: kotlin.UInt): kotlin.Boolean
+    
+    /**
+     * Disables video output without touching audio playback.
+     */
+    fun `disableVideo`()
     
     companion object
 }
@@ -4029,7 +4066,7 @@ open class MobilePlaybackBackendImpl: Disposable, AutoCloseable, MobilePlaybackB
 
     
     /**
-     * Whether the backend can draw decoded video (P10; false until then).
+     * Whether the backend can draw decoded video (P10).
      */override fun `supportsVideo`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
@@ -4041,6 +4078,40 @@ open class MobilePlaybackBackendImpl: Disposable, AutoCloseable, MobilePlaybackB
     }
     )
     }
+    
+
+    
+    /**
+     * Enables video output for the current stream at most `max_height` tall. Returns whether
+     * the platform video surface is ready to accept frames.
+     */
+    @Throws(ForeignCallErrorU::class)override fun `enableVideo`(`maxHeight`: kotlin.UInt): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ForeignCallErrorU) { _status ->
+    UniffiLib.uniffi_azurose_bridge_fn_method_mobileplaybackbackend_enable_video(
+        it,
+        
+        FfiConverterUInt.lower(`maxHeight`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Disables video output without touching audio playback.
+     */override fun `disableVideo`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_azurose_bridge_fn_method_mobileplaybackbackend_disable_video(
+        it,
+        _status)
+}
+    }
+    
     
 
     
@@ -4393,6 +4464,34 @@ internal object uniffiCallbackInterfaceMobilePlaybackBackend {
             uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
         }
     }
+    internal object `enableVideo`: UniffiCallbackInterfaceMobilePlaybackBackendMethod27 {
+        override fun callback(`uniffiHandle`: Long,`maxHeight`: Int,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeMobilePlaybackBackend.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`enableVideo`(
+                    FfiConverterUInt.lift(`maxHeight`),
+                )
+            }
+            val writeReturn = { value: kotlin.Boolean -> uniffiOutReturn.setValue(FfiConverterBoolean.lower(value)) }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: ForeignCallErrorU -> FfiConverterTypeForeignCallErrorU.lower(e) }
+            )
+        }
+    }
+    internal object `disableVideo`: UniffiCallbackInterfaceMobilePlaybackBackendMethod28 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeMobilePlaybackBackend.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`disableVideo`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
 
     internal object uniffiFree: UniffiCallbackInterfaceFree {
         override fun callback(handle: Long) {
@@ -4436,6 +4535,8 @@ internal object uniffiCallbackInterfaceMobilePlaybackBackend {
         `tick`,
         `shutdown`,
         `supportsVideo`,
+        `enableVideo`,
+        `disableVideo`,
     )
 
     // Registers the foreign callback with the Rust side.

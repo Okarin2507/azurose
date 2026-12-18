@@ -45,6 +45,14 @@ impl YtmState {
     pub(crate) fn resolving_key(&self) -> Option<String> {
         None
     }
+
+    pub(crate) fn auth_ui(&self) -> crate::protocol::types::YtmAuthUiState {
+        crate::protocol::types::YtmAuthUiState::default()
+    }
+
+    pub(crate) fn auth_importing(&self) -> bool {
+        false
+    }
 }
 
 impl Coordinator {

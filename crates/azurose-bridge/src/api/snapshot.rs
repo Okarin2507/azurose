@@ -11,7 +11,7 @@ use crate::api::engine::{
     BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus, PlaybackTickMode, RepeatMode,
     SourceSummary, TrackRef,
 };
-use crate::api::event::{AccentDto, PaletteDto, PowerTierDto, StreamInfo};
+use crate::api::event::{AccentDto, PaletteDto, PowerTierDto, StreamInfo, YtmVideoState};
 use crate::api::player::QueueRefDto;
 
 /// The attach state: everything a fresh UI needs, with `seq`.
@@ -49,6 +49,24 @@ pub struct SnapshotDto {
     pub accent: Option<AccentDto>,
     /// The announced power tier; `None` until the platform reports one.
     pub power: Option<PowerTierDto>,
+    /// Whether this build includes YouTube Music support.
+    pub ytm_compiled: bool,
+    /// The current YouTube Music sign-in state.
+    pub ytm_auth: YtmAuthStateDto,
+    /// The track key (`ytm:<video_id>`) currently resolving a stream, if any.
+    pub ytm_resolving: Option<String>,
+    /// The current music-video state of the playing YouTube Music track.
+    pub ytm_video: YtmVideoState,
+}
+
+/// The YouTube Music authentication state a fresh UI starts from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YtmAuthStateDto {
+    pub signed_in: bool,
+    pub account_name: Option<String>,
+    pub needs_reauth: Option<String>,
+    pub auth_importing: bool,
+    pub auth_epoch: u64,
 }
 
 impl SnapshotDto {
@@ -76,6 +94,16 @@ impl SnapshotDto {
                 profile: power.profile,
                 tier: power.tier,
             }),
+            ytm_compiled: snapshot.ytm_compiled,
+            ytm_auth: YtmAuthStateDto {
+                signed_in: snapshot.ytm_auth.signed_in,
+                account_name: snapshot.ytm_auth.account_name.clone(),
+                needs_reauth: snapshot.ytm_auth.needs_reauth.clone(),
+                auth_importing: snapshot.ytm_auth_importing,
+                auth_epoch: snapshot.ytm_auth.auth_epoch,
+            },
+            ytm_resolving: snapshot.ytm_resolving.clone(),
+            ytm_video: snapshot.ytm_video.clone(),
         }
     }
 }

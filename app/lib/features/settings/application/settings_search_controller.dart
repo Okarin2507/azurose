@@ -11,23 +11,27 @@ import 'package:azurose/features/settings/application/settings_catalog_controlle
 List<SettingsRowDef> visibleRows(
   SettingsGroupId group,
   PlatformCapabilities capabilities,
-  PlatformState platform,
-) => settingsCatalog
+  PlatformState platform, {
+  bool ytmCompiled = false,
+}) => settingsCatalog
     .where(
       (SettingsRowDef row) =>
-          row.group == group && row.visible(capabilities, platform),
+          row.group == group &&
+          row.visible(capabilities, platform, ytmCompiled),
     )
     .toList(growable: false);
 
 /// The groups with at least one visible row, in catalogue order.
 List<SettingsGroupId> visibleGroups(
   PlatformCapabilities capabilities,
-  PlatformState platform,
-) => SettingsGroupId.values
+  PlatformState platform, {
+  bool ytmCompiled = false,
+}) => SettingsGroupId.values
     .where(
       (SettingsGroupId group) => settingsCatalog.any(
         (SettingsRowDef row) =>
-            row.group == group && row.visible(capabilities, platform),
+            row.group == group &&
+            row.visible(capabilities, platform, ytmCompiled),
       ),
     )
     .toList(growable: false);
@@ -36,8 +40,9 @@ List<SettingsGroupId> visibleGroups(
 bool rowVisible(
   SettingsRowDef row,
   PlatformCapabilities capabilities,
-  PlatformState platform,
-) => row.visible(capabilities, platform);
+  PlatformState platform, {
+  bool ytmCompiled = false,
+}) => row.visible(capabilities, platform, ytmCompiled);
 
 /// Normalizes text for search matching: lowercase, trimmed, single-spaced.
 String normalizeSettingsSearchText(String text) =>

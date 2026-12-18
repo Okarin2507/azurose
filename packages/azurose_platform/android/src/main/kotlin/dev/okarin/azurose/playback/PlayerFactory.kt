@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.Handler
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem as Media3MediaItem
 import androidx.media3.common.util.UnstableApi
+import android.net.Uri
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -14,6 +16,8 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import dev.okarin.azurose.playback.dsd.DsdExtractorsFactory
 import dev.okarin.azurose.playback.dsd.DsdPcmAudioRenderer
 import dev.okarin.azurose.playback.dsp.ParametricEqAudioProcessor
@@ -31,6 +35,41 @@ class PlayerHandle(
     val replayGain: ReplayGainAudioProcessor,
     val usbDirect: Boolean,
 )
+
+/**
+ * WP10.4: builds Media3 sources for the playback window. A `StreamWithVideo` item carries a
+ * [VideoStreamTag] with two adaptive URLs; those are wrapped in a [MergingMediaSource] so the
+ * video and audio tracks are played together. A muxed/identical URL stays a single source.
+ */
+@UnstableApi
+class PlaybackMediaSources(context: Context) {
+    private val factory = DefaultMediaSourceFactory(
+        DefaultDataSource.Factory(context),
+        DsdExtractorsFactory(),
+    )
+
+    fun sourcesFor(items: List<Media3MediaItem>): List<MediaSource> = items.map(::sourceFor)
+
+    fun sourceFor(mediaItem: Media3MediaItem): MediaSource {
+        val tag = mediaItem.localConfiguration?.tag as? VideoStreamTag
+        val parts = tag?.parts.orEmpty()
+        if (parts.size > 1) {
+            val children = parts.map { url ->
+                factory.createMediaSource(
+                    mediaItem.buildUpon().setUri(Uri.parse(url)).build(),
+                )
+            }
+            return MergingMediaSource(*children.toTypedArray())
+        }
+        val url = parts.firstOrNull()
+        val item = if (url != null) {
+            mediaItem.buildUpon().setUri(Uri.parse(url)).build()
+        } else {
+            mediaItem
+        }
+        return factory.createMediaSource(item)
+    }
+}
 
 /**
  * Builds the music players. A Direct USB player swaps the sink for [UsbDirectAudioSink] so

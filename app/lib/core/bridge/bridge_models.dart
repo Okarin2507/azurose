@@ -4,12 +4,15 @@
 library;
 
 import 'package:azurose/core/bridge/bridge_platform.dart';
+import 'package:azurose/core/bridge/bridge_ytm_models.dart';
 import 'package:azurose/core/bridge/track_model.dart';
 
 // The platform types and the projection-event item live in sibling files
 // (file-size rule, §3.8 Dart rule 3); they are part of this library's public
 // surface, re-exported so `bridge.dart` consumers see one vocabulary.
 export 'package:azurose/core/bridge/bridge_platform.dart';
+export 'package:azurose/core/bridge/bridge_ytm_models.dart';
+export 'package:azurose/core/bridge/theme_shell_models.dart';
 export 'package:azurose/core/bridge/track_model.dart';
 
 /// The audio backend the bridge built at `init`.
@@ -345,6 +348,10 @@ final class AppSnapshot {
     required this.collectionsGeneration,
     required this.statsGeneration,
     this.platform = const PlatformState.empty(),
+    this.ytmCompiled = false,
+    this.ytmAuth = YtmAuthState.signedOut,
+    this.ytmResolving,
+    this.ytmVideo = YtmVideoInfo.none,
   });
 
   final int seq;
@@ -359,6 +366,18 @@ final class AppSnapshot {
   /// The last platform/audio values (devices, Direct status, accent, …).
   final PlatformState platform;
 
+  /// Whether the engine was compiled with YouTube Music support.
+  final bool ytmCompiled;
+
+  /// The YouTube Music sign-in state.
+  final YtmAuthState ytmAuth;
+
+  /// The track key (`ytm:<videoId>`) currently resolving a stream, if any.
+  final String? ytmResolving;
+
+  /// The current YouTube Music track's music-video state.
+  final YtmVideoInfo ytmVideo;
+
   AppSnapshot copyWith({
     int? seq,
     PlaybackState? playback,
@@ -369,6 +388,11 @@ final class AppSnapshot {
     int? collectionsGeneration,
     int? statsGeneration,
     PlatformState? platform,
+    bool? ytmCompiled,
+    YtmAuthState? ytmAuth,
+    String? ytmResolving,
+    bool clearYtmResolving = false,
+    YtmVideoInfo? ytmVideo,
   }) => AppSnapshot(
     seq: seq ?? this.seq,
     playback: playback ?? this.playback,
@@ -379,6 +403,12 @@ final class AppSnapshot {
     collectionsGeneration: collectionsGeneration ?? this.collectionsGeneration,
     statsGeneration: statsGeneration ?? this.statsGeneration,
     platform: platform ?? this.platform,
+    ytmCompiled: ytmCompiled ?? this.ytmCompiled,
+    ytmAuth: ytmAuth ?? this.ytmAuth,
+    ytmResolving: clearYtmResolving
+        ? null
+        : (ytmResolving ?? this.ytmResolving),
+    ytmVideo: ytmVideo ?? this.ytmVideo,
   );
 }
 
@@ -410,65 +440,3 @@ final class AudioPatch {
   /// Coded not-bit-perfect reasons (GAP-E8) carried by this patch, when it has any.
   final List<BitPerfectReason>? bitPerfectReasons;
 }
-
-/// The colour-scheme preference stored in the settings.
-enum ColorSchemePreference { system, dark, light }
-
-/// The theme inputs read once at bootstrap, and the live theme's start state.
-final class ThemeSetup {
-  const ThemeSetup({
-    required this.seed,
-    required this.accentFromCover,
-    required this.colorScheme,
-  });
-
-  /// `0xRRGGBB`: the cover accent when usable, otherwise the default accent.
-  final int seed;
-  final bool accentFromCover;
-  final ColorSchemePreference colorScheme;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is ThemeSetup &&
-          seed == other.seed &&
-          accentFromCover == other.accentFromCover &&
-          colorScheme == other.colorScheme;
-
-  @override
-  int get hashCode => Object.hash(seed, accentFromCover, colorScheme);
-}
-
-/// The live colour preferences, re-read when settings are saved.
-final class ColorPreferences {
-  const ColorPreferences({
-    required this.accentFromCover,
-    required this.colorScheme,
-  });
-
-  final bool accentFromCover;
-  final ColorSchemePreference colorScheme;
-}
-
-/// The shell's slice of the settings: the two switches the shell itself reads.
-///
-/// The full settings model belongs to the settings feature (WP5.5); the shell
-/// only needs whether the desktop title bar's window buttons show and whether
-/// the large rail starts extended (`SidebarVisible`, UX-D2).
-final class ShellSettings {
-  const ShellSettings({
-    required this.showTitlebar,
-    required this.sidebarVisible,
-  });
-
-  /// `ShowTitlebar`: when off, only the title bar's window buttons hide; the
-  /// drag region and the search field stay (UX_SPEC §4.1, coordinator
-  /// confirmation in the WP5.1 review).
-  final bool showTitlebar;
-
-  /// `SidebarVisible`: the Large rail's extended state (UX-D2).
-  final bool sidebarVisible;
-}
-
-/// How often the engine emits position ticks (plan §3.2, tick throttling).
-enum TickMode { active, unfocused, paused }

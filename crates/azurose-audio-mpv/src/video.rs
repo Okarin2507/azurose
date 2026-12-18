@@ -9,6 +9,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use azurose_core::backend::CopyRgbaResult;
+
 /// Bytes per pixel of the `rgb0` software render format.
 pub const VIDEO_BYTES_PER_PIXEL: usize = 4;
 /// Row alignment asked for by libmpv's software renderer for its fast SIMD paths.
@@ -330,6 +332,54 @@ impl VideoFrameSlot {
         self.max_height.store(max_height, Ordering::Release);
     }
 
+    /// Monotonic generation of the showable frame; 0 until a full-size (not hidden-time
+    /// thumbnail) frame was published or while the window is hidden/inactive.
+    pub fn frame_generation(&self) -> u64 {
+        if !self.is_active() || self.is_hidden() || !self.has_visible_frame() {
+            return 0;
+        }
+        self.generation()
+    }
+
+    /// Copies the current `rgb0` frame into tightly packed RGBA bytes (`width * height * 4`,
+    /// alpha `0xFF`) directly in the caller's `dst` buffer, with no intermediate allocation.
+    /// Returns `None` when there is no showable frame (empty buffer, hidden slot or a
+    /// hidden-time thumbnail), `Some(Err(required))` when `dst` is too small, and
+    /// `Some(Ok((width, height, generation, written)))` on success.
+    pub fn copy_rgba_frame(&self, dst: &mut [u8]) -> CopyRgbaResult {
+        if !self.is_active() || self.is_hidden() || !self.has_visible_frame() {
+            return None;
+        }
+        let frame = self.frame.lock().unwrap_or_else(|p| p.into_inner());
+        if frame.is_empty() || frame.rendered_hidden() {
+            return None;
+        }
+        let width = frame.width() as usize;
+        let height = frame.height() as usize;
+        let row_bytes = width.checked_mul(VIDEO_BYTES_PER_PIXEL)?;
+        let stride = frame.stride();
+        let len = row_bytes.checked_mul(height)?;
+        let source = frame.bytes();
+        if stride < row_bytes || source.len() < stride.checked_mul(height)? {
+            return None;
+        }
+        if dst.len() < len {
+            return Some(Err(len));
+        }
+        for y in 0..height {
+            let src_row = &source[y * stride..y * stride + row_bytes];
+            let dst_row = &mut dst[y * row_bytes..(y + 1) * row_bytes];
+            for x in 0..width {
+                let i = x * VIDEO_BYTES_PER_PIXEL;
+                dst_row[i] = src_row[i];
+                dst_row[i + 1] = src_row[i + 1];
+                dst_row[i + 2] = src_row[i + 2];
+                dst_row[i + 3] = 0xFF;
+            }
+        }
+        Some(Ok((width as u32, height as u32, self.generation(), len)))
+    }
+
     /// The size the next frame should be rendered at.
     pub fn target_size(&self) -> (u32, u32) {
         self.target_size_for(self.is_hidden())
@@ -598,6 +648,76 @@ mod tests {
         let [x0, y0, x1, y1] = slot.content_rect();
         assert_eq!((x0, x1), (0.0, 1.0));
         assert!((y0 - 23.0 / 180.0).abs() < 0.01 && (y1 - 157.0 / 180.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn copy_rgba_packs_stride_padding_and_sets_opaque_alpha() {
+        let mut frame = VideoFrame::new();
+        frame.reshape(2, 2);
+        let stride = frame.stride();
+        let ptr = frame.as_mut_ptr();
+        let write = |x: usize, y: usize, rgb: [u8; 3]| {
+            // SAFETY: inside the `stride * height` buffer reshape allocated.
+            unsafe {
+                let p = ptr.add(y * stride + x * 4);
+                *p = rgb[0];
+                *p.add(1) = rgb[1];
+                *p.add(2) = rgb[2];
+                *p.add(3) = 0xAA; // undefined padding in rgb0
+            }
+        };
+        write(0, 0, [1, 2, 3]);
+        write(1, 0, [4, 5, 6]);
+        write(0, 1, [7, 8, 9]);
+        write(1, 1, [10, 11, 12]);
+
+        let slot = VideoFrameSlot::new(720);
+        let mut empty: [u8; 0] = [];
+        assert_eq!(slot.copy_rgba_frame(&mut empty), None);
+        assert_eq!(slot.frame_generation(), 0);
+
+        let mut back = frame;
+        slot.publish(&mut back);
+        assert_eq!(slot.frame_generation(), 1);
+        assert_eq!(slot.copy_rgba_frame(&mut empty), Some(Err(16)));
+        let mut dst = [0u8; 16];
+        let (w, h, generation, written) = slot
+            .copy_rgba_frame(&mut dst)
+            .expect("showable frame")
+            .expect("frame fits");
+        assert_eq!((w, h, generation, written), (2, 2, 1, 16));
+        assert_eq!(dst.len(), 16);
+        assert_eq!(&dst[0..4], &[1, 2, 3, 255]);
+        assert_eq!(&dst[4..8], &[4, 5, 6, 255]);
+        assert_eq!(&dst[8..12], &[7, 8, 9, 255]);
+        assert_eq!(&dst[12..16], &[10, 11, 12, 255]);
+    }
+
+    #[test]
+    fn hidden_thumbnails_and_hidden_slots_have_no_showable_frame() {
+        let slot = VideoFrameSlot::new(720);
+        let mut hidden = VideoFrame::new();
+        hidden.reshape(2, 1);
+        hidden.set_rendered_hidden(true);
+        slot.publish(&mut hidden);
+        assert_eq!(slot.frame_generation(), 0);
+        let mut dst = [0u8; 8];
+        assert_eq!(slot.copy_rgba_frame(&mut dst), None);
+
+        let mut visible = VideoFrame::new();
+        visible.reshape(2, 1);
+        slot.publish(&mut visible);
+        assert!(slot.frame_generation() >= 2);
+        assert!(matches!(slot.copy_rgba_frame(&mut dst), Some(Ok(_))));
+        slot.set_hidden(true);
+        assert_eq!(slot.frame_generation(), 0);
+        assert_eq!(slot.copy_rgba_frame(&mut dst), None);
+        slot.set_hidden(false);
+        assert!(slot.frame_generation() >= 2);
+        assert!(matches!(slot.copy_rgba_frame(&mut dst), Some(Ok(_))));
+        slot.deactivate();
+        assert_eq!(slot.frame_generation(), 0);
+        assert_eq!(slot.copy_rgba_frame(&mut dst), None);
     }
 
     #[test]

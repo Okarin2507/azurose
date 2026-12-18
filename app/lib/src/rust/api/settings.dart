@@ -109,6 +109,7 @@ class SettingsDto {
   final bool ytmAutoplayRadio;
   final bool ytmDiscordButton;
   final bool ytmConnectBannerDismissed;
+  final bool ytmVideoAutoplay;
   final YtmVideoMaxHeight ytmVideoMaxHeight;
   final bool ytmVideoPanelHidden;
   final bool ytmVideoPanelHintShown;
@@ -167,6 +168,7 @@ class SettingsDto {
     required this.ytmAutoplayRadio,
     required this.ytmDiscordButton,
     required this.ytmConnectBannerDismissed,
+    required this.ytmVideoAutoplay,
     required this.ytmVideoMaxHeight,
     required this.ytmVideoPanelHidden,
     required this.ytmVideoPanelHintShown,
@@ -227,6 +229,7 @@ class SettingsDto {
       ytmAutoplayRadio.hashCode ^
       ytmDiscordButton.hashCode ^
       ytmConnectBannerDismissed.hashCode ^
+      ytmVideoAutoplay.hashCode ^
       ytmVideoMaxHeight.hashCode ^
       ytmVideoPanelHidden.hashCode ^
       ytmVideoPanelHintShown.hashCode;
@@ -289,6 +292,7 @@ class SettingsDto {
           ytmAutoplayRadio == other.ytmAutoplayRadio &&
           ytmDiscordButton == other.ytmDiscordButton &&
           ytmConnectBannerDismissed == other.ytmConnectBannerDismissed &&
+          ytmVideoAutoplay == other.ytmVideoAutoplay &&
           ytmVideoMaxHeight == other.ytmVideoMaxHeight &&
           ytmVideoPanelHidden == other.ytmVideoPanelHidden &&
           ytmVideoPanelHintShown == other.ytmVideoPanelHintShown;

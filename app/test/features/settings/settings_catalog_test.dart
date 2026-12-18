@@ -17,11 +17,13 @@ void main() {
     String query, {
     HostOs os = HostOs.linux,
     PlatformState platform = const PlatformState.empty(),
+    bool ytmCompiled = false,
   }) => searchSettingsRows(
     query: query,
     l10n: l10n,
     capabilities: PlatformCapabilities(os),
     platform: platform,
+    ytmCompiled: ytmCompiled,
   ).map((SettingsRowDef row) => row.id).toList(growable: false);
 
   group('search matching', () {
@@ -104,15 +106,30 @@ void main() {
   });
 
   group('hidden surfaces', () {
-    test('no YTM row is catalogued or searchable (P10)', () {
-      expect(
-        settingsCatalog.where(
-          (SettingsRowDef row) => row.id.toLowerCase().contains('ytm'),
-        ),
-        isEmpty,
-      );
+    test('YTM rows are hidden and unindexed until the engine compiles YTM', () {
+      final List<SettingsRowDef> ytmRows = settingsCatalog
+          .where((SettingsRowDef row) => row.id.toLowerCase().contains('ytm'))
+          .toList(growable: false);
+      expect(ytmRows, hasLength(7));
       expect(searchIds('youtube'), isEmpty);
       expect(searchIds('ytm'), isEmpty);
+
+      expect(
+        searchIds('youtube', ytmCompiled: true),
+        containsAll(<String>[
+          'ytmEnabled',
+          'ytmAccount',
+          'ytmQuality',
+          'ytmAutoplayRadio',
+          'ytmVideoMaxHeight',
+          'ytmVideoAutoplay',
+          'ytmDiscordButton',
+        ]),
+      );
+      expect(
+        searchIds('youtube', os: HostOs.android, ytmCompiled: true),
+        contains('ytmEnabled'),
+      );
     });
 
     test('UI-state keys have no row (UX_SPEC §6.6)', () {

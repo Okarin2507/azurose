@@ -14,6 +14,7 @@ pub mod command;
 pub mod notice;
 pub mod event;
 pub mod query;
+pub mod query_ytm;
 pub mod snapshot;
 pub mod types;
 
@@ -26,6 +27,10 @@ pub use query::{
     PlaylistHit, PlaylistLinkImportError, QueryError, QueueItem, QueueSection,
     RemotePlaylistPreview, SearchResults, SearchTruncation, StatsSnapshot, TrackPlayStat,
     TrackScope, TrackSummary, UnmatchedRemoteTrack,
+};
+pub use query_ytm::{
+    YtmAlbumCard, YtmArtistCard, YtmArtistDetail, YtmCollectionDetail, YtmFeed, YtmLibrary,
+    YtmPlaylistCard, YtmQueryError, YtmSearchFilter, YtmSearchResults, YtmShelf, YtmShelfItem,
 };
 pub use snapshot::{
     AudioSnapshot, LibraryMeta, PlaybackSnapshot, QueueSnapshot, Snapshot, SourceSummary,

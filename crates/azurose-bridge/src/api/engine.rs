@@ -65,6 +65,17 @@ pub enum BridgeErrorCode {
     /// `Internal` so the UI can say the picker is unavailable instead of
     /// offering a retry that cannot work (WP5.13 review).
     FolderPickerUnavailable,
+    /// This build was compiled without YouTube Music support (the `ytm` feature is off).
+    YtmDisabled,
+    /// The action requires a signed-in YouTube Music account.
+    YtmNotSignedIn,
+    /// The YouTube Music session expired or was rejected; the engine has been told to clear it.
+    YtmAuthExpired,
+    /// The network could not reach YouTube Music.
+    YtmOffline,
+    /// The platform does not support this YouTube Music action (for example browser launch off
+    /// Linux).
+    YtmUnsupported,
 }
 
 /// A bridge failure. `code` is the stable part; `message` is human-readable.

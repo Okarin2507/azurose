@@ -99,6 +99,11 @@ impl Coordinator {
                 profile: super::protocol_power_profile(self.power_profile),
                 tier: super::protocol_render_tier(self.render_tier),
             }),
+            ytm_compiled: cfg!(feature = "ytm"),
+            ytm_auth: self.ytm.auth_ui(),
+            ytm_auth_importing: self.ytm.auth_importing(),
+            ytm_resolving: self.ytm.resolving_key(),
+            ytm_video: self.ytm_video.protocol_state(),
         }
     }
 }
@@ -150,6 +155,7 @@ mod tests {
                 FeedCell::new(),
                 platform_events,
                 platform_rx,
+                std::sync::Arc::new(std::sync::RwLock::new(None)),
             )
             .await;
 

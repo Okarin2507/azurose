@@ -156,6 +156,8 @@ pub struct Engine {
     /// the same arm as a platform implementation's own events (WP5.8).
     platform_events: PlatformEventSender,
     app_dir: PathBuf,
+    /// Active decoded-video surface (P10), synchronized from the coordinator.
+    video_surface: Arc<std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>>,
 }
 
 struct RuntimeGuard(Option<Runtime>);
@@ -212,6 +214,9 @@ impl Engine {
         let platform_events = PlatformEventSender::new(move |event| {
             let _ = platform_tx.send(event);
         });
+        let video_surface: Arc<
+            std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>,
+        > = Arc::new(std::sync::RwLock::new(None));
         handle.spawn(coordinator::run(
             command_rx,
             snapshot_rx,
@@ -224,6 +229,7 @@ impl Engine {
                 signals,
                 platform_events: platform_events.clone(),
                 platform_rx,
+                video_surface: Arc::clone(&video_surface),
             },
         ));
 
@@ -240,6 +246,7 @@ impl Engine {
             handle,
             platform_events,
             app_dir,
+            video_surface,
         })
     }
 
@@ -308,6 +315,15 @@ impl Engine {
     /// The app data directory this engine reads and writes.
     pub fn app_dir(&self) -> &Path {
         &self.app_dir
+    }
+
+    /// The active decoded-video surface, if a music video is currently drawing. Reads the
+    /// shared slot non-blockingly: `None` when no video is active or the slot is being updated.
+    pub fn video_surface(&self) -> Option<Arc<dyn crate::backend::VideoSurface>> {
+        self.video_surface
+            .try_read()
+            .ok()
+            .and_then(|slot| slot.clone())
     }
 
     /// Whether the coordinator has stopped. A stopped engine cannot be revived: `send` and every

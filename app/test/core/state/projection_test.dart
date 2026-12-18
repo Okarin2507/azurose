@@ -457,4 +457,126 @@ void main() {
       );
     },
   );
+
+  test(
+    'YouTube Music snapshot fields fold into the projection store',
+    () async {
+      final FakeBridge bridge = FakeBridge(
+        currentSnapshot: testSnapshot(
+          seq: 1,
+          ytmCompiled: true,
+          ytmAuth: const YtmAuthState(
+            signedIn: true,
+            accountName: 'Listener',
+            authEpoch: 4,
+          ),
+          ytmResolving: 'ytm:dQw4w9WgXcQ',
+          ytmVideo: const YtmVideoInfo(
+            key: 'ytm:dQw4w9WgXcQ',
+            available: true,
+            loading: false,
+            shown: true,
+            aspect: 1.5,
+          ),
+        ),
+      );
+      addTearDown(bridge.dispose);
+      final ProviderContainer container = _container(bridge);
+      await _settle(container);
+
+      final ProjectionState state = container.read(projectionProvider);
+      expect(state.ytmCompiled, isTrue);
+      expect(state.ytmAuth.signedIn, isTrue);
+      expect(state.ytmAuth.accountName, 'Listener');
+      expect(state.ytmAuth.authEpoch, 4);
+      expect(state.ytmResolving, 'ytm:dQw4w9WgXcQ');
+      expect(state.ytmVideo.available, isTrue);
+      expect(state.ytmVideo.shown, isTrue);
+      expect(state.ytmVideo.aspect, 1.5);
+      expect(state.snapshot!.ytmAuth.accountName, 'Listener');
+      expect(state.snapshot!.ytmResolving, 'ytm:dQw4w9WgXcQ');
+      expect(state.snapshot!.ytmVideo.shown, isTrue);
+    },
+  );
+
+  test('YouTube Music events update auth, resolving and video state', () async {
+    final FakeBridge bridge = FakeBridge(
+      currentSnapshot: testSnapshot(seq: 1, ytmCompiled: true),
+    );
+    addTearDown(bridge.dispose);
+    final ProviderContainer container = _container(bridge);
+    await _settle(container);
+    expect(container.read(projectionProvider).ytmAuth.signedIn, isFalse);
+    expect(container.read(projectionProvider).ytmResolving, isNull);
+
+    bridge.emit(const ProjectionEvent(seq: 2, ytmAuthImporting: true));
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 3,
+        ytmAuth: YtmAuthState(
+          signedIn: true,
+          accountName: 'Listener',
+          authEpoch: 2,
+        ),
+      ),
+    );
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 4,
+        ytmResolvingChanged: true,
+        ytmResolving: 'ytm:dQw4w9WgXcQ',
+      ),
+    );
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 5,
+        ytmVideo: YtmVideoInfo(
+          key: 'ytm:dQw4w9WgXcQ',
+          available: true,
+          loading: true,
+        ),
+      ),
+    );
+    await _waitFor(
+      () =>
+          container.read(projectionProvider).ytmVideo.loading &&
+          container.read(projectionProvider).ytmResolving != null,
+      'the YouTube Music events',
+    );
+
+    ProjectionState state = container.read(projectionProvider);
+    expect(state.ytmCompiled, isTrue);
+    expect(state.ytmAuth.signedIn, isTrue);
+    expect(state.ytmAuth.accountName, 'Listener');
+    expect(
+      state.ytmAuth.authImporting,
+      isTrue,
+      reason: 'AuthUpdated preserves the running import flag',
+    );
+    expect(state.ytmResolving, 'ytm:dQw4w9WgXcQ');
+    expect(state.ytmVideo.key, 'ytm:dQw4w9WgXcQ');
+    // The snapshot slice stays in step with the dedicated YTM fields after every event.
+    expect(state.snapshot!.ytmAuth.signedIn, isTrue);
+    expect(state.snapshot!.ytmAuth.authImporting, isTrue);
+    expect(state.snapshot!.ytmResolving, 'ytm:dQw4w9WgXcQ');
+    expect(state.snapshot!.ytmVideo.loading, isTrue);
+
+    bridge.emit(const ProjectionEvent(seq: 6, ytmAuthImporting: false));
+    bridge.emit(const ProjectionEvent(seq: 7, ytmResolvingChanged: true));
+    bridge.emit(const ProjectionEvent(seq: 8, ytmVideo: YtmVideoInfo()));
+    await _waitFor(
+      () =>
+          container.read(projectionProvider).ytmResolving == null &&
+          !container.read(projectionProvider).ytmAuth.authImporting,
+      'the cleared YouTube Music state',
+    );
+    state = container.read(projectionProvider);
+    expect(state.ytmAuth.signedIn, isTrue);
+    expect(state.ytmAuth.authImporting, isFalse);
+    expect(state.ytmVideo.available, isFalse);
+    expect(state.snapshot!.ytmAuth.signedIn, isTrue);
+    expect(state.snapshot!.ytmAuth.authImporting, isFalse);
+    expect(state.snapshot!.ytmResolving, isNull);
+    expect(state.snapshot!.ytmVideo.available, isFalse);
+  });
 }

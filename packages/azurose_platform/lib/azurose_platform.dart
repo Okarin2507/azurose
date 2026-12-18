@@ -69,6 +69,11 @@ class AzurosePlatform {
   static Future<AndroidPermissions?> requestPermissions() =>
       _permissions('requestPermissions');
 
+  /// Opens the embedded YouTube Music sign-in WebView (WP10.2c) and resolves to the raw
+  /// Cookie header once the user signed in, or null when cancelled / unavailable. The
+  /// caller hands the header to the engine and must never log or display it.
+  static Future<String?> signInYtm() => _call<String>('signInYtm');
+
   static Future<T?> _call<T>(String method) async {
     try {
       return await channel.invokeMethod<T>(method);

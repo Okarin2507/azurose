@@ -26,6 +26,10 @@ AppSnapshot _snapshotFromDto(rust_snapshot.SnapshotDto dto) => AppSnapshot(
     accent: dto.accent == null ? null : _accentFromDto(dto.accent!),
     power: dto.power == null ? null : _powerTierFromDto(dto.power!),
   ),
+  ytmCompiled: dto.ytmCompiled,
+  ytmAuth: _ytmAuthFromSnapshotDto(dto.ytmAuth),
+  ytmResolving: dto.ytmResolving,
+  ytmVideo: _ytmVideoFromDto(dto.ytmVideo),
 );
 
 PlaybackState _playbackFromDto(rust_snapshot.PlaybackStateDto dto) =>
@@ -161,6 +165,7 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
   final rust_settings_event.SettingsEvent? settings = dto.settings;
   final rust_engine_event.EngineEventDto? engine = dto.engine;
   final rust_platform.PlatformEvent? platform = dto.platform;
+  final rust_ytm_event.YtmEvent? ytmEvent = dto.ytm;
   final rust_library_event.ArtistPictureChangedDto? artistPicture =
       libraryEvents?.artistPicture;
 
@@ -329,6 +334,17 @@ ProjectionEvent _eventFromDto(rust_event.BridgeEvent dto) {
     discordStatus: platform?.discord == null
         ? null
         : _discordFromDto(platform!.discord!),
+    ytmAuth: _ytmAuthFromEvent(ytmEvent),
+    ytmAuthImporting:
+        ytmEvent?.kind == rust_ytm_event.YtmEventKind.authImporting
+        ? ytmEvent?.authImporting
+        : null,
+    ytmResolvingChanged:
+        ytmEvent?.kind == rust_ytm_event.YtmEventKind.resolving,
+    ytmResolving: ytmEvent?.kind == rust_ytm_event.YtmEventKind.resolving
+        ? ytmEvent?.resolving
+        : null,
+    ytmVideo: _ytmVideoFromEvent(ytmEvent),
   );
 }
 

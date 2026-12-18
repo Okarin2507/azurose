@@ -3,11 +3,13 @@ package dev.okarin.azurose.platform
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,6 +42,8 @@ class AzurosePlatformPluginTest {
     private class FakeBinding(private val activity: Activity) : ActivityPluginBinding {
         val added = mutableListOf<PluginRegistry.RequestPermissionsResultListener>()
         val removed = mutableListOf<PluginRegistry.RequestPermissionsResultListener>()
+        val activityResultAdded = mutableListOf<PluginRegistry.ActivityResultListener>()
+        val activityResultRemoved = mutableListOf<PluginRegistry.ActivityResultListener>()
 
         override fun getActivity(): Activity = activity
         override fun getLifecycle(): Any = Any()
@@ -55,8 +59,13 @@ class AzurosePlatformPluginTest {
             removed.add(listener)
         }
 
-        override fun addActivityResultListener(listener: PluginRegistry.ActivityResultListener) {}
-        override fun removeActivityResultListener(listener: PluginRegistry.ActivityResultListener) {}
+        override fun addActivityResultListener(listener: PluginRegistry.ActivityResultListener) {
+            activityResultAdded.add(listener)
+        }
+
+        override fun removeActivityResultListener(listener: PluginRegistry.ActivityResultListener) {
+            activityResultRemoved.add(listener)
+        }
         override fun addOnNewIntentListener(listener: PluginRegistry.NewIntentListener) {}
         override fun removeOnNewIntentListener(listener: PluginRegistry.NewIntentListener) {}
         override fun addOnUserLeaveHintListener(listener: PluginRegistry.UserLeaveHintListener) {}
@@ -200,5 +209,133 @@ class AzurosePlatformPluginTest {
         assertEquals(1, launches)
         assertTrue(second.completed)
         assertEquals(state, second.successValue)
+    }
+
+    @Test
+    fun signInYtmWithoutActivityCompletesWithNull() {
+        val plugin = plugin()
+        var launches = 0
+        plugin.launchYtmSignIn = { _, _ -> launches++ }
+        val result = FakeResult()
+        plugin.signInYtm(result)
+        assertEquals(0, launches)
+        assertTrue(result.completed)
+        assertNull(result.successValue)
+    }
+
+    @Test
+    fun signInYtmDeliversCookieHeaderAndKeepsOnePendingResult() {
+        val plugin = plugin()
+        val binding = FakeBinding(Activity())
+        plugin.onAttachedToActivity(binding)
+        assertTrue(binding.activityResultAdded.contains(plugin))
+
+        var launches = 0
+        var requestCode = -1
+        plugin.launchYtmSignIn = { _, code ->
+            launches++
+            requestCode = code
+        }
+        val first = FakeResult()
+        plugin.signInYtm(first)
+        assertEquals(1, launches)
+        assertFalse(first.completed)
+
+        val second = FakeResult()
+        plugin.signInYtm(second)
+        assertEquals(1, launches)
+        assertTrue(second.completed)
+        assertNull(second.successValue)
+        assertFalse(first.completed)
+
+        val cookie = "SAPISID=secret; __Secure-3PAPISID=secret"
+        val data = object : Intent() {
+            override fun getStringExtra(name: String?): String? =
+                if (name == YtmSignInActivity.EXTRA_COOKIE_HEADER) cookie else null
+        }
+        val listener = binding.activityResultAdded.single()
+        assertFalse(listener.onActivityResult(requestCode + 1, Activity.RESULT_OK, data))
+        assertTrue(listener.onActivityResult(requestCode, Activity.RESULT_OK, data))
+        assertTrue(first.completed)
+        assertEquals(cookie, first.successValue)
+
+        assertTrue(plugin.onActivityResult(requestCode, Activity.RESULT_OK, data))
+    }
+
+    @Test
+    fun signInYtmCancelledResultReturnsNull() {
+        val plugin = plugin()
+        val binding = FakeBinding(Activity())
+        plugin.onAttachedToActivity(binding)
+        var requestCode = -1
+        plugin.launchYtmSignIn = { _, code -> requestCode = code }
+        val result = FakeResult()
+        plugin.signInYtm(result)
+        val listener = binding.activityResultAdded.single()
+        assertTrue(listener.onActivityResult(requestCode, Activity.RESULT_CANCELED, null))
+        assertTrue(result.completed)
+        assertNull(result.successValue)
+    }
+
+    @Test
+    fun configChangeDetachKeepsPendingYtmSignIn() {
+        val plugin = plugin()
+        val firstBinding = FakeBinding(Activity())
+        plugin.onAttachedToActivity(firstBinding)
+        var requestCode = -1
+        plugin.launchYtmSignIn = { _, code -> requestCode = code }
+        val result = FakeResult()
+        plugin.signInYtm(result)
+        assertFalse(result.completed)
+
+        plugin.onDetachedFromActivityForConfigChanges()
+        assertTrue(firstBinding.activityResultRemoved.contains(plugin))
+        assertFalse(result.completed)
+
+        val secondBinding = FakeBinding(Activity())
+        plugin.onReattachedToActivityForConfigChanges(secondBinding)
+        assertTrue(secondBinding.activityResultAdded.contains(plugin))
+        val data = object : Intent() {
+            override fun getStringExtra(name: String?): String? =
+                if (name == YtmSignInActivity.EXTRA_COOKIE_HEADER) "SAPISID=abc" else null
+        }
+        assertTrue(
+            secondBinding.activityResultAdded.single()
+                .onActivityResult(requestCode, Activity.RESULT_OK, data),
+        )
+        assertTrue(result.completed)
+        assertEquals("SAPISID=abc", result.successValue)
+    }
+
+    @Test
+    fun normalDetachCompletesPendingYtmSignInWithNull() {
+        val plugin = plugin()
+        val binding = FakeBinding(Activity())
+        plugin.onAttachedToActivity(binding)
+        plugin.launchYtmSignIn = { _, _ -> }
+        val result = FakeResult()
+        plugin.signInYtm(result)
+        assertFalse(result.completed)
+
+        plugin.onDetachedFromActivity()
+        assertTrue(binding.activityResultRemoved.contains(plugin))
+        assertTrue(result.completed)
+        assertNull(result.successValue)
+    }
+
+    @Test
+    fun ytmSignInHelpersStripWebViewMarkersAndKeepHttps() {
+        val sample =
+            "Mozilla/5.0 (Linux; Android 15; 25053RT47C Build/AQ3A.250101.001; wv) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.200 Mobile Safari/537.36"
+        val expected =
+            "Mozilla/5.0 (Linux; Android 15; 25053RT47C Build/AQ3A.250101.001) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.200 Mobile Safari/537.36"
+        assertEquals(expected, YtmSignInActivity.browserUserAgent(sample))
+        assertTrue(YtmSignInActivity.isHttpsNavigable("https"))
+        assertTrue(YtmSignInActivity.isHttpsNavigable("HTTPS"))
+        assertFalse(YtmSignInActivity.isHttpsNavigable("http"))
+        assertFalse(YtmSignInActivity.isHttpsNavigable("intent"))
+        assertFalse(YtmSignInActivity.isHttpsNavigable(null))
     }
 }

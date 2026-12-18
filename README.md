@@ -292,7 +292,8 @@ packaging/linux/install.sh
 `azurose-core` defaults to **no features** (the lean, portable build). Features are opt-in per
 platform: `fs-watch` (folder watcher), `dsd`, `rg-scan` (in-process Symphonia decoding for
 ReplayGain), `rsgain` (the legacy external runner) and `fd-io` (Android SAF / iOS tag writing).
-The YouTube Music code bubble lives in `azurose-online` behind its `ytm` feature (off until P10).
+The YouTube Music code lives in `azurose-online` behind its `ytm` feature (off by default; `azurose-bridge`
+auto-enables `azurose-engine/ytm` on non-iOS targets, while iOS opts in).
 
 The crate defaults are `pipewire-bridge` for `azurose-audio-mpv` and `azurose-audio-linux`, `tray`
 and `portal` for `azurose-platform-linux`, `rg-scan` for `azurose-engine` (it has no audio- or

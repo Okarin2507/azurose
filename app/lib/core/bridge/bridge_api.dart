@@ -9,6 +9,7 @@ library;
 import 'package:azurose/core/bridge/bridge_models.dart';
 import 'package:azurose/core/bridge/bridge_settings_api.dart';
 import 'package:azurose/core/bridge/bridge_stats_api.dart';
+import 'package:azurose/core/bridge/bridge_ytm_api.dart';
 import 'package:azurose/core/bridge/collections_models.dart';
 import 'package:azurose/core/bridge/event_models.dart';
 import 'package:azurose/core/bridge/library_models.dart';
@@ -442,4 +443,5 @@ abstract interface class Bridge
         OnlineBridge,
         PortalBridge,
         SettingsBridge,
-        StatsBridge {}
+        StatsBridge,
+        YtmBridge {}

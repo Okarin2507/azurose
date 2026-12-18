@@ -74,6 +74,7 @@ AppSettings _appSettingsFromDto(rust_settings.SettingsDto dto) => AppSettings(
   ytmAutoplayRadio: dto.ytmAutoplayRadio,
   ytmDiscordButton: dto.ytmDiscordButton,
   ytmConnectBannerDismissed: dto.ytmConnectBannerDismissed,
+  ytmVideoAutoplay: dto.ytmVideoAutoplay,
   ytmVideoMaxHeight: switch (dto.ytmVideoMaxHeight) {
     rust_settings.YtmVideoMaxHeight.p480 => YtmVideoMaxHeight.p480,
     rust_settings.YtmVideoMaxHeight.p720 => YtmVideoMaxHeight.p720,
@@ -158,6 +159,7 @@ rust_settings.SettingsDto _settingsDto(AppSettings s) =>
       ytmAutoplayRadio: s.ytmAutoplayRadio,
       ytmDiscordButton: s.ytmDiscordButton,
       ytmConnectBannerDismissed: s.ytmConnectBannerDismissed,
+      ytmVideoAutoplay: s.ytmVideoAutoplay,
       ytmVideoMaxHeight: switch (s.ytmVideoMaxHeight) {
         YtmVideoMaxHeight.p480 => rust_settings.YtmVideoMaxHeight.p480,
         YtmVideoMaxHeight.p720 => rust_settings.YtmVideoMaxHeight.p720,

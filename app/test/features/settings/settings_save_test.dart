@@ -40,6 +40,7 @@ void main() {
       minimizeToTray: true,
       ytmEnabled: true,
       ytmQuality: YtmQuality.low,
+      ytmVideoAutoplay: true,
       ytmVideoMaxHeight: YtmVideoMaxHeight.p480,
       recapSeenMonth: '2026-11',
       recapSeenYear: 2026,
