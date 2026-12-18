@@ -1,9 +1,9 @@
 # Azurose — Development guide
 
-> **Migration status (G1, 2026-12-12; WP4.1 bridge):** the iced app (`azurose-app`) moved to
-> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has eight crates
+> **Migration status (G1, 2026-12-12; WP4.1 bridge; WP6.1 USB crate):** the iced app (`azurose-app`) moved to
+> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has nine crates
 > (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
-> `azurose-online`, `azurose-platform-linux`). Everything below about the iced app,
+> `azurose-online`, `azurose-platform-linux`, `azurose-usb`). Everything below about the iced app,
 > `cargo build -p azurose-app` and the iced `AZUROSE_SHOT` harness applies to a checkout of the tag
 > `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app` (paths below use its new location,
 > `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`), and
@@ -99,6 +99,56 @@ flutter build linux --release    # Cargo builds the bridge; bundle in build/linu
 AZUROSE_APPDIR=/tmp/azurose-scratch ./build/linux/x64/release/bundle/azurose
 ```
 
+Android (`app/android/`, WP6.9) builds the same app with Cargokit compiling the bridge for
+`arm64-v8a` and `x86_64` (the only shipped ABIs). Prerequisites: an Android SDK with platform
+`android-37.2`, build-tools `36.0.0` and NDK `28.2.13676358` (`ANDROID_HOME`, e.g. `~/Android/Sdk`),
+JDK 17, and the two Rust Android targets. The repeated `--target-platform` flags pin Flutter's
+split set to the shipped ABIs (its default also includes armeabi-v7a):
+
+```bash
+cd app
+flutter build apk --debug --split-per-abi --target-platform android-arm64 --target-platform android-x64
+# APKs (arm64-v8a, x86_64, universal) in build/app/outputs/flutter-apk/; debug builds are
+# debug-signed and install beside release builds as dev.okarin.azurose.dev.
+
+# Local release signing uses the legacy environment contract (see
+# app/android/app/build.gradle.kts): with all four variables set the release build is signed
+# with that keystore; without them it is unsigned. CI never puts AZUROSE_KEY* in the build:
+# it builds unsigned APKs and signs them afterwards with apksigner in a separate step, and
+# only on workflow_dispatch (push/PR runs always build the debug variant above).
+AZUROSE_KEYSTORE_PATH=/path/to/release-keystore.p12 AZUROSE_KEYSTORE_PASSWORD=… \
+AZUROSE_KEY_ALIAS=… AZUROSE_KEY_PASSWORD=… \
+  flutter build apk --release --split-per-abi --target-platform android-arm64 --target-platform android-x64
+```
+
+- **Version codes.** With `--split-per-abi` the app build script overrides Flutter's per-ABI
+  versionCode scheme with the legacy multi-APK formula `base * 10 + offset` (universal 0,
+  x86_64 1, arm64-v8a 2; base from `-PversionCode` or pubspec). Non-split builds keep the
+  exact base. Plan §10.2 derives the base itself (`MAJOR*1_000_000 + MINOR*1_000 + PATCH`) at
+  the 2.0.0 bump in P7; until then pubspec gives base 1, i.e. codes 10/11/12 — numerically the
+  legacy 1.0.0 published splits, so CI treats them as debug/unsigned-only artifacts and its
+  verify step rejects any *signed* build whose `base * 10` does not exceed 22 (the maximum
+  published legacy versionCode). **V-13 is confirmed:** Flutter 3.50.3's Gradle plugin
+  registers its own `androidComponents.onVariants` callback (setting `ABI_VERSION * 1000 +
+  base`), while the app's `androidComponents.onVariants` block at the end of
+  `app/android/app/build.gradle.kts` is registered after it and its `output.versionCode.set`
+  wins; a Gradle configuration dry check with `-PversionCode=2000000 -Psplit-per-abi=true`
+  prints universal `20000000`, x86_64 `20000001`, arm64-v8a `20000002`.
+- **Upgrade contract check:** `tools/android/verify-upgrade-contract.sh` (run it with
+  `--self-test` first) checks the same `applicationId` / `minSdk` / `targetSdk` / debug `.dev`
+  suffix as legacy, the split versionCode formula and 2.0.0 codes against the legacy floor 22,
+  the V-13 override, `Context.filesDir` / `app_dir` wiring, on-disk store names, and signing
+  secret / CI dispatch-only signing hygiene. The manual 1.0.1 → 2.0.0 upgrade runbook is below.
+- **Plugin unit tests alone** (no app build): `./gradlew testDebugUnitTest` in
+  `packages/azurose_platform/android` (standalone project; needs `FLUTTER_ROOT` for the
+  embedding compile classpath).
+- `packages/azurose_platform` is a path dependency of `app/` (WP6.5): the Android
+  plugin registers its Media3 service and channel methods, and its manifest permissions
+  merge into the APK.
+- Compile SDK is pinned to `release(37)` minor 2 (AndroidX/Media3 2026 require ≥ 37.1; same
+  pin as the legacy app and the platform plugin); `minSdk` is 28 and `targetSdk` is pinned to
+  35 (plan §1, as in the legacy app) — raising either belongs with the WP6.5 mobile work.
+
 - **Cargokit patches** (toolchain pin 1.99.1, `release-ffi`, artifact naming, Flutter's Dart SDK for the build tool)
   are documented in [`app/rust_builder/README.md`](../app/rust_builder/README.md). Keep the `Azurose patch` markers
   when upgrading.
@@ -178,6 +228,212 @@ AZUROSE_APPDIR=/tmp/azurose-scratch ./build/linux/x64/release/bundle/azurose
 - **Don't build release locally to install.** The owner pushes (agents never push), then runs
   `packaging/linux/install-from-ci.sh`, which downloads the `azurose-linux-bundle` artifact from
   `flutter.yml` for the current commit and installs it (needs `gh` signed in).
+
+### Android in-place upgrade test (1.0.1 → 2.0.0)
+
+This is the manual WP6.7 / P7 release check: install the frozen Compose **1.0.1** release APK
+(same `dev.okarin.azurose` applicationId and the same release keystore), seed user data in the
+app, upgrade in place to the Flutter **2.0.0** release APK with `adb install -r`, and confirm
+everything survives. Never run this against a real phone or a real library without a backup,
+and never touch `~/.azurose`. Use only synthetic audio files and a scratch emulator.
+
+**Contract pre-check.** Before building the APKs, the static upgrade contract must be green:
+
+```bash
+tools/android/verify-upgrade-contract.sh --self-test
+tools/android/verify-upgrade-contract.sh
+```
+
+**Prerequisites.**
+
+- JDK 17, Android SDK platform 37.2, build-tools 36.0.0, NDK 28.2.13676358 for the Flutter app
+  (plus the legacy NDK from `legacy/android` for a local legacy build), platform-tools, emulator,
+  and an Android 15 / API 35 `google_apis` x86_64 system image (an AOSP/Google APIs image is
+  needed because `adb root` reads the app-private data dir; Play Store images are not rootable):
+  ```bash
+  sdkmanager "system-images;android-35;google_apis;x86_64"
+  ```
+- The release keystore (the same one used for legacy 1.0.1 and for Flutter 2.0.0; never rotate
+  it) exported as the four local signing variables:
+  `AZUROSE_KEYSTORE_PATH`, `AZUROSE_KEYSTORE_PASSWORD`, `AZUROSE_KEY_ALIAS`,
+  `AZUROSE_KEY_PASSWORD`. Do not commit them or pass them to a shell you record in logs.
+- **Legacy 1.0.1 APK:** an `azurose-*-release.apk` built from the frozen tag
+  `legacy-android-1.0.1` (or `.github/workflows/legacy-android-release.yml` dispatched with
+  `version=1.0.1`, `version_code=2`), signed with the same release keystore. Its split
+  versionCodes with base 2 are universal 20, x86_64 21, arm64-v8a 22 (the legacy floor is 22).
+  If building locally from the tag:
+  ```bash
+  git worktree add /tmp/azurose-legacy-1.0.1 legacy-android-1.0.1
+  cd /tmp/azurose-legacy-1.0.1
+  ./scripts/build-rust.sh
+  (cd android && ./gradlew assembleRelease -PsplitApks=true \
+    -PversionName=1.0.1 -PversionCode=2)
+  ```
+- **Flutter 2.0.0 APK:** built at the cutover where `app/pubspec.yaml` has
+  `version: 2.0.0+2000000` (plan §10.1/§10.2). Use a signed **release** build (never the debug
+  `.dev` build: its applicationId is different and installs side by side). For a pre-cutover local
+  build before `app/pubspec.yaml` is bumped, pass `--build-name=2.0.0 --build-number=2000000` to
+  `flutter build apk` (note: `-PversionCode=2000000` applies only to direct `./gradlew`
+  invocations, and a signed `workflow_dispatch` of `.github/workflows/android.yml` requires
+  `app/pubspec.yaml` to already be at `>= 2.0.0+2000000`):
+  ```bash
+  (cd app && flutter build apk --release --split-per-abi \
+    --build-name=2.0.0 --build-number=2000000 \
+    --target-platform android-arm64 --target-platform android-x64)
+  ```
+  Use the matching ABI APK from `app/build/app/outputs/flutter-apk/`:
+  `app-x86_64-release.apk` on the x86_64 emulator, `app-arm64-v8a-release.apk` on an arm64
+  device, or `app-release.apk` (universal). Confirm both APKs before installing:
+  ```bash
+  "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging \
+    app/build/app/outputs/flutter-apk/app-x86_64-release.apk | head -n1
+  # expect package: name='dev.okarin.azurose' versionCode='20000001' versionName='2.0.0'
+
+  # The legacy and Flutter APKs must carry the same signer certificate.
+  "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+    /path/to/legacy/azurose-x86_64-release.apk | grep 'certificate SHA-256 digest'
+  "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+    app/build/app/outputs/flutter-apk/app-x86_64-release.apk | grep 'certificate SHA-256 digest'
+  ```
+
+**1. Boot a clean emulator.**
+
+```bash
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+
+avdmanager create avd -n azurose-upgrade \
+  -k "system-images;android-35;google_apis;x86_64" --device pixel_7 --force
+emulator -avd azurose-upgrade -no-snapshot -no-boot-anim &
+adb wait-for-device
+until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; do
+  sleep 1
+done
+export SERIAL="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
+echo "$SERIAL"
+adb -s "$SERIAL" root
+adb -s "$SERIAL" uninstall dev.okarin.azurose >/dev/null 2>&1 || true
+```
+
+Use `-s "$SERIAL"` on every `adb` command so a connected phone is never touched.
+
+**2. Install legacy 1.0.1 and seed data.**
+
+```bash
+adb -s "$SERIAL" install -r /path/to/legacy/azurose-x86_64-release.apk
+adb -s "$SERIAL" shell dumpsys package dev.okarin.azurose \
+  | grep -E 'versionCode=|versionName=|signatures'
+# package versionName 1.0.1, versionCode 21 (x86_64; universal 20 / arm64-v8a 22)
+```
+
+Push a couple of synthetic audio files (no personal library) and launch the legacy app:
+
+```bash
+ffmpeg -f lavfi -i "sine=frequency=440:duration=5" \
+  -metadata title="Upgrade Tone" -metadata artist="Contract Test" \
+  -metadata album="Synthetic Album" /tmp/upgrade-tone.flac
+adb -s "$SERIAL" shell mkdir -p /sdcard/Music/AzuroseUpgrade
+adb -s "$SERIAL" push /tmp/upgrade-tone.flac /sdcard/Music/AzuroseUpgrade/
+adb -s "$SERIAL" shell monkey -p dev.okarin.azurose \
+  -c android.intent.category.LAUNCHER 1
+```
+
+In the legacy UI:
+
+1. Grant the storage/audio permissions and scan `/sdcard/Music/AzuroseUpgrade` so the synthetic
+   album appears in the library.
+2. Create a playlist (e.g. `Upgrade Mix`), add the track, add a liked song, and pick a playlist
+   cover.
+3. Play the track long enough to record a listen and stats entry, then pause/leave it in the
+   queue so a session is saved.
+4. Change visible settings (e.g. theme, library sort, crossfade, EQ).
+5. Close the app normally (background it / swipe it from recents so the session flushes), then
+   force-stop it and snapshot the app-private data dir:
+
+```bash
+adb -s "$SERIAL" shell am force-stop dev.okarin.azurose
+adb -s "$SERIAL" shell 'ls -la /data/user/0/dev.okarin.azurose/files'
+adb -s "$SERIAL" shell 'cd /data/user/0/dev.okarin.azurose/files && \
+  sha256sum library.json native-collections.json native-stats.json \
+    native-settings.json native-session.json listens/*.jsonl covers/*' \
+  > /tmp/azurose-upgrade-before.sha256
+adb -s "$SERIAL" exec-out tar -C /data/user/0/dev.okarin.azurose/files -cf - . \
+  > /tmp/azurose-upgrade-before.tar
+cat /tmp/azurose-upgrade-before.sha256
+```
+
+The snapshot must contain `library.json`, `native-collections.json`, `native-stats.json`,
+`native-settings.json`, `native-session.json`, at least one `listens/<year>.jsonl`, and the
+`covers/` files (and may contain `native-queue*.json`). Stop here if any expected store is
+missing; the seed step did not complete.
+
+**3. Upgrade in place to Flutter 2.0.0.**
+
+Do **not** uninstall or clear data between the two installs:
+
+```bash
+adb -s "$SERIAL" install -r \
+  app/build/app/outputs/flutter-apk/app-x86_64-release.apk
+adb -s "$SERIAL" shell dumpsys package dev.okarin.azurose \
+  | grep -E 'versionCode=|versionName=|signatures'
+# expect versionName 2.0.0, versionCode 20000001 (x86_64) / 20000002 (arm64-v8a) / 20000000 (universal)
+```
+
+`INSTALL_FAILED_VERSION_DOWNGRADE` or `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means the contract
+is broken (wrong versionCode scheme, wrong applicationId, or wrong/missing release keystore
+signature): stop and record the failure. Immediately after `install -r`, before launching the
+new app, confirm the files are byte-identical:
+
+```bash
+adb -s "$SERIAL" shell 'cd /data/user/0/dev.okarin.azurose/files && \
+  sha256sum library.json native-collections.json native-stats.json \
+    native-settings.json native-session.json listens/*.jsonl covers/*' \
+  | diff -u /tmp/azurose-upgrade-before.sha256 -
+```
+
+**4. Launch Flutter 2.0.0 and verify every state.**
+
+```bash
+adb -s "$SERIAL" shell monkey -p dev.okarin.azurose \
+  -c android.intent.category.LAUNCHER 1
+adb -s "$SERIAL" logcat -d -s AzurosePlatformPlugin AzuroseMediaService | tail -n 20
+```
+
+Check in the UI and in the logs:
+
+- **Library:** the same synthetic album/track is present (a first rescan may legitimately bump
+  `scanSchema` from 1 to 2 in `library.json`; album/track IDs and any `replayGain` cache must
+  survive).
+- **Playlists & favorites:** `Upgrade Mix`, Liked Songs and listings are intact.
+- **Stats & listening history:** the seeded play, listens count and recap reflect the legacy
+  history; `listens/<year>.jsonl` still holds the same records.
+- **Settings:** theme, library sort, crossfade, EQ and audio settings are unchanged (check
+  `native-settings.json` / the Settings screens).
+- **Session & playback:** the queue/session restores (or starts cleanly where 2.0 dropped a
+  legacy field), playback starts, and cover art loads from `covers/` without re-downloading.
+- **Files:** the plugin/service logs show the engine initialized with
+  `appDir=/data/user/0/dev.okarin.azurose/files`; `native-collections.json`,
+  `native-stats.json`, `native-settings.json`, `native-session.json` and `listens/` are still
+  present, and `covers/` is unchanged. `library.json` may be rewritten by the first scan, so
+  compare its semantic content (same albums/tracks) rather than only its hash after launch.
+
+A failure in any item above is an upgrade blocker: keep `/tmp/azurose-upgrade-before.tar` and
+the `adb` output, do not delete the emulator data, and report the store/UI state that differed.
+
+**5. Clean up.**
+
+```bash
+adb -s "$SERIAL" emu kill
+avdmanager delete avd -n azurose-upgrade
+rm -rf /tmp/azurose-upgrade-before.tar /tmp/azurose-upgrade-before.sha256 /tmp/upgrade-tone.flac
+unset AZUROSE_KEYSTORE_PATH AZUROSE_KEYSTORE_PASSWORD AZUROSE_KEY_ALIAS AZUROSE_KEY_PASSWORD
+```
+
+Only ever run this runbook on a scratch emulator. The legacy and Flutter apps share
+`applicationId = dev.okarin.azurose` and `Context.filesDir`; the frozen 1.0.1 data files
+(`library.json`, `native-collections.json`, `native-stats.json`, `native-settings.json`,
+`native-session.json`, `listens/<year>.jsonl`, `covers/`) are the contract the Flutter build
+must read in place.
 
 ### Structure checks (WP4.10)
 
@@ -384,6 +640,7 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 |---|---|---|
 | `rust.yml` | push or PR to `main`, `dev` or `phase/**` (paths `**` minus `legacy/**` and `app/**`), or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates; `azurose-core` with `--all-features` and `--no-default-features`; cross-target checks for Android, Windows and iOS |
 | `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `changes` (computes the frb-relevant diff), `structure` (§3.8 checks plus every checker self-test), `frb-codegen` (the stale-bindings check; only when `changes` says the mirrored crates, generated Dart, codegen config or `tools/ci/**` changed), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
+| `android.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/android/**` or the workflow itself; `workflow_dispatch` | `rust-android` (cargo-ndk clippy/check of `azurose-bridge` for both ABIs), `plugin-tests` (`testDebugUnitTest` in `packages/azurose_platform/android`), `apk` (`flutter test`, then split-per-ABI APKs built unsigned and signed afterwards with `apksigner` — `workflow_dispatch` only, from the `ANDROID_*` secrets, which never enter the build; push/PR runs are debug-signed; the verify step asserts the `base*10+{0,1,2}` versionCodes with `aapt2` and, on signed builds, `base*10 > 22` plus the signer certificate SHA-256; artifact `azurose-release-apks`/`azurose-debug-apk` kept 14 days). No emulator job yet (documented TODO in the workflow; needs the WP6.5 integration tests) |
 
 `frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7 because regenerating the bindings
 needs the Flutter/Dart SDK, so it belongs with the Flutter jobs. `rust.yml` no longer runs it and

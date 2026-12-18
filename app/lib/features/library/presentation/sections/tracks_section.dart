@@ -15,8 +15,10 @@ import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/core/state/transient_back_controller.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
@@ -53,6 +55,7 @@ class TracksSection extends ConsumerStatefulWidget {
 }
 
 class _TracksSectionState extends ConsumerState<TracksSection> {
+  late final TransientBackController _back;
   final ScrollController _scrollController = ScrollController();
   late final TextEditingController _filterController;
   final Map<String, ActionMenuController> _menuControllers =
@@ -68,6 +71,7 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
   @override
   void initState() {
     super.initState();
+    _back = ref.read(transientBackProvider);
     // Seeded synchronously from the notifier (which outlives this State
     // across tab switches), so the clear icon is right on the first frame.
     _filterController = TextEditingController(
@@ -77,10 +81,31 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
 
   @override
   void dispose() {
+    _back.unregister(this);
     _scrollController.dispose();
     _filterController.dispose();
     _menuControllers.clear();
     super.dispose();
+  }
+
+  void _clearSelection() {
+    setState(() => _selection = _selection.cleared());
+  }
+
+  /// Selection mode is a §2.3 transient layer on compact/Android.
+  void _syncBackLayer() {
+    final TransientBackController back = _back;
+    if (_selection.isNotEmpty) {
+      back.register(this, () {
+        if (!mounted) {
+          return false;
+        }
+        _clearSelection();
+        return true;
+      });
+    } else {
+      back.unregister(this);
+    }
   }
 
   /// The Tracks toolbar (also kept above the no-matches state, so typing
@@ -122,10 +147,18 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
       }
       return;
     }
+    // Touch/compact multi-select (UX-D11, UX_SPEC §5.1 T3c): after the
+    // long-press enters selection mode, further taps toggle rows instead of
+    // replacing the selection; desktop keeps click-selects-one.
+    final bool touchSelection =
+        MediaQuery.sizeOf(context).width < 600 ||
+        !ref.read(capabilitiesProvider).isDesktop;
     setState(() {
       _selection = keyboard.isShiftPressed
           ? _selection.rangeTo(index)
           : keyboard.isControlPressed
+          ? _selection.toggled(index)
+          : (touchSelection && _selection.isNotEmpty)
           ? _selection.toggled(index)
           : _selection.selectOnly(index);
     });
@@ -256,6 +289,7 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
 
   @override
   Widget build(BuildContext context) {
+    _syncBackLayer();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<TracksState> tracks = ref.watch(tracksProvider);
     final String? playingKey = ref.watch(

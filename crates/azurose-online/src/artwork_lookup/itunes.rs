@@ -4,8 +4,8 @@ use serde_json::Value;
 use tracing::debug;
 
 use super::normalize::{
-    clean_album_title, normalize_https, primary_artist, upgrade_itunes_artwork_url,
-    validate_artwork_url, validate_download_url,
+    clean_album_title, clean_track_title, normalize_https, primary_artist,
+    upgrade_itunes_artwork_url, validate_artwork_url, validate_download_url,
 };
 use super::scoring::score_candidate;
 use super::{
@@ -83,6 +83,21 @@ fn pick_best_itunes_artwork(
     best.map(|(_, url)| url)
 }
 
+/// The cleaned retry term for an empty first search: album mode retries with the
+/// album-cleaned album, song mode with the track-cleaned title (Android parity, WP6.6).
+/// `None` when cleaning changes nothing.
+fn cleaned_retry_term(query: &ArtworkQuery, artist_prefix: Option<&str>) -> Option<String> {
+    let (cleaned, original) = if query.use_album {
+        (clean_album_title(&query.album), &query.album)
+    } else {
+        (clean_track_title(&query.title), &query.title)
+    };
+    (cleaned != *original).then(|| match artist_prefix {
+        Some(a) => format!("{a} {cleaned}"),
+        None => cleaned,
+    })
+}
+
 impl OnlineArtworkResolver {
     /// iTunes Search candidates for the picker, the one [`Self::resolve`] would choose first.
     /// Also searches cleaned album title and the Japanese store for CJK names. Blocking.
@@ -110,22 +125,14 @@ impl OnlineArtworkResolver {
         };
         let mut results =
             self.itunes_results(&term, entity, None, 12, MAX_SEARCH_BODY_BYTES, cancel)?;
-        if results.is_empty() && query.use_album {
-            let cleaned = clean_album_title(&query.album);
-            if cleaned != query.album {
-                let clean_term = match artist_prefix {
-                    Some(a) => format!("{a} {cleaned}"),
-                    None => cleaned,
-                };
-                results = self.itunes_results(
-                    &clean_term,
-                    entity,
-                    None,
-                    12,
-                    MAX_SEARCH_BODY_BYTES,
-                    cancel,
-                )?;
-            }
+        if results.is_empty()
+            && let Some(clean_term) = cleaned_retry_term(query, artist_prefix)
+        {
+            // A failed retry (timeout/rate-limit) must not skip the JP storefront
+            // search below, so its error becomes empty results (WP6.6 review r1).
+            results = self
+                .itunes_results(&clean_term, entity, None, 12, MAX_SEARCH_BODY_BYTES, cancel)
+                .unwrap_or_default();
         }
         if query.has_cjk() {
             results.extend(
@@ -338,6 +345,34 @@ impl OnlineArtworkResolver {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn cleaned_retry_term_covers_album_and_song_modes() {
+        let album_q =
+            ArtworkQuery::from_metadata("Ado", "Kyougen (Deluxe Edition)", "Usseewa").unwrap();
+        assert!(album_q.use_album);
+        assert_eq!(
+            cleaned_retry_term(&album_q, Some("Ado")).as_deref(),
+            Some("Ado Kyougen")
+        );
+        assert_eq!(
+            cleaned_retry_term(&album_q, None).as_deref(),
+            Some("Kyougen")
+        );
+
+        let song_q = ArtworkQuery::from_metadata("Ado", "Unknown Album", "Usseewa (feat. X)")
+            .unwrap();
+        assert!(!song_q.use_album);
+        assert_eq!(
+            cleaned_retry_term(&song_q, Some("Ado")).as_deref(),
+            Some("Ado Usseewa")
+        );
+
+        let plain_album = ArtworkQuery::from_metadata("Ado", "Kyougen", "Usseewa").unwrap();
+        assert_eq!(cleaned_retry_term(&plain_album, Some("Ado")), None);
+        let plain_song = ArtworkQuery::from_metadata("Ado", "Unknown Album", "Usseewa").unwrap();
+        assert_eq!(cleaned_retry_term(&plain_song, Some("Ado")), None);
+    }
 
     #[test]
     fn itunes_sized_rewrites_and_normalizes_https() {

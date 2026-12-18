@@ -1,0 +1,30 @@
+// Android half of the Cargokit FFI plugin (WP6.9): there are no Java/Kotlin sources
+// here — Cargokit compiles crates/azurose-bridge for the app's target ABIs and places
+// libazurose_bridge.so into the plugin's jniLibs, which the app APK then packages.
+// This project is only ever built as part of the Flutter app, so the flutter.*
+// versions (app) govern; the app pins the same NDK as packages/azurose_platform.
+apply plugin: 'com.android.library'
+
+android {
+    namespace = 'dev.okarin.azurose.rust_lib_azurose'
+    compileSdk = flutter.compileSdkVersion
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        minSdk = flutter.minSdkVersion
+    }
+}
+
+apply from: '../cargokit/gradle/plugin.gradle'
+
+cargokit {
+    // Relative to this build script's directory (rust_builder/android): the
+    // crate lives in the workspace, not next to the app.
+    manifestDir = '../../../crates/azurose-bridge'
+    libname = 'azurose_bridge'
+}

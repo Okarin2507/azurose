@@ -24,7 +24,7 @@ import 'settings.dart';
 import 'snapshot.dart';
 import 'stats.dart';
 
-// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine`, `invalid`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `start_events`, `stopped`
+// These functions are ignored because they are not marked as `pub`: `engine_closed`, `engine_opt`, `engine_ptr`, `engine`, `init_bridge`, `invalid`, `is_running`, `new`, `not_initialized`, `nothing_to_play`, `send_or_closed`, `start_events`, `stopped`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// Starts the engine, or returns the one already running.
@@ -32,8 +32,9 @@ import 'stats.dart';
 /// `app_dir` comes from the host: `None` means `$AZUROSE_APPDIR` when set, else the platform
 /// default. `silent_backend` forces the no-audio backend and `NullPlatform`, which is what the
 /// Rust tests and a headless harness use; without it Linux gets `MpvBackend` + `LinuxPlatform`
-/// exactly like the CLI host, and every other platform gets the silent backend because its
-/// foreign backend arrives with uniffi later (P6/P9).
+/// exactly like the CLI host, and every other platform gets the silent backend unless a
+/// foreign backend was registered through uniffi first (WP6.2: Android registers its Media3
+/// backend from the plugin, then Dart's `init` adopts it — one engine either way).
 ///
 /// `open_uris` are the paths / URIs the process was launched with (cold open). The Linux
 /// runner's pre-init owns the single-instance socket (a second launch exits there), so the
@@ -53,6 +54,14 @@ Future<BridgeInfo> init({
   silentBackend: silentBackend,
   openUris: openUris,
 );
+
+/// Identity of the running engine as an opaque id (0 before `init`).
+///
+/// The Dart face of the WP6.2 one-engine check (D-12/V-01): `init` from Dart and `engine_init`
+/// from Kotlin must return the same id, because both funnel through [`init_bridge`] into the
+/// one `azurose_engine` singleton. Log it next to the uniffi `engine_instance_id` value; the
+/// numbers are the `Arc<Engine>` address in this process and are only comparable within it.
+Future<int> instanceId() => RustLib.instance.api.crateApiEngineInstanceId();
 
 /// Asks the coordinator for a consistent snapshot (plan §3.2).
 ///
@@ -141,6 +150,11 @@ enum BridgeBackend {
 
   /// The silent backend: no audio, deterministic, used by tests and non-desktop hosts.
   silent,
+
+  /// A platform foreign backend supplied through uniffi (WP6.2): Media3/ExoPlayer on
+  /// Android, AVAudioEngine on iOS. It is adopted only when the host registered one before
+  /// the engine started (see `uniffi_api::engine::engine_register_backend`).
+  foreign,
 }
 
 /// A bridge failure. `code` is the stable part; `message` is human-readable.

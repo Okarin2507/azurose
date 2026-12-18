@@ -4,11 +4,13 @@
 > For quick contributor rules and file lookup, see [`Guideline.md`](../Guideline.md).
 > For Android companion interoperability, see [§8 Contracts Shared with Azurose for Android](#8-contracts-shared-with-azurose-for-android).
 >
-> **Migration status (G1, 2026-12-12; P3 complete; WP4.1 bridge):** the workspace has eight crates (`azurose-core`,
-> `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-online`,
-> `azurose-platform-linux`). `azurose-engine` owns the authoritative `Command`/`Event`/`Snapshot` protocol and the
+> **Migration status (G1, 2026-12-12; P3 complete; WP4.1 bridge; WP6.1 USB crate):** the workspace has nine crates
+> (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
+> `azurose-online`, `azurose-platform-linux`, `azurose-usb`). `azurose-engine` owns the authoritative
+> `Command`/`Event`/`Snapshot` protocol and the
 > coordinator actor; it is the only UI-agnostic state owner. `azurose-bridge` is the Flutter (frb v2) host and
-> `azurose-cli` the headless one. The iced app moved to `legacy/desktop-iced/` and the Compose app to
+> `azurose-cli` the headless one. `azurose-usb` is the Android/Linux userspace USB Audio driver, moved out of
+> the legacy tree in WP6.1. The iced app moved to `legacy/desktop-iced/` and the Compose app to
 > `legacy/android/`; both are frozen, out of the Cargo workspace and built only from their tags
 > (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app, `cargo build -p azurose-app`,
 > the iced `AZUROSE_SHOT` (`devshot.rs`) harness and the Linux packages applies to such a checkout. The Flutter app
@@ -19,7 +21,7 @@
 
 ## 1. System Overview
 
-Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into eight crates with a strict, acyclic dependency flow so domain logic, the engine protocol, the Flutter bindings, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-bridge` for the Flutter app, `azurose-cli` for the headless harness — is the only crate that wires an audio backend and a platform implementation together. The Flutter app (P4–P7) also consumes one Dart package from this repository, `packages/azurose_ui`; it holds the theme layer and the bundled font subsets and depends on neither the crates nor the bridge:
+Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into nine crates with a strict, acyclic dependency flow so domain logic, the engine protocol, the Flutter bindings, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-bridge` for the Flutter app, `azurose-cli` for the headless harness — is the only crate that wires an audio backend and a platform implementation together. The Flutter app (P4–P7) also consumes one Dart package from this repository, `packages/azurose_ui`; it holds the theme layer and the bundled font subsets and depends on neither the crates nor the bridge:
 
 ```mermaid
 flowchart TB
@@ -31,6 +33,7 @@ flowchart TB
     AUDIO_LINUX["azurose-audio-linux<br/>Direct ALSA probing & output · hardware mixer<br/>PipeWire volume bridge · device reservation"]
     ONLINE["azurose-online<br/>Discord RPC · artwork, lyrics & playlist lookups<br/>YouTube Music (feature ytm, off until P10)"]
     PLATFORM["azurose-platform-linux<br/>LinuxPlatform: core::platform::PlatformServices<br/>MPRIS2 · tray · power tiers · colour scheme<br/>single instance · portals · GPU policy"]
+    USB["azurose-usb<br/>Userspace UAC1/UAC2 over usbdevfs<br/>bit-exact PCM · native DSD/DoP<br/>Android/Linux leaf crate (P6)"]
     CORE["azurose-core<br/>Domain models · atomic JSON stores · scanner<br/>covers · smart playlists · ZIP64/M3U I/O<br/>PEQ · R128/ReplayGain · listens & recaps<br/>PlaybackBackend + PlatformServices contracts"]
 
     ENGINE --> ONLINE
@@ -46,11 +49,12 @@ flowchart TB
     FLUTTER --> BRIDGE
     BRIDGE --> ENGINE
     BRIDGE --> CORE
+    BRIDGE -.->|"Android uniffi (WP6.2)"| USB
     BRIDGE -->|"EngineOptions.backend"| AUDIO_MPV
     BRIDGE -->|"EngineOptions.platform"| PLATFORM
 ```
 
-`legacy/desktop-iced/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) are frozen, outside the workspace and outside this diagram: the iced app keeps its own `ControllerCommand`/`ControllerEvent` coordinator copy, the Android app its own Rust core. Both are built only from their tags.
+`legacy/desktop-iced/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) are frozen, outside the workspace and outside this diagram: the iced app keeps its own `ControllerCommand`/`ControllerEvent` coordinator copy, the Android app its own Rust core. Both are built only from their tags. `azurose-usb` is inside the workspace; the dashed edge is the WP6.2 uniffi wrapping that lets the Android service use it.
 
 | Crate / package | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
@@ -60,10 +64,11 @@ flowchart TB
 | **`azurose-audio-linux`** | Direct ALSA probing and exclusive output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
 | **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, `yt-dlp` stream resolution, browser cookie import) behind the `ytm` feature (off until P10). | `iced` |
 | **`azurose-platform-linux`** | Linux desktop integration: `LinuxPlatform`, the `core::platform::PlatformServices` implementation (MPRIS2, StatusNotifierItem tray, single-instance Unix socket, power-profiles-daemon tiers, XDG colour scheme), plus XDG portals, hybrid iGPU/dGPU policy and glibc malloc arena cap. | `iced`, `azurose-engine` |
-| **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points with the effective preamp (`PeqCurve`) and the typed settings read/save — plus the WP5.5 settings surface (the dedicated commands for the engine-owned settings fields, the PEQ profile edit/import/export commands, library folder/scan actions, backup ZIP and listening-history actions in `api/{audio,peq,library,playlists,stats}.rs`, including the `listens_count` query). Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle: settings and PEQ reads go through `Engine::settings()`, never a bridge-side cache. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
+| **`azurose-usb`** | Android/Linux userspace USB Audio Class 1.0/2.0 output (`descriptors`, `uac`, `format`, `stream`, `timing`, `usbfs`): descriptor parsing, exact-rate clock switching, bit-exact PCM packing, multi-URB isochronous transfers with async feedback, UAC hardware volume, native DSD and DoP. Talks to `usbdevfs` through `libc`; the Android service supplies the claimed file descriptor. Moved from `legacy/android/rust/azurose-usb` in WP6.1. | `iced`, `azurose-core`, `azurose-engine`, any non-Linux/Android OS |
+| **`azurose-bridge`** | The Flutter host (P4–P6): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere unless a foreign backend is registered), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points with the effective preamp (`PeqCurve`) and the typed settings read/save — plus the WP5.5/WP5.16c/WP5.18 settings, online and playlist surfaces, and the uniffi face (`src/uniffi_api/`) for Android. Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle: settings and PEQ reads go through `Engine::settings()`, never a bridge-side cache. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
 | **`packages/azurose_ui`** (Flutter) | The Flutter app's Material 3 Expressive theme layer (P4–P7): `buildTheme` (the Expressive `StyleVariant` on the official button themes, the Tonal Spot scheme from the Rust seed, bundled Roboto), the adaptive navigation scaffold by window size class (UX-D2), the shared composites from WP5.0 (`lib/widgets/`: `CoverImage`, `AlbumCard`, `TrackRow`, `NowPlayingSurface`, the `ActionMenu` presenter), the Material Symbols Rounded constants, and the committed Roboto / Material Symbols subsets with their pinned, reproducible tooling (`tool/subset_roboto.sh`, `tool/subset_symbols.sh`). | `iced`; any engine, bridge or platform type; a third-party component kit. It depends only on Flutter and `material_ui`. |
-| **`app/`** (Flutter) | The Linux app (P4–P5): `main.dart` bootstraps the bridge and the theme; `app/` is the composition root (router, shell, shortcuts, lifecycle); `core/bridge/` wraps frb and is the **only** importer of `lib/src/rust/`, `core/state/` is the projection store (snapshot + events), `core/actions/` is the one action catalogue (player/app groups plus the Track/Album/Artist/Playlist/Queue/Selection item menus and the Undo snackbar queue; every surface renders it), and `features/<feature>/{application,presentation}` are the vertical slices. `linux/runner/` calls the Rust `azurose_preinit` before GTK, and `rust_builder/` builds `crates/azurose-bridge` with vendored Cargokit (release profile `release-ffi`). | `dart:ffi` or generated types outside `core/bridge`; engine/Rust types in widgets; `legacy/` |
+| **`app/`** (Flutter) | The Linux app (P4–P5) and the Android runner (WP6.9): `main.dart` bootstraps the bridge and the theme; `app/` is the composition root (router, shell, shortcuts, lifecycle); `core/bridge/` wraps frb and is the **only** importer of `lib/src/rust/`, `core/state/` is the projection store (snapshot + events), `core/actions/` is the one action catalogue (player/app groups plus the Track/Album/Artist/Playlist/Queue/Selection item menus and the Undo snackbar queue; every surface renders it), and `features/<feature>/{application,presentation}` are the vertical slices. `linux/runner/` calls the Rust `azurose_preinit` before GTK; `android/` is the Flutter Android runner (`MainActivity` plus the Gradle signing and multi-APK versionCode semantics carried from the legacy app), and `rust_builder/` builds `crates/azurose-bridge` with vendored Cargokit (release profile `release-ffi`) for Linux and Android. | `dart:ffi` or generated types outside `core/bridge`; engine/Rust types in widgets; `legacy/` |
 
 ### Cargo Feature Flags
 
@@ -352,7 +357,19 @@ flowchart LR
   genuinely periodic work. Crossfades are split: the engine decides the pair and, for
   `CrossfadeMode::EngineSpare`, starts the 40 ms step (`CrossfadeMath`), the backend fades and
   swaps the spare stream and reports the promoted item; a `CrossfadeMode::BackendDriven` backend
-  reports its own fade end with `BackendEvent::CrossfadeCompleted`. The trait also exposes
+  executes the fade itself after `begin_crossfade` and reports its end with
+  `BackendEvent::CrossfadeCompleted` (never through `complete_crossfade`, which is the
+  `EngineSpare` path; a stray `Ended` mid-fade is ignored engine-side so the queue cannot
+  advance twice, and a backend-originated `Pause` mid-fade cancels the fade, re-arms gapless
+  and lets a later position start a new fade — seek/skip/queue edits/output switches cancel
+  through the same `cancel_crossfade` the engine already used for `EngineSpare`). Direct
+  outputs come in two spellings, both recognised by `OutputId::from_setting` on every
+  platform and both gated by `is_direct()` for crossfade/DSP: `DirectAlsa` (`alsa/hw:…`,
+  desktop) and `Direct` (a backend-declared direct device, Android's `usb-direct`). A backend
+  that does not own a direct id refuses it (`Unsupported`), so the engine's startup/switch
+  fallback behaviour is identical whichever platform declared the id; `saved_output_replacement`
+  still lets a backend swap a vanished saved device for the system default before selection.
+  The trait also exposes
   `MediaSource::Uri` for platform URIs (`content://…`) and
   `OutputRequest::follow_system_volume`, the backend-specific "keep the system volume/media keys
   on the app volume" stage (the mpv desktop path uses the PipeWire bridge). Direct ALSA, the
@@ -525,6 +542,171 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   engine runtime (`Engine::spawn`), and `MpvBackend` owns its worker threads. The bridge adds no
   runtime and no thread of its own; no call blocks the Dart UI thread.
 
+### Android Bridge Surface (WP6.1)
+
+The frozen Android `azurose-ffi` exports are classified against the target frb + uniffi split in
+[`docs/android/ffi-classification.md`](android/ffi-classification.md). Counts: **83 `#[uniffi::export]`
+declarations** expand to **217 callables** — **94 frb**, **37 uniffi** (USB, DSD, R128 and the Media3 service
+twins) and **86 delete** (superseded by the engine, the Rust online/lookup code or P10's YTM parking). Kotlin
+callers were searched in `legacy/android/android/app`; the generated `uniffi/azurose_ffi` binding is not a
+caller. Three frb rows also need a service-side uniffi twin (browse tree and settings read).
+
+The USB implementation now lives in `crates/azurose-usb` (WP6.1); the legacy `azurose-ffi` keeps a path
+dependency so the in-tree legacy build still compiles (hotfixes branch from the frozen tag).
+
+WP6.2 adds the uniffi face to `azurose-bridge` (`src/uniffi_api/`): one native library now carries both
+binding systems (D-12/V-01 — `cargo ndk` builds `aarch64-linux-android` and `x86_64-linux-android` with
+disjoint `frbgen_azurose_bridge_*` / `uniffi_azurose_bridge_*` symbols). The 37 classified uniffi callables
+land as: USB/DSD wrappers (`usb.rs`/`dsd.rs`, the `azurose-usb` dependency gated to `target_os = "android"`),
+the `R128BatchScanner` MediaCodec PCM path (`replaygain.rs`, ADR 0003 R1), and the engine twins
+(`engine.rs`: `engine_init`/`engine_register_backend`, the `send`/seek/volume family, `snapshot`,
+`engine_events`, paged `albums_page`/`artists_page`/`tracks_page`, `album_detail`, `track_by_id`,
+`load_settings`). `MobilePlaybackBackend` (`backend.rs`) is the uniffi foreign trait mirroring
+`azurose_core::backend::PlaybackBackend`; Rust's `ForeignBackend` wraps the Kotlin object and forwards
+engine calls across uniffi, offloading blocking foreign calls to a spawned thread, with events returning
+through the sink handed to `start` (also reachable via `engine_backend_event`). Both faces funnel through
+the one bridge engine slot (`api::engine::init_bridge`): the Kotlin plugin registers its backend from
+`onAttachedToEngine` (before Dart runs, so frb `init` adopts it as `BridgeBackend::Foreign`), and the
+media service calls `engine_init` itself when started without the UI — `engine_instance_id` (uniffi) and
+`instance_id` (frb) return the same value in-process, pinned by the `tests/uniffi_engine_identity.rs` identity test.
+Blocking twins must never be called from backend callbacks (they block on the engine runtime).
+
+The Kotlin side lives in `packages/azurose_platform/android`: the ported Keep files (`playback/` incl.
+`usb/`, `dsd/`, `dsp/`) plus `AzuroseMobileBackend` (the foreign trait + session hooks) and
+`AzurosePlatformPlugin`. `PlaybackCoordinator`/`CrossfadeFsm`/`WindowReconciler` were **not** ported
+(WP6.3, engine-side — see below); the legacy files stay frozen under `legacy/` until WP7.3.
+
+WP6.3 lands the mobile behaviour on that split. Engine side (`azurose-engine`): the
+`BackendDriven` lifecycle above, plus the gapless contract the window relies on — `set_next`
+is re-synced after every queue edit/shuffle/repeat change (`mpv_next` is the intended slot;
+a backend advance into any other item is followed only when it is still the intended next,
+else the intended track is reloaded), and while a fade applies (`crossfade_applies`: not
+direct, not repeat-one, not a same-album in-order advance, local tracks, long enough) the
+gapless slot stays empty. Kotlin side (`AzuroseMobileBackend`, caps `gapless = true`,
+`crossfade = BackendDriven`): the main ExoPlayer holds a two-item window `[current, next?]`;
+`setNext` only inserts/replaces/removes the item after the current one (enriched off the main
+thread, installed in place; a `setNext` recorded during a fade is applied on abort and
+dropped on commit, when the engine syncs the new current's next), auto-advance trims played
+items and reports `advanced` with the item actually entered, and controller
+`onSetMediaItems` returns the same `[previous?, current, next?]` slice instead of the
+caller's whole list. `beginCrossfade` starts a second ExoPlayer (the spare) on the next item;
+the equal-power curve (the core formula, reimplemented in Kotlin) starts when the spare is
+ready, re-based by the wait so it still ends with the outgoing track, ticks every 40 ms, and
+commits by swapping the players and emitting `crossfade_completed` — on the outgoing track's
+end it commits immediately and suppresses `ended`. Pause (any path), player error, a spare
+that never readies (3 s stall) or fails all abort the fade: the spare is dropped, the
+outgoing volume restored, and failure is reported as `crossfade_failed` (engine falls back
+to gapless); `beginCrossfade` itself refuses USB-direct and DSD-rate currents. Output
+switches carry the whole window to the new player, `RELOAD_CURRENT` re-prepares the window
+at the same position in the backend, and `OutputStatusU` carries the cached ExoPlayer format
+as input and the USB stream spec (or `Perfect` verdict once the DAC clock locks) as output
+on the direct path. Generated uniffi
+Kotlin (`uniffi/azurose_bridge/`) is committed and regenerated by
+`tools/android/generate-uniffi-bindings.sh` from the Android build (the USB module only exists there).
+
+WP6.4 lands the Android library source on that split. Kotlin side
+(`packages/azurose_platform/android/.../data/library/`): `MediaStoreSource` (music files +
+DSF/DFF by name, volume roots as prune evidence), `SafSource`/`SafPaths` (persisted tree
+walks keyed by the frozen `/saf/<document id>` logical path), `AppPermissions`,
+`LibraryFeedGatherer` (settings → one `LibraryFeedU` snapshot; a tree that cannot be walked
+contributes nothing, so its tracks are kept), the blocking `ReplayGainScanner` (MediaCodec
+PCM into `R128BatchScanner`, ADR 0003 R1) and
+`TagWriteAccess` (the MediaStore write-grant IntentSender + row lookup Rust cannot do;
+the legacy `SafeRewrite`/`TagFileWriter` edit loops are superseded by core's fd backend).
+Bridge side (`uniffi_api/library_feed.rs`): the `UriOpener` foreign trait (`openFd` /
+`openRwFd`, detached-fd ownership, every call under `guard_panic`), registered before
+engine start exactly like the backend (parked, adopted by the winning init into
+`EngineOptions::with_uri_opener`; after start it replaces the engine's opener), and
+`engine_set_library_feed` pushing the gathered snapshot. Engine side
+(`handlers/library/{scan,external}.rs`): the snapshot is stored as core's `ExternalFeed`
+and folded into every scan as a second `TrackSource` next to the folder walker (SAF/`root:`
+ids filtered out of the walker); volume-root memory (`remember_volume_roots`, ADR 0001 C2.6)
+runs on each successful MediaStore snapshot. Tag writes and platform-measured ReplayGain
+(`engine_apply_replay_gain`, carrying R128 block energies so the engine re-pools album gain
+exactly) route SAF logical ids and MediaStore rows through the opener's read-write
+descriptors into core's `TagWriter::write_fd` backend (engine enables core `fd-io`); the
+legacy Kotlin tag-edit loop and `applyReplayGainResults` setter are deleted, not ported.
+Push model, not a `LibraryFeed` pull trait: the SAF walk is slow and cancellable on the
+Kotlin side and must not run inside a foreign call on the scan worker. The plugin pushes
+the feed in `ensureEngine` (then Rescan) and re-gathers before every user rescan
+(`refreshLibraryFeed` channel method; the service's start-up push gathers on its own
+executor so session commands never wait behind the walk); the media service registers the
+opener and pushes the feed without rescanning. Scan roots on a feed host are
+`settings.library_folders` only (declared via `EngineOptions::with_external_feed_expected`
+at init, before the first snapshot): deriving them from stored track parents would prune
+on a revoked MediaStore permission, downgrade a deleted folder to suspect, and import
+files MediaStore excluded. Prune evidence on a feed host:
+- A feed volume root whose directory is gone (ejected card) counts as *absent* at walk
+  time, even when a stale snapshot still says complete, so its tracks are suspect.
+- An empty configured folder is never decisive: a folder that lists but shows no audio
+  (Android 11+ without media permission) is downgraded to empty-suspect, also in the
+  start-up window before the first snapshot arrives.
+- A manual scan's `MissingTracks` on a feed host fires when suspect tracks remain;
+  `count` is the suspect count (the safe-missing ones were already removed by that `Safe`
+  scan), and `roots` are the scan roots plus every feed volume root. Desktop keeps its
+  rule (`count` = safe-missing).
+- The `PruneMissing` (`ForceAll`) confirmation never walks a feed volume root with the
+  folder walker (that would import every file MediaStore excluded, e.g. ringtones); the
+  feed's evidence decides those roots. A volume root the user configured as a library
+  folder is still walked, as in regular scans.
+
+Post-tag-write rescans use a narrowed feed (edited SAF items
+only, fresh stamps, no roots). Runtime permission prompts stay WP6.5's; the plugin
+manifest declares the media-read permissions plus the API 28–29 storage write (with
+`requestLegacyExternalStorage`) the legacy tag editor relied on.
+
+WP6.5 wires the plugin into `app/` (`azurose_platform: path: ../packages/azurose_platform`
+in `app/pubspec.yaml`; the plugin manifest's permissions merge into the app APK, so the
+app manifest only keeps INTERNET and `enableOnBackInvokedCallback="true"`). The Dart
+surface lives in `packages/azurose_platform/lib/azurose_platform.dart`, re-exported by
+`app/lib/core/platform/android_platform.dart`, and the `dev.okarin.azurose/platform`
+channel now carries `ensureEngine`, `engineInstanceId`, `refreshLibraryFeed`,
+`checkPermissions` and `requestPermissions` (the last two return `{audio, notifications}`
+through `ActivityAware` and `PluginRegistry.RequestPermissionsResultListener`). A
+configuration change unregisters the listener and clears the Activity binding while
+keeping a pending prompt alive; reattach re-registers it, and only a real Activity detach
+or engine teardown completes the pending result with the current state. Onboarding asks
+for media access and calls `refreshLibraryFeed`, persisting `ui.android_onboarded` and
+marking itself complete only when the refresh returns true; Settings → Library reports
+permission denial and feed-refresh failure separately.
+
+WP6.6 switches the online lookups to Rust `azurose-online` and deletes the Kotlin copies.
+There were no online callers in `packages/azurose_platform/android` (WP6.2 ported none), so
+the switch is: the engine already drives the Rust lookups (artwork providers and artist
+sources are pushed onto the shared resolver from settings at bootstrap and on every settings
+change; the lyrics batch and the per-track fetch call `OnlineLyricsResolver::fetch_best`;
+public-playlist matching uses `match_remote_tracks_many`), the parity audit below closed the
+gaps, and the legacy Kotlin modules are deleted rather than ported. Deleted:
+`online/{artwork,lyrics,playlist,LookupNormalize.kt}` under `legacy/android` (3,146 lines;
+the legacy Compose app no longer compiles from this tree — it stays frozen and is built only
+from its tag, WP7.3 removes `legacy/`). `online/ytm` and `YtmDataSource` are untouched and
+stay parked for P10. Parity findings: the Rust providers were already canonical — iTunes
+(with JP storefront fallback), Deezer, MusicBrainz/CAA and Discogs covers; LRCLIB, NetEase,
+KuGou and Lyrics.ovh lyrics with the same `MIN_AUTO_SCORE`/`SYNCED_SCORE_BONUS`; Spotify and
+YouTube/YTM playlist import (the Kotlin transport said so, with the same continuation/track
+caps); artist pictures in NetEase → TheAudioDB → fanart.tv → Discogs → Deezer order; and core
+already owns the artist-image and listen-art stores with their miss books
+(`core::{artist_images,listen_art_cache}`) that the Kotlin managers duplicated. Ported from
+`LookupNormalize.kt` into `azurose_online::artwork_lookup::normalize`: `clean_track_title`
+(feat./remaster/live bracket and trailing-dash stripping, used as an extra last-resort search
+term in the LRCLIB/NetEase/KuGou lyrics searches and the iTunes/Deezer song-mode cover
+searches when the raw-title search comes back empty), plus case-insensitive
+`http://` upgrading in `normalize_https` and the `untitled`/`no album`/`download` album and
+`v/a`/`compilation` artist generic titles. Intentional divergences kept: Rust scoring (the
+Kotlin token-similarity scores and artwork year tie-breaker stay deleted with the Kotlin) and
+sequential provider order in `resolve`/`fetch_best` (the Kotlin `searchAll` parallelism
+returns if WP5.16c's picker commands want it). Those commands — single-track lyrics fetch
+and picker, one-album cover fetch, artist pictures, remote playlist import (GAP-B2/B3/B4) —
+are WP5.16c on `phase/p5`; they reach `phase/p6` only when the coordinator merges `dev` into
+it, so no caller exists on `phase/p6` yet and this WP still closes: the Rust lookups
+themselves are in the Android build today, and the picker/import commands land on top of
+them when 5.16c arrives. TLS/networking on Android needs no platform verifier:
+`ureq` is built with `rustls` + `webpki-roots` (pure Rust, no OpenSSL), and the arm64-v8a
+`cargo ndk` build of `azurose-bridge` compiles `azurose-online` unchanged. One build-time
+note for WP6.9: the fanart.tv project key reaches Rust through the `AZUROSE_FANART_KEY`
+compile-time environment variable (the legacy `FANART_KEY` secret fed `BuildConfig`); the
+Android CI must set it when building the APK or fanart.tv needs the user's personal key.
+
 ### Platform Boundary (WP3.4)
 
 The engine never talks to MPRIS, the tray, power-profiles-daemon, the colour-scheme portal or the
@@ -598,7 +780,7 @@ repeats it for Flutter (same backend and platform on Linux, silent/null for test
 3. **Dart bootstrap.** `main(List<String> args)` passes the launch paths/URIs as cold-open URIs, calls `Bridge.init`, reads the theme inputs (`cover_seed` and the colour preferences) and `runApp`s. The bridge builds `LinuxPlatform::without_single_instance` (pre-init already owns the socket): launches a second instance forwarded between pre-init and `init` merge into the cold-open list, and a forwarder thread spawned by `init` injects later ones into the running engine through `Engine::inject_platform_event` (`PlatformEvent::OpenUris`, which also raises the window, or `WindowAction::Raise` for a bare second launch) (WP5.8). Settings file dialogs go through the portal picker bridge (`api/pickers.rs`: music files/folders already in `api/library.rs`, playlist/backup import + backup export, listening-history import/export, PEQ import/export) with the typed-path dialog as the no-portal fallback. The colour preferences come from `startup_color_preferences()`, which reads `native-settings.json` through `azurose-core` without the engine: the first frame therefore does not wait for the coordinator's library load and audio setup. Since WP5.1 the theme is live: `AppThemeController` (`app/lib/app/app_theme.dart`) re-seeds from the snapshot's last `AccentPaletteChanged` palette per Rust's `scheme_seed` (a palette for another track is dropped), re-reads `color_preferences()` on `Settings::Saved`, and follows the snapshot's `system_dark` for the System preference — all through the projection store, so a track change never waits for a settings round-trip. The UI language rides the same live path (WP5.17): `AppLanguageController` reads `ui.locale` and `MaterialApp.locale` follows it, with an absent key leaving the locale to the platform.
 4. **Attach.** The projection store calls `events()` once: the stream's first item is the snapshot, followed by events already filtered to `seq > snapshot.seq`; a lagging subscriber gets one `resync` item that carries the fresh snapshot. The store applies the snapshot, folds events in `seq` order, ignores items at or below the applied `seq`, and re-subscribes on a gap (every subscription starts with a snapshot; there is no separate startup `snapshot()` call). App focus/lifecycle map to `setTickMode` (`Active`/`Unfocused`/`Paused`). A stream that ends without a shutdown shows one state surface with a retry that re-subscribes.
 5. **Shutdown and window requests (WP5.8; mini player WP5.20b).** A window close arrives as the embedder's cancelable `System.requestAppExit`; `app/lib/app/shutdown.dart` first resolves the close (`app/lib/app/close_to_tray.dart`, legacy parity): if the desktop mini-player mode is active, it exits mini mode first (restoring the normal window geometry and persisting `ui.mini_x`/`ui.mini_y` before prompting, hiding or stopping the engine); with a tray available, `MinimizeToTray=true` hides the runner window (`hideWindow`) and cancels the exit with the engine running, `null` (never asked) shows the first-close "Background play" prompt (O11, "Remember my choice" persists the answer), and everything else — and every close without a tray — sends `Command::Engine(Shutdown)` and keeps the window up until `Engine::ShutdownComplete`, then lets the embedder quit. Engine `Platform::WindowCommand` requests other than Quit (tray click, MPRIS Raise, second launch) arrive through the projection store as numbered edges (`windowActionSeq`) and drive the same channel: Raise presents the window, Toggle hides/shows by the runner's reported visibility, ToggleMiniPlayer toggles the desktop mini-player mode on desktop hosts (falling back to Raise off-desktop). SIGTERM/SIGINT take the engine's own path: it emits `Platform::WindowCommand(Quit)` and, after flushing the session/listens/settings, `Engine::ShutdownComplete`; the app exits on the latter (persisting mini-player position before engine shutdown when active). An app-initiated exit first waits for the frame triggered by `ShutdownComplete` to finish rasterising plus a short settle delay, because tearing the GTK view down mid-raster crashed in libgallium. Exiting on the quit request alone would drop the flush and keep the single-instance lock until the process was force-killed.
-6. **Shell and borderless title bar (WP5.1, O-06; window channel WP5.8; mini player WP5.20b).** The runner creates the window undecorated (`gtk_window_set_decorated(window, FALSE)`) and registers the `azurose/window` method channel on the view's binary messenger: `minimize`, `toggleMaximized`, `isMaximized`, `startMove`, `raiseWindow` (show + deiconify + present), `hideWindow` (hide without destroying, for close-to-tray), `enterMiniMode` (saves normal geometry/maximized state, clamps to 340×128…520×220, enables keep-above, clamps remembered X11 coordinates onto a monitor work area and presents the window) and `exitMiniMode` (restores 480×560 min-size, normal geometry/maximized state, and returns X11 `(x, y)` — `null` on Wayland — for `ui.mini_x`/`ui.mini_y`), plus native `windowStateChanged` and `windowVisibilityChanged` pushes. In mini mode (`MiniPlayerModeController`), `AppShell` swaps the full chrome for `DesktopMiniPlayerSurface` (`Ctrl+M`, wide player bar / overflow menu, or tray `ToggleMiniPlayer`; `Esc` or "Open Azurose" exits). The power tier's animation half lands in the composition root: `MediaQuery.disableAnimations` is forced when the `EnableAnimations` setting is off or the announced render tier (power saver) disables animations (the engine already applies the tier's poll interval and scan threads). The Dart title bar (`app/lib/app/shell/title_bar.dart`, via `window_controls.dart`) carries the drag region (pan → `startMove`, double-click → toggle maximisation), the wide-window search field and the window buttons; its close button runs the embedder's cancelable request itself (`WidgetsBinding.handleRequestAppExit`, then `exitApplication(AppExitType.required)` only on an exit answer — `SystemNavigator.pop` on Linux would quit the GTK app directly and bypass step 5, review r1), never a raw GTK close; the final post-flush exit from the shutdown observer still uses `SystemNavigator.pop`. Maximise-on-start and the bare-X work-area sizing are unchanged (D-25). The shell hosts the supporting pane (`app/lib/app/shell/supporting_pane.dart`): inline at ≥ 920 dp, a modal side sheet below that, auto-collapsing the Large extended rail while open (UX-D30). Since WP5.3 the shell also hosts the wide full player as a content-area layer over the page (UX-D7; `features/player`'s `FullPlayerLayer`, state in `fullPlayerProvider`): the rail and title bar stay, the player bar and pane hide, navigating to a destination closes it, and below 840 dp the Compact/Medium `/player` route (four tabs, UX-D21) takes over — one implementation of the Up next/Lyrics bodies serves pane, layer and route. The current track's cover path is not in `TrackRef`; the bridge's `track_cover_path(track_key)` (`api/theme.rs`) resolves it from the library feed (`Engine::tracks_by_keys` → the track's album cover paths), and the player feature caches it per track key (`currentCoverProvider`). Window-size and mini-player position persistence stay with GAP-U1 (WP5.16d, `ui.` keys); no shell state writes ad-hoc settings keys.
+6. **Shell and borderless title bar (WP5.1, O-06; window channel WP5.8; mini player WP5.20b).** The runner creates the window undecorated (`gtk_window_set_decorated(window, FALSE)`) and registers the `azurose/window` method channel on the view's binary messenger: `minimize`, `toggleMaximized`, `isMaximized`, `startMove`, `raiseWindow` (show + deiconify + present), `hideWindow` (hide without destroying, for close-to-tray), `enterMiniMode` (saves normal geometry/maximized state, clamps to 340×128…520×220, enables keep-above, clamps remembered X11 coordinates onto a monitor work area and presents the window) and `exitMiniMode` (restores 480×560 min-size, normal geometry/maximized state, and returns X11 `(x, y)` — `null` on Wayland — for `ui.mini_x`/`ui.mini_y`), plus native `windowStateChanged` and `windowVisibilityChanged` pushes. In mini mode (`MiniPlayerModeController`), `AppShell` swaps the full chrome for `DesktopMiniPlayerSurface` (`Ctrl+M`, wide player bar / overflow menu, or tray `ToggleMiniPlayer`; `Esc` or "Open Azurose" exits). The power tier's animation half lands in the composition root: `MediaQuery.disableAnimations` is forced when the `EnableAnimations` setting is off or the announced render tier (power saver) disables animations (the engine already applies the tier's poll interval and scan threads). The Dart title bar (`app/lib/app/shell/title_bar.dart`, via `window_controls.dart`) carries the drag region (pan → `startMove`, double-click → toggle maximisation), the wide-window search field and the window buttons; its close button runs the embedder's cancelable request itself (`WidgetsBinding.handleRequestAppExit`, then `exitApplication(AppExitType.required)` only on an exit answer — `SystemNavigator.pop` on Linux would quit the GTK app directly and bypass step 5, review r1), never a raw GTK close; the final post-flush exit from the shutdown observer still uses `SystemNavigator.pop`. Maximise-on-start and the bare-X work-area sizing are unchanged (D-25). The shell hosts the supporting pane (`app/lib/app/shell/supporting_pane.dart`): inline at ≥ 920 dp, a modal side sheet below that, auto-collapsing the Large extended rail while open (UX-D30). Since WP5.3 the shell also hosts the wide full player as a content-area layer over the page (UX-D7; `features/player`'s `FullPlayerLayer`, state in `fullPlayerProvider`): the rail and title bar stay, the player bar and pane hide, navigating to a destination closes it, and below 840 dp the Compact/Medium `/player` route (four tabs, UX-D21) takes over — one implementation of the Up next/Lyrics bodies serves pane, layer and route. The current track's cover path is not in `TrackRef`; the bridge's `track_cover_path(track_key)` (`api/theme.rs`) resolves it from the library feed (`Engine::tracks_by_keys` → the track's album cover paths), and the player feature caches it per track key (`currentCoverProvider`). Window-size and mini-player position persistence stay with GAP-U1 (WP5.16d, `ui.` keys); no shell state writes ad-hoc settings keys. System back (WP6.5) wraps the shell in `SystemBackScope` (`app/lib/app/shell/system_back_scope.dart`) with a `PopScope` on Android and Compact widths: the transient stack (`TransientBackController`, `app/lib/core/state/transient_back_controller.dart`: selection, search focus), the wide full-player layer and the supporting pane close before detail routes pop, another top-level destination returns to Library, and only the Library root exits on Android.
 7. **Installed bundle (WP5.10).** Packages install the Flutter bundle unchanged at `/usr/lib/azurose/{azurose,lib/,data/}` and point `/usr/bin/azurose` at it; a per-user `install.sh` uses `~/.local/opt/azurose` the same way. The kernel resolves `/proc/self/exe` to the real `azurose` file, so the pre-GTK `data/fontconfig/azurose-fonts.conf` lookup and Flutter's `data/` (ICU, AOT snapshot, fonts, shaders) work through the symlink. That fontconfig policy also ranks Japanese-form CJK families (`Noto Sans CJK JP`, `Noto Sans JP`, `IPAexGothic`, `IPAGothic`, `VL Gothic`, `TakaoGothic`) ahead of the Chinese-form faces for untagged CJK, so the owner's Japanese library renders Japanese glyph forms; the Latin families stay ahead of them, and a family the theme or the host names still wins (WP5.17). The whole `data/` tree and every `lib/` library (`libapp.so`, `libflutter_linux_gtk.so`, `libazurose_bridge.so`) are part of the contract: changing the bundle layout means updating `packaging/linux/*` and `verify-packaging.sh` in the same change.
 
 ### Legacy Boundaries (frozen iced app)
@@ -618,7 +800,8 @@ two-section queue (see the protocol above). Nothing under `crates/` imports iced
 The workspace is split by responsibility, and dependencies only point downwards in the
 [§1 graph](#1-system-overview): `azurose-core` (domain + the two contracts) ←
 `azurose-online` / `azurose-audio-*` / `azurose-platform-linux` ← `azurose-engine` (protocol + actor) ←
-`azurose-cli` and `azurose-bridge` (the two hosts). The Flutter UI lives in `app/` (P4–P5); the
+`azurose-cli` and `azurose-bridge` (the two hosts). `azurose-usb` is a leaf: the
+Android/Linux USB backend that `azurose-bridge` wraps for Kotlin (P6). The Flutter UI lives in `app/` (P4–P5); the
 bridge crate only exports its frb surface.
 
 ```text
@@ -646,6 +829,10 @@ crates/
 │   └── ytm/                     #   feature `ytm` (off until P10)
 ├── azurose-platform-linux/src/  # linux_platform · mpris · tray · portal · power_profile
 │   └── single_instance.rs · gpu_policy.rs · malloc_tuning.rs
+├── azurose-usb/src/             # Android/Linux UAC1/UAC2 over usbdevfs (P6)
+│   ├── descriptors.rs · uac.rs  #   descriptor parse, clock probe, hardware volume
+│   ├── stream.rs · usbfs.rs     #   iso URBs, feedback, ring, suspend control
+│   └── format.rs · timing.rs · wire.rs · ring.rs
 ├── azurose-bridge/src/          # Flutter host: frb v2 API + generated bindings
 │   ├── api/engine.rs            #   init · send · events · snapshot · error type
 │   ├── api/stream.rs            #   attach forwarder, resync and stream retirement
@@ -664,7 +851,7 @@ crates/
 │   └── frb_generated.rs         #   generated, committed; tools/ci/check_frb_codegen.sh
 └── azurose-cli/src/             # Headless host: args · host · run · devices · event_line · signal
 
-app/                             # Flutter Linux app (P4–P5)
+app/                             # Flutter app: Linux (P4–P5) and Android runner (WP6.9)
 ├── lib/main.dart                #   bootstrap: Bridge.init, theme inputs, runApp
 ├── lib/app/                     #   composition root: app.dart · router.dart · shell/ · shortcuts/ · lifecycle.dart
 ├── lib/core/                    #   bridge/ (the only src/rust importer) · state/ (projection store) ·
@@ -673,6 +860,8 @@ app/                             # Flutter Linux app (P4–P5)
 │                                #   (barrel + README, application/, presentation/{pages,sections,widgets,layouts})
 ├── lib/src/rust/                #   frb-generated Dart, committed, never edited
 ├── linux/runner/                #   main.cc → azurose_preinit before gtk_init · my_application.cc
+├── android/                     #   Flutter Android runner: MainActivity · app/build.gradle.kts
+│                                #   (legacy signing semantics, split-APK versionCodes, targetSdk 35)
 └── rust_builder/                #   vendored Cargokit → crates/azurose-bridge (profile release-ffi)
 
 packages/
@@ -699,7 +888,9 @@ no scan running, skip flag loaded and false, no folders chosen this session — 
 back to Library once it ends; a router listener applies the flip when the
 requirement changes under a stationary location. First run is never a marker
 file: an upgraded install has folders configured, so it never gates. "Skip for
-now" persists as `ui.onboarding_skipped` in the settings `extra` map. The
+now" persists as `ui.onboarding_skipped` in the settings `extra` map. On
+Android (WP6.5) the same gate asks for media access and persists completion as
+`ui.android_onboarded` only after the library feed refresh succeeds. The
 non-blocking scan banner (§8.4) is a shell-level global state since WP5.13:
 `app/shell/scan_banner.dart`, rendered above every destination's content.
 
@@ -785,7 +976,8 @@ track ID itself:
   remembers the volume roots a successful MediaStore query could see in the device-local
   `AndroidKnownVolumeRoots` setting (`settings::KEY_KNOWN_VOLUME_ROOTS`, helpers `known_volume_roots` /
   `remember_volume_roots` in `scanner::source`) and feeds vanished roots back as absent evidence. The key is
-  device-local: the WP2.5 backup layer must never copy it from another device.
+  device-local: the WP2.5 backup layer must never copy it from another device. A remembered volume root whose
+  directory has vanished is reported absent even under a stale complete snapshot.
 
 ---
 

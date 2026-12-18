@@ -516,6 +516,9 @@ impl Coordinator {
                 scan_msg = recv_opt(&mut self.library.scan_rx) => {
                     self.handle_scan_msg(scan_msg).await;
                 }
+                rg_apply_msg = recv_opt(&mut self.library.rg_apply_rx) => {
+                    self.handle_external_rg_msg(rg_apply_msg).await;
+                }
                 online_msg = recv_opt(&mut self.library.online_rx) => {
                     self.handle_library_online_msg(online_msg).await;
                 }

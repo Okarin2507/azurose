@@ -10,6 +10,8 @@ library;
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/android_platform.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -75,9 +77,18 @@ final class LibraryPlaybackController {
     'scanReplayGainAlbum',
   );
 
-  /// Starts a library rescan (the empty states' secondary action).
-  Future<void> rescanLibrary() =>
-      _guard(() => _bridge.rescanLibrary(), 'rescanLibrary');
+  /// Starts a library rescan (the empty states' secondary action). Android
+  /// re-gathers the MediaStore/SAF feed through the platform plugin first
+  /// (WP6.4); desktop keeps the bridge command unchanged.
+  Future<void> rescanLibrary() async {
+    if (_ref.read(capabilitiesProvider).isAndroid) {
+      final bool? refreshed = await AndroidPlatform.refreshLibraryFeed();
+      if (refreshed != null) {
+        return;
+      }
+    }
+    await _guard(() => _bridge.rescanLibrary(), 'rescanLibrary');
+  }
 
   /// Cancels the running scan (the scan banner's action, UX_SPEC §8.4).
   Future<void> cancelScan() => _guard(() => _bridge.cancelScan(), 'cancelScan');

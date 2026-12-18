@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Library manifest merged into the Flutter app. Component names are fully qualified because
+  the legacy app's relative ".playback.*" names resolved against its applicationId package;
+  here they must name the ported classes exactly. The applicationId, signing and
+  versionCode belong to the app build and are deliberately not touched here (WP6.2 rule).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Library feed (WP6.4): MediaStore audio/images, the pre-33 storage read, and the
+         API 28-29 write the legacy tag editor used (AppPermissions requests it, so it must
+         be declared or the system auto-denies it; requestLegacyExternalStorage below makes
+         direct file writes work on those versions). The runtime prompts are WP6.5's. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
+    <!-- Background playback: foreground media service + notification + CPU awake. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
+
+    <application android:requestLegacyExternalStorage="true">
+
+        <!-- Album art for other apps' media UIs. Exported on purpose: it serves only the
+             cover cache, read-only (CoverProvider checks every path). -->
+        <provider
+            android:name="dev.okarin.azurose.playback.CoverProvider"
+            android:authorities="${applicationId}.covers"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
+        <!-- Exported on purpose: Media3 controllers (system UI, Bluetooth, Android Auto)
+             bind to it. -->
+        <service
+            android:name="dev.okarin.azurose.playback.AzuroseMediaService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <!-- Invisible target of the USB_DEVICE_ATTACHED filter: being the registered
+             handler makes Android offer "Always open" for a DAC, so later plug-ins are
+             granted permission without a prompt. It pokes the service and finishes. -->
+        <activity
+            android:name="dev.okarin.azurose.playback.usb.UsbAttachActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_audio_device_filter" />
+        </activity>
+
+    </application>
+
+</manifest>

@@ -21,6 +21,18 @@ final audioPanelSettingsProvider = FutureProvider<AppSettings>(
   name: 'audioPanelSettings',
 );
 
+/// The engine's live PEQ profile, for the panel's equalizer switch subtitle.
+/// `autoDispose` ensures reopening the panel after an `applyPeqProfile` call
+/// (which does not bump `settingsGeneration`) fetches the active profile fresh.
+final audioPanelPeqProfileProvider = FutureProvider.autoDispose<PeqProfile>(
+  (Ref ref) {
+    ref.watch(projectionStateSettingsGenerationProvider);
+    return ref.read(bridgeProvider).currentPeqProfile();
+  },
+  retry: (int retryCount, Object error) => null,
+  name: 'audioPanelPeqProfile',
+);
+
 /// The settings generation alone, so the panel rebuilds on a save and not on every event.
 final Provider<int> projectionStateSettingsGenerationProvider = Provider<int>(
   (Ref ref) => ref.watch(
@@ -47,6 +59,9 @@ final class AudioPanelActions {
 
   Future<bool> setCrossfadeSeconds(int seconds) =>
       _guard(() => _bridge.setCrossfadeSeconds(seconds), 'setCrossfadeSeconds');
+
+  Future<bool> setEqEnabled(bool enabled) =>
+      _guard(() => _bridge.setEqEnabled(enabled), 'setEqEnabled');
 
   Future<bool> refreshDevices() =>
       _guard(() => _bridge.refreshDevices(), 'refreshDevices');

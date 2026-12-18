@@ -15,6 +15,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/core/state/transient_back_controller.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/application/album_tracks_controller.dart';
@@ -44,11 +45,18 @@ class AlbumDetailPage extends ConsumerStatefulWidget {
 }
 
 class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
+  late final TransientBackController _back;
   /// One menu controller per track, so an `itemBuilder` rebuild never reallocates it.
   final Map<String, ActionMenuController> _menuControllers =
       <String, ActionMenuController>{};
 
   LibrarySelection _selection = const LibrarySelection();
+
+  @override
+  void initState() {
+    super.initState();
+    _back = ref.read(transientBackProvider);
+  }
 
   ActionMenuController _menuControllerFor(String trackKey) =>
       _menuControllers.putIfAbsent(trackKey, ActionMenuController.new);
@@ -79,12 +87,30 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
 
   @override
   void dispose() {
+    _back.unregister(this);
     _menuControllers.clear();
     super.dispose();
   }
 
+  /// Selection mode is a §2.3 transient layer on compact/Android.
+  void _syncBackLayer() {
+    final TransientBackController back = _back;
+    if (_selection.isNotEmpty) {
+      back.register(this, () {
+        if (!mounted) {
+          return false;
+        }
+        setState(() => _selection = _selection.cleared());
+        return true;
+      });
+    } else {
+      back.unregister(this);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    _syncBackLayer();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<AlbumTracksState> tracks = ref.watch(
       albumTracksProvider(albumKey),

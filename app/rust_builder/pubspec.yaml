@@ -1,5 +1,5 @@
 name: rust_lib_azurose
-description: "Builds crates/azurose-bridge for the Flutter app (Cargokit, Linux only for now)."
+description: "Builds crates/azurose-bridge for the Flutter app (Cargokit)."
 version: 0.0.1
 publish_to: none
 
@@ -22,7 +22,9 @@ dev_dependencies:
 flutter:
   plugin:
     platforms:
-      # Linux only in P4. Android and iOS runners arrive with P6/P9; the Android and
-      # iOS halves of this plugin come back from `flutter create` with those platforms.
+      # Linux (P4) and Android (WP6.9: android/build.gradle applies the vendored
+      # Cargokit Gradle plugin). iOS arrives with P9.
       linux:
+        ffiPlugin: true
+      android:
         ffiPlugin: true

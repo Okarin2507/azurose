@@ -7,8 +7,8 @@ use thiserror::Error;
 
 use crate::artwork_lookup::USER_AGENT;
 use crate::artwork_lookup::normalize::{
-    collapse_spaces, contains_cjk, is_generic_album, is_generic_artist, normalize_for_match,
-    primary_artist,
+    clean_album_title, clean_track_title, collapse_spaces, contains_cjk, is_generic_album,
+    is_generic_artist, normalize_for_match, primary_artist,
 };
 
 mod kugou;
@@ -727,6 +727,21 @@ pub(super) fn score_candidate(query: &LyricQuery, cand: &LyricCandidate) -> i32 
     score
 }
 
+/// Last-resort search titles for a lyrics query, in order: the track-cleaned title
+/// (feat./remaster stripped, Android parity), then the album-cleaned one. Empty,
+/// unchanged and duplicate candidates are dropped, so a title both cleaners reduce to
+/// the same string (`"Song (Remastered 2011)"` → `"Song"`) is searched only once instead
+/// of spending a second rate-limited provider request on the identical query (WP6.6 r1).
+pub(super) fn fallback_search_titles(title: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for cleaned in [clean_track_title(title), clean_album_title(title)] {
+        if !cleaned.is_empty() && cleaned != title && !out.contains(&cleaned) {
+            out.push(cleaned);
+        }
+    }
+    out
+}
+
 pub(super) fn rank_candidates(
     query: &LyricQuery,
     candidates: Vec<LyricCandidate>,
@@ -750,6 +765,22 @@ pub(super) fn rank_candidates(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallback_titles_dedupes_identical_cleanups() {
+        // Both cleaners reduce this to "Song": searched once, not twice (review r1).
+        assert_eq!(
+            fallback_search_titles("Song (Remastered 2011)"),
+            ["Song".to_owned()]
+        );
+        assert_eq!(fallback_search_titles("Song (feat. X)"), ["Song".to_owned()]);
+        assert_eq!(
+            fallback_search_titles("Song (Deluxe Edition)"),
+            ["Song".to_owned()]
+        );
+        assert!(fallback_search_titles("Plain Title").is_empty());
+        assert!(fallback_search_titles("").is_empty());
+    }
 
     #[test]
     fn lrclib_ranking_prefers_synced_and_close_duration() {

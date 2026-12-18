@@ -52,6 +52,8 @@ bool _desktop(PlatformCapabilities caps, PlatformState platform) =>
     caps.isDesktop;
 bool _linux(PlatformCapabilities caps, PlatformState platform) =>
     caps.os == HostOs.linux;
+bool _android(PlatformCapabilities caps, PlatformState platform) =>
+    caps.isAndroid;
 
 /// The tray switch hides when the platform reports no tray (UX_SPEC §6.2 group 7).
 bool _tray(PlatformCapabilities caps, PlatformState platform) =>
@@ -162,6 +164,13 @@ const List<SettingsRowDef> settingsCatalog = <SettingsRowDef>[
     SettingsGroupId.library,
     keywords: <String>['folders', 'music folders', 'paths'],
     visible: _desktop,
+  ),
+  // Android 13+ runtime media / notification permissions (WP6.5).
+  SettingsRowDef(
+    'androidPermissions',
+    SettingsGroupId.library,
+    keywords: <String>['permission', 'media access', 'notifications', 'allow'],
+    visible: _android,
   ),
   SettingsRowDef(
     'watchFolders',

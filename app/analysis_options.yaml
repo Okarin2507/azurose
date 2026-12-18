@@ -12,6 +12,7 @@ analyzer:
     - rust_builder/**
     - build/**
     - linux/**
+    - android/**
   language:
     strict-casts: true
     strict-inference: true

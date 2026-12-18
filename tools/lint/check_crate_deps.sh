@@ -9,7 +9,7 @@
 #     because the Linux implementation of the mpv backend (Direct ALSA, mixer, PipeWire bridge)
 #     lives there.
 #   - Only the hosts azurose-bridge and azurose-cli depend on audio/platform crates; nothing
-#     depends on a host.
+#     depends on a host. azurose-usb is a leaf: it depends on no workspace crate at all.
 #   - No crate depends on iced or an iced_* crate. Only azurose-bridge carries flutter_rust_bridge
 #     and uniffi (including their _* crates; uniffi lands in P6).
 #
@@ -85,6 +85,7 @@ def category($n):
   elif ($n | startswith("azurose-platform-")) then "platform"
   elif $n == "azurose-bridge" then "bridge"
   elif $n == "azurose-cli" then "cli"
+  elif $n == "azurose-usb" then "usb"
   elif ($n | startswith("azurose-")) then "other"
   else "external" end;
 
@@ -103,6 +104,8 @@ def reason($importer; $dep; $kind; $target):
     elif $dc == "external" then empty
     elif $ic == "core" then
       "azurose-core depends on no other workspace crate (§3.8 Rust rule 1)"
+    elif $ic == "usb" then
+      "azurose-usb is a leaf crate: it depends on no workspace crate (it only links libc/thiserror; §3.4)"
     elif $ic == "engine" and $dc != "core" and $dc != "online" then
       "azurose-engine depends only on azurose-core and azurose-online (§3.8 Rust rule 1)"
     elif ($dc == "bridge" or $dc == "cli") then
@@ -246,11 +249,12 @@ self_test() {
   run_case "the real workspace layout" "$fixtures/ok.json" 0 ""
   run_case "engine -> audio" "$fixtures/engine_audio.json" 1 "azurose-engine must not depend on azurose-audio-mpv"
   run_case "core -> engine" "$fixtures/core_engine.json" 1 "azurose-core must not depend on azurose-engine"
+  run_case "usb -> core" "$fixtures/usb_core.json" 1 "azurose-usb is a leaf crate"
   run_case "any -> iced" "$fixtures/iced.json" 1 "no crate depends on iced"
   run_case "any -> iced_*" "$fixtures/iced_prefix.json" 1 "no crate depends on iced"
   run_case "core -> flutter_rust_bridge" "$fixtures/frb.json" 1 "only azurose-bridge carries"
   run_case "core -> uniffi_*" "$fixtures/uniffi_prefix.json" 1 "only azurose-bridge carries"
-  run_case "engine -> bridge" "$fixtures/host_dep.json" 1 "no crate depends on them"
+  run_case "cli -> bridge" "$fixtures/host_dep.json" 1 "no crate depends on them"
   run_case "audio -> engine" "$fixtures/audio_engine.json" 1 "depend only on azurose-core"
   run_case "platform -> audio" "$fixtures/platform_audio.json" 1 "only the hosts"
   run_case "audio-mpv -> audio-linux without a Linux gate" \

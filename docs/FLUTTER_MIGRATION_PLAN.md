@@ -1292,21 +1292,21 @@ after; report deltas.
 **Goal:** the Flutter Android app matches Compose 1.0.1 (excluding YTM). It is driven by the Rust engine and upgrades the
 existing install in place.
 
-- [ ] **WP6.1 Move Android Rust.**
+- [x] **WP6.1 Move Android Rust.**
   - `legacy/android/rust/azurose-usb` → `crates/azurose-usb`.
   - Classify the 83 `azurose-ffi` exports: **UI-facing** → frb API (most of them); **service/backend-facing** → uniffi in
     `azurose-bridge`.
-- [ ] **WP6.2 `packages/azurose_platform/android`.**
+- [x] **WP6.2 `packages/azurose_platform/android`.**
   - Port `AzuroseMediaService`, `AzurosePlayer`, `PlayerFactory`, `MediaItems`, `CoverProvider`, `AudioRouteWatcher`,
     `usb/`, `dsd/` and `dsp/`.
   - Implement `MobilePlaybackBackend` as the foreign trait.
   - MediaSession commands go straight to the Rust engine.
   - The service calls `engine_init` itself when started without the UI.
-- [ ] **WP6.3 Engine-side mobile behaviour.**
+- [x] **WP6.3 Engine-side mobile behaviour.**
   - Port what `PlaybackCoordinator`, `CrossfadeFsm` and `WindowReconciler` do into the engine and backend contract,
     using `BackendDriven` crossfade with the ExoPlayer media-item window.
   - Then delete them.
-- [ ] **WP6.4 Library source.** The MediaStore/SAF feed (Kotlin, `data/`) feeds `ExternalFeed`; keep `UriOpener`.
+- [x] **WP6.4 Library source.** The MediaStore/SAF feed (Kotlin, `data/`) feeds `ExternalFeed`; keep `UriOpener`.
 - [ ] **WP6.5 Mobile UI.** Compact layouts come from `docs/UX_SPEC.md`, which adapts the desktop-first design. They reuse
   the same `features/` folders through `presentation/layouts/`; there is no separate mobile feature tree.
   - Compact-width layouts for every P5 screen.
@@ -1315,7 +1315,7 @@ existing install in place.
     and the compact targets in `UX_SPEC.md`.
   - Colour policy matching Compose 1.0.1 (cover seed or default accent). Android 12+ wallpaper colours stay out of
     scope (O-11, decided).
-- [ ] **WP6.6 Online code.** Switch artwork, lyrics and playlist lookups to Rust `azurose-online`, then delete Kotlin
+- [x] **WP6.6 Online code.** Switch artwork, lyrics and playlist lookups to Rust `azurose-online`, then delete Kotlin
   `online/{artwork,lyrics,playlist,LookupNormalize.kt}`. `online/ytm` and `YtmDataSource` stay parked for P10.
 - [ ] **WP6.7 Upgrade path.**
   - Same `applicationId`, same keystore through CI secrets.
@@ -1323,7 +1323,7 @@ existing install in place.
   - Test: install the Compose 1.0.1 release APK, add data, upgrade to the Flutter build, and confirm everything is intact.
 - [ ] **WP6.8 Audio verification with the DAC.** USB direct bit-perfect, DSD, gapless, crossfade, PEQ bypass in
   bit-perfect mode.
-- [ ] **WP6.9 Android CI.** Build an APK (split ABIs) with the existing signing flow; run unit tests and, optionally,
+- [x] **WP6.9 Android CI.** Build an APK (split ABIs) with the existing signing flow; run unit tests and, optionally,
   emulator integration tests.
 
 **Exit:**

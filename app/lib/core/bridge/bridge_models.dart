@@ -19,6 +19,9 @@ enum BridgeBackend {
 
   /// The silent backend: no audio, deterministic, used by tests.
   silent,
+
+  /// A platform-registered foreign backend (Android ExoPlayer / USB DAC, iOS).
+  foreign,
 }
 
 /// What `Bridge.init` produced.

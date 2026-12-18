@@ -412,7 +412,9 @@ azurose/
 │   ├── azurose-engine/      # Command/Event{seq}/Snapshot protocol, coordinator, two-section queue, handlers,
 │   │                        #   crossfade policy, persist worker (UI-agnostic; audio via core::backend)
 │   ├── azurose-online/      # Artwork, lyrics, public playlist and YouTube Music lookups, Discord RPC
-│   └── azurose-platform-linux/ # MPRIS2, tray, portals, GPU and power policy, single instance, malloc tuning
+│   ├── azurose-platform-linux/ # MPRIS2, tray, portals, GPU and power policy, single instance, malloc tuning
+│   └── azurose-usb/         # Android/Linux UAC1/UAC2 over usbdevfs: bit-exact PCM, native DSD/DoP,
+│                            #   async feedback and hardware volume (the Android bit-perfect path)
 ├── app/                    # Flutter Linux app: composition root, core (bridge, state, actions, platform, l10n),
 │                           #   feature slices under features/<feature>/{application,presentation} (P4–P5)
 ├── packages/

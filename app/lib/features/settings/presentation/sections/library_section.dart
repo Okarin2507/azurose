@@ -4,6 +4,10 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/features/settings/application/settings_search_controller.dart';
+import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/settings/application/settings_catalog_controller.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_action_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_save_failure.dart';
@@ -21,8 +25,6 @@ class LibrarySection extends ConsumerWidget {
 
   /// When set, only these catalogue row ids render (search results; null = whole group).
   final Set<String>? onlyRowIds;
-
-  bool _show(String id) => onlyRowIds == null || onlyRowIds!.contains(id);
 
   Future<void> _addPaths(
     BuildContext context,
@@ -77,17 +79,51 @@ class LibrarySection extends ConsumerWidget {
     );
   }
 
+  Future<void> _requestAndroidAccess(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final AndroidAudioAccessResult result = await ref
+        .read(settingsControllerProvider.notifier)
+        .ensureAndroidAudioAccess();
+    if (!context.mounted || result == AndroidAudioAccessResult.granted) {
+      return;
+    }
+    final String message = result == AndroidAudioAccessResult.denied
+        ? l10n.settingsAndroidMusicAccessDenied
+        : l10n.settingsAndroidMusicRefreshFailed;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
+    // Capability-hidden rows disappear from the whole group page too (not only
+    // the search index): the canonical visible set comes from the catalogue.
+    final Set<String> visible = onlyRowIds ??
+        visibleRows(
+          SettingsGroupId.library,
+          ref.watch(capabilitiesProvider),
+          ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty(),
+        ).map((SettingsRowDef row) => row.id).toSet();
+    bool show(String id) => visible.contains(id);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (_show('libraryFolders')) ...<Widget>[
+        if (show('androidPermissions'))
+          SettingsActionRow(
+            title: l10n.settingsAndroidMusicAccess,
+            description: l10n.settingsAndroidMusicAccessDescription,
+            actionLabel: l10n.settingsAndroidMusicAccessAction,
+            onPressed: () => _requestAndroidAccess(context, ref),
+          ),
+        if (show('libraryFolders')) ...<Widget>[
           ListTile(
             title: Text(l10n.settingsLibraryFolders),
             subtitle: Text(l10n.settingsLibraryFoldersDescription),
@@ -122,7 +158,7 @@ class LibrarySection extends ConsumerWidget {
             ),
           ),
         ],
-        if (_show('watchFolders'))
+        if (show('watchFolders'))
           SettingsSwitchRow(
             title: l10n.settingsWatchFolders,
             description: l10n.settingsWatchFoldersDescription,
@@ -134,7 +170,7 @@ class LibrarySection extends ConsumerWidget {
               ),
             ),
           ),
-        if (_show('scanOnStartup'))
+        if (show('scanOnStartup'))
           SettingsSwitchRow(
             title: l10n.settingsScanOnStartup,
             description: l10n.settingsScanOnStartupDescription,
@@ -146,7 +182,7 @@ class LibrarySection extends ConsumerWidget {
               ),
             ),
           ),
-        if (_show('rescanLibrary'))
+        if (show('rescanLibrary'))
           SettingsActionRow(
             title: l10n.settingsRescanLibrary,
             description: l10n.settingsRescanLibraryDescription,
