@@ -88,9 +88,9 @@ pub(super) fn exercise(stream: &mut EventStream) {
     // Signed-in-only actions fail cleanly before touching the network.
     let like = block_on(ytm::ytm_set_like_status("dQw4w9WgXcQ".to_owned(), true))
         .expect_err("guest cannot like");
-    assert_eq!(like.code, BridgeErrorCode::OnlineFailed);
+    assert_eq!(like.code, BridgeErrorCode::YtmNotSignedIn);
     let library = block_on(ytm::ytm_library()).expect_err("guest has no library");
-    assert_eq!(library.code, BridgeErrorCode::OnlineFailed);
+    assert_eq!(library.code, BridgeErrorCode::YtmNotSignedIn);
 
     // Validation errors are stable.
     assert_eq!(

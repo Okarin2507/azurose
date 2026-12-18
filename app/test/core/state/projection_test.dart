@@ -494,6 +494,8 @@ void main() {
       expect(state.ytmVideo.shown, isTrue);
       expect(state.ytmVideo.aspect, 1.5);
       expect(state.snapshot!.ytmAuth.accountName, 'Listener');
+      expect(state.snapshot!.ytmResolving, 'ytm:dQw4w9WgXcQ');
+      expect(state.snapshot!.ytmVideo.shown, isTrue);
     },
   );
 
@@ -553,6 +555,11 @@ void main() {
     );
     expect(state.ytmResolving, 'ytm:dQw4w9WgXcQ');
     expect(state.ytmVideo.key, 'ytm:dQw4w9WgXcQ');
+    // The snapshot slice stays in step with the dedicated YTM fields after every event.
+    expect(state.snapshot!.ytmAuth.signedIn, isTrue);
+    expect(state.snapshot!.ytmAuth.authImporting, isTrue);
+    expect(state.snapshot!.ytmResolving, 'ytm:dQw4w9WgXcQ');
+    expect(state.snapshot!.ytmVideo.loading, isTrue);
 
     bridge.emit(const ProjectionEvent(seq: 6, ytmAuthImporting: false));
     bridge.emit(const ProjectionEvent(seq: 7, ytmResolvingChanged: true));
@@ -567,5 +574,9 @@ void main() {
     expect(state.ytmAuth.signedIn, isTrue);
     expect(state.ytmAuth.authImporting, isFalse);
     expect(state.ytmVideo.available, isFalse);
+    expect(state.snapshot!.ytmAuth.signedIn, isTrue);
+    expect(state.snapshot!.ytmAuth.authImporting, isFalse);
+    expect(state.snapshot!.ytmResolving, isNull);
+    expect(state.snapshot!.ytmVideo.available, isFalse);
   });
 }

@@ -37,18 +37,31 @@ fn ytm_query_errors_map_to_stable_bridge_codes() {
         BridgeError::from(YtmQueryError::InvalidArgument("bad".to_owned())).code,
         BridgeErrorCode::InvalidArgument
     );
-    for err in [
-        YtmQueryError::Disabled,
-        YtmQueryError::NotSignedIn,
-        YtmQueryError::AuthExpired,
-        YtmQueryError::Offline("offline".to_owned()),
-        YtmQueryError::Transient("429".to_owned()),
-        YtmQueryError::Permanent("private".to_owned()),
-        YtmQueryError::Parse("bad json".to_owned()),
-        YtmQueryError::Unsupported,
+
+    for (err, expected) in [
+        (YtmQueryError::Disabled, BridgeErrorCode::YtmDisabled),
+        (YtmQueryError::NotSignedIn, BridgeErrorCode::YtmNotSignedIn),
+        (YtmQueryError::AuthExpired, BridgeErrorCode::YtmAuthExpired),
+        (
+            YtmQueryError::Offline("offline".to_owned()),
+            BridgeErrorCode::YtmOffline,
+        ),
+        (YtmQueryError::Unsupported, BridgeErrorCode::YtmUnsupported),
+        (
+            YtmQueryError::Transient("429".to_owned()),
+            BridgeErrorCode::OnlineFailed,
+        ),
+        (
+            YtmQueryError::Permanent("private".to_owned()),
+            BridgeErrorCode::OnlineFailed,
+        ),
+        (
+            YtmQueryError::Parse("bad json".to_owned()),
+            BridgeErrorCode::OnlineFailed,
+        ),
     ] {
         let mapped = BridgeError::from(err.clone());
-        assert_eq!(mapped.code, BridgeErrorCode::OnlineFailed, "{err:?}");
+        assert_eq!(mapped.code, expected, "{err:?}");
         assert_eq!(mapped.message, err.to_string());
     }
 }
@@ -258,6 +271,14 @@ fn ytm_browser_sources_round_trip_shape() {
         .expect_err("start past end")
         .code,
         BridgeErrorCode::InvalidArgument
+    );
+    let empty = block_on(ytm::ytm_play_tracks(Vec::new(), 0, "Mix".to_owned()))
+        .expect_err("empty tracks");
+    assert_eq!(empty.code, BridgeErrorCode::InvalidArgument);
+    assert!(
+        empty.message.contains("no YouTube Music tracks"),
+        "empty tracks must report the empty list, not a past-end start index: {}",
+        empty.message
     );
 }
 

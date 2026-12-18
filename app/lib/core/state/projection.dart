@@ -329,6 +329,12 @@ final class ProjectionController extends Notifier<ProjectionState> {
           power: event.power,
           discordStatus: event.discordStatus,
         ),
+        // Keep the snapshot's YouTube Music slice in sync with ProjectionState's YTM fields so
+        // `state.snapshot!.ytm*` never goes stale relative to `state.ytm*`.
+        ytmAuth: ytmAuth,
+        ytmResolving: ytmResolving,
+        clearYtmResolving: ytmResolving == null,
+        ytmVideo: ytmVideo,
       ),
       notice: event.notice ?? state.notice,
       playbackFailedTrackKey: failedKey,

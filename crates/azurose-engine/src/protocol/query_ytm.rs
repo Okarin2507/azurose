@@ -108,6 +108,9 @@ pub struct YtmArtistDetail {
 }
 
 /// The signed-in YouTube Music library landing page.
+///
+/// Until WP10.2c adds the `InnertubeClient` album/artist library parsers, `albums` and
+/// `artists` are always populated as empty vectors.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct YtmLibrary {
     pub playlists: Vec<YtmPlaylistCard>,

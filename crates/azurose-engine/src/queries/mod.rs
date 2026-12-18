@@ -39,7 +39,7 @@ mod pages;
 mod requests;
 mod scope;
 mod search;
-mod ytm;
+pub(crate) mod ytm;
 #[cfg(feature = "ytm")]
 mod ytm_convert;
 

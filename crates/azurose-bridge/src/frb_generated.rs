@@ -6711,6 +6711,11 @@ impl SseDecode for crate::api::engine::BridgeErrorCode {
             7 => crate::api::engine::BridgeErrorCode::OnlineFailed,
             8 => crate::api::engine::BridgeErrorCode::Internal,
             9 => crate::api::engine::BridgeErrorCode::FolderPickerUnavailable,
+            10 => crate::api::engine::BridgeErrorCode::YtmDisabled,
+            11 => crate::api::engine::BridgeErrorCode::YtmNotSignedIn,
+            12 => crate::api::engine::BridgeErrorCode::YtmAuthExpired,
+            13 => crate::api::engine::BridgeErrorCode::YtmOffline,
+            14 => crate::api::engine::BridgeErrorCode::YtmUnsupported,
             _ => unreachable!("Invalid variant for BridgeErrorCode: {}", inner),
         };
     }
@@ -11955,6 +11960,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::engine::BridgeErrorCode {
             Self::OnlineFailed => 7.into_dart(),
             Self::Internal => 8.into_dart(),
             Self::FolderPickerUnavailable => 9.into_dart(),
+            Self::YtmDisabled => 10.into_dart(),
+            Self::YtmNotSignedIn => 11.into_dart(),
+            Self::YtmAuthExpired => 12.into_dart(),
+            Self::YtmOffline => 13.into_dart(),
+            Self::YtmUnsupported => 14.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -15855,6 +15865,11 @@ impl SseEncode for crate::api::engine::BridgeErrorCode {
                 crate::api::engine::BridgeErrorCode::OnlineFailed => 7,
                 crate::api::engine::BridgeErrorCode::Internal => 8,
                 crate::api::engine::BridgeErrorCode::FolderPickerUnavailable => 9,
+                crate::api::engine::BridgeErrorCode::YtmDisabled => 10,
+                crate::api::engine::BridgeErrorCode::YtmNotSignedIn => 11,
+                crate::api::engine::BridgeErrorCode::YtmAuthExpired => 12,
+                crate::api::engine::BridgeErrorCode::YtmOffline => 13,
+                crate::api::engine::BridgeErrorCode::YtmUnsupported => 14,
                 _ => {
                     unimplemented!("");
                 }

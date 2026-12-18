@@ -21,21 +21,27 @@ use crate::api::engine::{BridgeError, engine, send_or_closed};
 impl From<azurose_engine::protocol::query_ytm::YtmQueryError> for BridgeError {
     fn from(err: azurose_engine::protocol::query_ytm::YtmQueryError) -> Self {
         use azurose_engine::protocol::query_ytm::YtmQueryError;
+        use crate::api::engine::BridgeErrorCode;
+        let message = err.to_string();
         match err {
             YtmQueryError::Closed => Self::engine_closed(),
             YtmQueryError::Failed => Self::new(
-                crate::api::engine::BridgeErrorCode::QueryFailed,
+                BridgeErrorCode::QueryFailed,
                 "the query task failed (see native-error.log)",
             ),
             YtmQueryError::Cancelled => Self::new(
-                crate::api::engine::BridgeErrorCode::QueryCancelled,
+                BridgeErrorCode::QueryCancelled,
                 "the query was superseded before it ran",
             ),
-            YtmQueryError::InvalidArgument(message) => Self::invalid(message),
-            err => Self::new(
-                crate::api::engine::BridgeErrorCode::OnlineFailed,
-                err.to_string(),
-            ),
+            YtmQueryError::InvalidArgument(_) => Self::invalid(message),
+            YtmQueryError::Disabled => Self::new(BridgeErrorCode::YtmDisabled, message),
+            YtmQueryError::NotSignedIn => Self::new(BridgeErrorCode::YtmNotSignedIn, message),
+            YtmQueryError::AuthExpired => Self::new(BridgeErrorCode::YtmAuthExpired, message),
+            YtmQueryError::Offline(_) => Self::new(BridgeErrorCode::YtmOffline, message),
+            YtmQueryError::Transient(_)
+            | YtmQueryError::Permanent(_)
+            | YtmQueryError::Parse(_) => Self::new(BridgeErrorCode::OnlineFailed, message),
+            YtmQueryError::Unsupported => Self::new(BridgeErrorCode::YtmUnsupported, message),
         }
     }
 }
@@ -125,6 +131,9 @@ pub async fn ytm_explore(continuation: Option<String>) -> Result<YtmFeedDto, Bri
 }
 
 /// The signed-in YouTube Music library (playlists, saved albums/artists, liked songs).
+///
+/// `albums` and `artists` are always empty until WP10.2c adds the `InnertubeClient` parsers for
+/// those library shelves.
 pub async fn ytm_library() -> Result<YtmLibraryDto, BridgeError> {
     Ok(engine()?.ytm_library().await?.into())
 }
@@ -190,6 +199,9 @@ pub async fn ytm_play_tracks(
         .collect::<Result<Vec<_>, _>>()?;
     let start_index = usize::try_from(start_index)
         .map_err(|_| BridgeError::invalid("the start index is too large"))?;
+    if core_tracks.is_empty() {
+        return Err(BridgeError::invalid("no YouTube Music tracks to play"));
+    }
     if start_index >= core_tracks.len() {
         return Err(BridgeError::invalid(
             "the start index is past the end of the tracks",

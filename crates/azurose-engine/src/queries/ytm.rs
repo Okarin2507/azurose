@@ -35,6 +35,43 @@ use crate::protocol::types::{SourceDescriptor, SourceKind};
 #[cfg(feature = "ytm")]
 use azurose_online::ytm::{InnertubeClient, YtmAuthContext, YtmError};
 
+/// Merges the liked-songs and playlist results of [`Engine::ytm_library`].
+///
+/// An `AuthExpired` failure from either fetch takes precedence over every other error, so the
+/// expired session is reported to the coordinator (`ReportAuthExpired`) instead of being
+/// swallowed by the other branch's failure. Public only so integration tests can exercise this
+/// precedence without network access.
+#[cfg(feature = "ytm")]
+#[doc(hidden)]
+pub fn merge_ytm_library_results(
+    liked_result: Result<(Vec<YtmTrack>, Option<String>), YtmError>,
+    playlists_result: Result<Vec<azurose_online::ytm::YtmPlaylistCard>, YtmError>,
+) -> Result<YtmLibrary, YtmError> {
+    if liked_result
+        .as_ref()
+        .err()
+        .is_some_and(YtmError::is_auth_expired)
+        || playlists_result
+            .as_ref()
+            .err()
+            .is_some_and(YtmError::is_auth_expired)
+    {
+        return Err(YtmError::AuthExpired);
+    }
+    let (liked_songs, liked_continuation) = liked_result?;
+    let playlists = playlists_result?;
+    Ok(YtmLibrary {
+        playlists: playlists
+            .into_iter()
+            .map(super::ytm_convert::playlist_card_from_online)
+            .collect(),
+        albums: Vec::new(),
+        artists: Vec::new(),
+        liked_songs,
+        liked_continuation,
+    })
+}
+
 #[cfg(feature = "ytm")]
 fn validate_video_id(video_id: &str) -> Result<(), YtmQueryError> {
     if azurose_core::is_valid_video_id(video_id) {
@@ -125,6 +162,9 @@ impl Engine {
     }
 
     /// The signed-in YouTube Music library: playlists, saved albums/artists and liked songs.
+    ///
+    /// `albums` and `artists` are always empty until WP10.2c adds the `InnertubeClient` parsers
+    /// for those library shelves.
     #[cfg(feature = "ytm")]
     pub async fn ytm_library(&self) -> Result<YtmLibrary, YtmQueryError> {
         self.run_ytm_query(true, move |auth| {
@@ -142,18 +182,7 @@ impl Engine {
                 });
                 (liked, playlists)
             });
-            let (liked_songs, liked_continuation) = liked_result?;
-            let playlists = playlists_result?;
-            Ok(YtmLibrary {
-                playlists: playlists
-                    .into_iter()
-                    .map(super::ytm_convert::playlist_card_from_online)
-                    .collect(),
-                albums: Vec::new(),
-                artists: Vec::new(),
-                liked_songs,
-                liked_continuation,
-            })
+            merge_ytm_library_results(liked_result, playlists_result)
         })
         .await
     }

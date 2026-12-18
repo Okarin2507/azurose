@@ -29,7 +29,7 @@ flowchart TB
     ENGINE["azurose-engine<br/>Command/Event{seq}/Snapshot protocol<br/>Coordinator · two-section queue · paged queries<br/>persist · listens · crossfade policy"]
     AUDIO_MPV["azurose-audio-mpv<br/>MpvBackend (core::backend::PlaybackBackend)<br/>Push worker · libmpv engine · crossfade<br/>Direct ALSA · PEQ/ReplayGain staging · SW video"]
     AUDIO_LINUX["azurose-audio-linux<br/>Direct ALSA probing & output · hardware mixer<br/>PipeWire volume bridge · device reservation"]
-    ONLINE["azurose-online<br/>Discord RPC · artwork, lyrics & playlist lookups<br/>YouTube Music (feature ytm, off until P10)"]
+    ONLINE["azurose-online<br/>Discord RPC · artwork, lyrics & playlist lookups<br/>YouTube Music (feature ytm, pure-Rust PureRustResolver)"]
     PLATFORM["azurose-platform-linux<br/>LinuxPlatform: core::platform::PlatformServices<br/>MPRIS2 · tray · power tiers · colour scheme<br/>single instance · portals · GPU policy"]
     CORE["azurose-core<br/>Domain models · atomic JSON stores · scanner<br/>covers · smart playlists · ZIP64/M3U I/O<br/>PEQ · R128/ReplayGain · listens & recaps<br/>PlaybackBackend + PlatformServices contracts"]
 
@@ -58,7 +58,7 @@ flowchart TB
 | **`azurose-engine`** | UI-agnostic authoritative state: `Command`/`Event{seq}`/`Snapshot` protocol (`protocol/`), the coordinator actor (`coordinator.rs`), handlers per domain (`handlers/`), the two-section O-15 queue (`queue/`), crossfade *policy* and the active-fade state (`crossfade/`), paged queries (`queries/`), persist worker, listen writer and tick/seek policy. Single event sequencer; snapshot/attach with `ResyncRequired`; session v2 mapping. Audio and the output hardware are reached only through `core::backend::PlaybackBackend` (built by the host, started by the coordinator, §2); OS integration only through `core::platform::PlatformServices` (built by the host, started once by the coordinator, §2). Depends on `azurose-core` and `azurose-online` (Discord RPC and online lookups). | `iced`, any UI/app or bridge type, `azurose-audio-mpv`, `azurose-audio-linux`, `azurose-platform-linux` |
 | **`azurose-audio-mpv`** | The desktop `PlaybackBackend`: `MpvBackend` (`backend/`) owns one push-based worker thread (`backend/worker.rs`) over the main in-process `libmpv` engine (`mpv_engine/`), executes the engine's crossfades on a spare instance (`backend/crossfade.rs`), owns Direct ALSA: card reservation, hardware mixer staging, PipeWire volume bridge, output menu, bit-perfect verdict (`backend/direct/`), applies PEQ/ReplayGain/volume, and holds the software video frame slot (`video.rs`). Loads `libmpv` dynamically at runtime and uses `azurose-audio-linux` only under `cfg(target_os = "linux")`, so it still type-checks on Windows/iOS. | `iced`, `azurose-engine` |
 | **`azurose-audio-linux`** | Direct ALSA probing and exclusive output (`alsa_direct.rs`), hardware DAC mixer (`alsa_mixer.rs`), PipeWire virtual-sink bridge (`pipewire_bridge.rs`, feature `pipewire-bridge`) and the ALSA D-Bus device reservation (`device_reservation.rs`). Loads `libasound` dynamically at runtime. | `azurose-core`, `iced` |
-| **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, `yt-dlp` stream resolution, browser cookie import) behind the `ytm` feature (off until P10). | `iced` |
+| **`azurose-online`** | Network lookups (artwork, artist photos, lyrics, public playlists), Discord Rich Presence, and YouTube Music (Innertube discovery, pure-Rust `PureRustResolver` stream resolution, browser cookie import) behind the `ytm` feature (off by default; the engine forwards it and `azurose-bridge` auto-enables it on non-iOS targets, Android/Linux/Windows; iOS opts in). | `iced` |
 | **`azurose-platform-linux`** | Linux desktop integration: `LinuxPlatform`, the `core::platform::PlatformServices` implementation (MPRIS2, StatusNotifierItem tray, single-instance Unix socket, power-profiles-daemon tiers, XDG colour scheme), plus XDG portals, hybrid iGPU/dGPU policy and glibc malloc arena cap. | `iced`, `azurose-engine` |
 | **`azurose-bridge`** | The Flutter host (P4): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere or for tests), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points with the effective preamp (`PeqCurve`) and the typed settings read/save — plus the WP5.5 settings surface (the dedicated commands for the engine-owned settings fields, the PEQ profile edit/import/export commands, library folder/scan actions, backup ZIP and listening-history actions in `api/{audio,peq,library,playlists,stats}.rs`, including the `listens_count` query). Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle: settings and PEQ reads go through `Engine::settings()`, never a bridge-side cache. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
@@ -71,7 +71,8 @@ flowchart TB
 defaults to `rg-scan`, and forwards nothing to the audio or platform crates: `pipewire-bridge` lives in
 `azurose-audio-mpv`/`azurose-audio-linux`, and since WP3.4 the engine has no `tray`/`portal` features (they live in
 `azurose-platform-linux`). The engine sees the audio only through `core::backend` and the platform only through
-`core::platform`. The `rsgain` fallback and `ytm` stay off by default. Core's own feature matrix still covers the
+`core::platform`. The `rsgain` fallback and `ytm` stay off by default in their crates; `azurose-bridge`
+auto-enables `azurose-engine/ytm` on non-iOS targets (iOS opts in). Core's own feature matrix still covers the
 same combinations, and both `--all-features` and `--no-default-features` must build cleanly and pass clippy.
 
 | Feature | Crate(s) | Default | Purpose |
@@ -84,7 +85,7 @@ same combinations, and both `--all-features` and `--no-default-features` must bu
 | `pipewire-bridge` | `azurose-audio-mpv`, `azurose-audio-linux` | on | PipeWire virtual volume bridge sink for Direct ALSA mode (links `libpipewire`). `azurose-audio-mpv` forwards it to `azurose-audio-linux`. |
 | `tray` | `azurose-platform-linux` | on | StatusNotifierItem system tray icon (`ksni`) for background playback. |
 | `portal` | `azurose-platform-linux` | on | XDG Desktop Portals (`ashpd`) for native file pickers and live color-scheme tracking. |
-| `ytm` | `azurose-online`, `azurose-engine` | off | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser cookie import. Off until P10; the engine forwards it. The settings/cache contracts (`YtmQuality`, `YtmVideoMaxHeight`, `is_valid_video_id`) stay in every core build. |
+| `ytm` | `azurose-online`, `azurose-engine` | off | YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, pure-Rust `PureRustResolver` stream resolution, and browser cookie import. Off by default; the engine forwards it and `azurose-bridge` auto-enables `azurose-engine/ytm` on non-iOS targets (iOS opts in per D-24 / WP10.3). The settings/cache contracts (`YtmQuality`, `YtmVideoMaxHeight`, `is_valid_video_id`) stay in every core build. |
 
 **Panic policy.** The release profile uses `panic = "unwind"` on every platform. Core guards third-party parser
 panics with `catch_unwind` (lofty in scanner metadata, cover extraction, lyrics and tag writing; Symphonia in
@@ -175,10 +176,12 @@ flowchart LR
   always computable from the settings and the backend's last status), `stream_info` (the last
   YouTube Music stream), `system_dark` (last `SystemColorScheme`), `tray_available` (last
   `TrayAvailable`), `accent` (last `AccentPaletteChanged`: palette plus queue entry) and `power`
-  (last announced `PowerTierChanged`). Sporadic events are recorded by the coordinator's single
-  `emit`, so a late attach sees the last value even if the event never fires again. Queue lists,
-  library contents, collections, stats, settings structs and recaps are **not** in the snapshot;
-  they use the paged queries (WP3.5).
+  (last announced `PowerTierChanged`). The snapshot also carries the YouTube Music state:
+  `ytm_compiled`, `ytm_auth` (`YtmAuthUiState`: signed-in flag, `account_name`, re-auth reason and
+  auth epoch), `ytm_auth_importing`, `ytm_resolving` and `ytm_video`. Sporadic events are recorded
+  by the coordinator's single `emit`, so a late attach sees the last value even if the event never
+  fires again. Queue lists, library contents, collections, stats, settings structs and recaps are
+  **not** in the snapshot; they use the paged queries (WP3.5).
 - **Coded status (WP5.16d).** `Engine::Notice` carries an optional stable `NoticeCode` plus named
   `NoticeParam`s (scan/ReplayGain/lyrics/cover/artist-picture/backup/playlist/output/playback and
   similar results; `text` stays the English fallback) and `Coordinator::notice_coded` is the single
@@ -211,6 +214,14 @@ flowchart LR
   - A query future that a host drops (typically after firing it again for a newer event) sets a
     cancellation flag; a blocking task that has not started yet checks it once and does no work. A
     feed that was replaced between load and hand-off is reloaded in favour of the newest one.
+  - **YouTube Music queries (WP10.2b).** `Engine::ytm_*` (`ytm_home`, `ytm_explore`,
+    `ytm_library`, `ytm_search`, `ytm_album_detail`, `ytm_playlist_detail`, `ytm_artist_detail`,
+    `ytm_set_like_status`, `ytm_detect_browsers`, `ytm_open_in_browser`, `ytm_play_tracks`,
+    `ytm_play_next`, `ytm_add_to_queue`) run Innertube/network work on the blocking pool and
+    answer `YtmQueryError` (`Disabled` in a build without the `ytm` feature). Each query reads the
+    coordinator's current auth context and epoch through `QueryRequest::YtmAuth` (cookie material
+    never leaves the engine) and reports an expired session back with
+    `Command::Ytm(ReportAuthExpired)`, which drops the session and announces the re-auth notice.
   - `albums_page(sort, filter, offset, limit)`, `artists_page(sort, filter, offset, limit)` and
     `tracks_page(scope, sort, filter, offset, limit)` where `scope` is `All`, `Album(key)`,
     `Artist(key)`, `Playlist(id)`, `Liked` or `SmartPlaylist(id)`, and `search(query)` capped like
@@ -643,7 +654,7 @@ crates/
 │   └── video.rs                 #   software video frame slot
 ├── azurose-audio-linux/src/     # alsa_direct · alsa_mixer · pipewire_bridge · device_reservation
 ├── azurose-online/src/          # artwork_lookup · lyrics_lookup · discord_rpc · playlist_import
-│   └── ytm/                     #   feature `ytm` (off until P10)
+│   └── ytm/                     #   feature `ytm`: Innertube, PureRustResolver, auth, streams
 ├── azurose-platform-linux/src/  # linux_platform · mpris · tray · portal · power_profile
 │   └── single_instance.rs · gpu_policy.rs · malloc_tuning.rs
 ├── azurose-bridge/src/          # Flutter host: frb v2 API + generated bindings
@@ -657,7 +668,7 @@ crates/
 │   ├── api/settings.rs          #   typed settings read (Engine::settings) and save
 │   ├── api/theme.rs · peq.rs    #   cover seed/colour prefs, PEQ curves/profiles + edit commands (WP5.5)
 │   ├── api/audio.rs             #   output selection + DSP setters (WP5.5)
-│   ├── api/tags.rs · ytm.rs · search.rs  # feature slices (mostly stubs)
+│   ├── api/tags.rs · ytm.rs · search.rs  # feature slices (ytm: queries, auth, queue, WP10.2b)
 │   ├── api/event.rs             #   BridgeEvent projection entry
 │   ├── api/event/<domain>.rs    #   one projection file per protocol domain
 │   ├── preinit.rs               #   C ABI called by the Linux runner before gtk_init (WP4.3)
@@ -763,7 +774,7 @@ flowchart LR
 | **Collections, Smart Rules & I/O** | `core/{collections,smart}.rs`, `core/{backup,playlist_io,zip_archive}/`, `online/playlist_import.rs` | Liked Songs, manual-order playlists (drag-to-reorder), rule-based Smart Playlists, `.m3u`/`.m3u8` (incl. CP1252 `.m3u`), hardened in-house ZIP64 reader/writer (CRC, traversal, ratio-bomb & encryption guards), full backups (collections, stats, portable settings, listening history) with Android 1.0.1 import/merge/remap semantics, and keyless Spotify / YouTube public playlist matching. |
 | **Listening History, Stats & Recaps** | `core/listens/`, `engine/handlers/listens{,.rs}`, `engine/src/listen_writer.rs` | Strictly local yearly `listens/<year>.jsonl` logs with metadata snapshots; imports from Spotify, Apple Music, Last.fm, ListenBrainz, and YouTube Music Takeout; off-thread `RecapSummary` aggregation powering Stats charts, monthly cards, and yearly stories. |
 | **Lyrics** | `core/lyrics.rs`, `online/lyrics_lookup/`, `engine/handlers/lyrics{,.rs}` | Local `.lrc` sidecars and embedded tags with smooth click-to-seek highlight; fetched lyrics are saved beside the audio file on desktop and in the app's `lyrics_cache/` on Android/iOS (the platform picks); toggleable online lookup (LRCLIB, NetEase, KuGou, Lyrics.ovh) per track or in batch; timed Musixmatch lyrics via Innertube for YouTube Music tracks. |
-| **YouTube Music & Music Videos** | `online/ytm/` (feature `ytm`), `engine/handlers/{ytm,ytm_video}{,.rs}`, `audio-mpv/src/video.rs`, `core::backend::VideoSurface` | Shared keep-alive Innertube client, direct fast-path + `yt-dlp` fallback streaming, HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). `azurose-online`'s YTM code bubble is off until P10; its settings/path contract types stay in every core build. |
+| **YouTube Music & Music Videos** | `online/ytm/` (feature `ytm`), `engine/handlers/{ytm,ytm_video}{,.rs}`, `engine/queries/{ytm,ytm_convert}.rs`, `online/ytm/stream.rs` (`PureRustResolver`), `audio-mpv/src/video.rs`, `core::backend::VideoSurface` | Shared keep-alive Innertube client, pure-Rust `PureRustResolver` stream resolution (no external resolver tool; `YtDlpResolver` remains a compatibility alias), HTTP EOF auto-retry, Autoplay Radio, cross-distro browser cookie import (Chromium + Firefox families, native/Flatpak/Snap, D-Bus keyring probing), and embedded Full-Screen official music videos rendered via `libmpv` software render context (`VA-API` copy-first hwdec, automatic letterbox/pillarbox crop detection, zero-flicker reveal). `azurose-online`'s YTM code sits behind the `ytm` feature (off by default; `azurose-bridge` auto-enables `azurose-engine/ytm` on non-iOS targets and iOS opts in); its settings/path contract types stay in every core build. |
 | **Desktop & Power Integration** | `azurose-platform-linux/`, `azurose-online/discord_rpc/`, `azurose-audio-linux/device_reservation.rs`, `engine/handlers/integrations.rs` | MPRIS2 (`org.mpris.MediaPlayer2.azurose`), StatusNotifierItem tray, XDG portals, single-instance Unix socket, hybrid iGPU/dGPU Vulkan pinning, `power-profiles-daemon` render tiers (Performance / Balanced / Power Saver), and opt-in Discord Rich Presence. |
 
 **Scanner sources (ADR 0001 C2, ADR 0002).** A scan runs through `scanner::TrackSource`s and core never probes a

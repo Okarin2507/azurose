@@ -382,3 +382,176 @@ fn auth_import_publishes_auth_state_and_report_auth_expired_clears_it() {
     );
     shutdown_engine(&engine);
 }
+
+fn wait_ytm_event(
+    stream: &mut azurose_engine::EventStream,
+    what: &str,
+    pred: impl Fn(&EventKind) -> bool,
+) -> EventKind {
+    block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match stream.recv().await {
+                    Ok(event) if pred(&event.kind) => return event.kind,
+                    Ok(_) => {}
+                    Err(err) => panic!("event stream failed while waiting for {what}: {err}"),
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+    })
+}
+
+#[cfg(unix)]
+fn make_fifo(path: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).expect("fifo path");
+    let rc = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+    if rc != 0 {
+        panic!("mkfifo failed: {}", std::io::Error::last_os_error());
+    }
+}
+
+/// Releases a FIFO reader blocked in `import_cookies_file`: opens and closes the write end so
+/// the stale import finishes with an empty (invalid) file and leaves no auth files behind.
+/// Drops release it too so a failed assertion cannot leave the worker blocked forever.
+#[cfg(unix)]
+struct FifoRelease {
+    path: std::path::PathBuf,
+    armed: bool,
+}
+
+#[cfg(unix)]
+impl FifoRelease {
+    fn new(path: std::path::PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    fn release(mut self) {
+        self.armed = false;
+        release_fifo(&self.path);
+    }
+}
+
+#[cfg(unix)]
+impl Drop for FifoRelease {
+    fn drop(&mut self) {
+        if self.armed {
+            let path = self.path.clone();
+            std::thread::spawn(move || release_fifo(&path));
+        }
+    }
+}
+
+#[cfg(unix)]
+fn release_fifo(path: &Path) {
+    let _ = std::fs::OpenOptions::new().write(true).open(path);
+}
+
+#[cfg(unix)]
+#[test]
+fn in_flight_import_superseded_by_sign_out_or_dismiss_clears_importing() {
+    let (_guard, dir) = app_dir("ytm-auth-supersede");
+    let engine = start_with_settings(
+        dir.path(),
+        AppSettings {
+            enable_tray: false,
+            enable_discord_rpc: false,
+            watch_folders: false,
+            scan_on_startup: false,
+            ..AppSettings::default()
+        },
+    );
+    let _ = block_on(engine.snapshot()).expect("snapshot");
+    let mut stream = engine.subscribe();
+
+    for (round, op) in [
+        (1, ytm_command::Command::SignOut),
+        (2, ytm_command::Command::DismissReauthNotice),
+    ] {
+        let fifo = dir.path().join(format!("cookies-{round}.fifo"));
+        make_fifo(&fifo);
+        let releaser = FifoRelease::new(fifo.clone());
+
+        // The import blocks opening/reading the FIFO, so it is genuinely in flight when the
+        // non-import auth operation arrives.
+        assert!(engine.send(Command::Ytm(ytm_command::Command::ImportCookiesFile(
+            fifo,
+        ))));
+        wait_ytm_event(&mut stream, "AuthImporting(true)", |kind| {
+            matches!(
+                kind,
+                EventKind::Ytm(ytm_event::Event::AuthImporting(true))
+            )
+        });
+        assert!(
+            block_on(engine.snapshot()).expect("snapshot").ytm_auth_importing,
+            "the import must be in flight before it is superseded"
+        );
+
+        assert!(engine.send(Command::Ytm(op)));
+        wait_ytm_event(&mut stream, "AuthImporting(false)", |kind| {
+            matches!(
+                kind,
+                EventKind::Ytm(ytm_event::Event::AuthImporting(false))
+            )
+        });
+        wait_ytm_event(&mut stream, "AuthUpdated(signed_out)", |kind| {
+            matches!(
+                kind,
+                EventKind::Ytm(ytm_event::Event::AuthUpdated { ui }) if !ui.signed_in
+            )
+        });
+        let superseded = block_on(engine.snapshot()).expect("snapshot");
+        assert!(!superseded.ytm_auth_importing);
+        assert!(!superseded.ytm_auth.signed_in);
+
+        // Let the stale import finish: its generation is no longer current, so its completion
+        // must be ignored instead of touching the importing flag or the auth state.
+        releaser.release();
+        std::thread::sleep(Duration::from_millis(150));
+        let after = block_on(engine.snapshot()).expect("snapshot");
+        assert!(!after.ytm_auth_importing);
+        assert!(!after.ytm_auth.signed_in);
+    }
+    shutdown_engine(&engine);
+}
+
+#[test]
+fn ytm_library_auth_expired_takes_precedence_over_other_failures() {
+    use azurose_engine::merge_ytm_library_results;
+    use azurose_online::ytm::YtmError;
+
+    // The liked-songs branch fails first with a transient error; the playlist branch's
+    // AuthExpired must still win so ReportAuthExpired is never swallowed.
+    assert_eq!(
+        merge_ytm_library_results(
+            Err(YtmError::Transient("429".to_owned())),
+            Err(YtmError::AuthExpired),
+        ),
+        Err(YtmError::AuthExpired)
+    );
+    assert_eq!(
+        merge_ytm_library_results(
+            Err(YtmError::AuthExpired),
+            Err(YtmError::Offline("dns".to_owned())),
+        ),
+        Err(YtmError::AuthExpired)
+    );
+    assert_eq!(
+        merge_ytm_library_results(
+            Err(YtmError::Offline("dns".to_owned())),
+            Err(YtmError::Transient("429".to_owned())),
+        ),
+        Err(YtmError::Offline("dns".to_owned()))
+    );
+
+    let merged = merge_ytm_library_results(Ok((Vec::new(), None)), Ok(Vec::new()))
+        .expect("empty library");
+    assert!(merged.playlists.is_empty());
+    assert!(merged.albums.is_empty());
+    assert!(merged.artists.is_empty());
+    assert!(merged.liked_songs.is_empty());
+    assert!(merged.liked_continuation.is_none());
+}

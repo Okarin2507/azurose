@@ -71,6 +71,11 @@ impl Coordinator {
         if op == YtmAuthOp::Import {
             self.ytm.auth_importing = true;
             self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(true)));
+        } else if self.ytm.auth_importing {
+            // A non-import auth operation supersedes any in-flight import: clear the flag and
+            // announce it so the UI does not stay stuck on "importing".
+            self.ytm.auth_importing = false;
+            self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
         }
         tokio::task::spawn_blocking(move || {
             let (result, notice) = match work(&cancel) {
@@ -166,16 +171,21 @@ impl Coordinator {
     }
 
     pub(crate) fn handle_ytm_auth_task_done(&mut self, done: Option<YtmAuthTaskDone>) {
-        self.ytm.auth_import_cancel = None;
         let Some(done) = done else {
-            self.ytm.auth_importing = false;
-            self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
+            self.ytm.auth_import_cancel = None;
+            if self.ytm.auth_importing {
+                self.ytm.auth_importing = false;
+                self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
+            }
             return;
         };
+        // A stale completion must neither touch the newer task's cancel token nor its
+        // importing flag; only the generation that is still current may clear them.
         if done.generation != self.ytm.auth_import_gen {
             return;
         }
-        if done.op == YtmAuthOp::Import {
+        self.ytm.auth_import_cancel = None;
+        if self.ytm.auth_importing {
             self.ytm.auth_importing = false;
             self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
         }

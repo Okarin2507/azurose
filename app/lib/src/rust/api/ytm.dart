@@ -60,6 +60,9 @@ Future<YtmFeedDto> ytmExplore({String? continuation}) =>
     RustLib.instance.api.crateApiYtmYtmExplore(continuation: continuation);
 
 /// The signed-in YouTube Music library (playlists, saved albums/artists, liked songs).
+///
+/// `albums` and `artists` are always empty until WP10.2c adds the `InnertubeClient` parsers for
+/// those library shelves.
 Future<YtmLibraryDto> ytmLibrary() =>
     RustLib.instance.api.crateApiYtmYtmLibrary();
 
