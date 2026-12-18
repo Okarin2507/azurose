@@ -218,16 +218,21 @@ Breadcrumbs are not used. Tab (Albums/Artists/Tracks) and scroll position are re
   only), so it never loses its window controls.
 - **Medium on touch** behaves like Compact; Medium on desktop behaves like wide windows.
 
-### 2.6 Reserved YTM slots (O-17, plan WP10.2)
+### 2.6 YouTube Music destination (D-30, overrides O-17; plan WP10.2)
 
-Both slots exist in the layouts from P5 on, **hidden** until P10 (`YtmEnabled` is false or the `ytm` feature is off):
+Updated by **owner decision D-30 (2026-12-18)**, overriding the earlier O-17 source-filter placement:
 
-- **Library source filter.** A `SegmentedButton` "Local | YouTube Music" at the left of the Library toolbar (after the
-  tabs). With YTM hidden the control is not built; the toolbar reflows. It scopes Albums, Artists and Tracks.
-- **Search group.** A fifth result group "YouTube Music" below Playlists, and a "YouTube Music" `FilterChip` in the type
-  chips (§4.5). Hidden the same way.
-- **Settings → Online sources** carries the YTM rows (decided: §6.4). The YTM sign-in and video views are specified in
-  WP10.2, not here.
+- **Dedicated destination (`/ytm`) when `YtmEnabled` is true and the `ytm` feature is compiled in:**
+  - **Desktop (Medium/Expanded/Large):** appears as a navigation item (**YT Music**) in the WP5.19 compact left rail alongside Library, Playlists, Stats and Settings.
+  - **Mobile / Compact (< 600 dp):** follows legacy Compose 1.0.1 (`Navigation.kt`): the 5-item `NavigationBar` stays at 5 destinations (`Library · Playlists · Search · YT Music · Settings`), with **YT Music** taking the 4th slot in place of Stats while YTM is enabled; **Stats** remains reachable from the Library header action button.
+- **Screen layout:** follows `legacy/android` `YtmScreen` / `YtmDetailScreens` (search bar at top, `SegmentedButton` for Home / Explore / Library, horizontal/vertical shelves, album/playlist/artist detail views, sign-in & expired-auth banners), adapted responsively on wide desktop screens (multi-column grids, keyboard & mouse navigation) using official `material_ui` M3 Expressive components (§3.6).
+- **Settings → Online sources** carries the YTM settings panel (enable toggle, account status, sign-in via Android WebView or cookie import on Linux & Android, audio quality, music video toggle).
+- **Data boundary:** YTM items play in the queue and record listening history only; they never enter the local library, collections, or backups.
+
+### 2.6b Legacy UI Alignment & Desktop Mini-Player (D-30)
+
+- **Desktop (WP5.19 + WP5.20):** keeps WP5.19's fixed compact left rail, `AzuroseLogo` title bar, balanced 3-column player bar, and 1-block fullscreen player, plus `UX_SPEC` UX improvements (settings search, two-section queue, global search, multi-select, drag-drop) and §3.6 official M3 Expressive rules (no blur). Sub-screens (Library, Album/Artist detail, Playlists, Stats/Recap, Settings, Player) are aligned closer to `legacy/desktop-iced` 1.0.0 density and hierarchy, and the separate desktop **Mini-player window** (`Ctrl+M` / S12) is restored.
+- **Mobile / Compact (WP6.5):** aligns `MiniBar`, `NowPlaying` (tonal backdrop, Queue / Lyrics / Audio+VolumeEq / Video controls), and Library/Detail/Playlists/Search/Stats/Settings compact layouts to `legacy/android` Compose 1.0.1 while reusing the shared `app/lib/features/` slices via `presentation/layouts/`.
 
 ### 2.7 Capability-driven visibility
 
