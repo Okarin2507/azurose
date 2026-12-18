@@ -19,10 +19,12 @@ use crate::api::stream::{StartedAttach, start_attach};
 
 mod end_to_end;
 mod end_to_end_scopes;
+mod end_to_end_ytm;
 mod online;
 mod projection;
 mod stream;
 mod wp516d;
+mod ytm;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 static APP_DIR_LOCK: Mutex<()> = Mutex::new(());

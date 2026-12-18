@@ -11,6 +11,8 @@ export 'package:azurose/core/bridge/bridge_error_format.dart';
 export 'package:azurose/core/bridge/bridge_models.dart';
 export 'package:azurose/core/bridge/bridge_settings_api.dart';
 export 'package:azurose/core/bridge/bridge_stats_api.dart';
+export 'package:azurose/core/bridge/bridge_ytm_api.dart';
+export 'package:azurose/core/bridge/bridge_ytm_models.dart';
 export 'package:azurose/core/bridge/bridge_platform.dart';
 export 'package:azurose/core/bridge/collections_models.dart';
 export 'package:azurose/core/bridge/event_models.dart';

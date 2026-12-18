@@ -16,8 +16,8 @@ use azurose_core::CoverPalette;
 
 use super::types::{
     BitPerfectKind, BitPerfectReason, DeviceOption, DirectStatus, PlaybackTickMode, PowerProfile,
-    QueueRef,
-    RenderTier, RepeatMode, SourceDescriptor, StreamInfo, TrackRef,
+    QueueRef, RenderTier, RepeatMode, SourceDescriptor, StreamInfo, TrackRef, YtmAuthUiState,
+    YtmVideoState,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +52,16 @@ pub struct Snapshot {
     pub accent: Option<AccentSnapshot>,
     /// The last `Platform::PowerTierChanged`, once a tier was announced.
     pub power: Option<PowerTierSnapshot>,
+    /// Whether this build includes YouTube Music support.
+    pub ytm_compiled: bool,
+    /// The current YouTube Music sign-in state.
+    pub ytm_auth: YtmAuthUiState,
+    /// A cookie import is running.
+    pub ytm_auth_importing: bool,
+    /// The track key (`ytm:<video_id>`) currently resolving a stream, if any.
+    pub ytm_resolving: Option<String>,
+    /// The current music-video state of the playing YouTube Music track.
+    pub ytm_video: YtmVideoState,
 }
 
 /// The last cover palette the engine announced.

@@ -8,13 +8,14 @@ import 'engine.dart';
 import 'event/audio.dart';
 import 'event/platform.dart';
 import 'event/transport.dart';
+import 'event/ytm.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'player.dart';
 
 // These functions are ignored because they are not marked as `pub`: `from_engine`, `from_engine`, `from_engine`, `from_engine`, `from_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class AudioStateDto {
   final double volume;
@@ -240,6 +241,18 @@ class SnapshotDto {
   /// The announced power tier; `None` until the platform reports one.
   final PowerTierDto? power;
 
+  /// Whether this build includes YouTube Music support.
+  final bool ytmCompiled;
+
+  /// The current YouTube Music sign-in state.
+  final YtmAuthStateDto ytmAuth;
+
+  /// The track key (`ytm:<video_id>`) currently resolving a stream, if any.
+  final String? ytmResolving;
+
+  /// The current music-video state of the playing YouTube Music track.
+  final YtmVideoState ytmVideo;
+
   const SnapshotDto({
     required this.seq,
     required this.playback,
@@ -257,6 +270,10 @@ class SnapshotDto {
     this.trayAvailable,
     this.accent,
     this.power,
+    required this.ytmCompiled,
+    required this.ytmAuth,
+    this.ytmResolving,
+    required this.ytmVideo,
   });
 
   @override
@@ -276,7 +293,11 @@ class SnapshotDto {
       systemDark.hashCode ^
       trayAvailable.hashCode ^
       accent.hashCode ^
-      power.hashCode;
+      power.hashCode ^
+      ytmCompiled.hashCode ^
+      ytmAuth.hashCode ^
+      ytmResolving.hashCode ^
+      ytmVideo.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -298,5 +319,45 @@ class SnapshotDto {
           systemDark == other.systemDark &&
           trayAvailable == other.trayAvailable &&
           accent == other.accent &&
-          power == other.power;
+          power == other.power &&
+          ytmCompiled == other.ytmCompiled &&
+          ytmAuth == other.ytmAuth &&
+          ytmResolving == other.ytmResolving &&
+          ytmVideo == other.ytmVideo;
+}
+
+/// The YouTube Music authentication state a fresh UI starts from.
+class YtmAuthStateDto {
+  final bool signedIn;
+  final String? accountName;
+  final String? needsReauth;
+  final bool authImporting;
+  final int authEpoch;
+
+  const YtmAuthStateDto({
+    required this.signedIn,
+    this.accountName,
+    this.needsReauth,
+    required this.authImporting,
+    required this.authEpoch,
+  });
+
+  @override
+  int get hashCode =>
+      signedIn.hashCode ^
+      accountName.hashCode ^
+      needsReauth.hashCode ^
+      authImporting.hashCode ^
+      authEpoch.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is YtmAuthStateDto &&
+          runtimeType == other.runtimeType &&
+          signedIn == other.signedIn &&
+          accountName == other.accountName &&
+          needsReauth == other.needsReauth &&
+          authImporting == other.authImporting &&
+          authEpoch == other.authEpoch;
 }

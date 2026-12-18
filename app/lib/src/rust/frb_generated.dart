@@ -29,6 +29,8 @@ import 'api/snapshot.dart';
 import 'api/stats.dart';
 import 'api/tags.dart';
 import 'api/theme.dart';
+import 'api/ytm.dart';
+import 'api/ytm/dto.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -94,7 +96,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1415901067;
+  int get rustContentHash => -692166370;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -561,9 +563,83 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiEngineUndo({required int token});
 
+  Future<void> crateApiYtmYtmAddToQueue({required YtmTrackDto track});
+
+  Future<YtmCollectionDetailDto> crateApiYtmYtmAlbumDetail({
+    required String browseId,
+  });
+
+  Future<YtmArtistDetailDto> crateApiYtmYtmArtistDetail({
+    required String browseId,
+  });
+
+  Future<bool> crateApiYtmYtmCompiled();
+
+  Future<List<YtmBrowserSourceDto>> crateApiYtmYtmDetectBrowsers();
+
+  Future<void> crateApiYtmYtmDismissReauthNotice();
+
   Future<YtmEvent> crateApiEventYtmYtmEventDefault();
 
   Future<YtmEventKind> crateApiEventYtmYtmEventKindDefault();
+
+  Future<YtmFeedDto> crateApiYtmYtmExplore({String? continuation});
+
+  Future<YtmFeedDto> crateApiYtmDtoYtmFeedDtoDefault();
+
+  Future<YtmFeedDto> crateApiYtmYtmHome({String? continuation});
+
+  Future<void> crateApiYtmYtmImportCookiesBrowser({
+    required List<YtmBrowserSourceDto> sources,
+  });
+
+  Future<void> crateApiYtmYtmImportCookiesFile({required String path});
+
+  Future<void> crateApiYtmYtmImportCookiesHeader({required String raw});
+
+  Future<YtmLibraryDto> crateApiYtmYtmLibrary();
+
+  Future<YtmLibraryDto> crateApiYtmDtoYtmLibraryDtoDefault();
+
+  Future<void> crateApiYtmYtmOpenInBrowser({required String videoId});
+
+  Future<void> crateApiYtmYtmPlayNext({required YtmTrackDto track});
+
+  Future<void> crateApiYtmYtmPlayTracks({
+    required List<YtmTrackDto> tracks,
+    required int startIndex,
+    required String sourceTitle,
+  });
+
+  Future<YtmCollectionDetailDto> crateApiYtmYtmPlaylistDetail({
+    required String playlistId,
+    String? continuation,
+  });
+
+  Future<void> crateApiYtmYtmProbeTools();
+
+  Future<YtmSearchResultsDto> crateApiYtmYtmSearch({
+    required String query,
+    required YtmSearchFilter filter,
+    String? continuation,
+  });
+
+  Future<YtmSearchResultsDto> crateApiYtmDtoYtmSearchResultsDtoDefault();
+
+  Future<void> crateApiYtmYtmSetLikeStatus({
+    required String videoId,
+    required bool liked,
+  });
+
+  Future<void> crateApiYtmYtmSetVideoActive({required bool on_});
+
+  Future<void> crateApiYtmYtmSetVideoView({required bool open});
+
+  Future<void> crateApiYtmYtmSignOut();
+
+  Future<void> crateApiYtmYtmStartRadio({required YtmTrackDto track});
+
+  Future<YtmTrackDto> crateApiYtmDtoYtmTrackDtoDefault();
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -4897,6 +4973,179 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "undo", argNames: ["token"]);
 
   @override
+  Future<void> crateApiYtmYtmAddToQueue({required YtmTrackDto track}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_ytm_track_dto(track, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 142,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmAddToQueueConstMeta,
+        argValues: [track],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmAddToQueueConstMeta =>
+      const TaskConstMeta(debugName: "ytm_add_to_queue", argNames: ["track"]);
+
+  @override
+  Future<YtmCollectionDetailDto> crateApiYtmYtmAlbumDetail({
+    required String browseId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(browseId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 143,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_collection_detail_dto,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmAlbumDetailConstMeta,
+        argValues: [browseId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmAlbumDetailConstMeta => const TaskConstMeta(
+    debugName: "ytm_album_detail",
+    argNames: ["browseId"],
+  );
+
+  @override
+  Future<YtmArtistDetailDto> crateApiYtmYtmArtistDetail({
+    required String browseId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(browseId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 144,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_artist_detail_dto,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmArtistDetailConstMeta,
+        argValues: [browseId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmArtistDetailConstMeta => const TaskConstMeta(
+    debugName: "ytm_artist_detail",
+    argNames: ["browseId"],
+  );
+
+  @override
+  Future<bool> crateApiYtmYtmCompiled() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 145,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiYtmYtmCompiledConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmCompiledConstMeta =>
+      const TaskConstMeta(debugName: "ytm_compiled", argNames: []);
+
+  @override
+  Future<List<YtmBrowserSourceDto>> crateApiYtmYtmDetectBrowsers() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 146,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ytm_browser_source_dto,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmDetectBrowsersConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmDetectBrowsersConstMeta =>
+      const TaskConstMeta(debugName: "ytm_detect_browsers", argNames: []);
+
+  @override
+  Future<void> crateApiYtmYtmDismissReauthNotice() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 147,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmDismissReauthNoticeConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmDismissReauthNoticeConstMeta =>
+      const TaskConstMeta(debugName: "ytm_dismiss_reauth_notice", argNames: []);
+
+  @override
   Future<YtmEvent> crateApiEventYtmYtmEventDefault() {
     return handler.executeNormal(
       NormalTask(
@@ -4905,7 +5154,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 142,
+            funcId: 148,
             port: port_,
           );
         },
@@ -4932,7 +5181,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 143,
+            funcId: 149,
             port: port_,
           );
         },
@@ -4949,6 +5198,634 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiEventYtmYtmEventKindDefaultConstMeta =>
       const TaskConstMeta(debugName: "ytm_event_kind_default", argNames: []);
+
+  @override
+  Future<YtmFeedDto> crateApiYtmYtmExplore({String? continuation}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_String(continuation, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 150,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_feed_dto,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmExploreConstMeta,
+        argValues: [continuation],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmExploreConstMeta =>
+      const TaskConstMeta(debugName: "ytm_explore", argNames: ["continuation"]);
+
+  @override
+  Future<YtmFeedDto> crateApiYtmDtoYtmFeedDtoDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 151,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_feed_dto,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiYtmDtoYtmFeedDtoDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmDtoYtmFeedDtoDefaultConstMeta =>
+      const TaskConstMeta(debugName: "ytm_feed_dto_default", argNames: []);
+
+  @override
+  Future<YtmFeedDto> crateApiYtmYtmHome({String? continuation}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_String(continuation, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 152,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_feed_dto,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmHomeConstMeta,
+        argValues: [continuation],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmHomeConstMeta =>
+      const TaskConstMeta(debugName: "ytm_home", argNames: ["continuation"]);
+
+  @override
+  Future<void> crateApiYtmYtmImportCookiesBrowser({
+    required List<YtmBrowserSourceDto> sources,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_ytm_browser_source_dto(sources, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 153,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmImportCookiesBrowserConstMeta,
+        argValues: [sources],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmImportCookiesBrowserConstMeta =>
+      const TaskConstMeta(
+        debugName: "ytm_import_cookies_browser",
+        argNames: ["sources"],
+      );
+
+  @override
+  Future<void> crateApiYtmYtmImportCookiesFile({required String path}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(path, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 154,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmImportCookiesFileConstMeta,
+        argValues: [path],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmImportCookiesFileConstMeta =>
+      const TaskConstMeta(
+        debugName: "ytm_import_cookies_file",
+        argNames: ["path"],
+      );
+
+  @override
+  Future<void> crateApiYtmYtmImportCookiesHeader({required String raw}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(raw, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 155,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmImportCookiesHeaderConstMeta,
+        argValues: [raw],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmImportCookiesHeaderConstMeta =>
+      const TaskConstMeta(
+        debugName: "ytm_import_cookies_header",
+        argNames: ["raw"],
+      );
+
+  @override
+  Future<YtmLibraryDto> crateApiYtmYtmLibrary() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 156,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_library_dto,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmLibraryConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmLibraryConstMeta =>
+      const TaskConstMeta(debugName: "ytm_library", argNames: []);
+
+  @override
+  Future<YtmLibraryDto> crateApiYtmDtoYtmLibraryDtoDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 157,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_library_dto,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiYtmDtoYtmLibraryDtoDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmDtoYtmLibraryDtoDefaultConstMeta =>
+      const TaskConstMeta(debugName: "ytm_library_dto_default", argNames: []);
+
+  @override
+  Future<void> crateApiYtmYtmOpenInBrowser({required String videoId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(videoId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 158,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmOpenInBrowserConstMeta,
+        argValues: [videoId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmOpenInBrowserConstMeta =>
+      const TaskConstMeta(
+        debugName: "ytm_open_in_browser",
+        argNames: ["videoId"],
+      );
+
+  @override
+  Future<void> crateApiYtmYtmPlayNext({required YtmTrackDto track}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_ytm_track_dto(track, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 159,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmPlayNextConstMeta,
+        argValues: [track],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmPlayNextConstMeta =>
+      const TaskConstMeta(debugName: "ytm_play_next", argNames: ["track"]);
+
+  @override
+  Future<void> crateApiYtmYtmPlayTracks({
+    required List<YtmTrackDto> tracks,
+    required int startIndex,
+    required String sourceTitle,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_ytm_track_dto(tracks, serializer);
+          sse_encode_u_32(startIndex, serializer);
+          sse_encode_String(sourceTitle, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 160,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmPlayTracksConstMeta,
+        argValues: [tracks, startIndex, sourceTitle],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmPlayTracksConstMeta => const TaskConstMeta(
+    debugName: "ytm_play_tracks",
+    argNames: ["tracks", "startIndex", "sourceTitle"],
+  );
+
+  @override
+  Future<YtmCollectionDetailDto> crateApiYtmYtmPlaylistDetail({
+    required String playlistId,
+    String? continuation,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(playlistId, serializer);
+          sse_encode_opt_String(continuation, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 161,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_collection_detail_dto,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmPlaylistDetailConstMeta,
+        argValues: [playlistId, continuation],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmPlaylistDetailConstMeta =>
+      const TaskConstMeta(
+        debugName: "ytm_playlist_detail",
+        argNames: ["playlistId", "continuation"],
+      );
+
+  @override
+  Future<void> crateApiYtmYtmProbeTools() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 162,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmProbeToolsConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmProbeToolsConstMeta =>
+      const TaskConstMeta(debugName: "ytm_probe_tools", argNames: []);
+
+  @override
+  Future<YtmSearchResultsDto> crateApiYtmYtmSearch({
+    required String query,
+    required YtmSearchFilter filter,
+    String? continuation,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(query, serializer);
+          sse_encode_ytm_search_filter(filter, serializer);
+          sse_encode_opt_String(continuation, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 163,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_search_results_dto,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmSearchConstMeta,
+        argValues: [query, filter, continuation],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmSearchConstMeta => const TaskConstMeta(
+    debugName: "ytm_search",
+    argNames: ["query", "filter", "continuation"],
+  );
+
+  @override
+  Future<YtmSearchResultsDto> crateApiYtmDtoYtmSearchResultsDtoDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 164,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_search_results_dto,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiYtmDtoYtmSearchResultsDtoDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmDtoYtmSearchResultsDtoDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "ytm_search_results_dto_default",
+        argNames: [],
+      );
+
+  @override
+  Future<void> crateApiYtmYtmSetLikeStatus({
+    required String videoId,
+    required bool liked,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(videoId, serializer);
+          sse_encode_bool(liked, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 165,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmSetLikeStatusConstMeta,
+        argValues: [videoId, liked],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmSetLikeStatusConstMeta =>
+      const TaskConstMeta(
+        debugName: "ytm_set_like_status",
+        argNames: ["videoId", "liked"],
+      );
+
+  @override
+  Future<void> crateApiYtmYtmSetVideoActive({required bool on_}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(on_, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 166,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmSetVideoActiveConstMeta,
+        argValues: [on_],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmSetVideoActiveConstMeta =>
+      const TaskConstMeta(debugName: "ytm_set_video_active", argNames: ["on_"]);
+
+  @override
+  Future<void> crateApiYtmYtmSetVideoView({required bool open}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(open, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 167,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmSetVideoViewConstMeta,
+        argValues: [open],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmSetVideoViewConstMeta =>
+      const TaskConstMeta(debugName: "ytm_set_video_view", argNames: ["open"]);
+
+  @override
+  Future<void> crateApiYtmYtmSignOut() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 168,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmSignOutConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmSignOutConstMeta =>
+      const TaskConstMeta(debugName: "ytm_sign_out", argNames: []);
+
+  @override
+  Future<void> crateApiYtmYtmStartRadio({required YtmTrackDto track}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_ytm_track_dto(track, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 169,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiYtmYtmStartRadioConstMeta,
+        argValues: [track],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmYtmStartRadioConstMeta =>
+      const TaskConstMeta(debugName: "ytm_start_radio", argNames: ["track"]);
+
+  @override
+  Future<YtmTrackDto> crateApiYtmDtoYtmTrackDtoDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 170,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ytm_track_dto,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiYtmDtoYtmTrackDtoDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiYtmDtoYtmTrackDtoDefaultConstMeta =>
+      const TaskConstMeta(debugName: "ytm_track_dto_default", argNames: []);
 
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw) {
@@ -5652,6 +6529,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmAlbumCardDto dco_decode_box_autoadd_ytm_album_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_ytm_album_card_dto(raw);
+  }
+
+  @protected
+  YtmArtistCardDto dco_decode_box_autoadd_ytm_artist_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_ytm_artist_card_dto(raw);
+  }
+
+  @protected
   YtmAuthUiState dco_decode_box_autoadd_ytm_auth_ui_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_ytm_auth_ui_state(raw);
@@ -5664,9 +6553,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmPlaylistCardDto dco_decode_box_autoadd_ytm_playlist_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_ytm_playlist_card_dto(raw);
+  }
+
+  @protected
   YtmToolStatusDto dco_decode_box_autoadd_ytm_tool_status_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_ytm_tool_status_dto(raw);
+  }
+
+  @protected
+  YtmTrackDto dco_decode_box_autoadd_ytm_track_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_ytm_track_dto(raw);
   }
 
   @protected
@@ -6284,6 +7185,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return (raw as List<dynamic>)
         .map(dco_decode_unmatched_remote_track)
         .toList();
+  }
+
+  @protected
+  List<YtmAlbumCardDto> dco_decode_list_ytm_album_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ytm_album_card_dto).toList();
+  }
+
+  @protected
+  List<YtmArtistCardDto> dco_decode_list_ytm_artist_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ytm_artist_card_dto).toList();
+  }
+
+  @protected
+  List<YtmBrowserSourceDto> dco_decode_list_ytm_browser_source_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_ytm_browser_source_dto)
+        .toList();
+  }
+
+  @protected
+  List<YtmPlaylistCardDto> dco_decode_list_ytm_playlist_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_ytm_playlist_card_dto)
+        .toList();
+  }
+
+  @protected
+  List<YtmShelfDto> dco_decode_list_ytm_shelf_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ytm_shelf_dto).toList();
+  }
+
+  @protected
+  List<YtmShelfItemDto> dco_decode_list_ytm_shelf_item_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ytm_shelf_item_dto).toList();
+  }
+
+  @protected
+  List<YtmTrackDto> dco_decode_list_ytm_track_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ytm_track_dto).toList();
   }
 
   @protected
@@ -6936,6 +7885,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmAlbumCardDto? dco_decode_opt_box_autoadd_ytm_album_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_ytm_album_card_dto(raw);
+  }
+
+  @protected
+  YtmArtistCardDto? dco_decode_opt_box_autoadd_ytm_artist_card_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_ytm_artist_card_dto(raw);
+  }
+
+  @protected
   YtmAuthUiState? dco_decode_opt_box_autoadd_ytm_auth_ui_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_ytm_auth_ui_state(raw);
@@ -6948,11 +7911,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmPlaylistCardDto? dco_decode_opt_box_autoadd_ytm_playlist_card_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_ytm_playlist_card_dto(raw);
+  }
+
+  @protected
   YtmToolStatusDto? dco_decode_opt_box_autoadd_ytm_tool_status_dto(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_ytm_tool_status_dto(raw);
+  }
+
+  @protected
+  YtmTrackDto? dco_decode_opt_box_autoadd_ytm_track_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_ytm_track_dto(raw);
   }
 
   @protected
@@ -7625,8 +8604,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SnapshotDto dco_decode_snapshot_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 16)
-      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
+    if (arr.length != 20)
+      throw Exception('unexpected arr length: expect 20 but see ${arr.length}');
     return SnapshotDto(
       seq: dco_decode_CastedPrimitive_u_64(arr[0]),
       playback: dco_decode_playback_state_dto(arr[1]),
@@ -7644,6 +8623,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       trayAvailable: dco_decode_opt_box_autoadd_bool(arr[13]),
       accent: dco_decode_opt_box_autoadd_accent_dto(arr[14]),
       power: dco_decode_opt_box_autoadd_power_tier_dto(arr[15]),
+      ytmCompiled: dco_decode_bool(arr[16]),
+      ytmAuth: dco_decode_ytm_auth_state_dto(arr[17]),
+      ytmResolving: dco_decode_opt_String(arr[18]),
+      ytmVideo: dco_decode_ytm_video_state(arr[19]),
     );
   }
 
@@ -8001,6 +8984,68 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmAlbumCardDto dco_decode_ytm_album_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return YtmAlbumCardDto(
+      browseId: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      artist: dco_decode_String(arr[2]),
+      year: dco_decode_opt_String(arr[3]),
+      artworkUrl: dco_decode_opt_String(arr[4]),
+    );
+  }
+
+  @protected
+  YtmArtistCardDto dco_decode_ytm_artist_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return YtmArtistCardDto(
+      browseId: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      subtitle: dco_decode_String(arr[2]),
+      artworkUrl: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
+  YtmArtistDetailDto dco_decode_ytm_artist_detail_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return YtmArtistDetailDto(
+      browseId: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      description: dco_decode_String(arr[2]),
+      subscribers: dco_decode_opt_String(arr[3]),
+      thumbnailUrl: dco_decode_opt_String(arr[4]),
+      songs: dco_decode_list_ytm_track_dto(arr[5]),
+      albums: dco_decode_list_ytm_album_card_dto(arr[6]),
+      singles: dco_decode_list_ytm_album_card_dto(arr[7]),
+    );
+  }
+
+  @protected
+  YtmAuthStateDto dco_decode_ytm_auth_state_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return YtmAuthStateDto(
+      signedIn: dco_decode_bool(arr[0]),
+      accountName: dco_decode_opt_String(arr[1]),
+      needsReauth: dco_decode_opt_String(arr[2]),
+      authImporting: dco_decode_bool(arr[3]),
+      authEpoch: dco_decode_CastedPrimitive_u_64(arr[4]),
+    );
+  }
+
+  @protected
   YtmAuthUiState dco_decode_ytm_auth_ui_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -8008,9 +9053,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return YtmAuthUiState(
       signedIn: dco_decode_bool(arr[0]),
-      accountHint: dco_decode_opt_String(arr[1]),
+      accountName: dco_decode_opt_String(arr[1]),
       needsReauth: dco_decode_opt_String(arr[2]),
       authEpoch: dco_decode_CastedPrimitive_u_64(arr[3]),
+    );
+  }
+
+  @protected
+  YtmBrowserSourceDto dco_decode_ytm_browser_source_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return YtmBrowserSourceDto(
+      id: dco_decode_String(arr[0]),
+      label: dco_decode_String(arr[1]),
+      install: dco_decode_String(arr[2]),
+      profileRoot: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
+  YtmCollectionDetailDto dco_decode_ytm_collection_detail_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return YtmCollectionDetailDto(
+      browseId: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      subtitle: dco_decode_String(arr[2]),
+      description: dco_decode_String(arr[3]),
+      thumbnailUrl: dco_decode_opt_String(arr[4]),
+      year: dco_decode_opt_String(arr[5]),
+      isAlbum: dco_decode_bool(arr[6]),
+      artistBrowseId: dco_decode_opt_String(arr[7]),
+      tracks: dco_decode_list_ytm_track_dto(arr[8]),
+      continuation: dco_decode_opt_String(arr[9]),
     );
   }
 
@@ -8037,9 +9116,104 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmFeedDto dco_decode_ytm_feed_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return YtmFeedDto(
+      shelves: dco_decode_list_ytm_shelf_dto(arr[0]),
+      continuation: dco_decode_opt_String(arr[1]),
+    );
+  }
+
+  @protected
+  YtmLibraryDto dco_decode_ytm_library_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return YtmLibraryDto(
+      playlists: dco_decode_list_ytm_playlist_card_dto(arr[0]),
+      albums: dco_decode_list_ytm_album_card_dto(arr[1]),
+      artists: dco_decode_list_ytm_artist_card_dto(arr[2]),
+      likedSongs: dco_decode_list_ytm_track_dto(arr[3]),
+      likedContinuation: dco_decode_opt_String(arr[4]),
+    );
+  }
+
+  @protected
+  YtmPlaylistCardDto dco_decode_ytm_playlist_card_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return YtmPlaylistCardDto(
+      browseId: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      subtitle: dco_decode_String(arr[2]),
+      artworkUrl: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
   YtmQuality dco_decode_ytm_quality(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return YtmQuality.values[raw as int];
+  }
+
+  @protected
+  YtmSearchFilter dco_decode_ytm_search_filter(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return YtmSearchFilter.values[raw as int];
+  }
+
+  @protected
+  YtmSearchResultsDto dco_decode_ytm_search_results_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return YtmSearchResultsDto(
+      tracks: dco_decode_list_ytm_track_dto(arr[0]),
+      albums: dco_decode_list_ytm_album_card_dto(arr[1]),
+      artists: dco_decode_list_ytm_artist_card_dto(arr[2]),
+      playlists: dco_decode_list_ytm_playlist_card_dto(arr[3]),
+      continuation: dco_decode_opt_String(arr[4]),
+    );
+  }
+
+  @protected
+  YtmShelfDto dco_decode_ytm_shelf_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return YtmShelfDto(
+      title: dco_decode_String(arr[0]),
+      items: dco_decode_list_ytm_shelf_item_dto(arr[1]),
+    );
+  }
+
+  @protected
+  YtmShelfItemDto dco_decode_ytm_shelf_item_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return YtmShelfItemDto(
+      kind: dco_decode_ytm_shelf_item_kind(arr[0]),
+      track: dco_decode_opt_box_autoadd_ytm_track_dto(arr[1]),
+      album: dco_decode_opt_box_autoadd_ytm_album_card_dto(arr[2]),
+      artist: dco_decode_opt_box_autoadd_ytm_artist_card_dto(arr[3]),
+      playlist: dco_decode_opt_box_autoadd_ytm_playlist_card_dto(arr[4]),
+    );
+  }
+
+  @protected
+  YtmShelfItemKind dco_decode_ytm_shelf_item_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return YtmShelfItemKind.values[raw as int];
   }
 
   @protected
@@ -8051,6 +9225,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return YtmToolStatusDto(
       ytdlpVersion: dco_decode_opt_String(arr[0]),
       jsRuntime: dco_decode_opt_String(arr[1]),
+    );
+  }
+
+  @protected
+  YtmTrackDto dco_decode_ytm_track_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return YtmTrackDto(
+      videoId: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      artist: dco_decode_String(arr[2]),
+      album: dco_decode_String(arr[3]),
+      durationS: dco_decode_f_64(arr[4]),
+      artworkUrl: dco_decode_opt_String(arr[5]),
+      artistBrowseId: dco_decode_opt_String(arr[6]),
+      albumBrowseId: dco_decode_opt_String(arr[7]),
+      playlistId: dco_decode_opt_String(arr[8]),
     );
   }
 
@@ -8898,6 +10091,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmAlbumCardDto sse_decode_box_autoadd_ytm_album_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_ytm_album_card_dto(deserializer));
+  }
+
+  @protected
+  YtmArtistCardDto sse_decode_box_autoadd_ytm_artist_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_ytm_artist_card_dto(deserializer));
+  }
+
+  @protected
   YtmAuthUiState sse_decode_box_autoadd_ytm_auth_ui_state(
     SseDeserializer deserializer,
   ) {
@@ -8912,11 +10121,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmPlaylistCardDto sse_decode_box_autoadd_ytm_playlist_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_ytm_playlist_card_dto(deserializer));
+  }
+
+  @protected
   YtmToolStatusDto sse_decode_box_autoadd_ytm_tool_status_dto(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_ytm_tool_status_dto(deserializer));
+  }
+
+  @protected
+  YtmTrackDto sse_decode_box_autoadd_ytm_track_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_ytm_track_dto(deserializer));
   }
 
   @protected
@@ -9831,6 +11056,104 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <UnmatchedRemoteTrack>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_unmatched_remote_track(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<YtmAlbumCardDto> sse_decode_list_ytm_album_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <YtmAlbumCardDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ytm_album_card_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<YtmArtistCardDto> sse_decode_list_ytm_artist_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <YtmArtistCardDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ytm_artist_card_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<YtmBrowserSourceDto> sse_decode_list_ytm_browser_source_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <YtmBrowserSourceDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ytm_browser_source_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<YtmPlaylistCardDto> sse_decode_list_ytm_playlist_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <YtmPlaylistCardDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ytm_playlist_card_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<YtmShelfDto> sse_decode_list_ytm_shelf_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <YtmShelfDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ytm_shelf_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<YtmShelfItemDto> sse_decode_list_ytm_shelf_item_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <YtmShelfItemDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ytm_shelf_item_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<YtmTrackDto> sse_decode_list_ytm_track_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <YtmTrackDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ytm_track_dto(deserializer));
     }
     return ans_;
   }
@@ -10890,6 +12213,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmAlbumCardDto? sse_decode_opt_box_autoadd_ytm_album_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_ytm_album_card_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  YtmArtistCardDto? sse_decode_opt_box_autoadd_ytm_artist_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_ytm_artist_card_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   YtmAuthUiState? sse_decode_opt_box_autoadd_ytm_auth_ui_state(
     SseDeserializer deserializer,
   ) {
@@ -10914,6 +12263,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmPlaylistCardDto? sse_decode_opt_box_autoadd_ytm_playlist_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_ytm_playlist_card_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   YtmToolStatusDto? sse_decode_opt_box_autoadd_ytm_tool_status_dto(
     SseDeserializer deserializer,
   ) {
@@ -10921,6 +12283,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_ytm_tool_status_dto(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  YtmTrackDto? sse_decode_opt_box_autoadd_ytm_track_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_ytm_track_dto(deserializer));
     } else {
       return null;
     }
@@ -11732,6 +13107,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_trayAvailable = sse_decode_opt_box_autoadd_bool(deserializer);
     var var_accent = sse_decode_opt_box_autoadd_accent_dto(deserializer);
     var var_power = sse_decode_opt_box_autoadd_power_tier_dto(deserializer);
+    var var_ytmCompiled = sse_decode_bool(deserializer);
+    var var_ytmAuth = sse_decode_ytm_auth_state_dto(deserializer);
+    var var_ytmResolving = sse_decode_opt_String(deserializer);
+    var var_ytmVideo = sse_decode_ytm_video_state(deserializer);
     return SnapshotDto(
       seq: var_seq,
       playback: var_playback,
@@ -11749,6 +13128,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       trayAvailable: var_trayAvailable,
       accent: var_accent,
       power: var_power,
+      ytmCompiled: var_ytmCompiled,
+      ytmAuth: var_ytmAuth,
+      ytmResolving: var_ytmResolving,
+      ytmVideo: var_ytmVideo,
     );
   }
 
@@ -12145,17 +13528,139 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmAlbumCardDto sse_decode_ytm_album_card_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_browseId = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_artist = sse_decode_String(deserializer);
+    var var_year = sse_decode_opt_String(deserializer);
+    var var_artworkUrl = sse_decode_opt_String(deserializer);
+    return YtmAlbumCardDto(
+      browseId: var_browseId,
+      title: var_title,
+      artist: var_artist,
+      year: var_year,
+      artworkUrl: var_artworkUrl,
+    );
+  }
+
+  @protected
+  YtmArtistCardDto sse_decode_ytm_artist_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_browseId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_subtitle = sse_decode_String(deserializer);
+    var var_artworkUrl = sse_decode_opt_String(deserializer);
+    return YtmArtistCardDto(
+      browseId: var_browseId,
+      name: var_name,
+      subtitle: var_subtitle,
+      artworkUrl: var_artworkUrl,
+    );
+  }
+
+  @protected
+  YtmArtistDetailDto sse_decode_ytm_artist_detail_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_browseId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_description = sse_decode_String(deserializer);
+    var var_subscribers = sse_decode_opt_String(deserializer);
+    var var_thumbnailUrl = sse_decode_opt_String(deserializer);
+    var var_songs = sse_decode_list_ytm_track_dto(deserializer);
+    var var_albums = sse_decode_list_ytm_album_card_dto(deserializer);
+    var var_singles = sse_decode_list_ytm_album_card_dto(deserializer);
+    return YtmArtistDetailDto(
+      browseId: var_browseId,
+      name: var_name,
+      description: var_description,
+      subscribers: var_subscribers,
+      thumbnailUrl: var_thumbnailUrl,
+      songs: var_songs,
+      albums: var_albums,
+      singles: var_singles,
+    );
+  }
+
+  @protected
+  YtmAuthStateDto sse_decode_ytm_auth_state_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_signedIn = sse_decode_bool(deserializer);
+    var var_accountName = sse_decode_opt_String(deserializer);
+    var var_needsReauth = sse_decode_opt_String(deserializer);
+    var var_authImporting = sse_decode_bool(deserializer);
+    var var_authEpoch = sse_decode_CastedPrimitive_u_64(deserializer);
+    return YtmAuthStateDto(
+      signedIn: var_signedIn,
+      accountName: var_accountName,
+      needsReauth: var_needsReauth,
+      authImporting: var_authImporting,
+      authEpoch: var_authEpoch,
+    );
+  }
+
+  @protected
   YtmAuthUiState sse_decode_ytm_auth_ui_state(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_signedIn = sse_decode_bool(deserializer);
-    var var_accountHint = sse_decode_opt_String(deserializer);
+    var var_accountName = sse_decode_opt_String(deserializer);
     var var_needsReauth = sse_decode_opt_String(deserializer);
     var var_authEpoch = sse_decode_CastedPrimitive_u_64(deserializer);
     return YtmAuthUiState(
       signedIn: var_signedIn,
-      accountHint: var_accountHint,
+      accountName: var_accountName,
       needsReauth: var_needsReauth,
       authEpoch: var_authEpoch,
+    );
+  }
+
+  @protected
+  YtmBrowserSourceDto sse_decode_ytm_browser_source_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_label = sse_decode_String(deserializer);
+    var var_install = sse_decode_String(deserializer);
+    var var_profileRoot = sse_decode_opt_String(deserializer);
+    return YtmBrowserSourceDto(
+      id: var_id,
+      label: var_label,
+      install: var_install,
+      profileRoot: var_profileRoot,
+    );
+  }
+
+  @protected
+  YtmCollectionDetailDto sse_decode_ytm_collection_detail_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_browseId = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_subtitle = sse_decode_String(deserializer);
+    var var_description = sse_decode_String(deserializer);
+    var var_thumbnailUrl = sse_decode_opt_String(deserializer);
+    var var_year = sse_decode_opt_String(deserializer);
+    var var_isAlbum = sse_decode_bool(deserializer);
+    var var_artistBrowseId = sse_decode_opt_String(deserializer);
+    var var_tracks = sse_decode_list_ytm_track_dto(deserializer);
+    var var_continuation = sse_decode_opt_String(deserializer);
+    return YtmCollectionDetailDto(
+      browseId: var_browseId,
+      title: var_title,
+      subtitle: var_subtitle,
+      description: var_description,
+      thumbnailUrl: var_thumbnailUrl,
+      year: var_year,
+      isAlbum: var_isAlbum,
+      artistBrowseId: var_artistBrowseId,
+      tracks: var_tracks,
+      continuation: var_continuation,
     );
   }
 
@@ -12188,10 +13693,116 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  YtmFeedDto sse_decode_ytm_feed_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_shelves = sse_decode_list_ytm_shelf_dto(deserializer);
+    var var_continuation = sse_decode_opt_String(deserializer);
+    return YtmFeedDto(shelves: var_shelves, continuation: var_continuation);
+  }
+
+  @protected
+  YtmLibraryDto sse_decode_ytm_library_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_playlists = sse_decode_list_ytm_playlist_card_dto(deserializer);
+    var var_albums = sse_decode_list_ytm_album_card_dto(deserializer);
+    var var_artists = sse_decode_list_ytm_artist_card_dto(deserializer);
+    var var_likedSongs = sse_decode_list_ytm_track_dto(deserializer);
+    var var_likedContinuation = sse_decode_opt_String(deserializer);
+    return YtmLibraryDto(
+      playlists: var_playlists,
+      albums: var_albums,
+      artists: var_artists,
+      likedSongs: var_likedSongs,
+      likedContinuation: var_likedContinuation,
+    );
+  }
+
+  @protected
+  YtmPlaylistCardDto sse_decode_ytm_playlist_card_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_browseId = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_subtitle = sse_decode_String(deserializer);
+    var var_artworkUrl = sse_decode_opt_String(deserializer);
+    return YtmPlaylistCardDto(
+      browseId: var_browseId,
+      title: var_title,
+      subtitle: var_subtitle,
+      artworkUrl: var_artworkUrl,
+    );
+  }
+
+  @protected
   YtmQuality sse_decode_ytm_quality(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return YtmQuality.values[inner];
+  }
+
+  @protected
+  YtmSearchFilter sse_decode_ytm_search_filter(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return YtmSearchFilter.values[inner];
+  }
+
+  @protected
+  YtmSearchResultsDto sse_decode_ytm_search_results_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_tracks = sse_decode_list_ytm_track_dto(deserializer);
+    var var_albums = sse_decode_list_ytm_album_card_dto(deserializer);
+    var var_artists = sse_decode_list_ytm_artist_card_dto(deserializer);
+    var var_playlists = sse_decode_list_ytm_playlist_card_dto(deserializer);
+    var var_continuation = sse_decode_opt_String(deserializer);
+    return YtmSearchResultsDto(
+      tracks: var_tracks,
+      albums: var_albums,
+      artists: var_artists,
+      playlists: var_playlists,
+      continuation: var_continuation,
+    );
+  }
+
+  @protected
+  YtmShelfDto sse_decode_ytm_shelf_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_title = sse_decode_String(deserializer);
+    var var_items = sse_decode_list_ytm_shelf_item_dto(deserializer);
+    return YtmShelfDto(title: var_title, items: var_items);
+  }
+
+  @protected
+  YtmShelfItemDto sse_decode_ytm_shelf_item_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_ytm_shelf_item_kind(deserializer);
+    var var_track = sse_decode_opt_box_autoadd_ytm_track_dto(deserializer);
+    var var_album = sse_decode_opt_box_autoadd_ytm_album_card_dto(deserializer);
+    var var_artist = sse_decode_opt_box_autoadd_ytm_artist_card_dto(
+      deserializer,
+    );
+    var var_playlist = sse_decode_opt_box_autoadd_ytm_playlist_card_dto(
+      deserializer,
+    );
+    return YtmShelfItemDto(
+      kind: var_kind,
+      track: var_track,
+      album: var_album,
+      artist: var_artist,
+      playlist: var_playlist,
+    );
+  }
+
+  @protected
+  YtmShelfItemKind sse_decode_ytm_shelf_item_kind(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return YtmShelfItemKind.values[inner];
   }
 
   @protected
@@ -12204,6 +13815,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return YtmToolStatusDto(
       ytdlpVersion: var_ytdlpVersion,
       jsRuntime: var_jsRuntime,
+    );
+  }
+
+  @protected
+  YtmTrackDto sse_decode_ytm_track_dto(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_videoId = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_artist = sse_decode_String(deserializer);
+    var var_album = sse_decode_String(deserializer);
+    var var_durationS = sse_decode_f_64(deserializer);
+    var var_artworkUrl = sse_decode_opt_String(deserializer);
+    var var_artistBrowseId = sse_decode_opt_String(deserializer);
+    var var_albumBrowseId = sse_decode_opt_String(deserializer);
+    var var_playlistId = sse_decode_opt_String(deserializer);
+    return YtmTrackDto(
+      videoId: var_videoId,
+      title: var_title,
+      artist: var_artist,
+      album: var_album,
+      durationS: var_durationS,
+      artworkUrl: var_artworkUrl,
+      artistBrowseId: var_artistBrowseId,
+      albumBrowseId: var_albumBrowseId,
+      playlistId: var_playlistId,
     );
   }
 
@@ -13088,6 +14724,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_ytm_album_card_dto(
+    YtmAlbumCardDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ytm_album_card_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_ytm_artist_card_dto(
+    YtmArtistCardDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ytm_artist_card_dto(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_ytm_auth_ui_state(
     YtmAuthUiState self,
     SseSerializer serializer,
@@ -13106,12 +14760,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_ytm_playlist_card_dto(
+    YtmPlaylistCardDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ytm_playlist_card_dto(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_ytm_tool_status_dto(
     YtmToolStatusDto self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_ytm_tool_status_dto(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_ytm_track_dto(
+    YtmTrackDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ytm_track_dto(self, serializer);
   }
 
   @protected
@@ -13898,6 +15570,90 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_unmatched_remote_track(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ytm_album_card_dto(
+    List<YtmAlbumCardDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ytm_album_card_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ytm_artist_card_dto(
+    List<YtmArtistCardDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ytm_artist_card_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ytm_browser_source_dto(
+    List<YtmBrowserSourceDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ytm_browser_source_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ytm_playlist_card_dto(
+    List<YtmPlaylistCardDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ytm_playlist_card_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ytm_shelf_dto(
+    List<YtmShelfDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ytm_shelf_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ytm_shelf_item_dto(
+    List<YtmShelfItemDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ytm_shelf_item_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ytm_track_dto(
+    List<YtmTrackDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ytm_track_dto(item, serializer);
     }
   }
 
@@ -14890,6 +16646,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_ytm_album_card_dto(
+    YtmAlbumCardDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_ytm_album_card_dto(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_ytm_artist_card_dto(
+    YtmArtistCardDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_ytm_artist_card_dto(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_ytm_auth_ui_state(
     YtmAuthUiState? self,
     SseSerializer serializer,
@@ -14916,6 +16698,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_ytm_playlist_card_dto(
+    YtmPlaylistCardDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_ytm_playlist_card_dto(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_ytm_tool_status_dto(
     YtmToolStatusDto? self,
     SseSerializer serializer,
@@ -14925,6 +16720,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_ytm_tool_status_dto(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_ytm_track_dto(
+    YtmTrackDto? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_ytm_track_dto(self, serializer);
     }
   }
 
@@ -15539,6 +17347,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bool(self.trayAvailable, serializer);
     sse_encode_opt_box_autoadd_accent_dto(self.accent, serializer);
     sse_encode_opt_box_autoadd_power_tier_dto(self.power, serializer);
+    sse_encode_bool(self.ytmCompiled, serializer);
+    sse_encode_ytm_auth_state_dto(self.ytmAuth, serializer);
+    sse_encode_opt_String(self.ytmResolving, serializer);
+    sse_encode_ytm_video_state(self.ytmVideo, serializer);
   }
 
   @protected
@@ -15832,15 +17644,99 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_ytm_album_card_dto(
+    YtmAlbumCardDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.browseId, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.artist, serializer);
+    sse_encode_opt_String(self.year, serializer);
+    sse_encode_opt_String(self.artworkUrl, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_artist_card_dto(
+    YtmArtistCardDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.browseId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.subtitle, serializer);
+    sse_encode_opt_String(self.artworkUrl, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_artist_detail_dto(
+    YtmArtistDetailDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.browseId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.description, serializer);
+    sse_encode_opt_String(self.subscribers, serializer);
+    sse_encode_opt_String(self.thumbnailUrl, serializer);
+    sse_encode_list_ytm_track_dto(self.songs, serializer);
+    sse_encode_list_ytm_album_card_dto(self.albums, serializer);
+    sse_encode_list_ytm_album_card_dto(self.singles, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_auth_state_dto(
+    YtmAuthStateDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.signedIn, serializer);
+    sse_encode_opt_String(self.accountName, serializer);
+    sse_encode_opt_String(self.needsReauth, serializer);
+    sse_encode_bool(self.authImporting, serializer);
+    sse_encode_CastedPrimitive_u_64(self.authEpoch, serializer);
+  }
+
+  @protected
   void sse_encode_ytm_auth_ui_state(
     YtmAuthUiState self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.signedIn, serializer);
-    sse_encode_opt_String(self.accountHint, serializer);
+    sse_encode_opt_String(self.accountName, serializer);
     sse_encode_opt_String(self.needsReauth, serializer);
     sse_encode_CastedPrimitive_u_64(self.authEpoch, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_browser_source_dto(
+    YtmBrowserSourceDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.label, serializer);
+    sse_encode_String(self.install, serializer);
+    sse_encode_opt_String(self.profileRoot, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_collection_detail_dto(
+    YtmCollectionDetailDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.browseId, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.subtitle, serializer);
+    sse_encode_String(self.description, serializer);
+    sse_encode_opt_String(self.thumbnailUrl, serializer);
+    sse_encode_opt_String(self.year, serializer);
+    sse_encode_bool(self.isAlbum, serializer);
+    sse_encode_opt_String(self.artistBrowseId, serializer);
+    sse_encode_list_ytm_track_dto(self.tracks, serializer);
+    sse_encode_opt_String(self.continuation, serializer);
   }
 
   @protected
@@ -15861,7 +17757,90 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_ytm_feed_dto(YtmFeedDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_ytm_shelf_dto(self.shelves, serializer);
+    sse_encode_opt_String(self.continuation, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_library_dto(
+    YtmLibraryDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_ytm_playlist_card_dto(self.playlists, serializer);
+    sse_encode_list_ytm_album_card_dto(self.albums, serializer);
+    sse_encode_list_ytm_artist_card_dto(self.artists, serializer);
+    sse_encode_list_ytm_track_dto(self.likedSongs, serializer);
+    sse_encode_opt_String(self.likedContinuation, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_playlist_card_dto(
+    YtmPlaylistCardDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.browseId, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.subtitle, serializer);
+    sse_encode_opt_String(self.artworkUrl, serializer);
+  }
+
+  @protected
   void sse_encode_ytm_quality(YtmQuality self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_search_filter(
+    YtmSearchFilter self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_search_results_dto(
+    YtmSearchResultsDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_ytm_track_dto(self.tracks, serializer);
+    sse_encode_list_ytm_album_card_dto(self.albums, serializer);
+    sse_encode_list_ytm_artist_card_dto(self.artists, serializer);
+    sse_encode_list_ytm_playlist_card_dto(self.playlists, serializer);
+    sse_encode_opt_String(self.continuation, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_shelf_dto(YtmShelfDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.title, serializer);
+    sse_encode_list_ytm_shelf_item_dto(self.items, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_shelf_item_dto(
+    YtmShelfItemDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ytm_shelf_item_kind(self.kind, serializer);
+    sse_encode_opt_box_autoadd_ytm_track_dto(self.track, serializer);
+    sse_encode_opt_box_autoadd_ytm_album_card_dto(self.album, serializer);
+    sse_encode_opt_box_autoadd_ytm_artist_card_dto(self.artist, serializer);
+    sse_encode_opt_box_autoadd_ytm_playlist_card_dto(self.playlist, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_shelf_item_kind(
+    YtmShelfItemKind self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
   }
@@ -15874,6 +17853,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_String(self.ytdlpVersion, serializer);
     sse_encode_opt_String(self.jsRuntime, serializer);
+  }
+
+  @protected
+  void sse_encode_ytm_track_dto(YtmTrackDto self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.videoId, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.artist, serializer);
+    sse_encode_String(self.album, serializer);
+    sse_encode_f_64(self.durationS, serializer);
+    sse_encode_opt_String(self.artworkUrl, serializer);
+    sse_encode_opt_String(self.artistBrowseId, serializer);
+    sse_encode_opt_String(self.albumBrowseId, serializer);
+    sse_encode_opt_String(self.playlistId, serializer);
   }
 
   @protected

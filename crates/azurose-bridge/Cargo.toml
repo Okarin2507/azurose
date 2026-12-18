@@ -11,6 +11,12 @@ description = "flutter_rust_bridge surface of the Azurose engine for the Flutter
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+default = []
+# Explicit YouTube Music switch (non-iOS targets enable it automatically below; iOS stays
+# default-off per D-24 / WP10.3 unless this feature is requested).
+ytm = ["azurose-engine/ytm"]
+
 [dependencies]
 azurose-core.workspace = true
 azurose-engine.workspace = true
@@ -22,6 +28,11 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tokio.workspace = true
+
+# YouTube Music ships on Linux, Android and Windows (D-24 / D-29 / D-30); iOS stays default-off
+# until WP10.3 decides.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+azurose-engine = { workspace = true, features = ["ytm"] }
 
 # The desktop host: exactly what `azurose-cli` wires into `EngineOptions` on Linux. Other
 # platforms get the silent backend and `NullPlatform`, so the crate still compiles there.

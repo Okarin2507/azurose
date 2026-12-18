@@ -552,6 +552,8 @@ fn bridge_end_to_end() {
         BridgeErrorCode::InvalidArgument
     );
 
+    super::end_to_end_ytm::exercise(&mut stream);
+
     engine::shutdown().expect("shutdown");
     wait_for(&mut stream, |kind| {
         matches!(kind, EngineEventKind::Engine(_))

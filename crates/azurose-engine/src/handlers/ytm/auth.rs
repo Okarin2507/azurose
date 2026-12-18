@@ -69,7 +69,13 @@ impl Coordinator {
         self.ytm.auth_import_cancel = Some(Arc::clone(&cancel));
         let tx = self.ytm.sender();
         if op == YtmAuthOp::Import {
+            self.ytm.auth_importing = true;
             self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(true)));
+        } else if self.ytm.auth_importing {
+            // A non-import auth operation supersedes any in-flight import: clear the flag and
+            // announce it so the UI does not stay stuck on "importing".
+            self.ytm.auth_importing = false;
+            self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
         }
         tokio::task::spawn_blocking(move || {
             let (result, notice) = match work(&cancel) {
@@ -96,7 +102,7 @@ impl Coordinator {
                 self.ytm.auth_context = Some(ctx);
                 YtmAuthUiState {
                     signed_in: true,
-                    account_hint,
+                    account_name: account_hint,
                     needs_reauth: None,
                     auth_epoch: epoch,
                 }
@@ -105,7 +111,7 @@ impl Coordinator {
                 self.ytm.auth_context = None;
                 YtmAuthUiState {
                     signed_in: false,
-                    account_hint: None,
+                    account_name: None,
                     needs_reauth: Some(reason),
                     auth_epoch: epoch,
                 }
@@ -114,12 +120,13 @@ impl Coordinator {
                 self.ytm.auth_context = None;
                 YtmAuthUiState {
                     signed_in: false,
-                    account_hint: None,
+                    account_name: None,
                     needs_reauth: None,
                     auth_epoch: epoch,
                 }
             }
         };
+        self.ytm.auth_ui = ui.clone();
         // Keep the signed-in/guest UI state as the only protocol payload.
         self.emit(EventKind::Ytm(event::ytm::Event::AuthUpdated {
             ui: ui.clone(),
@@ -148,10 +155,11 @@ impl Coordinator {
         self.ytm.preresolve_failed.clear();
         let ui = YtmAuthUiState {
             signed_in: false,
-            account_hint: None,
+            account_name: None,
             needs_reauth: Some(reason.clone()),
             auth_epoch: epoch,
         };
+        self.ytm.auth_ui = ui.clone();
         self.emit(EventKind::Ytm(event::ytm::Event::AuthUpdated { ui }));
         tokio::task::spawn_blocking(move || {
             let _ = YtmAuthStore::mark_needs_reauth(&reason);
@@ -163,15 +171,22 @@ impl Coordinator {
     }
 
     pub(crate) fn handle_ytm_auth_task_done(&mut self, done: Option<YtmAuthTaskDone>) {
-        self.ytm.auth_import_cancel = None;
         let Some(done) = done else {
-            self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
+            self.ytm.auth_import_cancel = None;
+            if self.ytm.auth_importing {
+                self.ytm.auth_importing = false;
+                self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
+            }
             return;
         };
+        // A stale completion must neither touch the newer task's cancel token nor its
+        // importing flag; only the generation that is still current may clear them.
         if done.generation != self.ytm.auth_import_gen {
             return;
         }
-        if done.op == YtmAuthOp::Import {
+        self.ytm.auth_import_cancel = None;
+        if self.ytm.auth_importing {
+            self.ytm.auth_importing = false;
             self.emit(EventKind::Ytm(event::ytm::Event::AuthImporting(false)));
         }
         if let Some((kind, text)) = done.notice {

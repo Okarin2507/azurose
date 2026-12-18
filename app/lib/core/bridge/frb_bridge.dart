@@ -14,6 +14,7 @@ import 'package:azurose/core/bridge/frb_overlay_bridge.dart';
 import 'package:azurose/core/bridge/frb_pickers_bridge.dart';
 import 'package:azurose/core/bridge/frb_settings_bridge.dart';
 import 'package:azurose/core/bridge/frb_stats_bridge.dart';
+import 'package:azurose/core/bridge/frb_ytm_bridge.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust;
 import 'package:azurose/src/rust/api/event.dart' as rust_event;
 import 'package:azurose/src/rust/api/event/audio.dart' as rust_audio;
@@ -28,6 +29,7 @@ import 'package:azurose/src/rust/api/event/settings.dart'
     as rust_settings_event;
 import 'package:azurose/src/rust/api/event/tags.dart' as rust_tags;
 import 'package:azurose/src/rust/api/event/transport.dart' as rust_transport;
+import 'package:azurose/src/rust/api/event/ytm.dart' as rust_ytm_event;
 import 'package:azurose/src/rust/api/player.dart' as rust_player;
 import 'package:azurose/src/rust/api/playlists.dart' as rust_playlists;
 import 'package:azurose/src/rust/api/settings.dart' as rust_settings;
@@ -38,6 +40,7 @@ import 'package:azurose/src/rust/frb_generated.dart';
 part 'frb_dto.dart';
 part 'frb_lyrics_dto.dart';
 part 'frb_platform_dto.dart';
+part 'frb_ytm_dto.dart';
 
 /// The production bridge: frb generated bindings behind the [Bridge] interface.
 final class FrbBridge
@@ -47,7 +50,8 @@ final class FrbBridge
         FrbOverlayBridge,
         FrbPickersBridge,
         FrbSettingsBridge,
-        FrbStatsBridge
+        FrbStatsBridge,
+        FrbYtmBridge
     implements Bridge {
   bool _initialized = false;
 

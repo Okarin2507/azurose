@@ -15,6 +15,10 @@ impl YtmVideoState {
     pub(crate) fn new() -> Self {
         Self { msg_rx: None }
     }
+
+    pub(crate) fn protocol_state(&self) -> crate::protocol::types::YtmVideoState {
+        crate::protocol::types::YtmVideoState::default()
+    }
 }
 
 impl Coordinator {

@@ -7,8 +7,9 @@ rust-version.workspace = true
 
 [features]
 default = []
-# YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, and browser
-# cookie import (off until P10).
+# YouTube Music streaming, official music videos, timed lyrics, Innertube discovery, pure-Rust
+# stream resolution, and browser cookie import (off by default; `azurose-bridge` enables it on
+# non-iOS targets).
 ytm = [
     "dep:image",
     "dep:rquickjs",

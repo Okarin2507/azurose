@@ -65,6 +65,9 @@ pub use early_signal::{
 };
 pub use emit::Emitter;
 pub use protocol::*;
+#[cfg(feature = "ytm")]
+#[doc(hidden)]
+pub use queries::ytm::merge_ytm_library_results;
 pub use runtime::{
     Engine, EngineOptions, engine_init, engine_init_with, engine_start_in_dir,
     engine_start_in_dir_with,

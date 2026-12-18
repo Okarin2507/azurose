@@ -11,13 +11,13 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 class YtmAuthUiState {
   final bool signedIn;
-  final String? accountHint;
+  final String? accountName;
   final String? needsReauth;
   final int authEpoch;
 
   const YtmAuthUiState({
     required this.signedIn,
-    this.accountHint,
+    this.accountName,
     this.needsReauth,
     required this.authEpoch,
   });
@@ -25,7 +25,7 @@ class YtmAuthUiState {
   @override
   int get hashCode =>
       signedIn.hashCode ^
-      accountHint.hashCode ^
+      accountName.hashCode ^
       needsReauth.hashCode ^
       authEpoch.hashCode;
 
@@ -35,7 +35,7 @@ class YtmAuthUiState {
       other is YtmAuthUiState &&
           runtimeType == other.runtimeType &&
           signedIn == other.signedIn &&
-          accountHint == other.accountHint &&
+          accountName == other.accountName &&
           needsReauth == other.needsReauth &&
           authEpoch == other.authEpoch;
 }

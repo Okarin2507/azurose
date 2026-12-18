@@ -36,7 +36,11 @@ final class ProjectionState {
       quitRequested = false,
       windowAction = null,
       windowActionSeq = 0,
-      engineStopped = false;
+      engineStopped = false,
+      ytmAuth = YtmAuthState.signedOut,
+      ytmResolving = null,
+      ytmVideo = YtmVideoInfo.none,
+      ytmCompiled = false;
 
   const ProjectionState.ready(
     AppSnapshot this.snapshot, {
@@ -65,6 +69,10 @@ final class ProjectionState {
     this.windowAction,
     this.windowActionSeq = 0,
     this.engineStopped = false,
+    this.ytmAuth = YtmAuthState.signedOut,
+    this.ytmResolving,
+    this.ytmVideo = YtmVideoInfo.none,
+    this.ytmCompiled = false,
   }) : status = ProjectionStatus.ready,
        error = null;
 
@@ -100,7 +108,11 @@ final class ProjectionState {
       quitRequested = false,
       windowAction = null,
       windowActionSeq = 0,
-      engineStopped = true;
+      engineStopped = true,
+      ytmAuth = YtmAuthState.signedOut,
+      ytmResolving = null,
+      ytmVideo = YtmVideoInfo.none,
+      ytmCompiled = false;
 
   const ProjectionState.failed(String this.error)
     : status = ProjectionStatus.failed,
@@ -129,7 +141,11 @@ final class ProjectionState {
       quitRequested = false,
       windowAction = null,
       windowActionSeq = 0,
-      engineStopped = false;
+      engineStopped = false,
+      ytmAuth = YtmAuthState.signedOut,
+      ytmResolving = null,
+      ytmVideo = YtmVideoInfo.none,
+      ytmCompiled = false;
 
   final ProjectionStatus status;
   final AppSnapshot? snapshot;
@@ -231,6 +247,18 @@ final class ProjectionState {
   /// The engine finished its shutdown and wrote the session files (`ShutdownComplete`).
   final bool engineStopped;
 
+  /// The YouTube Music sign-in state (`Snapshot` / `Ytm::AuthUpdated` / `Ytm::AuthImporting`).
+  final YtmAuthState ytmAuth;
+
+  /// The track key (`ytm:<videoId>`) currently resolving a stream, or null.
+  final String? ytmResolving;
+
+  /// The current YouTube Music track's music-video state.
+  final YtmVideoInfo ytmVideo;
+
+  /// Whether the engine was compiled with YouTube Music support.
+  final bool ytmCompiled;
+
   /// Returns a ready copy with [missingTracks] cleared (the O9 banner's "Dismiss").
   ProjectionState withoutMissingTracks() => _copy(clearMissingTracks: true);
 
@@ -275,6 +303,10 @@ final class ProjectionState {
     windowAction: windowAction,
     windowActionSeq: windowActionSeq,
     engineStopped: engineStopped,
+    ytmAuth: ytmAuth,
+    ytmResolving: ytmResolving,
+    ytmVideo: ytmVideo,
+    ytmCompiled: ytmCompiled,
   );
 }
 
@@ -316,7 +348,11 @@ bool eventChangesProjectionState(ProjectionEvent event) =>
     event.systemDark != null ||
     event.trayAvailable != null ||
     event.power != null ||
-    event.discordStatus != null;
+    event.discordStatus != null ||
+    event.ytmAuth != null ||
+    event.ytmAuthImporting != null ||
+    event.ytmResolvingChanged ||
+    event.ytmVideo != null;
 
 /// Merges a `QueueChanged` event's queue with the snapshot's.
 ///
