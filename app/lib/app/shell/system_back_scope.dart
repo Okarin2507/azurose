@@ -41,9 +41,11 @@ class SystemBackScope extends ConsumerWidget {
     if (!enabled) {
       return child;
     }
-    final bool supportingPaneOpen = ref.watch(
-      supportingPaneProvider.select((SupportingPaneState s) => s.isOpen),
-    );
+    final bool supportingPaneVisible =
+        width >= 840 &&
+        ref.watch(
+          supportingPaneProvider.select((SupportingPaneState s) => s.isOpen),
+        );
     return ListenableBuilder(
       listenable: transient,
       builder: (BuildContext context, Widget? _) {
@@ -53,7 +55,7 @@ class SystemBackScope extends ConsumerWidget {
           width,
         );
         final bool hasTransient =
-            transient.count > 0 || layerVisible || supportingPaneOpen;
+            transient.count > 0 || layerVisible || supportingPaneVisible;
         final bool canExit =
             caps.isAndroid &&
             _atLibraryRoot &&
@@ -71,6 +73,7 @@ class SystemBackScope extends ConsumerWidget {
               router: router,
               transient: transient,
               layerVisible: layerVisible,
+              supportingPaneVisible: supportingPaneVisible,
               caps: caps,
             );
           },
@@ -86,6 +89,7 @@ class SystemBackScope extends ConsumerWidget {
     required GoRouter router,
     required TransientBackController transient,
     required bool layerVisible,
+    required bool supportingPaneVisible,
     required PlatformCapabilities caps,
   }) {
     // 1. Close the top-most transient layer.
@@ -96,7 +100,7 @@ class SystemBackScope extends ConsumerWidget {
       ref.read(fullPlayerProvider.notifier).closeLayer();
       return;
     }
-    if (ref.read(supportingPaneProvider).isOpen) {
+    if (supportingPaneVisible && ref.read(supportingPaneProvider).isOpen) {
       ref.read(supportingPaneProvider.notifier).close();
       return;
     }

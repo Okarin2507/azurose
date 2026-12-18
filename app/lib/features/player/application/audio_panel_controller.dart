@@ -22,7 +22,9 @@ final audioPanelSettingsProvider = FutureProvider<AppSettings>(
 );
 
 /// The engine's live PEQ profile, for the panel's equalizer switch subtitle.
-final audioPanelPeqProfileProvider = FutureProvider<PeqProfile>(
+/// `autoDispose` ensures reopening the panel after an `applyPeqProfile` call
+/// (which does not bump `settingsGeneration`) fetches the active profile fresh.
+final audioPanelPeqProfileProvider = FutureProvider.autoDispose<PeqProfile>(
   (Ref ref) {
     ref.watch(projectionStateSettingsGenerationProvider);
     return ref.read(bridgeProvider).currentPeqProfile();

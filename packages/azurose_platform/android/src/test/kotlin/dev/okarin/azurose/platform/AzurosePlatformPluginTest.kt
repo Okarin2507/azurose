@@ -158,7 +158,8 @@ class AzurosePlatformPluginTest {
         assertTrue(result.completed)
         assertEquals(state, result.successValue)
         assertEquals(1, launches)
-        missing = emptyList()
+        // Spurious -1 callback when nothing is pending must not be consumed.
+        assertFalse(plugin.onRequestPermissionsResult(-1, emptyArray(), intArrayOf()))
     }
 
     @Test

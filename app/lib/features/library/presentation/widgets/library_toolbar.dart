@@ -226,7 +226,12 @@ class LibraryToolbar extends StatelessWidget {
           // At 200% text scale the wrapped controls can consume the whole
           // viewport (360 dp @ 2x, Vietnamese); scroll the controls instead.
           final bool largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
-          final List<Widget> controls = sortRow(largeText ? contentWidth : null);
+          final double scaledSortWidth = (contentWidth * 0.72) < 240.0
+              ? contentWidth * 0.72
+              : 240.0;
+          final List<Widget> controls = sortRow(
+            largeText ? scaledSortWidth : null,
+          );
           return Padding(
             padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
             child: Column(

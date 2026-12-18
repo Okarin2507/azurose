@@ -161,7 +161,7 @@ class AzurosePlatformPlugin :
         permissions: Array<out String>,
         grantResults: IntArray,
     ): Boolean {
-        if (requestCode != pendingCode) return false
+        if (pendingCode < 0 || requestCode != pendingCode) return false
         pendingCode = -1
         val result = pendingResult ?: return true
         pendingResult = null
