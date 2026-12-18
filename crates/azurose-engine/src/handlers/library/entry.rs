@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use azurose_core::Scanner;
 use azurose_core::scanner::PrunePolicy;
 
-use super::{ScanKind, library_roots};
+use super::ScanKind;
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::{NoticeCode, NoticeKind, NoticeParam};
@@ -45,7 +45,9 @@ impl Coordinator {
             return;
         }
 
-        if self.replaygain.cancel.is_some() {
+        if self.replaygain.cancel.is_some() || self.library.rg_apply_pending {
+            // WP6.4 review nit: a platform ReplayGain apply in flight must defer the
+            // scan (pending flag), not drop it — the drain runs it after the apply.
             self.library.pending_full_rescan = true;
             self.notice_coded(
                 NoticeKind::Info,
@@ -140,7 +142,7 @@ impl Coordinator {
         // disk walk just to find nothing new. Cover dedup/sweep still runs (with no roots) so
         // legacy/oversized covers are migrated, and manual RESCAN / the folder watcher are intact.
         let roots = if self.settings.scan_on_startup {
-            library_roots(&self.settings.library_folders, &self.albums)
+            self.scan_roots()
         } else {
             Vec::new()
         };
@@ -152,7 +154,7 @@ impl Coordinator {
     }
 
     pub(crate) fn rescan_library(&mut self) {
-        let roots = library_roots(&self.settings.library_folders, &self.albums);
+        let roots = self.scan_roots();
         if roots.is_empty() && !self.external_feed_expected() {
             self.notice(NoticeKind::Info, "Rescan · library is empty");
             return;
@@ -171,7 +173,7 @@ impl Coordinator {
     }
 
     pub(crate) fn resync_covers(&mut self) {
-        let roots = library_roots(&self.settings.library_folders, &self.albums);
+        let roots = self.scan_roots();
         if roots.is_empty() && !self.external_feed_expected() {
             self.notice(NoticeKind::Info, "Resync covers · library is empty");
             return;

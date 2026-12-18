@@ -1,6 +1,8 @@
 package dev.okarin.azurose.playback
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.azurose_bridge.BitPerfectKindU
@@ -131,6 +133,32 @@ class WindowCrossfadeTest {
         assertEquals("auto", AzuroseMobileBackend.savedReplacementFor("usb", dacAvailable = false))
         assertEquals(null, AzuroseMobileBackend.savedReplacementFor("auto", dacAvailable = false))
         assertEquals(null, AzuroseMobileBackend.savedReplacementFor("alsa/hw:CARD=P,DEV=0", dacAvailable = false))
+    }
+
+    @Test
+    fun usbDirectBlocksFadesWhileTheGaplessWindowStillCarriesTheNextItem() {
+        // Direct USB bit-perfect stays one-stream: the backend refuses to begin a fade.
+        assertNotNull(
+            AzuroseMobileBackend.crossfadeBlockedReason(
+                direct = true,
+                currentRate = 44_100,
+                durationMs = 5_000,
+            ),
+        )
+        // Shared output with a short enough track may fade again after leaving Direct.
+        assertNull(
+            AzuroseMobileBackend.crossfadeBlockedReason(
+                direct = false,
+                currentRate = 44_100,
+                durationMs = 5_000,
+            ),
+        )
+        // Gapless is unaffected: the window still pre-appends [current, next] (and previous).
+        val items = listOf("a", "b", "c", "d")
+        assertEquals(listOf("a", "b", "c") to 1, windowAround(items, 1))
+        // After an automatic gapless advance to `b` (old previous dropped), the window is
+        // [b, c] until the engine re-syncs its next slot.
+        assertEquals(listOf("b", "c") to 0, windowAround(items.drop(1), 0))
     }
 
     @Test

@@ -84,7 +84,7 @@ class UsbDirectAudioSink(
                 null
             }
             val live = withDriver { !it.isDisconnected() } == true
-            return if (live && route?.transport != null) {
+            return if (canSendDsdDirectly(live, route)) {
                 AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
             } else {
                 AudioSink.SINK_FORMAT_UNSUPPORTED
@@ -434,6 +434,14 @@ internal fun toUsbPcmEncoding(pcmEncoding: Int): UsbPcmEncoding? = when (pcmEnco
     C.ENCODING_PCM_FLOAT -> UsbPcmEncoding.PCM_FLOAT32_LE
     else -> null
 }
+
+/**
+ * Whether the USB sink can take DSD itself (native or DoP) instead of letting
+ * [DsdPcmAudioRenderer] decode it: a live DAC and a DSD route with a wire transport. A PCM
+ * route (or a closed/disconnected driver) is unsupported so the decoder takes over.
+ */
+internal fun canSendDsdDirectly(live: Boolean, route: UsbDsdRoute?): Boolean =
+    live && route?.transport != null
 
 /**
  * Resolves the target bit depth to request from the DAC's alternate settings:

@@ -61,9 +61,10 @@ impl From<BridgeError> for EngineErrorU {
             BridgeErrorCode::QueryFailed | BridgeErrorCode::QueryCancelled => {
                 Self::Query(err.message)
             }
-            BridgeErrorCode::LibraryUnavailable | BridgeErrorCode::Internal => {
-                Self::Internal(err.message)
-            }
+            BridgeErrorCode::LibraryUnavailable
+            | BridgeErrorCode::OnlineFailed
+            | BridgeErrorCode::FolderPickerUnavailable
+            | BridgeErrorCode::Internal => Self::Internal(err.message),
         }
     }
 }

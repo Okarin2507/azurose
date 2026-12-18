@@ -345,7 +345,11 @@ class UsbDacController(private val context: Context) {
         }
 
         val dac = selectAudioDacDevice(usbManager.deviceList.values) ?: run {
-            closeSession(reconnectKernel = false)
+            // A previously active session must go through [close] too: the backend releases its
+            // USB player before the driver/session disappears (closing underneath a live sink
+            // causes a failed write and a racing fallback).
+            val hadSession = synchronized(lock) { session != null }
+            if (hadSession) close(false) else closeSession(reconnectKernel = false)
             permissionRequestedForDeviceId = -1
             return UsbStatus.NoDevice
         }
@@ -400,10 +404,16 @@ class UsbDacController(private val context: Context) {
         }
 
         val spec = synchronized(lock) { lastStreamSpec }
+        val dsdPcmRate = if (Dsd.isDsdRate(trackSampleRate)) {
+            (dsdRoute(active, trackSampleRate, trackChannels.coerceAtLeast(1)) as? UsbDsdRoute.Pcm)?.rate
+        } else {
+            null
+        }
         val specMatches = spec != null && (
             trackSampleRate <= 0 ||
                 spec.sampleRate.toInt() == trackSampleRate ||
-                spec.dsdRate.toInt() == trackSampleRate
+                spec.dsdRate.toInt() == trackSampleRate ||
+                (dsdPcmRate != null && spec.sampleRate.toInt() == dsdPcmRate)
             )
         return if (spec != null && specMatches) {
             statusFromSpec(active, spec)
@@ -481,8 +491,29 @@ class UsbDacController(private val context: Context) {
         session?.capabilities?.supportedRates?.map { it.toInt() }.orEmpty()
     }
 
+    /**
+     * Whether the open DAC can play a track at [sampleRate] / [channels], either natively (PCM)
+     * or through the DSD routing policy (native DSD, DoP or PCM decimation). Pure capability
+     * check: never opens a session; false when there is no live session. Unknown rates (<= 0)
+     * answer true so callers can defer the check until the format is known.
+     */
+    fun supportsTrack(sampleRate: Int, channels: Int): Boolean {
+        if (sampleRate <= 0) return true
+        val s = synchronized(lock) { session?.takeIf { !it.driver.isDisconnected() } } ?: return false
+        val ch = channels.coerceAtLeast(1)
+        return if (Dsd.isDsdRate(sampleRate)) dsdRoute(s, sampleRate, ch) != null else supportsRate(s, sampleRate)
+    }
+
     /** The spec of the stream the DAC clock last locked to (null until one is configured). */
     fun activeStreamSpec(): UsbStreamSpecDto? = synchronized(lock) { lastStreamSpec }
+
+    /**
+     * Forgets the last configured stream spec when the backend rebuilds its USB player (for
+     * example after a DSD routing-mode change), so status reads do not report the old stream.
+     */
+    fun invalidateStreamSpec() {
+        synchronized(lock) { lastStreamSpec = null }
+    }
 
     /** Called by [UsbDirectAudioSink] once the DAC hardware clock locks to a new stream spec. */
     fun onStreamConfigured(spec: UsbStreamSpecDto): UsbStatus? = synchronized(lock) {
