@@ -185,6 +185,24 @@ abstract class AppLocalizations {
   /// **'Nothing playing'**
   String get playerNothingPlaying;
 
+  /// Overflow menu entry that opens the desktop mini-player window (UX_SPEC §2.4, D-30).
+  ///
+  /// In en, this message translates to:
+  /// **'Mini player'**
+  String get playerMiniPlayer;
+
+  /// Tooltip of the mini-player window's button that returns to the main window (UX_SPEC §2.4 item 6).
+  ///
+  /// In en, this message translates to:
+  /// **'Open Azurose'**
+  String get playerMiniOpenMain;
+
+  /// Artist line of the mini-player window when no track is loaded (iced parity).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose Mini'**
+  String get playerMiniEmptyArtist;
+
   /// Play button label and tooltip.
   ///
   /// In en, this message translates to:

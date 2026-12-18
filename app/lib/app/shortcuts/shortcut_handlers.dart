@@ -13,6 +13,7 @@ library;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
+import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/app/shortcuts/catalogue_shortcut_handlers.dart';
@@ -179,14 +180,28 @@ final class ShortcutHandlers {
     }
   }
 
-  /// Esc (§2.3): enabled only when a closable layer is actually showing
-  /// (visible layer, open pane, or the player route) and no modal sits
-  /// above it — dialogs/menus/drawers keep their own Esc (fix 2/3).
+  /// Ctrl+M (S12, D-30): desktop-only; text fields and modals keep their keys.
+  bool miniPlayerEnabled() =>
+      _ref.read(capabilitiesProvider).isDesktop &&
+      notInTextField() &&
+      !modalLayerOpen();
+
+  /// Ctrl+M toggles the desktop mini-player mode.
+  void toggleMiniPlayer() {
+    if (miniPlayerEnabled()) {
+      _ref.read(miniPlayerModeProvider.notifier).toggle().ignore();
+    }
+  }
+
+  bool get _miniPlayerMode => _ref.read(miniPlayerModeProvider);
+
+  /// Esc (§2.3): enabled only when a closable layer is showing (mini player,
+  /// visible layer, open pane or player route) and no modal sits above it.
   bool closeTopLayerEnabled() {
     if (!notInTextField() || modalLayerOpen()) {
       return false;
     }
-    return _layerVisible || _paneVisible || _onPlayerRoute;
+    return _miniPlayerMode || _layerVisible || _paneVisible || _onPlayerRoute;
   }
 
   /// `?` opens the O10 sheet; a text field keeps its `?`, and an open modal layer keeps
@@ -268,11 +283,12 @@ final class ShortcutHandlers {
     }
   }
 
-  /// Esc closes one transient layer and never switches destination —
-  /// except the full-player route, which it exits to Library when there
-  /// is nothing to pop.
+  /// Esc closes one transient layer and never switches destination — except
+  /// the full-player route (exits to Library); mini returns to the main window.
   void closeTopLayer() {
-    if (_layerVisible) {
+    if (_miniPlayerMode) {
+      _ref.read(miniPlayerModeProvider.notifier).exit().ignore();
+    } else if (_layerVisible) {
       _ref.read(fullPlayerProvider.notifier).closeLayer();
     } else if (_paneVisible) {
       _ref.read(supportingPaneProvider.notifier).close();

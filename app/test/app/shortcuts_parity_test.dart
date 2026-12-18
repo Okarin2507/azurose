@@ -305,7 +305,9 @@ void main() {
     expect(
       find.text('No matching shortcuts'),
       findsOneWidget,
-      reason: 'Ctrl+M is not claimed until the mini-player window exists',
+      reason:
+          'Ctrl+M is bound (WP5.20b); its shortcuts-table row belongs to the '
+          'settings feature',
     );
 
     await tester.enterText(search(), 'F6');

@@ -6,11 +6,13 @@
 library;
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_bridge.dart';
@@ -162,5 +164,33 @@ void main() {
     await tester.pumpAndSettle();
 
     await app.expectGolden(tester, 'player/full_player_compact.png');
+  });
+
+  testWidgets('desktop mini player 380x148', (WidgetTester tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('azurose/window'),
+      (MethodCall call) async => call.method == 'enterMiniMode' ? true : null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('azurose/window'),
+        null,
+      ),
+    );
+    final GoldenApp app = await pumpGoldenApp(
+      tester,
+      size: largeSize,
+      snapshot: goldenPlayingSnapshot(),
+      albums: goldenAlbums,
+      albumTracks: goldenAlbumTracks,
+    );
+    containerOf(tester).read(routerProvider).go(LibraryRoutes.library);
+    await tester.pumpAndSettle();
+    await containerOf(tester).read(miniPlayerModeProvider.notifier).enter();
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(380, 148);
+    await tester.pumpAndSettle();
+
+    await app.expectGolden(tester, 'player/mini_player.png');
   });
 }
