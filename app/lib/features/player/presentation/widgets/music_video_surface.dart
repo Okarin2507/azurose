@@ -174,7 +174,10 @@ class MusicVideoSurface extends ConsumerWidget {
             final double dpr = MediaQuery.devicePixelRatioOf(context);
             final double rawWidth = constraints.maxWidth * dpr;
             final double rawHeight = constraints.maxHeight * dpr;
-            if (rawWidth.isFinite && rawHeight.isFinite) {
+            if (rawWidth.isFinite &&
+                rawHeight.isFinite &&
+                rawWidth > 0 &&
+                rawHeight > 0) {
               final int width = rawWidth.clamp(1.0, 16384.0).round();
               final int height = rawHeight.clamp(1.0, 16384.0).round();
               unawaited(

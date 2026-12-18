@@ -86,7 +86,8 @@ class AndroidVideoTextureChannel(
         val heightValue = (call.argument<Any>("height") as? Number)?.toDouble()
         val current = producer
         if (current != null && widthValue != null && heightValue != null &&
-            widthValue.isFinite() && heightValue.isFinite()
+            widthValue.isFinite() && heightValue.isFinite() &&
+            widthValue > 0.0 && heightValue > 0.0
         ) {
             val width = widthValue.coerceIn(1.0, MAX_TEXTURE_SIDE.toDouble()).roundToInt()
             val height = heightValue.coerceIn(1.0, MAX_TEXTURE_SIDE.toDouble()).roundToInt()
