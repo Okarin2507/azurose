@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/feature_flags.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/ytm/application/ytm_detail_controller.dart';
 import 'package:azurose/features/ytm/application/ytm_state.dart';
@@ -70,7 +71,9 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
       _bumpSectionGeneration(section);
     }
     state = YtmFeedState(section: state.section);
-    ensureSection();
+    if (ref.read(ytmEnabledProvider)) {
+      ensureSection();
+    }
   }
 
   /// Currently visible section from the projection store.

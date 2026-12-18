@@ -31,7 +31,12 @@ class YtmArtwork extends StatelessWidget {
       return null;
     }
     final Uri? uri = Uri.tryParse(raw);
-    return uri?.scheme == 'https' ? raw : null;
+    return uri != null &&
+            uri.scheme == 'https' &&
+            uri.hasAuthority &&
+            uri.host.isNotEmpty
+        ? raw
+        : null;
   }
 
   /// Decode buckets for the long edge; a resize within one bucket reuses the image.

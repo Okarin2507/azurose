@@ -161,15 +161,18 @@ class _YtmPageState extends ConsumerState<YtmPage> {
     final Set<String> likedIds = ref.watch(
       ytmDetailControllerProvider.select((YtmDetailState s) => s.likedVideoIds),
     );
-    final String feedQuery = feed.search.query;
     if (!feed.search.active &&
         _searchController.text.trim().isNotEmpty &&
-        _searchController.text != feedQuery) {
+        _searchController.text != feed.search.query) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted &&
+        if (!mounted) {
+          return;
+        }
+        final YtmSearchState latest = ref.read(ytmFeedControllerProvider).search;
+        if (!latest.active &&
             _searchController.text.trim().isNotEmpty &&
-            _searchController.text != feedQuery) {
-          _searchController.text = feedQuery;
+            _searchController.text != latest.query) {
+          _searchController.text = latest.query;
         }
       });
     }

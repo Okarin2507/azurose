@@ -46,7 +46,7 @@ class YtmSignInActivity : Activity() {
     private var status: TextView? = null
     private var hostLabel: TextView? = null
     private var progress: ProgressBar? = null
-    private var backCallback: OnBackInvokedCallback? = null
+    private var backCallback: Any? = null
     private var shouldStartFresh = false
     private var capturing = false
 
@@ -202,7 +202,9 @@ class YtmSignInActivity : Activity() {
         val saved = savedWebState
         savedWebState = null
         val restored = saved != null && restoreState(saved) != null
-        if (!restored) {
+        if (restored) {
+            updateHost(url)
+        } else {
             shouldStartFresh = true
         }
         webView = this
@@ -308,7 +310,9 @@ class YtmSignInActivity : Activity() {
 
     override fun onDestroy() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+            (backCallback as? OnBackInvokedCallback)?.let {
+                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)
+            }
         }
         backCallback = null
         if (isFinishing) {
