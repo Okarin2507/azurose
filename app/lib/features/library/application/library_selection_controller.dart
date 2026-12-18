@@ -41,19 +41,33 @@ final class LibrarySelection {
 
   /// Shift+click: select the inclusive range from the anchor (or just this
   /// row when nothing anchored yet), keeping the anchor where it was.
-  LibrarySelection rangeTo(int index) {
+  /// When [isSelectable] is supplied, non-selectable indices are skipped.
+  LibrarySelection rangeTo(
+    int index, {
+    bool Function(int index)? isSelectable,
+  }) {
     final int start = anchor ?? index;
     final int lo = start < index ? start : index;
     final int hi = start < index ? index : start;
     return LibrarySelection(
-      selected: <int>{for (int i = lo; i <= hi; i++) i},
+      selected: <int>{
+        for (int i = lo; i <= hi; i++)
+          if (isSelectable == null || isSelectable(i)) i,
+      },
       anchor: start,
     );
   }
 
-  /// Ctrl+A: every shown row.
-  LibrarySelection selectAll(int shownCount) => LibrarySelection(
-    selected: <int>{for (int i = 0; i < shownCount; i++) i},
+  /// Ctrl+A: every shown row (or every selectable shown row when [isSelectable]
+  /// is supplied).
+  LibrarySelection selectAll(
+    int shownCount, {
+    bool Function(int index)? isSelectable,
+  }) => LibrarySelection(
+    selected: <int>{
+      for (int i = 0; i < shownCount; i++)
+        if (isSelectable == null || isSelectable(i)) i,
+    },
     anchor: anchor,
   );
 

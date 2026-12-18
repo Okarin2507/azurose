@@ -11,7 +11,8 @@ fields (`setReplayGain`, `setCrossfadeSeconds`, `setEqEnabled`, `selectOutput`);
 apply/save/delete/import/export; library folder, scan, ReplayGain and cover actions;
 backup and history import/export/clear — all through `Bridge`. File choices use the
 portal pickers (WP5.8) with the typed-path dialog as the no-portal fallback
-(`PickerUnavailable`). The Language row is UI state, not a Settings field: it patches
+(`PickerUnavailable`); iOS Library uses `IosPlatform.pickIosMusicFolders` with Files-app
+guidance (WP9.7). The Language row is UI state, not a Settings field: it patches
 `ui.locale` through `setUiState` (GAP-U1, WP5.17), in Appearance.
 
 **Events read.** `Settings::Saved` (a settings-generation bump in the projection store)
@@ -26,5 +27,4 @@ editor while direct output is active (D-28); Discord status the integrations.
 the PEQ controller with its pure state (D-28) and About data; `presentation/` holds the
 page, layouts, sections and row/graph/dialog widgets.
 
-**P5 TODO.** O6 batch-lyrics/O9 missing-tracks dialogs (WP5.6), Android USB rows (P6),
-YTM (P10). The `?` sheet and About table share `aboutShortcutRows` (WP5.9).
+**P5 TODO.** O6 batch-lyrics/O9 missing-tracks dialogs (WP5.6), Android USB rows (P6), YTM (P10). The `?` sheet and About table share `aboutShortcutRows` (WP5.9).

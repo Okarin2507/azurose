@@ -46,8 +46,14 @@ String settingsGroupSummary(AppLocalizations l10n, SettingsGroupId group) =>
     };
 
 /// The localized [SettingsRowText] for a catalogue row id.
-SettingsRowText settingsRowText(AppLocalizations l10n, String rowId) =>
-    switch (rowId) {
+///
+/// [capabilities] lets the iOS library folder row show the Files/Documents
+/// guidance in Settings search; other rows and hosts keep the same copy.
+SettingsRowText settingsRowText(
+  AppLocalizations l10n,
+  String rowId, {
+  PlatformCapabilities? capabilities,
+}) => switch (rowId) {
       'replayGain' => (
         title: l10n.settingsReplayGain,
         description: l10n.settingsReplayGainDescription,
@@ -90,7 +96,9 @@ SettingsRowText settingsRowText(AppLocalizations l10n, String rowId) =>
       ),
       'libraryFolders' => (
         title: l10n.settingsLibraryFolders,
-        description: l10n.settingsLibraryFoldersDescription,
+        description: capabilities?.isIos ?? false
+            ? l10n.settingsIosDocumentsHint
+            : l10n.settingsLibraryFoldersDescription,
       ),
       'androidPermissions' => (
         title: l10n.settingsAndroidMusicAccess,
@@ -319,7 +327,11 @@ List<SettingsRowDef> searchSettingsRows({
         )) {
           return false;
         }
-        final SettingsRowText text = settingsRowText(l10n, row.id);
+        final SettingsRowText text = settingsRowText(
+          l10n,
+          row.id,
+          capabilities: capabilities,
+        );
         final String haystack = <String>[
           text.title,
           text.description,

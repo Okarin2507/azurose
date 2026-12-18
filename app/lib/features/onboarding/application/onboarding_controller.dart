@@ -21,6 +21,8 @@ import 'dart:async';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/android_platform.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_platform.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -157,7 +159,20 @@ final class OnboardingController extends Notifier<OnboardingState> {
       pickUnavailable: false,
     );
     try {
-      final List<String> folders = await _bridge.pickMusicFolders();
+      final PlatformCapabilities caps = ref.read(capabilitiesProvider);
+      final List<String> folders;
+      if (caps.isIos) {
+        // WP9.6/WP9.7: the iOS document picker lives in the Swift plugin and
+        // returns security-scoped folder roots; the bridge picker is Linux-only.
+        final List<String>? picked = await IosPlatform.pickIosMusicFolders();
+        if (picked == null) {
+          state = state.copyWith(picking: false, pickUnavailable: true);
+          return;
+        }
+        folders = picked;
+      } else {
+        folders = await _bridge.pickMusicFolders();
+      }
       if (folders.isEmpty) {
         state = state.copyWith(picking: false);
         return;

@@ -158,23 +158,29 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
         context,
         width,
         Scaffold(
-          body: Material(
-            color: scheme.surface,
-            child: Column(
-              children: <Widget>[
-                if (widget.titleBar != null) widget.titleBar!,
-                Expanded(
-                  child: FullPlayerWideLayout(
-                    playback: selected.playback,
-                    queue: selected.queue,
-                    audio: selected.audio,
-                    platform: selected.platform,
-                    coverPath: coverPath,
-                    onClose: _close,
-                    onAudioPressed: _openAudioSettings,
+          body: SafeArea(
+            top: widget.titleBar == null,
+            bottom: true,
+            left: true,
+            right: true,
+            child: Material(
+              color: scheme.surface,
+              child: Column(
+                children: <Widget>[
+                  if (widget.titleBar != null) widget.titleBar!,
+                  Expanded(
+                    child: FullPlayerWideLayout(
+                      playback: selected.playback,
+                      queue: selected.queue,
+                      audio: selected.audio,
+                      platform: selected.platform,
+                      coverPath: coverPath,
+                      onClose: _close,
+                      onAudioPressed: _openAudioSettings,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

@@ -10,6 +10,8 @@ import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/tag_editor/tag_editor.dart';
@@ -44,6 +46,8 @@ class ArtistTrackRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
+    final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
+    final bool unsupported = isIosUnsupportedTrack(caps, track);
     void addToPlaylist() => unawaited(
       showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
     );
@@ -66,40 +70,53 @@ class ArtistTrackRow extends ConsumerWidget {
           unawaited(commands.toggleLikeTracks(<String>[track.key])),
       onAddToPlaylist: addToPlaylist,
       onEditTags: editTags,
-      child: ui.TrackRow(
-        title: track.title,
-        subtitle: track.album,
-        number: index + 1,
-        coverPath: track.coverThumbPath,
-        coverLetter: track.album,
-        durationLabel: formatDuration(track.durationS),
-        isPlaying: isPlaying,
-        playingSemanticLabel: l10n.trackPlaying,
-        onTap: onPlay,
-        onPlay: onPlay,
-        onPlayNext: () => unawaited(
-          commands.playNext(<String>[
-            track.key,
-          ], confirmation: l10n.snackPlaysNext(1)),
-        ),
-        onAddToQueue: () => unawaited(
-          commands.addToQueue(<String>[
-            track.key,
-          ], confirmation: l10n.snackAddedToQueue(1)),
-        ),
-        menuController: menuController,
-        menu: ActionMenuButton(
-          controller: menuController,
-          tooltip: l10n.actionMoreOptions,
-          sections: TrackActions.menu(
-            commands,
-            l10n,
-            TrackTarget(
-              trackKey: track.key,
-              title: track.title,
-              onPlay: onPlay,
-              onAddToPlaylist: addToPlaylist,
-              onEditTags: editTags,
+      child: IosTrackSupport(
+        unsupported: unsupported,
+        label: l10n.iosUnsupportedFormatLabel,
+        child: ui.TrackRow(
+          title: track.title,
+          subtitle: iosTrackSubtitle(
+            track.album,
+            unsupported: unsupported,
+            label: l10n.iosUnsupportedFormatLabel,
+          ),
+          number: index + 1,
+          coverPath: track.coverThumbPath,
+          coverLetter: track.album,
+          durationLabel: formatDuration(track.durationS),
+          isPlaying: isPlaying,
+          playingSemanticLabel: l10n.trackPlaying,
+          onTap: unsupported ? null : onPlay,
+          onPlay: unsupported ? null : onPlay,
+          onPlayNext: unsupported
+              ? null
+              : () => unawaited(
+                  commands.playNext(<String>[
+                    track.key,
+                  ], confirmation: l10n.snackPlaysNext(1)),
+                ),
+          onAddToQueue: unsupported
+              ? null
+              : () => unawaited(
+                  commands.addToQueue(<String>[
+                    track.key,
+                  ], confirmation: l10n.snackAddedToQueue(1)),
+                ),
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: l10n.actionMoreOptions,
+            sections: TrackActions.menu(
+              commands,
+              l10n,
+              TrackTarget(
+                trackKey: track.key,
+                title: track.title,
+                playable: !unsupported,
+                onPlay: unsupported ? null : onPlay,
+                onAddToPlaylist: addToPlaylist,
+                onEditTags: editTags,
+              ),
             ),
           ),
         ),

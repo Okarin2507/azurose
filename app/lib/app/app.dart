@@ -56,10 +56,19 @@ class AzuroseApp extends ConsumerWidget {
     final Color seed = Color(0xFF000000 | effective.seed);
     // Review r1: the MediaQuery override alone left page transitions animating; the
     // theme's builder returns pages unanimated when animations are disabled.
+    // WP9.7: iOS detail routes keep the native Cupertino horizontal transition and
+    // left-edge back-swipe inside the Material 3 Expressive shell (the builder adds
+    // the back-gesture detector to MaterialPageRoute); every other platform keeps the
+    // animations-aware fade. The Cupertino builder is the stock Material default for
+    // iOS, read here without importing a Cupertino widget into the app layer.
+    final PageTransitionsBuilder iosPageTransitions =
+        const PageTransitionsTheme().builders[TargetPlatform.iOS]!;
     final PageTransitionsTheme pageTransitions = PageTransitionsTheme(
       builders: <TargetPlatform, PageTransitionsBuilder>{
         for (final TargetPlatform platform in TargetPlatform.values)
-          platform: const AnimationsAwarePageTransitionsBuilder(),
+          platform: platform == TargetPlatform.iOS
+              ? iosPageTransitions
+              : const AnimationsAwarePageTransitionsBuilder(),
       },
     );
     final ThemeData light = buildTheme(

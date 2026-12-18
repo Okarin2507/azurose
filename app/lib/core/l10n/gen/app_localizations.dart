@@ -1649,6 +1649,18 @@ abstract class AppLocalizations {
   /// **'Folders Azurose scans for music.'**
   String get settingsLibraryFoldersDescription;
 
+  /// iOS library guidance: the app Documents folder is exposed in the Files app and folders can be chosen with the document picker (WP9.6/WP9.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Add music through the Files app (On My iPhone → Azurose), or choose a folder below.'**
+  String get settingsIosDocumentsHint;
+
+  /// iOS Settings → Library action: open the document picker for music folders (WP9.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Choose folder…'**
+  String get settingsIosChooseFolder;
+
   /// Library action: add folders to scan (UX_SPEC §6.2 group 4).
   ///
   /// In en, this message translates to:
@@ -2978,6 +2990,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Azurose couldn\'t refresh your music library. Try again.'**
   String get onboardingAndroidRefreshFailedBody;
+
+  /// First-run onboarding title on iOS (WP9.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Add your music'**
+  String get onboardingIosTitle;
+
+  /// First-run onboarding body on iOS explaining the Files app Documents folder, the folder picker and the supported AVFoundation formats (WP9.6/WP9.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Put audio files in the Azurose folder in the Files app, or choose a folder. Supported formats: FLAC, ALAC, AAC, MP3, WAV and AIFF.'**
+  String get onboardingIosBody;
+
+  /// First-run onboarding primary action on iOS: open the document picker for music folders (WP9.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Choose folder…'**
+  String get onboardingIosChooseFolder;
+
+  /// Label and tooltip on iOS track rows whose audio format the AVFoundation backend cannot decode (WP9.4/WP9.7).
+  ///
+  /// In en, this message translates to:
+  /// **'Not supported on iOS'**
+  String get iosUnsupportedFormatLabel;
 
   /// First-run onboarding body sentence (UX_SPEC §4.10 S16).
   ///

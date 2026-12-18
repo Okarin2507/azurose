@@ -7,6 +7,8 @@
 /// `BridgeError` code, a `SnapshotDto` or an frb enum.
 library;
 
+import 'dart:io' show Platform;
+
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/frb_library_bridge.dart';
 import 'package:azurose/core/bridge/frb_online_bridge.dart';
@@ -36,11 +38,25 @@ import 'package:azurose/src/rust/api/settings.dart' as rust_settings;
 import 'package:azurose/src/rust/api/snapshot.dart' as rust_snapshot;
 import 'package:azurose/src/rust/api/theme.dart' as rust_theme;
 import 'package:azurose/src/rust/frb_generated.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show ExternalLibrary;
 
 part 'frb_dto.dart';
 part 'frb_lyrics_dto.dart';
 part 'frb_platform_dto.dart';
 part 'frb_ytm_dto.dart';
+
+/// The external library FRB loads for the current host.
+///
+/// iOS (WP9.3) statically links Rust into the `Runner` binary, so Dart must
+/// resolve the bindings from the process image with `DynamicLibrary.process()`
+/// via [ExternalLibrary.process] instead of the generated platform loader
+/// (which expects a dynamic framework/dylib). Every other host returns null
+/// and keeps the generated default loader unchanged.
+ExternalLibrary? frbExternalLibraryFor({bool? isIos}) {
+  final bool ios = isIos ?? Platform.isIOS;
+  return ios ? ExternalLibrary.process(iKnowHowToUseIt: true) : null;
+}
 
 /// The production bridge: frb generated bindings behind the [Bridge] interface.
 final class FrbBridge
@@ -62,7 +78,7 @@ final class FrbBridge
     List<String> openUris = const [],
   }) async {
     if (!_initialized) {
-      await RustLib.init();
+      await RustLib.init(externalLibrary: frbExternalLibraryFor());
       _initialized = true;
     }
     final rust.BridgeInfo info = await rust.init(

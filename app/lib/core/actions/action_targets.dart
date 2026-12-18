@@ -30,6 +30,7 @@ final class TrackTarget {
     this.onAddToPlaylist,
     this.onRemoveFromPlaylist,
     this.onEditTags,
+    this.playable = true,
   });
 
   /// The opaque track key.
@@ -73,6 +74,10 @@ final class TrackTarget {
 
   /// Opens the O5 tag editor for this track (WP5.6).
   final VoidCallback? onEditTags;
+
+  /// Whether the row's track can play on this host; false hides Play,
+  /// Play next and Add to queue from the catalogue (iOS unsupported formats).
+  final bool playable;
 }
 
 /// One album card or row.
@@ -193,6 +198,7 @@ final class QueueTarget {
     this.onGoToAlbum,
     this.onGoToArtist,
     this.onAddToPlaylist,
+    this.playable = true,
   });
 
   final String title;
@@ -206,6 +212,10 @@ final class QueueTarget {
   /// Opens the O3 picker for this queue row's track (WP5.15b). Null hides the
   /// entry on surfaces without the picker.
   final VoidCallback? onAddToPlaylist;
+
+  /// Whether the row's track can play on this host; false hides Play now
+  /// from the queue catalogue (iOS unsupported formats).
+  final bool playable;
 }
 
 /// A multi-selection of tracks or of albums (UX_SPEC §7.1 "Selection").

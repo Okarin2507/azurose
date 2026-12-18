@@ -79,6 +79,41 @@ class LibrarySection extends ConsumerWidget {
     );
   }
 
+  /// iOS "Choose folder…": the Swift document picker returns security-scoped
+  /// roots; they are added through `scanFolders` and the settings re-read so
+  /// the folder list updates at once (WP9.6/WP9.7).
+  Future<void> _chooseIosFolder(BuildContext context, WidgetRef ref) async {
+    final SettingsController actions = ref.read(
+      settingsControllerProvider.notifier,
+    );
+    final List<String> roots;
+    try {
+      roots = await actions.pickIosFolders();
+    } on PickerUnavailable {
+      if (!context.mounted) {
+        return;
+      }
+      final AppLocalizations l10n = AppLocalizations.of(context);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.libraryAddMusicUnavailable)));
+      return;
+    } on Object catch (error) {
+      debugPrint('LibrarySection iOS picker failed: $error');
+      if (context.mounted) {
+        showSettingsPickerFailure(
+          context,
+          () => _chooseIosFolder(context, ref),
+        );
+      }
+      return;
+    }
+    if (roots.isEmpty || !context.mounted) {
+      return;
+    }
+    await runSettingsSave(context, () => actions.addFolders(roots));
+  }
+
   Future<void> _requestAndroidAccess(
     BuildContext context,
     WidgetRef ref,
@@ -103,13 +138,15 @@ class LibrarySection extends ConsumerWidget {
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
+    final PlatformCapabilities capabilities = ref.watch(capabilitiesProvider);
+    final bool ios = capabilities.isIos;
     // Capability-hidden rows disappear from the whole group page too (not only
     // the search index): the canonical visible set comes from the catalogue.
     final Set<String> visible =
         onlyRowIds ??
         visibleRows(
           SettingsGroupId.library,
-          ref.watch(capabilitiesProvider),
+          capabilities,
           ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty(),
           ytmCompiled: ref.watch(
             projectionProvider.select(
@@ -132,7 +169,11 @@ class LibrarySection extends ConsumerWidget {
         if (show('libraryFolders')) ...<Widget>[
           ListTile(
             title: Text(l10n.settingsLibraryFolders),
-            subtitle: Text(l10n.settingsLibraryFoldersDescription),
+            subtitle: Text(
+              ios
+                  ? l10n.settingsIosDocumentsHint
+                  : l10n.settingsLibraryFoldersDescription,
+            ),
           ),
           for (final String folder in settings.libraryFolders)
             ListTile(
@@ -148,20 +189,26 @@ class LibrarySection extends ConsumerWidget {
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                FilledButton.tonal(
-                  onPressed: () => _addPaths(context, ref, folders: true),
-                  child: Text(l10n.settingsAddFolders),
-                ),
-                FilledButton.tonal(
-                  onPressed: () => _addPaths(context, ref, folders: false),
-                  child: Text(l10n.settingsAddFiles),
-                ),
-              ],
-            ),
+            child: ios
+                ? FilledButton.tonal(
+                    onPressed: () => _chooseIosFolder(context, ref),
+                    child: Text(l10n.settingsIosChooseFolder),
+                  )
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      FilledButton.tonal(
+                        onPressed: () => _addPaths(context, ref, folders: true),
+                        child: Text(l10n.settingsAddFolders),
+                      ),
+                      FilledButton.tonal(
+                        onPressed: () =>
+                            _addPaths(context, ref, folders: false),
+                        child: Text(l10n.settingsAddFiles),
+                      ),
+                    ],
+                  ),
           ),
         ],
         if (show('watchFolders'))

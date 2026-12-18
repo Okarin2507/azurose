@@ -131,40 +131,45 @@ abstract final class TrackActions {
     TrackTarget target,
   ) {
     final Map<String, VoidCallback> callbacks = <String, VoidCallback>{
-      play.id: () {
-        if (target.onPlay != null) {
-          target.onPlay!();
-          return;
-        }
-        final List<String>? context = target.contextTrackKeys;
-        if (context != null && context.isNotEmpty) {
-          unawaited(
-            commands.playTracks(
-              trackKeys: context,
-              kind: target.sourceKind,
-              title: target.sourceTitle,
-              key: target.sourceKey,
-              start: target.contextStart,
-            ),
-          );
-        } else if (target.albumKey != null) {
-          unawaited(
-            commands.playAlbum(target.albumKey!, start: target.albumStart),
-          );
-        } else {
-          unawaited(commands.playTracks(trackKeys: <String>[target.trackKey]));
-        }
-      },
-      playNext.id: () => unawaited(
-        commands.playNext(<String>[
-          target.trackKey,
-        ], confirmation: l10n.snackPlaysNext(1)),
-      ),
-      addToQueue.id: () => unawaited(
-        commands.addToQueue(<String>[
-          target.trackKey,
-        ], confirmation: l10n.snackAddedToQueue(1)),
-      ),
+      if (target.playable)
+        play.id: () {
+          if (target.onPlay != null) {
+            target.onPlay!();
+            return;
+          }
+          final List<String>? context = target.contextTrackKeys;
+          if (context != null && context.isNotEmpty) {
+            unawaited(
+              commands.playTracks(
+                trackKeys: context,
+                kind: target.sourceKind,
+                title: target.sourceTitle,
+                key: target.sourceKey,
+                start: target.contextStart,
+              ),
+            );
+          } else if (target.albumKey != null) {
+            unawaited(
+              commands.playAlbum(target.albumKey!, start: target.albumStart),
+            );
+          } else {
+            unawaited(
+              commands.playTracks(trackKeys: <String>[target.trackKey]),
+            );
+          }
+        },
+      if (target.playable)
+        playNext.id: () => unawaited(
+          commands.playNext(<String>[
+            target.trackKey,
+          ], confirmation: l10n.snackPlaysNext(1)),
+        ),
+      if (target.playable)
+        addToQueue.id: () => unawaited(
+          commands.addToQueue(<String>[
+            target.trackKey,
+          ], confirmation: l10n.snackAddedToQueue(1)),
+        ),
       addToFavorites.id: () =>
           unawaited(commands.toggleLikeTracks(<String>[target.trackKey])),
       if (target.onAddToPlaylist != null)
