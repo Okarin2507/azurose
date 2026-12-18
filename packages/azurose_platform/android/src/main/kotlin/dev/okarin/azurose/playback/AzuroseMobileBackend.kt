@@ -21,6 +21,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import uniffi.azurose_bridge.AudioFormatInfoU
 import uniffi.azurose_bridge.BackendCapsU
@@ -553,9 +554,11 @@ class AzuroseMobileBackend private constructor(context: Context) :
             // Stop the USB sink first, but hold shared playback until the DAC's exclusive claim
             // is released and the kernel driver reattached: starting system output earlier can
             // route it to a still-detached USB DAC.
-            val swap = swapToShared(deferPlayback = true)
+            val usbCloseDone = AtomicBoolean(false)
+            val swap = swapToShared(deferPlaybackUntil = usbCloseDone)
             markUsbTeardownIfLive(swap.swapped, "Leaving USB Direct")
             waitForUsbClose(reconnectKernel = true)
+            usbCloseDone.set(true)
             if (swap.swapped && swap.wasPlaying) resumeSharedPlayback()
             applyVolumeToCurrentPlayer()
             return OutputChangeU(status = currentOutputStatus(), volume = null, muted = null)
@@ -1591,13 +1594,15 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     /**
-     * Swaps a Direct USB handle to the shared player. With [deferPlayback] the shared player
-     * is prepared with playback held until the caller releases the DAC and calls
-     * [resumeSharedPlayback] — system output must not start on a still-detached USB DAC.
+     * Swaps a Direct USB handle to the shared player. With [deferPlaybackUntil] the shared player
+     * is prepared with playback held while `deferPlaybackUntil.get()` is `false`, until the caller
+     * releases the DAC, flips the flag, and calls [resumeSharedPlayback] — system output must not
+     * start on a still-detached USB DAC, and if the main-thread swap runs late after a timeout the
+     * flipped flag avoids leaving playback silently paused.
      */
     private fun swapToShared(
         carryWindow: Boolean = true,
-        deferPlayback: Boolean = false,
+        deferPlaybackUntil: AtomicBoolean? = null,
     ): SharedSwapResult {
         if (!handle.usbDirect) return SharedSwapResult(swapped = true, wasPlaying = false)
         var wasPlaying = false
@@ -1606,10 +1611,11 @@ class AzuroseMobileBackend private constructor(context: Context) :
             val old = handle
             if (old.usbDirect) {
                 wasPlaying = old.exo.playWhenReady
+                val deferNow = deferPlaybackUntil != null && !deferPlaybackUntil.get()
                 swapHandle(
                     factory.create(handlesAudioFocus = false),
                     carryWindow = carryWindow,
-                    playWhenReadyOverride = if (deferPlayback) false else null,
+                    playWhenReadyOverride = if (deferNow) false else null,
                 )
                 keepAlive.stop()
                 swapped = true
@@ -1618,7 +1624,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (!ran) return SharedSwapResult(swapped = false, wasPlaying = false)
         return SharedSwapResult(
             swapped = swapped || !handle.usbDirect,
-            wasPlaying = deferPlayback && wasPlaying,
+            wasPlaying = deferPlaybackUntil != null && wasPlaying,
         )
     }
 
@@ -1644,6 +1650,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 TAG,
                 "USB DAC cannot play ${rate}Hz/${channels}ch after DSD mode change; falling back",
             )
+            if (rate > 0) rejectedUsbFormat = UsbFormatKey.of(rate, channels)
             fallbackFromUsb(
                 closeSession = true,
                 reconnectKernel = true,
@@ -1728,16 +1735,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
     }
 
-    /** The current track's format as cached in the rejected-format cache (from metadata/spec). */
+    /** The current track's format as cached in the rejected-format cache (from metadata only). */
     private fun currentTrackFormatKey(): UsbFormatKey? {
-        val spec = usbController.activeStreamSpec()
         val rate = currentDetail?.sampleRate?.takeIf { it > 0 }
             ?: cachedAudioFormatU?.rate?.takeIf { it > 0 }
-            ?: spec?.sampleRate?.toInt()?.takeIf { it > 0 }
             ?: return null
         val channels = currentDetail?.channels?.takeIf { it > 0 }
             ?: cachedAudioFormatU?.channels?.takeIf { it > 0 }
-            ?: spec?.channels?.toInt()?.takeIf { it > 0 }
             ?: 2
         return UsbFormatKey.of(rate, channels)
     }
@@ -1930,7 +1934,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             dsd = (spec?.dsdRate ?: 0u) > 0u,
             // `bitsPerSample == 0` is a lossy/unknown source (a lossy decode is never
             // bit-perfect), and a wire bit depth below the source depth truncates samples.
-            lossy = currentBits == 0,
+            lossy = spec != null && currentBits == 0,
             bitDepthTruncated = spec != null && currentBits > 0 && spec.bitResolution.toInt() < currentBits,
             dsdToPcm = spec != null && spec.dsdRate == 0u &&
                 (currentIsDsd || Dsd.isDsdRate(sourceRate)),
@@ -1983,7 +1987,11 @@ class AzuroseMobileBackend private constructor(context: Context) :
             input = cachedAudioFormatU,
             output = outputFormatU(if (handle.usbDirect) usbController.activeStreamSpec() else null),
             alteration = alteration,
-            bitPerfectReasons = alterationReasonsU(alteration),
+            bitPerfectReasons = sharedPathReasonsU(
+                direct = handle.usbDirect,
+                peqActive = lastDspChain?.peq != null,
+                gainDb = currentGainDb,
+            ),
         )
     }
 
@@ -2305,6 +2313,19 @@ class AzuroseMobileBackend private constructor(context: Context) :
             "EQ" -> listOf(BitPerfectReasonU.EQUALIZER)
             "ReplayGain" -> listOf(BitPerfectReasonU.REPLAY_GAIN)
             else -> emptyList()
+        }
+
+        /** Coded reasons for all active DSP alterations on the shared path (empty on direct USB). */
+        internal fun sharedPathReasonsU(
+            direct: Boolean,
+            peqActive: Boolean,
+            gainDb: Double?,
+        ): List<BitPerfectReasonU> {
+            if (direct) return emptyList()
+            return buildList {
+                if (peqActive) add(BitPerfectReasonU.EQUALIZER)
+                if (gainDb != null && gainDb != 0.0) add(BitPerfectReasonU.REPLAY_GAIN)
+            }
         }
 
         @Volatile

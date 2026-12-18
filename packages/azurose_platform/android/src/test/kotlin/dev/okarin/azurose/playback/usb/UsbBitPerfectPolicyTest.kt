@@ -464,12 +464,35 @@ class UsbBitPerfectPolicyTest {
             AzuroseMobileBackend.alterationReasonsU("ReplayGain"),
         )
         assertTrue(AzuroseMobileBackend.alterationReasonsU(null).isEmpty())
+        assertEquals(
+            listOf(BitPerfectReasonU.EQUALIZER, BitPerfectReasonU.REPLAY_GAIN),
+            AzuroseMobileBackend.sharedPathReasonsU(direct = false, peqActive = true, gainDb = -3.5),
+        )
+        assertTrue(
+            AzuroseMobileBackend.sharedPathReasonsU(direct = true, peqActive = true, gainDb = -3.5)
+                .isEmpty(),
+        )
+        assertTrue(
+            AzuroseMobileBackend.bitPerfectVerdictFor(
+                direct = true,
+                specActive = false,
+                dsd = false,
+                lossy = false,
+            ).reasons.isEmpty(),
+        )
         val stream = StreamInfoU(
             input = null,
             output = null,
             alteration = "EQ",
-            bitPerfectReasons = AzuroseMobileBackend.alterationReasonsU("EQ"),
+            bitPerfectReasons = AzuroseMobileBackend.sharedPathReasonsU(
+                direct = false,
+                peqActive = true,
+                gainDb = -3.5,
+            ),
         )
-        assertEquals(listOf(BitPerfectReasonU.EQUALIZER), stream.bitPerfectReasons)
+        assertEquals(
+            listOf(BitPerfectReasonU.EQUALIZER, BitPerfectReasonU.REPLAY_GAIN),
+            stream.bitPerfectReasons,
+        )
     }
 }
