@@ -11,12 +11,13 @@ use serde_json::{Value, json};
 
 use crate::artwork_lookup::normalize::normalize_for_match;
 
-use super::innertube::{InnertubeClient, parse_mm_ss, runs_text};
+use super::innertube::InnertubeClient;
+use super::parse::{parse_mm_ss, runs_text};
 use super::models::{YtmAuthContext, YtmError};
 use super::shared::YtmTrack;
 
 /// Innertube `params` of the YouTube Music "Videos" search filter.
-const VIDEO_SEARCH_PARAMS: &str = "EgWKAQIQAWoMEA4QChADEAQQCRAF";
+pub const VIDEO_SEARCH_PARAMS: &str = "EgWKAQIQAWoMEA4QChADEAQQCRAF";
 /// Allowed relative duration difference between a song and its video.
 const MAX_DURATION_DIFF: f64 = 0.30;
 
@@ -47,7 +48,7 @@ fn is_omv(item: &Value) -> bool {
 
 /// Looks through a `/next` response for the OMV paired with `video_id` (or `video_id` itself
 /// when it already is one).
-pub(crate) fn find_counterpart_in_next(root: &Value, video_id: &str) -> Option<YtmMusicVideo> {
+pub fn find_counterpart_in_next(root: &Value, video_id: &str) -> Option<YtmMusicVideo> {
     fn walk(val: &Value, video_id: &str) -> Option<YtmMusicVideo> {
         match val {
             Value::Object(map) => {
@@ -139,7 +140,7 @@ fn durations_match(song_s: f64, video_s: f64) -> bool {
 }
 
 /// Picks the OMV matching `track` from a "Videos" search response.
-pub(crate) fn pick_omv_from_search(root: &Value, track: &YtmTrack) -> Option<YtmMusicVideo> {
+pub fn pick_omv_from_search(root: &Value, track: &YtmTrack) -> Option<YtmMusicVideo> {
     fn collect<'a>(val: &'a Value, out: &mut Vec<&'a Value>) {
         match val {
             Value::Object(map) => {
@@ -346,4 +347,33 @@ mod tests {
         assert!(artists_match("Ado & Someone", "Ado"));
         assert!(!artists_match("Ado", "Yoasobi"));
     }
+    fn fixture_next(name: &str) -> Value {
+        let text = match name {
+            "counterpart" => include_str!("testdata/next_counterpart.json"),
+            "music_video" => include_str!("testdata/next_music_video.json"),
+            _ => unreachable!("unknown fixture"),
+        };
+        serde_json::from_str(text).expect("fixture JSON")
+    }
+
+    #[test]
+    fn fixture_counterpart_in_next_response() {
+        // Captured radio response: primary song lYBUbBu4W08 paired with its OMV counterpart.
+        let root = fixture_next("counterpart");
+        assert_eq!(
+            find_counterpart_in_next(&root, "lYBUbBu4W08").map(|v| v.video_id),
+            Some("LLFhKaqnWwk".to_owned())
+        );
+        assert_eq!(find_counterpart_in_next(&root, "aaaaaaaaaaa"), None);
+    }
+
+    #[test]
+    fn fixture_stripped_music_video_response_has_no_omv_metadata() {
+        // Stripped-down fixture: panels carry videoId/title only, no musicVideoType,
+        // so no counterpart can be identified. This documents the fixture limit.
+        let root = fixture_next("music_video");
+        assert_eq!(find_counterpart_in_next(&root, "kJQP7kiw5Fk"), None);
+        assert_eq!(find_counterpart_in_next(&root, "FXovf5dsRTw"), None);
+    }
+
 }
