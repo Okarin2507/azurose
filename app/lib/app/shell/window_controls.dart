@@ -1,9 +1,11 @@
-/// The borderless window's controls channel (O-06, WP5.1; raise/hide WP5.8).
+/// The borderless window's controls channel (O-06, WP5.1; raise/hide WP5.8;
+/// mini-player window WP5.20b / S12).
 ///
 /// The Linux GTK runner owns the window and exposes its chrome operations on
 /// the `azurose/window` method channel: minimise, toggle-maximise, drag-move,
-/// the maximised query, raise (show + present) and hide (close-to-tray keeps the
-/// engine and window object alive, invisible), plus native `windowStateChanged`
+/// the maximised query, raise (show + present), hide (close-to-tray keeps the
+/// engine and window object alive, invisible) and enter/exit mini-player mode
+/// (resize, keep-above and saved geometry), plus native `windowStateChanged`
 /// and `windowVisibilityChanged` pushes so the title bar's maximise/restore glyph
 /// and the tray toggle stay true when the window manager (or a keyboard shortcut)
 /// changes the state. No `window_manager` package: the runner's GTK calls are
@@ -106,6 +108,58 @@ final class WindowControls {
     'startMove',
     <String, int>{'x': x.round(), 'y': y.round(), 'button': 1},
   );
+
+  /// Shrinks the window into the compact always-on-top mini-player card
+  /// (WP5.20b, UI state persists the last position via [exitMiniMode]).
+  ///
+  /// Returns false when the runner channel is unavailable or refused the call;
+  /// the soft-failing behaviour matches every other control.
+  Future<bool> enterMiniMode({
+    int? x,
+    int? y,
+    int width = 380,
+    int height = 148,
+  }) async {
+    try {
+      final bool? entered = await _channel.invokeMethod<bool>(
+        'enterMiniMode',
+        <String, Object?>{'x': ?x, 'y': ?y, 'width': width, 'height': height},
+      );
+      final bool ok = entered ?? true;
+      if (ok) {
+        visible.value = true;
+      }
+      return ok;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException catch (error) {
+      debugPrint('WindowControls.enterMiniMode failed: $error');
+      return false;
+    }
+  }
+
+  /// Restores the main window geometry and returns the mini card's last
+  /// `(x, y)` so the caller can persist `ui.mini_x` / `ui.mini_y`.
+  Future<({int x, int y})?> exitMiniMode() async {
+    try {
+      final Object? result = await _channel.invokeMethod<Object?>(
+        'exitMiniMode',
+      );
+      if (result is Map) {
+        final Object? x = result['x'];
+        final Object? y = result['y'];
+        if (x is num && y is num) {
+          return (x: x.round(), y: y.round());
+        }
+      }
+      return null;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (error) {
+      debugPrint('WindowControls.exitMiniMode failed: $error');
+      return null;
+    }
+  }
 
   Future<void> _invoke(String method, [Object? arguments]) async {
     try {

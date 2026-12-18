@@ -64,6 +64,18 @@ class AppLocalizationsVi extends AppLocalizations {
   String get playerNothingPlaying => 'Không có gì đang phát';
 
   @override
+  String get playerMiniPlayer => 'Trình phát thu nhỏ';
+
+  @override
+  String get playerMiniPlayerTooltip => 'Trình phát thu nhỏ (Ctrl+M)';
+
+  @override
+  String get playerMiniOpenMain => 'Mở Azurose';
+
+  @override
+  String get playerMiniEmptyArtist => 'Azurose Mini';
+
+  @override
   String get playerPlay => 'Phát';
 
   @override

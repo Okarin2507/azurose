@@ -5,10 +5,9 @@
 /// the map (the `?` sheet, O10, WP5.9) renders these rows too, so the reference table and
 /// the sheet can never disagree.
 ///
-/// Every row here is backed by a binding or an item surface (WP5.9). `F6` region focus,
-/// the `Ctrl+M` mini-player window and `F2` playlist rename are deliberately absent until
-/// the shell region markers, the separate mini-player window and the playlist row bindings
-/// exist; claiming them would be a dead shortcut.
+/// Every row here is backed by a binding or an item surface (WP5.9; Ctrl+M
+/// added in WP5.20b). `F6` region focus is deliberately absent until the shell
+/// region markers exist; claiming it would be a dead shortcut.
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -58,6 +57,11 @@ const List<ShortcutRowDef> aboutShortcutRows = <ShortcutRowDef>[
   ShortcutRowDef('Q', ShortcutSection.global, shortcutLabelToggleQueuePane),
   ShortcutRowDef('L', ShortcutSection.global, shortcutLabelToggleLyricsPane),
   ShortcutRowDef('F', ShortcutSection.global, shortcutLabelToggleFullPlayer),
+  ShortcutRowDef(
+    'Ctrl+M',
+    ShortcutSection.global,
+    shortcutLabelToggleMiniPlayer,
+  ),
   ShortcutRowDef('F5', ShortcutSection.global, shortcutLabelRescanLibrary),
   ShortcutRowDef('?', ShortcutSection.global, shortcutLabelShortcutsSheet),
   ShortcutRowDef('Ctrl+Q', ShortcutSection.global, shortcutLabelQuit),
@@ -137,6 +141,8 @@ String shortcutLabelToggleLyricsPane(AppLocalizations l10n) =>
     l10n.settingsShortcutToggleLyricsPane;
 String shortcutLabelToggleFullPlayer(AppLocalizations l10n) =>
     l10n.settingsShortcutToggleFullPlayer;
+String shortcutLabelToggleMiniPlayer(AppLocalizations l10n) =>
+    l10n.settingsShortcutToggleMiniPlayer;
 String shortcutLabelRescanLibrary(AppLocalizations l10n) =>
     l10n.settingsShortcutRescanLibrary;
 String shortcutLabelShortcutsSheet(AppLocalizations l10n) =>

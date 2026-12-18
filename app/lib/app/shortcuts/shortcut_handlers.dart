@@ -13,6 +13,7 @@ library;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/destinations.dart';
+import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/app/shortcuts/catalogue_shortcut_handlers.dart';
@@ -25,6 +26,7 @@ import 'package:azurose/core/state/projection_providers.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/onboarding/onboarding.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/player.dart';
@@ -179,19 +181,37 @@ final class ShortcutHandlers {
     }
   }
 
-  /// Esc (§2.3): enabled only when a closable layer is actually showing
-  /// (visible layer, open pane, or the player route) and no modal sits
-  /// above it — dialogs/menus/drawers keep their own Esc (fix 2/3).
+  /// Ctrl+M (S12, D-30): desktop-only; disabled during onboarding, text fields
+  /// and modals.
+  bool miniPlayerEnabled() =>
+      _ref.read(capabilitiesProvider).supportsMiniPlayerWindow &&
+      _currentPath != OnboardingRoutes.onboarding &&
+      notInTextField() &&
+      !modalLayerOpen();
+
+  /// Ctrl+M toggles the desktop mini-player mode.
+  void toggleMiniPlayer() {
+    if (miniPlayerEnabled()) {
+      _ref.read(miniPlayerModeProvider.notifier).toggle().ignore();
+    }
+  }
+
+  /// Whether the compact desktop mini-player card is currently active.
+  bool get inMiniPlayerMode => _ref.read(miniPlayerModeProvider);
+
+  /// Esc (§2.3): enabled only when a closable layer is showing (mini player,
+  /// visible layer, open pane or player route) and no modal sits above it.
   bool closeTopLayerEnabled() {
     if (!notInTextField() || modalLayerOpen()) {
       return false;
     }
-    return _layerVisible || _paneVisible || _onPlayerRoute;
+    return inMiniPlayerMode || _layerVisible || _paneVisible || _onPlayerRoute;
   }
 
   /// `?` opens the O10 sheet; a text field keeps its `?`, and an open modal layer keeps
   /// its own keys (the guard in the action is the same rule as tier 1).
-  bool showShortcutsEnabled() => notInTextField() && !modalLayerOpen();
+  bool showShortcutsEnabled() =>
+      !inMiniPlayerMode && notInTextField() && !modalLayerOpen();
 
   void showShortcuts() {
     // The handler's own context sits above the Navigator (`AppShortcuts`
@@ -256,23 +276,31 @@ final class ShortcutHandlers {
     _ref,
   );
 
+  Future<void>? _quitFuture;
+
   /// Ctrl+Q (§9.2): send the clean shutdown command; the shutdown observer
   /// exits once the engine reports `ShutdownComplete`, like the title-bar close.
-  void quit() => _quit().ignore();
+  void quit() {
+    _quitFuture ??= _quit().whenComplete(() => _quitFuture = null);
+  }
 
   Future<void> _quit() async {
     try {
+      await _ref
+          .read(miniPlayerModeProvider.notifier)
+          .exit(awaitPersist: true);
       await _ref.read(bridgeProvider).shutdown();
     } on Object catch (error) {
       debugPrint('ShortcutHandlers.quit failed: $error');
     }
   }
 
-  /// Esc closes one transient layer and never switches destination —
-  /// except the full-player route, which it exits to Library when there
-  /// is nothing to pop.
+  /// Esc closes one transient layer and never switches destination — except
+  /// the full-player route (exits to Library); mini returns to the main window.
   void closeTopLayer() {
-    if (_layerVisible) {
+    if (inMiniPlayerMode) {
+      _ref.read(miniPlayerModeProvider.notifier).exit().ignore();
+    } else if (_layerVisible) {
       _ref.read(fullPlayerProvider.notifier).closeLayer();
     } else if (_paneVisible) {
       _ref.read(supportingPaneProvider.notifier).close();
