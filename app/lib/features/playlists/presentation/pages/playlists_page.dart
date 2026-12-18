@@ -13,6 +13,7 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/util/skeleton_box.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/application/playlist_import_controller.dart';
@@ -215,7 +216,22 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
             )
           : null,
       body: collections.when(
-        loading: () => const SizedBox.expand(),
+        // Initial load (WP5.19a): skeleton rows in place of a blank flash
+        // while the collections snapshot arrives.
+        loading: () => ListView(
+          padding: const EdgeInsets.all(16),
+          children: const <Widget>[
+            SkeletonBox(height: 56),
+            SizedBox(height: 12),
+            SkeletonBox(height: 56),
+            SizedBox(height: 12),
+            SkeletonBox(height: 56),
+            SizedBox(height: 12),
+            SkeletonBox(height: 56),
+            SizedBox(height: 12),
+            SkeletonBox(height: 56),
+          ],
+        ),
         error: (Object error, StackTrace stack) => StateMessage(
           icon: AzuroseIcons.close,
           title: l10n.playlistsLoadError,

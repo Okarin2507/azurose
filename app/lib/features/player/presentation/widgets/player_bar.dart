@@ -3,7 +3,7 @@
 /// One widget for every width: the shell stacks it under the page content,
 /// and the bar itself picks the compact mini layout (< 600 dp) or the desktop
 /// bar with the §4.1 collapse rules (medium condenses into the overflow menu;
-/// below 1100 dp the volume slider drops). It is dumb: it reads the
+/// the volume slider shows from 1150 dp). It is dumb: it reads the
 /// projection store and the cover lookup, calls [PlayerController], and never
 /// touches the bridge (§3.8 Dart rule 2). The cover + title/artist block is
 /// the shared [NowPlayingSurface]; position ticks rebuild only the seek bar
@@ -38,15 +38,12 @@ class PlayerBar extends ConsumerWidget {
     super.key,
   });
 
-  /// UX_SPEC §2.4: 88 dp on desktop, 64 dp for the compact mini player.
+  /// WP5.19b: 88 dp on desktop (the legacy bar's two-row centre column
+  /// fits the original 88 dp with a slim seek row), 64 dp for the compact
+  /// mini player. The centre transport column is width-constrained inside
+  /// the desktop bar, which supersedes the old 1440 dp content cap (D-25).
   static const double barHeight = 88;
   static const double miniHeight = 64;
-
-  /// D-25: the owner's 1920×1080 window is the primary layout, but the seek
-  /// and transport row must not stretch across all of it (WP4.5 finding). The
-  /// inner row caps at this width and centers; the bar surface still spans
-  /// the window.
-  static const double maxContentWidth = 1440;
 
   /// Opens the full player (shell supplies the navigation).
   final VoidCallback? onCoverTap;

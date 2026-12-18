@@ -16,6 +16,7 @@ export 'package:azurose_ui/theme/shapes.dart';
 export 'package:azurose_ui/theme/typography.dart';
 export 'package:azurose_ui/widgets/action_menu.dart';
 export 'package:azurose_ui/widgets/album_card.dart';
+export 'package:azurose_ui/widgets/azurose_logo.dart';
 export 'package:azurose_ui/widgets/cover_image.dart';
 export 'package:azurose_ui/widgets/now_playing_surface.dart';
 export 'package:azurose_ui/widgets/track_row.dart';

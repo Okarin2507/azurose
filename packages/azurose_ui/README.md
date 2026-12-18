@@ -62,8 +62,10 @@ The size classes use exclusive upper bounds (600, 840, 1200, 1600 dp), so fracti
 (UX decision UX-D2): one navigation component across every desktop width.
 
 The widget is dumb: destinations, selected index, callback, body and an optional `bottomBar` in; no state, no
-bridge, no logic. Its one piece of state is the body's `GlobalKey`, so a stateful screen survives a resize that
-swaps the navigation component.
+bridge, no logic. Optional `railDestinations`, `railSelectedIndex` (nullable for off-rail routes such as desktop
+`/search`), `onRailDestinationSelected`, and `showRailToggle` let desktop shells keep a fixed compact rail without
+duplicating title-bar destinations while mobile retains the full bottom bar. Its one piece of state is the body's
+`GlobalKey`, so a stateful screen survives a resize that swaps the navigation component.
 
 `bottomBar` is a full-width slot below the body **and** the rail, and above the compact `NavigationBar`; the app
 shell puts its player bar there so it spans the whole window (UX_SPEC §2.4). Supporting panes and app bars still

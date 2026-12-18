@@ -75,6 +75,7 @@ class OutputChip extends StatelessWidget {
     required this.audioKind,
     required this.streamInfo,
     required this.onPressed,
+    this.onDarkBackdrop = false,
     super.key,
   });
 
@@ -89,6 +90,12 @@ class OutputChip extends StatelessWidget {
 
   /// Opens the audio settings / panel.
   final VoidCallback? onPressed;
+
+  /// Over the blurred-cover dark scrim (the wide full player in a light
+  /// scheme) the chip gets an explicit `surfaceContainerHigh` fill with
+  /// its paired label/icon colour instead of the verdict container or a
+  /// bare outline, so the text never sits dark-on-dark (WP5.19b r1).
+  final bool onDarkBackdrop;
 
   @override
   Widget build(BuildContext context) {
@@ -137,11 +144,18 @@ class OutputChip extends StatelessWidget {
     };
 
     return ActionChip(
-      avatar: const Icon(AzuroseIcons.speaker, size: 18),
+      avatar: Icon(
+        AzuroseIcons.speaker,
+        size: 18,
+        color: onDarkBackdrop ? scheme.onSurface : null,
+      ),
       label: Text(label),
       tooltip: tooltip,
-      backgroundColor: background,
-      side: side,
+      backgroundColor: onDarkBackdrop
+          ? scheme.surfaceContainerHigh
+          : background,
+      side: onDarkBackdrop ? BorderSide(color: scheme.outline) : side,
+      labelStyle: onDarkBackdrop ? TextStyle(color: scheme.onSurface) : null,
       onPressed: onPressed,
     );
   }

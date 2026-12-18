@@ -122,6 +122,62 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
   });
 
+  testWidgets('the bar title wraps to two lines and tooltips in full', (
+    WidgetTester tester,
+  ) async {
+    const String longTitle =
+        '夜の走り書き — a very long Vietnamese title カラオケ phiên bản đầy đủ';
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 160,
+            child: NowPlayingSurface(title: longTitle, artist: 'The Lanterns'),
+          ),
+        ),
+      ),
+    );
+
+    final Text title = tester.widget<Text>(find.text(longTitle));
+    expect(title.maxLines, 2);
+    expect(title.overflow, TextOverflow.ellipsis);
+    expect(title.style?.height, 1.2);
+    expect(find.byTooltip(longTitle), findsOneWidget);
+  });
+
+  testWidgets('the bar title drops to one line at 200% text scale (no overflow '
+      'in the 88 dp bar)', (WidgetTester tester) async {
+    const String longTitle =
+        '夜の走り書き — a very long Vietnamese title カラオケ phiên bản đầy đủ';
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: const Scaffold(
+          body: SizedBox(
+            width: 280,
+            // The desktop bar's inner height: 88 dp bar minus its
+            // 2 dp vertical padding on each side.
+            height: 84,
+            child: NowPlayingSurface(title: longTitle, artist: 'The Lanterns'),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      MediaQuery.textScalerOf(tester.element(find.byType(NowPlayingSurface)))
+          .scale(14),
+      greaterThan(18),
+    );
+    final Text title = tester.widget<Text>(find.text(longTitle));
+    expect(title.maxLines, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the bar layout has no progress line', (
     WidgetTester tester,
   ) async {

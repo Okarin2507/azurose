@@ -51,6 +51,14 @@ class AdaptiveDestination {
 /// [onRailMenuPressed] puts the official menu `IconButton` at the rail's top
 /// (`leading`) so the user can toggle the state. The menu button exists only
 /// in the extended-rail classes, where collapsing means something.
+///
+/// WP5.19a adds rail-only destinations: a shell whose rail set differs from
+/// its compact bar set (the desktop shell omits Search from the rail, because
+/// the title-bar search field replaces it) passes [railDestinations] with a
+/// nullable [railSelectedIndex] (`null` highlights nothing, which
+/// [NavigationRail] allows) and an [onRailDestinationSelected] that maps rail
+/// indices back to routes. [showRailToggle] false hides the menu button even
+/// when a callback is given, for a fixed compact rail with no toggle.
 class AdaptiveScaffold extends StatefulWidget {
   /// Creates an adaptive navigation scaffold.
   const AdaptiveScaffold({
@@ -59,11 +67,21 @@ class AdaptiveScaffold extends StatefulWidget {
     required this.onDestinationSelected,
     required this.body,
     this.bottomBar,
+    this.railDestinations,
+    this.railSelectedIndex,
+    this.onRailDestinationSelected,
     this.railCollapsed = false,
+    this.showRailToggle = true,
     this.onRailMenuPressed,
     this.railMenuTooltip,
     super.key,
-  });
+  }) : assert(
+         railDestinations == null ||
+             railSelectedIndex == null ||
+             (railSelectedIndex >= 0 &&
+                 railSelectedIndex < railDestinations.length),
+         'railSelectedIndex must index railDestinations',
+       );
 
   /// The top-level destinations, in display order.
   final List<AdaptiveDestination> destinations;
@@ -81,11 +99,38 @@ class AdaptiveScaffold extends StatefulWidget {
   /// compact [NavigationBar] (the app puts its player bar here).
   final Widget? bottomBar;
 
+  /// Rail-only destinations, or null to use [destinations] for the rail too.
+  ///
+  /// The compact [NavigationBar] always uses [destinations]; a shell whose
+  /// rail omits a destination (WP5.19a: desktop omits Search) passes the
+  /// shorter list here.
+  final List<AdaptiveDestination>? railDestinations;
+
+  /// The selected index within [railDestinations], or null for no highlight.
+  ///
+  /// Used only when [railDestinations] is set (otherwise [selectedIndex]
+  /// applies to the rail as well). Null is the case where the current route
+  /// has no rail item, e.g. `/search` on desktop.
+  final int? railSelectedIndex;
+
+  /// Called when a rail destination is picked, with its index in
+  /// [railDestinations] (or in [destinations] when that is null).
+  ///
+  /// Null falls back to [onDestinationSelected].
+  final ValueChanged<int>? onRailDestinationSelected;
+
   /// Collapse the extended (Large) rail to the 80 dp labelled rail.
   ///
   /// Ignored below the Large class and on the compact bar, where there is no
   /// extended rail to collapse.
   final bool railCollapsed;
+
+  /// Whether the rail's expand/collapse menu button may show.
+  ///
+  /// False hides it even when [onRailMenuPressed] is given, for a fixed
+  /// compact rail with no toggle (WP5.19a); the default keeps the WP5.1
+  /// toggle for callers that pass a callback.
+  final bool showRailToggle;
 
   /// Called when the rail's menu button is pressed (Large classes only).
   ///
@@ -170,12 +215,22 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
     bool extended = false,
     bool leading = false,
   }) {
+    final List<AdaptiveDestination> railDestinations =
+        widget.railDestinations ?? widget.destinations;
+    // With rail-only destinations the nullable rail index is authoritative
+    // (null = the current route has no rail item); without them the shared
+    // selectedIndex drives both components.
+    final int? railSelectedIndex = widget.railDestinations != null
+        ? widget.railSelectedIndex
+        : widget.selectedIndex;
     return NavigationRail(
-      selectedIndex: widget.selectedIndex,
-      onDestinationSelected: widget.onDestinationSelected,
+      selectedIndex: railSelectedIndex,
+      onDestinationSelected:
+          widget.onRailDestinationSelected ?? widget.onDestinationSelected,
       extended: extended,
       labelType: labelType,
-      leading: leading && widget.onRailMenuPressed != null
+      leading:
+          leading && widget.showRailToggle && widget.onRailMenuPressed != null
           ? IconButton(
               icon: const Icon(AzuroseIcons.menu),
               tooltip: widget.railMenuTooltip,
@@ -183,7 +238,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
             )
           : null,
       destinations: <NavigationRailDestination>[
-        for (final AdaptiveDestination destination in widget.destinations)
+        for (final AdaptiveDestination destination in railDestinations)
           NavigationRailDestination(
             icon: destination.icon,
             selectedIcon: destination.selectedIcon,

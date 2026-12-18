@@ -11,6 +11,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/core/util/skeleton_box.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/settings/application/settings_catalog_controller.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
@@ -67,13 +68,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final SettingsGroupId? effective = routed != null && groups.contains(routed)
         ? routed
         : (groups.isEmpty ? null : groups.first);
-    final bool wide = MediaQuery.sizeOf(context).width >= 840;
     final bool searching = _query.trim().isNotEmpty;
 
-    final Widget searchField = SettingsSearchField(
+    Widget buildSearchField({required bool autofocus}) => SettingsSearchField(
       controller: _queryController,
       focusNode: _searchFocus,
-      autofocus: wide,
+      autofocus: autofocus,
       onChanged: (String value) => setState(() => _query = value),
       onClear: _clearQuery,
     );
@@ -106,65 +106,75 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         context.go(SettingsRoutes.group(group.slug));
       }
 
-      if (wide) {
-        return SettingsWideLayout(
-          groupList: SettingsGroupList(
-            groups: groups,
-            selected: effective,
-            onSelect: selectGroup,
-          ),
-          searchField: searchField,
-          content: searching ? resultsView : sectionView,
-        );
-      }
-
-      final bool isIndex = widget.group == null;
-      final Widget compact = SettingsCompactLayout(
-        isIndex: isIndex,
-        header: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: Text(
-                l10n.navSettings,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: searchField,
-            ),
-          ],
-        ),
-        indexBody: searching
-            ? resultsView
-            : SettingsGroupList(
+      // Wide vs compact follows the width actually available here, not the
+      // window width: during a resize/route-handoff frame the two can
+      // disagree for one frame, and the wide layout's fixed 300 dp group
+      // list would squeeze the detail rows to nothing (WP5.19a).
+      return LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool wide = constraints.maxWidth >= 840;
+          final Widget searchField = buildSearchField(autofocus: wide);
+          if (wide) {
+            return SettingsWideLayout(
+              groupList: SettingsGroupList(
                 groups: groups,
                 selected: effective,
-                showTrailing: true,
                 onSelect: selectGroup,
               ),
-        groupBody: sectionView,
-      );
-      if (isIndex) {
-        return compact;
-      }
-      return Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(AzuroseIcons.arrowBack),
-            tooltip: l10n.backTo(l10n.navSettings),
-            onPressed: () =>
-                context.canPop() ? context.pop() : context.go('/settings'),
-          ),
-          title: Text(
-            effective == null
-                ? l10n.navSettings
-                : settingsGroupTitle(l10n, effective),
-          ),
-        ),
-        body: compact,
+              searchField: searchField,
+              content: searching ? resultsView : sectionView,
+            );
+          }
+
+          final bool isIndex = widget.group == null;
+          final Widget compact = SettingsCompactLayout(
+            isIndex: isIndex,
+            header: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  child: Text(
+                    l10n.navSettings,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: searchField,
+                ),
+              ],
+            ),
+            indexBody: searching
+                ? resultsView
+                : SettingsGroupList(
+                    groups: groups,
+                    selected: effective,
+                    showTrailing: true,
+                    onSelect: selectGroup,
+                  ),
+            groupBody: sectionView,
+          );
+          if (isIndex) {
+            return compact;
+          }
+          return Scaffold(
+            appBar: AppBar(
+              leading: IconButton(
+                icon: const Icon(AzuroseIcons.arrowBack),
+                tooltip: l10n.backTo(l10n.navSettings),
+                onPressed: () =>
+                    context.canPop() ? context.pop() : context.go('/settings'),
+              ),
+              title: Text(
+                effective == null
+                    ? l10n.navSettings
+                    : settingsGroupTitle(l10n, effective),
+              ),
+            ),
+            body: compact,
+          );
+        },
       );
     }
 
@@ -172,11 +182,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         .watch(settingsControllerProvider)
         .when(
           data: bodyFor,
-          loading: () => const Column(
+          // Initial load (WP5.19a): keep the progress line, fill the blank
+          // below it with skeleton rows shaped like the page to come.
+          loading: () => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              LinearProgressIndicator(),
-              Expanded(child: SizedBox()),
+              const LinearProgressIndicator(),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: const <Widget>[
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: SkeletonBox(width: 180, height: 32),
+                    ),
+                    SizedBox(height: 16),
+                    SkeletonBox(height: 56),
+                    SizedBox(height: 24),
+                    SkeletonBox(height: 64),
+                    SizedBox(height: 12),
+                    SkeletonBox(height: 64),
+                    SizedBox(height: 12),
+                    SkeletonBox(height: 64),
+                    SizedBox(height: 12),
+                    SkeletonBox(height: 64),
+                  ],
+                ),
+              ),
             ],
           ),
           error: (Object error, StackTrace stack) => StateMessage(
