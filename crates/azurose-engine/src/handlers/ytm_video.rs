@@ -20,6 +20,7 @@ use crate::coordinator::Coordinator;
 
 impl Coordinator {
     /// Publishes (or clears) the active decoded-video surface for the platform texture bridge.
+    #[cfg_attr(not(feature = "ytm"), allow(dead_code))] // only the ytm video handler calls it
     pub(crate) fn publish_video_surface(
         &self,
         surface: Option<std::sync::Arc<dyn crate::backend::VideoSurface>>,

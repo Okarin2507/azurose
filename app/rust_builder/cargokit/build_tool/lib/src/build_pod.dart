@@ -55,7 +55,11 @@ class BuildPod {
         .where((element) => element.type == AritifactType.dylib)
         .toList();
 
-    final libName = environment.crateInfo.packageName;
+    // Azurose patch: Cargo names the artifact after the lib target, which defaults to the
+    // package name with dashes replaced by underscores (`azurose-bridge` -> `azurose_bridge`).
+    // Upstream Cargokit uses the package name verbatim, so it would look for
+    // `libazurose-bridge.a` while the lipo output and podspec expect `libazurose_bridge.a`.
+    final libName = environment.crateInfo.packageName.replaceAll('-', '_');
 
     // If there is static lib, use it and link it with pod
     if (staticLibs.isNotEmpty) {

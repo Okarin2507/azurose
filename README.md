@@ -416,8 +416,8 @@ azurose/
 │   ├── azurose-platform-linux/ # MPRIS2, tray, portals, GPU and power policy, single instance, malloc tuning
 │   └── azurose-usb/         # Android/Linux UAC1/UAC2 over usbdevfs: bit-exact PCM, native DSD/DoP,
 │                            #   async feedback and hardware volume (the Android bit-perfect path)
-├── app/                    # Flutter Linux app: composition root, core (bridge, state, actions, platform, l10n),
-│                           #   feature slices under features/<feature>/{application,presentation} (P4–P5)
+├── app/                    # Flutter app (Linux, Android and iOS runners): composition root, core (bridge,
+│                           #   state, actions, platform, l10n), feature slices (P4–P5); iOS sideload: docs/IOS_SIDELOAD.md
 ├── packages/
 │   └── azurose_ui/         # Flutter Material 3 Expressive theme, adaptive scaffold, widgets and icons (P4–P7)
 ├── legacy/
