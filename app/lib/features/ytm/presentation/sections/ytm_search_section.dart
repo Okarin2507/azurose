@@ -129,6 +129,7 @@ class YtmSearchSection extends StatelessWidget {
             YtmInlineError(
               kind: search.error!,
               onRetry: search.hasMore ? onLoadMore : onRetry,
+              onSignIn: onSignIn,
             ),
           if (search.loadingMore)
             const Padding(

@@ -5,6 +5,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/ytm/ytm.dart';
+import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
@@ -167,6 +168,199 @@ void main() {
         )
         .toList(growable: false);
     expect(continuations, <Object?>['search-next']);
+  });
+
+  testWidgets(
+    'multi-filter pagination only requests filters with continuations',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await pumpYtm(
+        tester,
+        configure: (FakeBridge b) {
+          b.ytmFeedResult = ytmHomeFeed;
+          b.ytmSearchResponder =
+              (String query, YtmSearchFilter filter, String? continuation) {
+                if (filter == YtmSearchFilter.songs) {
+                  if (continuation == null) {
+                    return const YtmSearchResults(
+                      tracks: <YtmTrack>[ytmTrack1],
+                      albums: <YtmAlbumCard>[],
+                      artists: <YtmArtistCard>[],
+                      playlists: <YtmPlaylistCard>[],
+                      continuation: 'songs-next',
+                    );
+                  }
+                  return const YtmSearchResults(
+                    tracks: <YtmTrack>[ytmTrack2],
+                    albums: <YtmAlbumCard>[],
+                    artists: <YtmArtistCard>[],
+                    playlists: <YtmPlaylistCard>[],
+                  );
+                }
+                return const YtmSearchResults(
+                  tracks: <YtmTrack>[],
+                  albums: <YtmAlbumCard>[],
+                  artists: <YtmArtistCard>[],
+                  playlists: <YtmPlaylistCard>[],
+                );
+              };
+        },
+      );
+      await tester.enterText(_ytmSearchBar(), 'query');
+      await tester.pumpAndSettle();
+      expect(find.text('First Song'), findsOneWidget);
+      expect(find.text('Load more'), findsOneWidget);
+
+      bridge.calls.clear();
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(find.text('First Song'), findsOneWidget);
+      expect(find.text('Second Song'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+      final List<BridgeCall> calls = bridge.calls
+          .where((BridgeCall c) => c.name == 'ytmSearch')
+          .toList(growable: false);
+      expect(calls, hasLength(1));
+      final Map<String, Object?> args =
+          calls.single.argument! as Map<String, Object?>;
+      expect(args['filter'], 'songs');
+      expect(args['continuation'], 'songs-next');
+    },
+  );
+
+  testWidgets('a repeated continuation token is dropped', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpYtm(
+      tester,
+      configure: (FakeBridge b) {
+        b.ytmFeedResult = ytmHomeFeed;
+        b.ytmSearchResponder =
+            (String query, YtmSearchFilter filter, String? continuation) {
+              if (filter != YtmSearchFilter.songs) {
+                return const YtmSearchResults(
+                  tracks: <YtmTrack>[],
+                  albums: <YtmAlbumCard>[],
+                  artists: <YtmArtistCard>[],
+                  playlists: <YtmPlaylistCard>[],
+                );
+              }
+              return const YtmSearchResults(
+                tracks: <YtmTrack>[ytmTrack1],
+                albums: <YtmAlbumCard>[],
+                artists: <YtmArtistCard>[],
+                playlists: <YtmPlaylistCard>[],
+                continuation: 'same-token',
+              );
+            };
+      },
+    );
+    await tester.enterText(_ytmSearchBar(), 'query');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, 'Songs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Load more'), findsOneWidget);
+
+    bridge.calls.clear();
+    await tester.tap(find.text('Load more'));
+    await tester.pumpAndSettle();
+    expect(
+      bridge.calls.where((BridgeCall c) => c.name == 'ytmSearch'),
+      hasLength(1),
+    );
+    expect(find.text('Load more'), findsNothing);
+  });
+
+  testWidgets('search surfaces a partial authExpired failure', (
+    WidgetTester tester,
+  ) async {
+    await pumpYtm(
+      tester,
+      configure: (FakeBridge b) {
+        b.ytmFeedResult = ytmHomeFeed;
+        b.ytmSearchResponder =
+            (String query, YtmSearchFilter filter, String? continuation) {
+              if (filter == YtmSearchFilter.albums) {
+                throw const rust_engine.BridgeError(
+                  code: rust_engine.BridgeErrorCode.ytmAuthExpired,
+                  message: 'expired',
+                );
+              }
+              if (filter == YtmSearchFilter.songs) {
+                return const YtmSearchResults(
+                  tracks: <YtmTrack>[ytmTrack1],
+                  albums: <YtmAlbumCard>[],
+                  artists: <YtmArtistCard>[],
+                  playlists: <YtmPlaylistCard>[],
+                );
+              }
+              return const YtmSearchResults(
+                tracks: <YtmTrack>[],
+                albums: <YtmAlbumCard>[],
+                artists: <YtmArtistCard>[],
+                playlists: <YtmPlaylistCard>[],
+              );
+            };
+      },
+    );
+    await tester.enterText(_ytmSearchBar(), 'query');
+    await tester.pumpAndSettle();
+    expect(find.text('Your YouTube Music sign-in expired'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+  });
+
+  testWidgets('search surfaces offline when every result list is empty', (
+    WidgetTester tester,
+  ) async {
+    await pumpYtm(
+      tester,
+      configure: (FakeBridge b) {
+        b.ytmFeedResult = ytmHomeFeed;
+        b.ytmSearchResponder =
+            (String query, YtmSearchFilter filter, String? continuation) {
+              if (filter == YtmSearchFilter.albums) {
+                throw const rust_engine.BridgeError(
+                  code: rust_engine.BridgeErrorCode.ytmOffline,
+                  message: 'offline',
+                );
+              }
+              return const YtmSearchResults(
+                tracks: <YtmTrack>[],
+                albums: <YtmAlbumCard>[],
+                artists: <YtmArtistCard>[],
+                playlists: <YtmPlaylistCard>[],
+              );
+            };
+      },
+    );
+    await tester.enterText(_ytmSearchBar(), 'query');
+    await tester.pumpAndSettle();
+    expect(find.text("Can't reach YouTube Music"), findsOneWidget);
+  });
+
+  testWidgets('a leading space typed in the field is not deleted', (
+    WidgetTester tester,
+  ) async {
+    await pumpYtm(
+      tester,
+      configure: (FakeBridge b) {
+        b.ytmFeedResult = ytmHomeFeed;
+        b.ytmSearchResult = ytmSearchFixture;
+      },
+    );
+    Finder editable() => find.descendant(
+      of: _ytmSearchBar(),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(_ytmSearchBar(), ' ');
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<EditableText>(editable()).controller.text,
+      ' ',
+      reason: 'whitespace-only input stays as typed',
+    );
+    await tester.enterText(_ytmSearchBar(), ' song');
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(editable()).controller.text, ' song');
   });
 
   testWidgets('tapping a song result plays only through YTM bridge methods', (

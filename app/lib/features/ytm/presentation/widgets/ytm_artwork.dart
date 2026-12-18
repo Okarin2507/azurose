@@ -26,6 +26,14 @@ class YtmArtwork extends StatelessWidget {
   final String? semanticLabel;
   final IconData placeholderIcon;
 
+  static String? _httpsSource(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    final Uri? uri = Uri.tryParse(raw);
+    return uri?.scheme == 'https' ? raw : null;
+  }
+
   /// Decode buckets for the long edge; a resize within one bucket reuses the image.
   static const List<int> _decodeBuckets = <int>[
     64,
@@ -45,13 +53,13 @@ class YtmArtwork extends StatelessWidget {
       (int bucket) => bucket >= target,
       orElse: () => _decodeBuckets.last,
     );
-    final String? source = url;
+    final String? source = _httpsSource(url);
     final Widget placeholder = _Placeholder(
       size: size,
       round: round,
       icon: placeholderIcon,
     );
-    final Widget image = source == null || source.isEmpty
+    final Widget image = source == null
         ? placeholder
         : Image.network(
             source,

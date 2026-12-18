@@ -37,15 +37,23 @@ class YtmShelfSection extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final TextTheme text = Theme.of(context).textTheme;
-    final List<YtmTrack> tracks = <YtmTrack>[
-      for (final YtmShelfItem item in shelf.items)
-        if (item.kind == YtmShelfItemKind.track && item.track != null)
-          item.track!,
-    ];
+    final List<YtmTrack> tracks = <YtmTrack>[];
+    for (final YtmShelfItem item in shelf.items) {
+      if (item.kind != YtmShelfItemKind.track) {
+        continue;
+      }
+      final YtmTrack? track = item.track;
+      if (track != null) {
+        tracks.add(track);
+      }
+    }
     Widget card(YtmShelfItem item, double width) {
       switch (item.kind) {
         case YtmShelfItemKind.track:
-          final YtmTrack track = item.track!;
+          final YtmTrack? track = item.track;
+          if (track == null) {
+            return const SizedBox.shrink();
+          }
           return YtmShelfCard(
             width: width,
             artworkUrl: track.artworkUrl,
@@ -61,10 +69,14 @@ class YtmShelfSection extends StatelessWidget {
             },
           );
         case YtmShelfItemKind.album:
-          final YtmAlbumCard album = item.album!;
+          final YtmAlbumCard? album = item.album;
+          if (album == null) {
+            return const SizedBox.shrink();
+          }
+          final String? year = album.year;
           final String subtitle = <String>[
             album.artist,
-            if (album.year != null && album.year!.isNotEmpty) album.year!,
+            if (year != null && year.isNotEmpty) year,
           ].where((String part) => part.isNotEmpty).join(' · ');
           return YtmShelfCard(
             width: width,
@@ -74,7 +86,10 @@ class YtmShelfSection extends StatelessWidget {
             onTap: () => onOpenAlbum(album),
           );
         case YtmShelfItemKind.artist:
-          final YtmArtistCard artist = item.artist!;
+          final YtmArtistCard? artist = item.artist;
+          if (artist == null) {
+            return const SizedBox.shrink();
+          }
           return YtmShelfCard(
             width: width,
             artworkUrl: artist.artworkUrl,
@@ -84,7 +99,10 @@ class YtmShelfSection extends StatelessWidget {
             onTap: () => onOpenArtist(artist),
           );
         case YtmShelfItemKind.playlist:
-          final YtmPlaylistCard playlist = item.playlist!;
+          final YtmPlaylistCard? playlist = item.playlist;
+          if (playlist == null) {
+            return const SizedBox.shrink();
+          }
           return YtmShelfCard(
             width: width,
             artworkUrl: playlist.artworkUrl,
@@ -128,9 +146,11 @@ class YtmShelfSection extends StatelessWidget {
                   ),
                 );
               }
-              final int columns = (width / (_gridCardWidth + _gap))
-                  .floor()
-                  .clamp(2, 6);
+              final int columns =
+                  ((width - 32 + _gap) / (_gridCardWidth + _gap)).floor().clamp(
+                    2,
+                    6,
+                  );
               final double cardWidth =
                   ((width - 32 - _gap * (columns - 1)) / columns).clamp(
                     _gridCardWidth,

@@ -103,7 +103,11 @@ class YtmLibrarySection extends StatelessWidget {
             child: LinearProgressIndicator(),
           ),
         if (remote.error != null)
-          YtmInlineError(kind: remote.error!, onRetry: onRetry),
+          YtmInlineError(
+            kind: remote.error!,
+            onRetry: onRetry,
+            onSignIn: onSignIn,
+          ),
         _LikedSongsBlock(
           tracks: library.likedSongs,
           playingKey: playingKey,

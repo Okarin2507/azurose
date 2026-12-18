@@ -22,6 +22,7 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
   Timer? _searchDebounce;
   int _searchGeneration = 0;
   int? _authEpoch;
+  final Map<YtmSection, int> _sectionGenerations = <YtmSection, int>{};
 
   /// Type-ahead debounce; a test may shorten it on the notifier instance.
   Duration searchDebounceDuration = const Duration(milliseconds: 300);
@@ -32,6 +33,7 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
       _disposed = true;
       _searchDebounce?.cancel();
       _searchGeneration++;
+      _sectionGenerations.clear();
     });
     _authEpoch = ref.read(projectionProvider).ytmAuth.authEpoch;
     ref.listen<ProjectionState>(projectionProvider, (
@@ -49,12 +51,24 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
 
   bool get _signedIn => ref.read(projectionProvider).ytmAuth.signedIn;
 
+  int _bumpSectionGeneration(YtmSection section) {
+    final int next = (_sectionGenerations[section] ?? 0) + 1;
+    _sectionGenerations[section] = next;
+    return next;
+  }
+
+  int _sectionGeneration(YtmSection section) =>
+      _sectionGenerations[section] ?? 0;
+
   void _onAuthChanged() {
     if (_disposed) {
       return;
     }
     _searchDebounce?.cancel();
     _searchGeneration++;
+    for (final YtmSection section in YtmSection.values) {
+      _bumpSectionGeneration(section);
+    }
     state = YtmFeedState(section: state.section);
     ensureSection();
   }
@@ -116,6 +130,8 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
       return;
     }
     final String? continuation = refresh ? null : current.continuation;
+    final int? epoch = _authEpoch;
+    final int generation = _bumpSectionGeneration(section);
     _setFeed(section, current.copyWith(loading: true, clearError: true));
     try {
       final YtmFeed page = section == YtmSection.home
@@ -123,21 +139,30 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
           : await ref
                 .read(bridgeProvider)
                 .ytmExplore(continuation: continuation);
-      if (_disposed) {
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _sectionGeneration(section)) {
         return;
       }
       final List<YtmShelf> shelves = refresh
-          ? page.shelves
-          : <YtmShelf>[...?current.value, ...page.shelves];
+          ? mergeYtmShelves(const <YtmShelf>[], page.shelves)
+          : mergeYtmShelves(current.value ?? const <YtmShelf>[], page.shelves);
+      final String? returned = page.continuation;
+      final String? nextContinuation =
+          returned == null || returned.isEmpty || returned == continuation
+          ? null
+          : returned;
       _setFeed(
         section,
         YtmRemote<List<YtmShelf>>(
           value: shelves,
-          continuation: page.continuation,
+          continuation: nextContinuation,
         ),
       );
     } on Object catch (error) {
-      if (_disposed) {
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _sectionGeneration(section)) {
         return;
       }
       final YtmErrorKind kind = ytmErrorKindOf(error);
@@ -145,7 +170,7 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
         _setFeed(section, current.copyWith(loading: false));
         return;
       }
-      debugPrint('YtmFeedController.${section.name} failed: $error');
+      debugPrint('YtmFeedController.${section.name} failed: ${kind.name}');
       _setFeed(section, current.copyWith(loading: false, error: kind));
     }
   }
@@ -172,12 +197,16 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
     if (!refresh && current.value != null) {
       return;
     }
+    final int? epoch = _authEpoch;
+    final int generation = _bumpSectionGeneration(YtmSection.library);
     state = state.copyWith(
       library: current.copyWith(loading: true, clearError: true),
     );
     try {
       final YtmLibrary library = await ref.read(bridgeProvider).ytmLibrary();
-      if (_disposed) {
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _sectionGeneration(YtmSection.library)) {
         return;
       }
       state = state.copyWith(library: YtmRemote<YtmLibrary>(value: library));
@@ -187,7 +216,9 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
             library.likedSongs.map((YtmTrack track) => track.videoId),
           );
     } on Object catch (error) {
-      if (_disposed) {
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _sectionGeneration(YtmSection.library)) {
         return;
       }
       final YtmErrorKind kind = ytmErrorKindOf(error);
@@ -195,7 +226,7 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
         state = state.copyWith(library: current.copyWith(loading: false));
         return;
       }
-      debugPrint('YtmFeedController.library failed: $error');
+      debugPrint('YtmFeedController.library failed: ${kind.name}');
       state = state.copyWith(
         library: current.copyWith(loading: false, error: kind),
       );
@@ -322,10 +353,24 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
       return;
     }
     final YtmSearchScope scope = current.scope;
-    final List<YtmSearchFilter> filters = scope.filters;
     final Map<YtmSearchFilter, String?> continuations = more
         ? current.continuations
         : const <YtmSearchFilter, String?>{};
+    final List<YtmSearchFilter> filters = more
+        ? scope.filters
+              .where((YtmSearchFilter filter) {
+                final String? token = continuations[filter];
+                return token != null && token.isNotEmpty;
+              })
+              .toList(growable: false)
+        : scope.filters;
+    if (filters.isEmpty) {
+      state = state.copyWith(
+        search: current.copyWith(loading: false, loadingMore: false),
+      );
+      return;
+    }
+    final int? epoch = _authEpoch;
     final Bridge bridge = ref.read(bridgeProvider);
     final List<_SearchPage> pages = await Future.wait(
       filters.map((YtmSearchFilter filter) async {
@@ -341,26 +386,46 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
         }
       }),
     );
-    if (_disposed || generation != _searchGeneration) {
+    if (_disposed || generation != _searchGeneration || epoch != _authEpoch) {
       return;
+    }
+    final List<_SearchPage> failedPages = <_SearchPage>[
+      for (final _SearchPage page in pages)
+        if (page.error != null) page,
+    ];
+    final List<YtmErrorKind> failures = <YtmErrorKind>[];
+    for (final _SearchPage result in failedPages) {
+      final YtmErrorKind kind = ytmErrorKindOf(result.error!);
+      if (!isCancelledYtmError(kind)) {
+        failures.add(kind);
+      }
     }
     final List<YtmSearchResults> success = <YtmSearchResults>[
       for (final _SearchPage result in pages)
         if (result.page != null) result.page!,
     ];
-    final List<Object> failures = <Object>[
-      for (final _SearchPage result in pages)
-        if (result.error != null) result.error!,
-    ];
-    if (success.isEmpty && failures.isNotEmpty) {
-      final YtmErrorKind kind = ytmErrorKindOf(failures.first);
-      if (isCancelledYtmError(kind)) {
-        state = state.copyWith(
-          search: current.copyWith(loading: false, loadingMore: false),
-        );
-        return;
-      }
-      debugPrint('YtmFeedController.search failed: ${failures.first}');
+    if (success.isEmpty && failedPages.isNotEmpty && failures.isEmpty) {
+      state = state.copyWith(
+        search: current.copyWith(loading: false, loadingMore: false),
+      );
+      return;
+    }
+    final YtmSearchResults merged = combineSearchResults(<YtmSearchResults>[
+      if (more && current.results != null) current.results!,
+      ...success,
+    ]);
+    final bool authExpired = failures.contains(YtmErrorKind.authExpired);
+    final bool resultsEmpty =
+        merged.tracks.isEmpty &&
+        merged.albums.isEmpty &&
+        merged.artists.isEmpty &&
+        merged.playlists.isEmpty;
+    if (failures.isNotEmpty &&
+        (authExpired || resultsEmpty || success.isEmpty)) {
+      final YtmErrorKind kind = authExpired
+          ? YtmErrorKind.authExpired
+          : failures.first;
+      debugPrint('YtmFeedController.search failed: ${kind.name}');
       state = state.copyWith(
         search: current.copyWith(
           loading: false,
@@ -377,17 +442,14 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
       if (page == null) {
         continue;
       }
+      final String? requested = continuations[result.filter];
       final String? token = page.continuation;
-      if (token != null && token.isNotEmpty) {
-        nextContinuations[result.filter] = token;
-      } else {
+      if (token == null || token.isEmpty || token == requested) {
         nextContinuations.remove(result.filter);
+      } else {
+        nextContinuations[result.filter] = token;
       }
     }
-    final YtmSearchResults merged = combineSearchResults(<YtmSearchResults>[
-      if (more && current.results != null) current.results!,
-      ...success,
-    ]);
     state = state.copyWith(
       search: YtmSearchState(
         query: state.search.query,

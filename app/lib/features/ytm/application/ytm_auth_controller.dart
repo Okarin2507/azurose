@@ -64,7 +64,8 @@ final class YtmAuthController extends Notifier<YtmAuthUiState> {
         );
       }
     } on Object catch (error) {
-      debugPrint('YtmAuthController: settings failed: $error');
+      final YtmErrorKind kind = ytmErrorKindOf(error);
+      debugPrint('YtmAuthController: settings failed: ${kind.name}');
     }
   }
 
@@ -96,7 +97,8 @@ final class YtmAuthController extends Notifier<YtmAuthUiState> {
       if (_disposed) {
         return;
       }
-      debugPrint('YtmAuthController.detectBrowsers failed: $error');
+      final YtmErrorKind kind = ytmErrorKindOf(error);
+      debugPrint('YtmAuthController.detectBrowsers failed: ${kind.name}');
       state = state.copyWith(
         browsers: const <YtmBrowserSource>[],
         detectingBrowsers: false,
@@ -158,8 +160,11 @@ final class YtmAuthController extends Notifier<YtmAuthUiState> {
       if (_disposed) {
         return false;
       }
-      debugPrint('YtmAuthController.signInWithAndroidWebView failed: $error');
-      state = state.copyWith(submitting: false, error: ytmErrorKindOf(error));
+      final YtmErrorKind kind = ytmErrorKindOf(error);
+      debugPrint(
+        'YtmAuthController.signInWithAndroidWebView failed: ${kind.name}',
+      );
+      state = state.copyWith(submitting: false, error: kind);
       return false;
     }
   }
@@ -184,13 +189,11 @@ final class YtmAuthController extends Notifier<YtmAuthUiState> {
           .saveSettings(current.copyWith(ytmConnectBannerDismissed: true));
       return true;
     } on Object catch (error) {
+      final YtmErrorKind kind = ytmErrorKindOf(error);
       if (!_disposed) {
-        state = state.copyWith(
-          connectBannerDismissed: false,
-          error: ytmErrorKindOf(error),
-        );
+        state = state.copyWith(connectBannerDismissed: false, error: kind);
       }
-      debugPrint('YtmAuthController.dismissConnectBanner failed: $error');
+      debugPrint('YtmAuthController.dismissConnectBanner failed: ${kind.name}');
       return false;
     }
   }
@@ -207,10 +210,11 @@ final class YtmAuthController extends Notifier<YtmAuthUiState> {
       }
       return true;
     } on Object catch (error) {
+      final YtmErrorKind kind = ytmErrorKindOf(error);
       if (!_disposed) {
-        state = state.copyWith(submitting: false, error: ytmErrorKindOf(error));
+        state = state.copyWith(submitting: false, error: kind);
       }
-      debugPrint('YtmAuthController import failed: $error');
+      debugPrint('YtmAuthController import failed: ${kind.name}');
       return false;
     }
   }
@@ -227,10 +231,11 @@ final class YtmAuthController extends Notifier<YtmAuthUiState> {
       }
       return true;
     } on Object catch (error) {
+      final YtmErrorKind kind = ytmErrorKindOf(error);
       if (!_disposed) {
-        state = state.copyWith(submitting: false, error: ytmErrorKindOf(error));
+        state = state.copyWith(submitting: false, error: kind);
       }
-      debugPrint('YtmAuthController action failed: $error');
+      debugPrint('YtmAuthController action failed: ${kind.name}');
       return false;
     }
   }

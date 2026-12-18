@@ -20,10 +20,16 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
   int? _authEpoch;
   final Map<String, YtmCollectionKind> _collectionKinds =
       <String, YtmCollectionKind>{};
+  final Map<String, int> _collectionGenerations = <String, int>{};
+  final Map<String, int> _artistGenerations = <String, int>{};
 
   @override
   YtmDetailState build() {
-    ref.onDispose(() => _disposed = true);
+    ref.onDispose(() {
+      _disposed = true;
+      _collectionGenerations.clear();
+      _artistGenerations.clear();
+    });
     _authEpoch = ref.read(projectionProvider).ytmAuth.authEpoch;
     ref.listen<ProjectionState>(projectionProvider, (
       ProjectionState? previous,
@@ -38,31 +44,33 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
     return const YtmDetailState();
   }
 
+  int _bumpCollectionGeneration(String browseId) {
+    final int next = (_collectionGenerations[browseId] ?? 0) + 1;
+    _collectionGenerations[browseId] = next;
+    return next;
+  }
+
+  int _collectionGeneration(String browseId) =>
+      _collectionGenerations[browseId] ?? 0;
+
+  int _bumpArtistGeneration(String browseId) {
+    final int next = (_artistGenerations[browseId] ?? 0) + 1;
+    _artistGenerations[browseId] = next;
+    return next;
+  }
+
+  int _artistGeneration(String browseId) => _artistGenerations[browseId] ?? 0;
+
+  /// Clears cached account data; mounted detail pages re-trigger through their
+  /// auth-epoch listener, while unmounted pages never trigger a network call.
   void _onAuthChanged() {
     if (_disposed) {
       return;
     }
-    final List<MapEntry<String, YtmCollectionKind>> collections = state
-        .collections
-        .keys
-        .map(
-          (String id) => MapEntry<String, YtmCollectionKind>(
-            id,
-            _collectionKinds[id] ??
-                (state.collections[id]!.value?.isAlbum ?? true
-                    ? YtmCollectionKind.album
-                    : YtmCollectionKind.playlist),
-          ),
-        )
-        .toList(growable: false);
-    final List<String> artistIds = state.artists.keys.toList(growable: false);
+    _collectionKinds.clear();
+    _collectionGenerations.clear();
+    _artistGenerations.clear();
     state = const YtmDetailState();
-    for (final MapEntry<String, YtmCollectionKind> entry in collections) {
-      unawaited(openCollection(entry.key, kind: entry.value, refresh: true));
-    }
-    for (final String id in artistIds) {
-      unawaited(openArtist(id, refresh: true));
-    }
   }
 
   /// Loads (or refreshes) one album or playlist page.
@@ -79,6 +87,8 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
         (existing.value != null || existing.loading)) {
       return;
     }
+    final int? epoch = _authEpoch;
+    final int generation = _bumpCollectionGeneration(browseId);
     _setCollection(
       browseId,
       (existing ?? const YtmRemote<YtmCollectionDetail>()).copyWith(
@@ -90,7 +100,9 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
       final YtmCollectionDetail detail = kind == YtmCollectionKind.album
           ? await ref.read(bridgeProvider).ytmAlbumDetail(browseId)
           : await ref.read(bridgeProvider).ytmPlaylistDetail(browseId);
-      if (_disposed) {
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _collectionGeneration(browseId)) {
         return;
       }
       _setCollection(
@@ -101,7 +113,9 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
         ),
       );
     } on Object catch (error) {
-      if (_disposed) {
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _collectionGeneration(browseId)) {
         return;
       }
       final YtmErrorKind failure = ytmErrorKindOf(error);
@@ -113,7 +127,7 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
         );
         return;
       }
-      debugPrint('YtmDetailController.collection failed: $error');
+      debugPrint('YtmDetailController.collection failed: ${failure.name}');
       _setCollection(
         browseId,
         YtmRemote<YtmCollectionDetail>(
@@ -141,23 +155,35 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
         kind == YtmCollectionKind.album) {
       return;
     }
+    final String? requested = current.continuation;
+    final int? epoch = _authEpoch;
+    final int generation = _bumpCollectionGeneration(browseId);
     _setCollection(browseId, current.copyWith(loading: true, clearError: true));
     try {
       final YtmCollectionDetail page = await ref
           .read(bridgeProvider)
-          .ytmPlaylistDetail(browseId, continuation: current.continuation);
-      if (_disposed) {
+          .ytmPlaylistDetail(browseId, continuation: requested);
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _collectionGeneration(browseId)) {
         return;
       }
+      final String? returned = page.continuation;
+      final String? nextContinuation =
+          returned == null || returned.isEmpty || returned == requested
+          ? null
+          : returned;
       _setCollection(
         browseId,
         YtmRemote<YtmCollectionDetail>(
           value: mergeCollectionDetail(base, page),
-          continuation: page.continuation,
+          continuation: nextContinuation,
         ),
       );
     } on Object catch (error) {
-      if (_disposed) {
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _collectionGeneration(browseId)) {
         return;
       }
       final YtmErrorKind kind = ytmErrorKindOf(error);
@@ -165,7 +191,7 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
         _setCollection(browseId, current.copyWith(loading: false));
         return;
       }
-      debugPrint('YtmDetailController.collection more failed: $error');
+      debugPrint('YtmDetailController.collection more failed: ${kind.name}');
       _setCollection(browseId, current.copyWith(loading: false, error: kind));
     }
   }
@@ -178,6 +204,8 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
         (existing.value != null || existing.loading)) {
       return;
     }
+    final int? epoch = _authEpoch;
+    final int generation = _bumpArtistGeneration(browseId);
     _setArtist(
       browseId,
       (existing ?? const YtmRemote<YtmArtistDetail>()).copyWith(
@@ -189,12 +217,16 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
       final YtmArtistDetail artist = await ref
           .read(bridgeProvider)
           .ytmArtistDetail(browseId);
-      if (_disposed) {
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _artistGeneration(browseId)) {
         return;
       }
       _setArtist(browseId, YtmRemote<YtmArtistDetail>(value: artist));
     } on Object catch (error) {
-      if (_disposed) {
+      if (_disposed ||
+          epoch != _authEpoch ||
+          generation != _artistGeneration(browseId)) {
         return;
       }
       final YtmErrorKind kind = ytmErrorKindOf(error);
@@ -206,7 +238,7 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
         );
         return;
       }
-      debugPrint('YtmDetailController.artist failed: $error');
+      debugPrint('YtmDetailController.artist failed: ${kind.name}');
       _setArtist(
         browseId,
         YtmRemote<YtmArtistDetail>(value: existing?.value, error: kind),
@@ -278,12 +310,13 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
   );
 
   Future<YtmErrorKind?> setLikeStatus(String videoId, bool liked) async {
+    final int? epoch = _authEpoch;
     final YtmErrorKind? failure = await _run(
       () => ref
           .read(bridgeProvider)
           .ytmSetLikeStatus(videoId: videoId, liked: liked),
     );
-    if (failure == null && !_disposed) {
+    if (failure == null && !_disposed && epoch == _authEpoch) {
       final Set<String> next = <String>{...state.likedVideoIds};
       if (liked) {
         next.add(videoId);
@@ -300,8 +333,9 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
     if (_disposed) {
       return;
     }
-    final Set<String> next = <String>{...state.likedVideoIds, ...videoIds};
-    if (next.length != state.likedVideoIds.length) {
+    final Set<String> next = videoIds.toSet();
+    if (next.length != state.likedVideoIds.length ||
+        !state.likedVideoIds.containsAll(next)) {
       state = state.copyWith(likedVideoIds: next);
     }
   }
@@ -315,7 +349,7 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
       if (isCancelledYtmError(kind)) {
         return null;
       }
-      debugPrint('YtmDetailController action failed: $error');
+      debugPrint('YtmDetailController action failed: ${kind.name}');
       return kind;
     }
   }

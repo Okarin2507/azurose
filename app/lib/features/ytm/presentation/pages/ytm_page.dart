@@ -44,12 +44,17 @@ class _YtmPageState extends ConsumerState<YtmPage> {
   void initState() {
     super.initState();
     if (ref.read(ytmEnabledProvider)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          ref.read(ytmFeedControllerProvider.notifier).ensureSection();
-        }
-      });
+      _scheduleEnsureSection();
     }
+  }
+
+  void _scheduleEnsureSection() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      ref.read(ytmFeedControllerProvider.notifier).ensureSection();
+    });
   }
 
   @override
@@ -134,6 +139,11 @@ class _YtmPageState extends ConsumerState<YtmPage> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    ref.listen<bool>(ytmEnabledProvider, (bool? previous, bool next) {
+      if (next && previous != true) {
+        _scheduleEnsureSection();
+      }
+    });
     final bool enabled = ref.watch(ytmEnabledProvider);
     if (!enabled) {
       return YtmDisabledState(onOpenSettings: _openOnlineSources);
@@ -151,11 +161,15 @@ class _YtmPageState extends ConsumerState<YtmPage> {
     final Set<String> likedIds = ref.watch(
       ytmDetailControllerProvider.select((YtmDetailState s) => s.likedVideoIds),
     );
-    if (!feed.search.active && _searchController.text != feed.search.query) {
-      final String query = feed.search.query;
+    final String feedQuery = feed.search.query;
+    if (!feed.search.active &&
+        _searchController.text.trim().isNotEmpty &&
+        _searchController.text != feedQuery) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _searchController.text != query) {
-          _searchController.text = query;
+        if (mounted &&
+            _searchController.text.trim().isNotEmpty &&
+            _searchController.text != feedQuery) {
+          _searchController.text = feedQuery;
         }
       });
     }

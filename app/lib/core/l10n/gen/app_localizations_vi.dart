@@ -3075,7 +3075,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String settingsYtmAccountSignedIn(String account) {
-    return 'Đã đăng nhập với tư cách $account';
+    return 'Đã đăng nhập: $account';
   }
 
   @override
@@ -3126,7 +3126,7 @@ class AppLocalizationsVi extends AppLocalizations {
       'Khi hàng đợi kết thúc ở một bài YouTube Music, tiếp tục phát các bài tương tự.';
 
   @override
-  String get settingsYtmVideoMaxHeight => 'Chiều cao tối đa của video nhạc';
+  String get settingsYtmVideoMaxHeight => 'Độ phân giải video nhạc tối đa';
 
   @override
   String get settingsYtmVideoMaxHeightDescription =>

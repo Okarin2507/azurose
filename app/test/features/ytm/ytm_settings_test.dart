@@ -214,7 +214,7 @@ void main() {
     expect(find.text('Bật YouTube Music'), findsOneWidget);
     expect(find.text('Chất lượng âm thanh'), findsOneWidget);
     expect(find.text('Tự động phát radio khi hết hàng đợi'), findsOneWidget);
-    expect(find.text('Chiều cao tối đa của video nhạc'), findsOneWidget);
+    expect(find.text('Độ phân giải video nhạc tối đa'), findsOneWidget);
     expect(find.text('Tự động phát video nhạc'), findsOneWidget);
     expect(find.text('Hiện nút YouTube Music trên Discord'), findsOneWidget);
 

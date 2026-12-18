@@ -245,6 +245,8 @@ final class FakeBridge implements Bridge {
 
   /// Optional responders for continuation / per-query YTM tests (fall back to the fields above).
   YtmFeed Function(String? continuation)? ytmHomeResponder;
+  Future<YtmFeed> Function(String? continuation)? ytmHomeAsyncResponder;
+  Future<YtmLibrary> Function()? ytmLibraryAsyncResponder;
   YtmFeed Function(String? continuation)? ytmExploreResponder;
   YtmSearchResults Function(
     String query,
@@ -1230,6 +1232,11 @@ final class FakeBridge implements Bridge {
   Future<YtmFeed> ytmHome({String? continuation}) async {
     calls.add(BridgeCall('ytmHome', continuation));
     _throwYtmError();
+    final Future<YtmFeed> Function(String?)? asyncResponder =
+        ytmHomeAsyncResponder;
+    if (asyncResponder != null) {
+      return asyncResponder(continuation);
+    }
     return ytmHomeResponder?.call(continuation) ?? ytmFeedResult;
   }
 
@@ -1244,6 +1251,11 @@ final class FakeBridge implements Bridge {
   Future<YtmLibrary> ytmLibrary() async {
     calls.add(const BridgeCall('ytmLibrary'));
     _throwYtmError();
+    final Future<YtmLibrary> Function()? asyncResponder =
+        ytmLibraryAsyncResponder;
+    if (asyncResponder != null) {
+      return asyncResponder();
+    }
     return ytmLibraryResult;
   }
 

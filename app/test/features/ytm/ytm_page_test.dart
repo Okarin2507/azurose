@@ -3,11 +3,16 @@
 /// rail/bottom-bar wiring and `ytmEnabledProvider` toggling.
 library;
 
+import 'dart:async';
+
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations_en.dart';
 import 'package:azurose/core/platform/feature_flags.dart';
 import 'package:azurose/features/settings/presentation/sections/online_section.dart';
+import 'package:azurose/features/ytm/application/ytm_detail_controller.dart';
+import 'package:azurose/features/ytm/application/ytm_feed_controller.dart';
+import 'package:azurose/features/ytm/application/ytm_state.dart';
 import 'package:azurose/features/ytm/ytm.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
 import 'package:flutter_test/flutter_test.dart';
@@ -111,6 +116,191 @@ void main() {
       bridge.calls.where((BridgeCall c) => c.name == 'ytmHome'),
       hasLength(2),
     );
+  });
+
+  testWidgets('an auth-epoch bump discards a stale in-flight feed page', (
+    WidgetTester tester,
+  ) async {
+    final Completer<YtmFeed> stale = Completer<YtmFeed>();
+    int homeCalls = 0;
+    final FakeBridge bridge = await pumpYtm(
+      tester,
+      signedIn: true,
+      configure: (FakeBridge b) {
+        b.ytmHomeAsyncResponder = (String? continuation) {
+          homeCalls++;
+          if (homeCalls == 1) {
+            return Future<YtmFeed>.value(ytmHomeFeed);
+          }
+          return stale.future;
+        };
+      },
+    );
+    expect(find.text('Made for you'), findsOneWidget);
+    final YtmFeedController feed = containerOf(tester)
+        .read(ytmFeedControllerProvider.notifier);
+    unawaited(feed.loadHome(refresh: true));
+    await tester.pump();
+    expect(homeCalls, 2);
+
+    bridge.ytmHomeAsyncResponder = (String? continuation) =>
+        Future<YtmFeed>.value(
+          const YtmFeed(
+            shelves: <YtmShelf>[
+              YtmShelf(
+                title: 'New account shelf',
+                items: <YtmShelfItem>[
+                  YtmShelfItem(kind: YtmShelfItemKind.track, track: ytmTrack2),
+                ],
+              ),
+            ],
+          ),
+        );
+    bridge.emit(
+      const ProjectionEvent(
+        seq: 2,
+        ytmAuth: YtmAuthState(
+          signedIn: true,
+          accountName: 'New account',
+          authEpoch: 3,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(
+      bridge.calls.where((BridgeCall c) => c.name == 'ytmHome'),
+      hasLength(3),
+    );
+    expect(find.text('New account shelf'), findsOneWidget);
+
+    stale.complete(
+      const YtmFeed(
+        shelves: <YtmShelf>[
+          YtmShelf(
+            title: 'Stale shelf',
+            items: <YtmShelfItem>[
+              YtmShelfItem(kind: YtmShelfItemKind.track, track: ytmTrack1),
+            ],
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Stale shelf'), findsNothing);
+    expect(find.text('New account shelf'), findsOneWidget);
+    expect(
+      containerOf(tester)
+          .read(ytmFeedControllerProvider)
+          .home
+          .value
+          ?.single
+          .title,
+      'New account shelf',
+    );
+  });
+
+  testWidgets(
+    'a stale library response cannot seed liked ids after auth change',
+    (WidgetTester tester) async {
+      final Completer<YtmLibrary> staleLibrary = Completer<YtmLibrary>();
+      int libraryCalls = 0;
+      final FakeBridge bridge = await pumpYtm(
+        tester,
+        signedIn: true,
+        configure: (FakeBridge b) {
+          b.ytmFeedResult = ytmHomeFeed;
+          b.ytmLibraryAsyncResponder = () {
+            libraryCalls++;
+            if (libraryCalls == 1) {
+              return staleLibrary.future;
+            }
+            return Future<YtmLibrary>.value(
+              const YtmLibrary(
+                playlists: <YtmPlaylistCard>[],
+                albums: <YtmAlbumCard>[],
+                artists: <YtmArtistCard>[],
+                likedSongs: <YtmTrack>[ytmTrack2],
+              ),
+            );
+          };
+        },
+      );
+      containerOf(tester)
+          .read(ytmFeedControllerProvider.notifier)
+          .selectSection(YtmSection.library);
+      await tester.pump();
+      expect(libraryCalls, 1);
+
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 2,
+          ytmAuth: YtmAuthState(
+            signedIn: true,
+            accountName: 'New account',
+            authEpoch: 3,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(libraryCalls, 2);
+      expect(
+        containerOf(tester).read(ytmDetailControllerProvider).likedVideoIds,
+        <String>{ytmTrack2.videoId},
+      );
+
+      staleLibrary.complete(
+        const YtmLibrary(
+          playlists: <YtmPlaylistCard>[],
+          albums: <YtmAlbumCard>[],
+          artists: <YtmArtistCard>[],
+          likedSongs: <YtmTrack>[ytmTrack3],
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        containerOf(tester).read(ytmDetailControllerProvider).likedVideoIds,
+        <String>{ytmTrack2.videoId},
+      );
+      expect(
+        containerOf(tester)
+            .read(ytmFeedControllerProvider)
+            .library
+            .value
+            ?.likedSongs,
+        <YtmTrack>[ytmTrack2],
+      );
+    },
+  );
+
+  testWidgets('/ytm loads once ytmEnabled transitions false to true', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await pumpApp(
+      tester,
+      size: const Size(1920, 1080),
+      snapshot: testSnapshot(ytmCompiled: true),
+      settings: AppSettings.defaults(),
+    );
+    bridge.ytmFeedResult = ytmHomeFeed;
+    containerOf(tester).read(routerProvider).go('/ytm');
+    await tester.pumpAndSettle();
+    expect(find.text('YouTube Music is off'), findsOneWidget);
+    expect(bridge.calls.where((BridgeCall c) => c.name == 'ytmHome'), isEmpty);
+
+    bridge.appSettings = AppSettings.defaults().copyWith(ytmEnabled: true);
+    bridge.emit(const ProjectionEvent(seq: 2, settingsChanged: true));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(containerOf(tester).read(ytmEnabledProvider), isTrue);
+    expect(
+      bridge.calls.where((BridgeCall c) => c.name == 'ytmHome'),
+      hasLength(1),
+    );
+    expect(find.text('Made for you'), findsOneWidget);
   });
 
   testWidgets('signed-out Library shows the sign-in prompt without querying', (

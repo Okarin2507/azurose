@@ -122,6 +122,15 @@ class _YtmArtistDetailPageState extends ConsumerState<YtmArtistDetailPage> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    ref.listen<int>(
+      projectionProvider.select((ProjectionState s) => s.ytmAuth.authEpoch),
+      (int? previous, int next) {
+        if (previous != null && previous != next) {
+          _requested = false;
+          _request();
+        }
+      },
+    );
     final bool enabled = ref.watch(ytmEnabledProvider);
     final YtmRemote<YtmArtistDetail>? remote = ref.watch(
       ytmDetailControllerProvider.select(

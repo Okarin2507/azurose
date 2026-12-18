@@ -4,8 +4,10 @@
 /// YouTube Music is enabled (D-30, P10 `WP10.2c`) slot 4 swaps from Stats to
 /// **YT Music**; Stats stays reachable through the Library compact header
 /// action button (Compose `Navigation.kt` parity). The desktop `NavigationRail`
-/// shows only [railDestinationPaths]: on desktop the title-bar search field is
-/// the Search entry point (WP5.19a), and P10 adds YTM there separately.
+/// shows only [railDestinationPaths] (or [railDestinationPathsFor] with YTM):
+/// on desktop the title-bar search field is the Search entry point (WP5.19a),
+/// and with YouTube Music enabled the rail gains a dedicated YT Music item
+/// alongside Stats (D-30).
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -77,7 +79,7 @@ List<AdaptiveDestination> buildDestinations(
   _destination(AzuroseIcons.queueMusic, l10n.navPlaylists),
   _destination(AzuroseIcons.search, l10n.navSearch),
   ytmEnabled
-      ? _destination(AzuroseIcons.playlistPlay, l10n.navYtMusic)
+      ? _destination(AzuroseIcons.musicNote, l10n.navYtMusic)
       : _destination(AzuroseIcons.history, l10n.navStats),
   _destination(AzuroseIcons.settings, l10n.navSettings),
 ];

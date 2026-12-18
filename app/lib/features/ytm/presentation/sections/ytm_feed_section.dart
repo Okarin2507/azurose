@@ -82,6 +82,7 @@ class YtmFeedSection extends StatelessWidget {
           YtmInlineError(
             kind: remote.error!,
             onRetry: remote.hasMore ? onLoadMore : onRetry,
+            onSignIn: onSignIn,
           ),
         if (remote.hasMore && !remote.loading)
           Padding(

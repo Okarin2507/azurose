@@ -310,3 +310,52 @@ YtmCollectionDetail mergeCollectionDetail(
   ], (YtmTrack t) => t.videoId),
   continuation: page.continuation,
 );
+
+String _shelfItemKey(YtmShelfItem item) => switch (item.kind) {
+  YtmShelfItemKind.track => 'track:${item.track?.videoId ?? ''}',
+  YtmShelfItemKind.album => 'album:${item.album?.browseId ?? ''}',
+  YtmShelfItemKind.artist => 'artist:${item.artist?.browseId ?? ''}',
+  YtmShelfItemKind.playlist => 'playlist:${item.playlist?.browseId ?? ''}',
+};
+
+List<YtmShelfItem> _distinctShelfItems(Iterable<YtmShelfItem> items) {
+  final Set<String> seen = <String>{};
+  return <YtmShelfItem>[
+    for (final YtmShelfItem item in items)
+      if (seen.add(_shelfItemKey(item))) item,
+  ];
+}
+
+/// Merges continuation shelves by title and drops duplicate items.
+List<YtmShelf> mergeYtmShelves(
+  List<YtmShelf> existing,
+  List<YtmShelf> incoming,
+) {
+  final List<YtmShelf> merged = List<YtmShelf>.of(existing);
+  final Map<String, int> indexByTitle = <String, int>{};
+  for (int i = 0; i < merged.length; i++) {
+    indexByTitle.putIfAbsent(merged[i].title, () => i);
+  }
+  for (final YtmShelf shelf in incoming) {
+    final int? index = indexByTitle[shelf.title];
+    if (index == null) {
+      indexByTitle[shelf.title] = merged.length;
+      merged.add(
+        YtmShelf(title: shelf.title, items: _distinctShelfItems(shelf.items)),
+      );
+      continue;
+    }
+    final YtmShelf base = merged[index];
+    final Set<String> seen = base.items.map(_shelfItemKey).toSet();
+    final List<YtmShelfItem> items = List<YtmShelfItem>.of(base.items);
+    for (final YtmShelfItem item in shelf.items) {
+      if (seen.add(_shelfItemKey(item))) {
+        items.add(item);
+      }
+    }
+    if (items.length != base.items.length) {
+      merged[index] = YtmShelf(title: base.title, items: items);
+    }
+  }
+  return merged;
+}

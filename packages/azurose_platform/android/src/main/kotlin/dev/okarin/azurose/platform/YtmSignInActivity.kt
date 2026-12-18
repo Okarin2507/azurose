@@ -6,10 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -20,6 +25,7 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.view.WindowCompat
 
 /**
  * In-app Google sign-in for YouTube Music (WP10.2c), ported from the legacy Android
@@ -28,26 +34,41 @@ import android.webkit.WebViewClient
  * block), navigation stays on HTTPS so regional/SSO flows stay in-app, and the session is
  * wiped as soon as the cookie header is returned (and on cancel/destroy).
  *
- * The cookie header is returned through the Activity result only; it is never logged and
- * never shown to the user. The Dart side forwards it straight to the engine's
- * `ytmImportCookiesHeader` command.
+ * File/content access is disabled, the root applies system-bar/cutout/IME insets, API 33+
+ * uses predictive back to walk the WebView history before cancelling, and the active host is
+ * shown under the title. The cookie header is returned through the Activity result only; it
+ * is never logged and never shown to the user. The Dart side forwards it straight to the
+ * engine's `ytmImportCookiesHeader` command.
  */
 class YtmSignInActivity : Activity() {
     private var webView: WebView? = null
     private var savedWebState: Bundle? = null
     private var status: TextView? = null
+    private var hostLabel: TextView? = null
     private var progress: ProgressBar? = null
+    private var backCallback: OnBackInvokedCallback? = null
+    private var shouldStartFresh = false
     private var capturing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
-            wipeWebSession()
-        } else {
+        if (savedInstanceState != null) {
             savedWebState = savedInstanceState
         }
         setContentView(buildContent())
         status?.text = "Sign in with your Google account. Cookies stay on this device only."
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = OnBackInvokedCallback { handleBack() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback,
+            )
+            backCallback = callback
+        }
+        if (shouldStartFresh) {
+            shouldStartFresh = false
+            clearCookiesThenStart()
+        }
     }
 
     private fun buildContent(): View {
@@ -57,6 +78,22 @@ class YtmSignInActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or
+                        WindowInsets.Type.displayCutout() or
+                        WindowInsets.Type.ime(),
+                )
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            }
+            root.requestApplyInsets()
+        } else {
+            @Suppress("DEPRECATION")
+            root.fitsSystemWindows = true
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -70,18 +107,34 @@ class YtmSignInActivity : Activity() {
             text = "Cancel"
             setOnClickListener { cancel() }
         }
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f,
+            )
+            setPadding(16, 0, 16, 0)
+        }
         val title = TextView(this).apply {
             text = "Sign in to YouTube Music"
             textSize = 18f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding(16, 0, 16, 0)
         }
+        val host = TextView(this).apply {
+            textSize = 11f
+            alpha = 0.7f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+        }
+        hostLabel = host
+        heading.addView(title)
+        heading.addView(host)
         val done = Button(this).apply {
             text = "Done"
             setOnClickListener { capture(manual = true) }
         }
         header.addView(cancel)
-        header.addView(title)
+        header.addView(heading)
         header.addView(done)
         root.addView(header)
 
@@ -119,6 +172,8 @@ class YtmSignInActivity : Activity() {
         )
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
         settings.userAgentString = browserUserAgent(WebSettings.getDefaultUserAgent(this@YtmSignInActivity))
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
@@ -129,32 +184,62 @@ class YtmSignInActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 setLoading(true)
+                updateHost(url)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                updateHost(url)
                 checkUrlForCapture(url)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 setLoading(false)
+                updateHost(url)
                 checkUrlForCapture(url)
             }
         }
-        val restored = savedWebState?.let { restoreState(it) != null } == true
+        val saved = savedWebState
         savedWebState = null
+        val restored = saved != null && restoreState(saved) != null
         if (!restored) {
-            loadUrl(START_URL)
+            shouldStartFresh = true
         }
         webView = this
+    }
+
+    private fun clearCookiesThenStart() {
+        val cm = CookieManager.getInstance()
+        cm.removeAllCookies {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    cm.flush()
+                    WebStorage.getInstance().deleteAllData()
+                    webView?.apply {
+                        clearCache(true)
+                        clearHistory()
+                        loadUrl(START_URL)
+                    }
+                }
+            }
+        }
     }
 
     private fun setLoading(loading: Boolean) {
         progress?.visibility = if (loading) View.VISIBLE else View.GONE
     }
 
+    private fun updateHost(url: String?) {
+        val host = url?.let { runCatching { Uri.parse(it).host?.lowercase() }.getOrNull() }
+        hostLabel?.text = host.orEmpty()
+    }
+
     private fun checkUrlForCapture(url: String?) {
-        val host = url?.let { runCatching { Uri.parse(it).host?.lowercase() }.getOrNull() } ?: return
+        val uri = url?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return
+        if (!isHttpsNavigable(uri.scheme)) {
+            return
+        }
+        val host = uri.host?.lowercase() ?: return
         if (host in CAPTURE_HOSTS) {
             capture(manual = false)
         }
@@ -198,13 +283,21 @@ class YtmSignInActivity : Activity() {
         }
     }
 
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onBackPressed() {
+    private fun handleBack() {
         val view = webView
         if (view != null && view.canGoBack()) {
             view.goBack()
         } else {
             cancel()
+        }
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            super.onBackPressed()
+        } else {
+            handleBack()
         }
     }
 
@@ -214,6 +307,10 @@ class YtmSignInActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        }
+        backCallback = null
         if (isFinishing) {
             wipeWebSession()
         }
