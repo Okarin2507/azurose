@@ -38,9 +38,9 @@ Patches on top of upstream, all marked `Azurose patch` in the source:
    target to the build list: the app ships arm64-v8a and x86_64 only.
 4. **Artifact naming (`azurose-bridge` → `azurose_bridge`).** Cargo names the artifact after the
    lib target with dashes replaced by underscores. `build_tool/lib/src/artifacts_provider.dart`
-   and `build_tool/lib/src/build_pod.dart` normalise the crate package name the same way, so
-   Cargokit finds `libazurose_bridge.a` and lipos it to the name the iOS podspec expect. Without
-   this patch it looks for `libazurose-bridge.a`/`.so` and fails.
+   (local builds) and `build_tool/lib/src/build_pod.dart` normalise the crate package name the
+   same way, so Cargokit finds `libazurose_bridge.a` and lipos it to the name the iOS podspec
+   expects. Without this patch it looks for `libazurose-bridge.a`/`.so` and fails.
 
 These patches are small enough to reapply after a Cargokit upgrade; keep the `Azurose patch`
 markers so they stay findable.

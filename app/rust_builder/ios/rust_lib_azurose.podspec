@@ -30,10 +30,10 @@ and uniffi bindings into the Flutter Runner binary.
 
   s.script_phase = {
     :name => 'Build Rust library',
-    # First argument is the crate directory relative to $PODS_TARGET_SRCROOT
-    # (app/rust_builder/ios -> repo root); second is the Cargo package/library name.
+    # Argument is the crate directory relative to $PODS_TARGET_SRCROOT
+    # (app/rust_builder/ios -> repo root); Cargokit reads the crate name from Cargo.toml.
     # CARGOKIT_CARGO_PROFILE selects the workspace `release-ffi` profile (D-11).
-    :script => 'CARGOKIT_CARGO_PROFILE=release-ffi sh "$PODS_TARGET_SRCROOT/../cargokit/build_pod.sh" ../../../crates/azurose-bridge azurose_bridge',
+    :script => 'CARGOKIT_CARGO_PROFILE=release-ffi sh "$PODS_TARGET_SRCROOT/../cargokit/build_pod.sh" ../../../crates/azurose-bridge',
     :execution_position => :before_compile,
     :input_files => ['${BUILT_PRODUCTS_DIR}/cargokit_phony'],
     # Let Xcode know the static library referenced in -force_load below is
@@ -48,6 +48,6 @@ and uniffi bindings into the Flutter Runner binary.
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
     # Both faces (frb for Dart, uniffi for Swift) must be linked into the one
     # Runner binary, even though nothing in this pod references them at compile time.
-    'OTHER_LDFLAGS' => '-force_load ${PODS_CONFIGURATION_BUILD_DIR}/${PRODUCT_NAME}/libazurose_bridge.a',
+    'OTHER_LDFLAGS' => '-force_load "${PODS_CONFIGURATION_BUILD_DIR}/${PRODUCT_NAME}/libazurose_bridge.a"',
   }
 end

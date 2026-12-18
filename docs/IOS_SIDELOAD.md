@@ -8,8 +8,8 @@
 > `audio` capability?) is **not yet confirmed** until the checklist below is run once on a
 > device.
 
-The workflow is the same one the legacy app uses in spirit (personal Apple ID certificate,
-7-day expiry): only the transport differs. This document picks the refresh tool, records the
+Standard free-Apple-ID sideloading uses a personal development certificate with a 7-day
+expiry; only the refresh transport differs. This document picks the refresh tool, records the
 free-account limits, explains debugging from Linux, and gives the device test checklist.
 
 ---
@@ -140,8 +140,9 @@ Useful when reproducing a device-only issue:
 - reproduce the action (lock screen, route change, USB DAC plug, document picker);
 - note the time and copy the surrounding lines into the issue/handoff.
 
-The Swift `os_log`/`NSLog` messages and the Rust bridge's `oslog`/tracing lines appear in this
-stream; do not paste full logs containing library paths or account names into public issues.
+The Swift `os_log`/`NSLog` messages appear in this stream (Rust `oslog` forwarding can be
+wired later if needed); do not paste full logs containing library paths or account names into
+public issues.
 
 ### 4.2 Crash reports: `idevicecrashreport`
 
@@ -173,8 +174,9 @@ panic:
    (`UIFileSharingEnabled` / `LSSupportsOpeningDocumentsInPlace`), Files can also copy files
    placed there; the app data directory is Application Support, so prefer the in-app export.
 2. Entries are line-oriented: `<UTC timestamp> [<context>] <message>`, for example
-   `2026-12-19 12:34:56 UTC [panic] …` or `[scan] …`. The panic entry includes the Rust
-   panic message and backtrace; attach the whole file (it is bounded and rotated).
+   `2026-12-19 12:34:56 UTC [panic] …` or `[scan] …`. The panic entry records the Rust panic
+   payload and source location (use `idevicecrashreport` `.ips` files for native stack
+   backtraces); attach the whole file (it is bounded and rotated).
 3. Also cite the latest `Azurose-<version>-ios-unsigned.ipa` version and device iOS version
    in the report.
 

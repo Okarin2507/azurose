@@ -16,6 +16,7 @@ name: iOS
 on:
   push:
     branches: [dev, "phase/p9", "p9/**"]
+    # Tag runs build and upload the unsigned IPA artifact; GitHub Release attachment lands at P7.
     tags: ["v*"]
     paths:
       - "app/**"
@@ -89,6 +90,8 @@ jobs:
             exit 1
           fi
           echo "YTM is default-off on aarch64-apple-ios (no azurose-online/ytm or rquickjs)"
+      # TODO(WP9.4 merge): once packages/azurose_platform/ios/Generated/ is committed, add a
+      # `tools/ios/generate-uniffi-bindings.sh --check` step (preferably on Linux CI to save macOS minutes).
 
   # WP9.1: unsigned IPA for free-Apple-ID sideloading. The .ipa is a zip with
   # Payload/Runner.app; the verify step checks the bundle binary and the Info.plist keys
