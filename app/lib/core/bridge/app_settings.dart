@@ -216,7 +216,7 @@ final class AppSettings {
   final bool lyricsKugou;
   final bool lyricsOvh;
 
-  /// YouTube Music (hidden until P10): carried for the round-trip only.
+  /// YouTube Music settings (Settings → Online sources, WP10.2c; opt-in per D-31).
   final bool ytmEnabled;
   final YtmQuality ytmQuality;
   final bool ytmAutoplayRadio;

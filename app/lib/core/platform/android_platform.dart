@@ -36,4 +36,7 @@ abstract final class AndroidPlatform {
   /// Requests the missing media / notification permissions.
   static Future<AndroidPermissions?> requestPermissions() =>
       AzurosePlatform.requestPermissions();
+
+  /// Runs the embedded YouTube Music sign-in WebView; null when cancelled or absent.
+  static Future<String?> signInYtm() => AzurosePlatform.signInYtm();
 }

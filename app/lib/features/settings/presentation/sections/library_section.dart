@@ -105,11 +105,17 @@ class LibrarySection extends ConsumerWidget {
     );
     // Capability-hidden rows disappear from the whole group page too (not only
     // the search index): the canonical visible set comes from the catalogue.
-    final Set<String> visible = onlyRowIds ??
+    final Set<String> visible =
+        onlyRowIds ??
         visibleRows(
           SettingsGroupId.library,
           ref.watch(capabilitiesProvider),
           ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty(),
+          ytmCompiled: ref.watch(
+            projectionProvider.select(
+              (ProjectionState state) => state.ytmCompiled,
+            ),
+          ),
         ).map((SettingsRowDef row) => row.id).toSet();
     bool show(String id) => visible.contains(id);
 

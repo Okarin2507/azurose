@@ -53,7 +53,8 @@ import uniffi.azurose_bridge.engineSend
 class AzurosePlatformPlugin :
     FlutterPlugin,
     ActivityAware,
-    PluginRegistry.RequestPermissionsResultListener {
+    PluginRegistry.RequestPermissionsResultListener,
+    PluginRegistry.ActivityResultListener {
     private var channel: MethodChannel? = null
     private lateinit var backend: AzuroseMobileBackend
     // Kept alive for the process: the Rust side holds the foreign callback (WP6.4).
@@ -85,6 +86,9 @@ class AzurosePlatformPlugin :
     }
     internal var runOnMain: (() -> Unit) -> Unit = { task -> main.post(task) }
     internal var runOnIo: (() -> Unit) -> Unit = { task -> io.execute(task) }
+    internal var launchYtmSignIn: (Activity, Int) -> Unit = { activity, requestCode ->
+        activity.startActivityForResult(YtmSignInActivity.intent(activity), requestCode)
+    }
 
     // ActivityAware: only a live reference while attached; removed on detach/config changes.
     private var activityBinding: ActivityPluginBinding? = null
@@ -92,6 +96,7 @@ class AzurosePlatformPlugin :
     private var nextRequestCode = REQUEST_BASE
     private var pendingCode = -1
     private var pendingResult: Result? = null
+    private var pendingYtmSignIn: Result? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
@@ -115,6 +120,7 @@ class AzurosePlatformPlugin :
         channel?.setMethodCallHandler(null)
         channel = null
         completePendingPermissions()
+        completePendingYtmSignIn()
         io.shutdown()
     }
 
@@ -137,6 +143,7 @@ class AzurosePlatformPlugin :
         activityBinding = binding
         activity = binding.activity
         binding.addRequestPermissionsResultListener(this)
+        binding.addActivityResultListener(this)
     }
 
     private fun detachActivity(completePending: Boolean) {
@@ -145,13 +152,65 @@ class AzurosePlatformPlugin :
             // A prompt outstanding at a real detach can never report back to the removed
             // listener; complete it with the current state instead of leaving Dart waiting.
             completePendingPermissions()
+            completePendingYtmSignIn()
         }
     }
 
     private fun releaseActivity() {
         activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding?.removeActivityResultListener(this)
         activityBinding = null
         activity = null
+    }
+
+    // ---- YouTube Music embedded WebView sign-in (WP10.2c) ---------------------------------
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != YTM_SIGN_IN_REQUEST) return false
+        val result = pendingYtmSignIn
+        if (result == null) {
+            // A late result after a real detach was already answered with null.
+            return true
+        }
+        pendingYtmSignIn = null
+        val cookie = if (resultCode == Activity.RESULT_OK) {
+            data?.getStringExtra(YtmSignInActivity.EXTRA_COOKIE_HEADER)
+                ?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        result.success(cookie)
+        return true
+    }
+
+    internal fun signInYtm(result: Result) {
+        runOnMain {
+            if (pendingYtmSignIn != null) {
+                // One embedded sign-in at a time: answer the second call with null (cancel).
+                result.success(null)
+                return@runOnMain
+            }
+            val current = activity
+            if (current == null) {
+                // No foreground Activity: report a cancelled sign-in without crashing.
+                result.success(null)
+                return@runOnMain
+            }
+            pendingYtmSignIn = result
+            try {
+                launchYtmSignIn(current, YTM_SIGN_IN_REQUEST)
+            } catch (e: Exception) {
+                Log.w(TAG, "signInYtm failed: ${e.message}")
+                pendingYtmSignIn = null
+                result.success(null)
+            }
+        }
+    }
+
+    private fun completePendingYtmSignIn() {
+        val result = pendingYtmSignIn
+        pendingYtmSignIn = null
+        result?.success(null)
     }
 
     // ---- Runtime permissions -------------------------------------------------------------
@@ -251,6 +310,7 @@ class AzurosePlatformPlugin :
                 "engineInstanceId" -> result.success(engineInstanceId().toLong())
                 "checkPermissions" -> checkPermissions(result)
                 "requestPermissions" -> requestPermissions(result)
+                "signInYtm" -> signInYtm(result)
                 else -> result.notImplemented()
             }
         }
@@ -315,5 +375,6 @@ class AzurosePlatformPlugin :
         const val CHANNEL = "dev.okarin.azurose/platform"
         const val REQUEST_BASE = 0x5A50
         const val REQUEST_MAX = 0x5A7F
+        internal const val YTM_SIGN_IN_REQUEST = 0x5A90
     }
 }

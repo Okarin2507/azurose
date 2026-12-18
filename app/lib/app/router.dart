@@ -25,6 +25,7 @@ import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/stats/stats.dart';
+import 'package:azurose/features/ytm/ytm.dart';
 import 'package:material_ui/material_ui.dart' show MaterialPage;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -150,6 +151,38 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
                   restorationId: state.pageKey.value,
                   child: const StatsPage(),
                 ),
+          ),
+          GoRoute(
+            path: YtmRoutes.ytm,
+            pageBuilder: (BuildContext context, GoRouterState state) =>
+                NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name ?? state.path,
+                  restorationId: state.pageKey.value,
+                  child: const YtmPage(),
+                ),
+            routes: <RouteBase>[
+              GoRoute(
+                path: 'collection/:browseId',
+                builder: (BuildContext context, GoRouterState state) =>
+                    YtmCollectionDetailPage(
+                      browseId: state.pathParameters['browseId'] ?? '',
+                      kind: YtmCollectionKind.fromQuery(
+                        state.uri.queryParameters['kind'],
+                        browseId: state.pathParameters['browseId'],
+                      ),
+                      title: state.uri.queryParameters['title'],
+                    ),
+              ),
+              GoRoute(
+                path: 'artist/:browseId',
+                builder: (BuildContext context, GoRouterState state) =>
+                    YtmArtistDetailPage(
+                      browseId: state.pathParameters['browseId'] ?? '',
+                      name: state.uri.queryParameters['name'],
+                    ),
+              ),
+            ],
           ),
           GoRoute(
             path: SettingsRoutes.settings,

@@ -63,7 +63,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final PlatformCapabilities capabilities = ref.watch(capabilitiesProvider);
     final PlatformState platform =
         ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty();
-    final List<SettingsGroupId> groups = visibleGroups(capabilities, platform);
+    final bool ytmCompiled = ref.watch(
+      projectionProvider.select((ProjectionState state) => state.ytmCompiled),
+    );
+    final List<SettingsGroupId> groups = visibleGroups(
+      capabilities,
+      platform,
+      ytmCompiled: ytmCompiled,
+    );
     final SettingsGroupId? routed = SettingsGroupId.fromSlug(widget.group);
     final SettingsGroupId? effective = routed != null && groups.contains(routed)
         ? routed
@@ -85,6 +92,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               l10n: l10n,
               capabilities: capabilities,
               platform: platform,
+              ytmCompiled: ytmCompiled,
             )
           : const <SettingsRowDef>[];
       final Widget resultsView = SettingsSearchResultsSection(

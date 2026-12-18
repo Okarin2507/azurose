@@ -3051,4 +3051,375 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get playlistsSelectPrompt => 'Chọn một danh sách phát';
+
+  @override
+  String get settingsYtmGroupTitle => 'YouTube Music';
+
+  @override
+  String get settingsYtmGroupDescription =>
+      'Duyệt, tìm kiếm và phát YouTube Music. Nội dung phát trong hàng đợi và không được thêm vào thư viện; lượt nghe vẫn được ghi vào lịch sử.';
+
+  @override
+  String get settingsYtmEnable => 'Bật YouTube Music';
+
+  @override
+  String get settingsYtmEnableDescription =>
+      'Hiện mục YT Music và cho phép phát YouTube Music. Thay thế Thống kê trên thanh di động; Thống kê vẫn nằm ở đầu trang Thư viện.';
+
+  @override
+  String get settingsYtmAccount => 'Tài khoản';
+
+  @override
+  String get settingsYtmAccountDescription =>
+      'Quản lý đăng nhập YouTube Music của bạn.';
+
+  @override
+  String settingsYtmAccountSignedIn(String account) {
+    return 'Đã đăng nhập: $account';
+  }
+
+  @override
+  String get settingsYtmAccountSignedInGeneric => 'Đã đăng nhập';
+
+  @override
+  String get settingsYtmAccountExpired => 'Phiên đăng nhập đã hết hạn';
+
+  @override
+  String get settingsYtmAccountSignedOut => 'Chưa đăng nhập';
+
+  @override
+  String get settingsYtmSignIn => 'Đăng nhập';
+
+  @override
+  String get settingsYtmSignInAgain => 'Đăng nhập lại';
+
+  @override
+  String get settingsYtmSignOut => 'Đăng xuất';
+
+  @override
+  String get settingsYtmSigningIn => 'Đang đăng nhập…';
+
+  @override
+  String get settingsYtmDismissNotice => 'Bỏ qua';
+
+  @override
+  String get settingsYtmQuality => 'Chất lượng âm thanh';
+
+  @override
+  String get settingsYtmQualityDescription =>
+      'Chất lượng phát trực tuyến cho YouTube Music.';
+
+  @override
+  String get settingsYtmQualityLow => 'Thấp';
+
+  @override
+  String get settingsYtmQualityNormal => 'Thường';
+
+  @override
+  String get settingsYtmQualityHigh => 'Cao';
+
+  @override
+  String get settingsYtmAutoplayRadio => 'Tự động phát radio khi hết hàng đợi';
+
+  @override
+  String get settingsYtmAutoplayRadioDescription =>
+      'Khi hàng đợi kết thúc ở một bài YouTube Music, tiếp tục phát các bài tương tự.';
+
+  @override
+  String get settingsYtmVideoMaxHeight => 'Độ phân giải video nhạc tối đa';
+
+  @override
+  String get settingsYtmVideoMaxHeightDescription =>
+      'Độ phân giải video cao nhất dùng cho trình xem video nhạc.';
+
+  @override
+  String get settingsYtmVideoHeight480 => '480p';
+
+  @override
+  String get settingsYtmVideoHeight720 => '720p';
+
+  @override
+  String get settingsYtmVideoHeight1080 => '1080p';
+
+  @override
+  String get settingsYtmVideoAutoplay => 'Tự động phát video nhạc';
+
+  @override
+  String get settingsYtmVideoAutoplayDescription =>
+      'Tự động bắt đầu video nhạc chính thức khi bài YouTube Music có video.';
+
+  @override
+  String get settingsYtmDiscordButton => 'Hiện nút YouTube Music trên Discord';
+
+  @override
+  String get settingsYtmDiscordButtonDescription =>
+      'Thêm nút nghe YouTube Music vào Discord Rich Presence.';
+
+  @override
+  String get ytmTitle => 'YouTube Music';
+
+  @override
+  String get ytmSearchHint => 'Tìm bài hát, album, nghệ sĩ';
+
+  @override
+  String get ytmSearchClear => 'Xóa tìm kiếm';
+
+  @override
+  String get ytmSectionHome => 'Trang chủ';
+
+  @override
+  String get ytmSectionExplore => 'Khám phá';
+
+  @override
+  String get ytmSectionLibrary => 'Thư viện';
+
+  @override
+  String get ytmAccount => 'Tài khoản YouTube Music';
+
+  @override
+  String get ytmSignIn => 'Đăng nhập';
+
+  @override
+  String get ytmSignInTitle => 'Đăng nhập YouTube Music';
+
+  @override
+  String get ytmSignInBanner =>
+      'Đăng nhập để có các bản mix, thư viện và bài hát đã thích. Không đăng nhập vẫn có thể duyệt và phát nhạc.';
+
+  @override
+  String get ytmReauthBanner =>
+      'Phiên đăng nhập YouTube Music đã hết hạn. Hãy đăng nhập lại để giữ thư viện và luồng Premium.';
+
+  @override
+  String get ytmDismiss => 'Bỏ qua';
+
+  @override
+  String get ytmDisabledTitle => 'YouTube Music đang tắt';
+
+  @override
+  String get ytmDisabledBody =>
+      'Hãy bật YouTube Music trong Cài đặt → Nguồn trực tuyến để duyệt và phát nhạc.';
+
+  @override
+  String get ytmOpenOnlineSources => 'Mở Nguồn trực tuyến';
+
+  @override
+  String get ytmLoadMore => 'Tải thêm';
+
+  @override
+  String get ytmRetry => 'Thử lại';
+
+  @override
+  String get ytmEmptyFeed => 'Chưa có gì để hiển thị ở đây.';
+
+  @override
+  String ytmEmptySearch(String query) {
+    return 'Không có kết quả cho “$query”.';
+  }
+
+  @override
+  String get ytmSearchFilterAll => 'Tất cả';
+
+  @override
+  String get ytmSearchFilterSongs => 'Bài hát';
+
+  @override
+  String get ytmSearchFilterAlbums => 'Album';
+
+  @override
+  String get ytmSearchFilterArtists => 'Nghệ sĩ';
+
+  @override
+  String get ytmSearchFilterPlaylists => 'Danh sách phát';
+
+  @override
+  String get ytmSearching => 'Đang tìm kiếm YouTube Music…';
+
+  @override
+  String get ytmLibrarySignedOutTitle => 'Đăng nhập YouTube Music';
+
+  @override
+  String get ytmLibrarySignedOutBody =>
+      'Đăng nhập để xem bài hát đã thích, danh sách phát, album và nghệ sĩ của bạn.';
+
+  @override
+  String get ytmLikedSongs => 'Bài hát đã thích';
+
+  @override
+  String get ytmLikedEmpty => 'Chưa có bài hát nào được thích.';
+
+  @override
+  String get ytmSavedPlaylists => 'Danh sách phát đã lưu';
+
+  @override
+  String get ytmSavedPlaylistsEmpty => 'Chưa lưu danh sách phát nào.';
+
+  @override
+  String get ytmSavedAlbums => 'Album đã lưu';
+
+  @override
+  String get ytmSavedAlbumsEmpty => 'Chưa lưu album nào.';
+
+  @override
+  String get ytmSavedArtists => 'Nghệ sĩ đã lưu';
+
+  @override
+  String get ytmSavedArtistsEmpty => 'Chưa lưu nghệ sĩ nào.';
+
+  @override
+  String get ytmStartRadio => 'Bắt đầu radio';
+
+  @override
+  String get ytmLike => 'Thích';
+
+  @override
+  String get ytmUnlike => 'Bỏ thích';
+
+  @override
+  String get ytmOpenInYoutubeMusic => 'Mở trong YouTube Music';
+
+  @override
+  String ytmTrackSubtitle(String artist, String album) {
+    return '$artist · $album';
+  }
+
+  @override
+  String get ytmTopSongs => 'Bài hát hàng đầu';
+
+  @override
+  String get ytmAlbums => 'Album';
+
+  @override
+  String get ytmSingles => 'Đĩa đơn & EP';
+
+  @override
+  String get ytmSignInDialogTitle => 'Đăng nhập YouTube Music';
+
+  @override
+  String get ytmSignInIntro =>
+      'Azurose chỉ giữ cookie trên thiết bị này và không bao giờ đưa chúng vào bản sao lưu.';
+
+  @override
+  String get ytmSignInWithYoutubeMusic => 'Đăng nhập bằng YouTube Music';
+
+  @override
+  String get ytmSignInWebViewHint =>
+      'Mở YouTube Music trong trình duyệt tích hợp. Đăng nhập bằng tài khoản Google rồi quay lại đây.';
+
+  @override
+  String get ytmImportFromBrowser => 'Nhập từ trình duyệt';
+
+  @override
+  String get ytmDetectedBrowsers => 'Trình duyệt trên máy này';
+
+  @override
+  String get ytmNoBrowsersDetected =>
+      'Không tìm thấy trình duyệt nào. Hãy nhập tệp cookies.txt hoặc dán Cookie header.';
+
+  @override
+  String get ytmDetectingBrowsers => 'Đang tìm trình duyệt…';
+
+  @override
+  String get ytmImportCookiesFile => 'Nhập cookies.txt';
+
+  @override
+  String get ytmPasteCookieHeader => 'Dán Cookie header';
+
+  @override
+  String get ytmCookiesFileTitle => 'Nhập cookies.txt';
+
+  @override
+  String get ytmCookiesFileLabel => 'Đường dẫn tới cookies.txt';
+
+  @override
+  String get ytmCookiesFileHint =>
+      'Xuất cookie cho music.youtube.com thành tệp cookies.txt chuẩn Netscape.';
+
+  @override
+  String get ytmPasteCookiesTitle => 'Dán Cookie header';
+
+  @override
+  String get ytmPasteCookiesBody =>
+      'Dán Cookie header sao chép từ music.youtube.com (công cụ dành cho nhà phát triển của trình duyệt), hoặc nội dung của tệp cookies.txt.';
+
+  @override
+  String get ytmPasteCookiesPlaceholder => 'SAPISID=…; __Secure-3PAPISID=…';
+
+  @override
+  String get ytmImport => 'Nhập';
+
+  @override
+  String get ytmClose => 'Đóng';
+
+  @override
+  String get ytmSignInFallbacks => 'Hoặc dùng cách đăng nhập khác';
+
+  @override
+  String get ytmSignInPrivacyNote =>
+      'Thông tin đăng nhập chỉ lưu trên thiết bị này. Không bao giờ nằm trong bản sao lưu hay xuất dữ liệu.';
+
+  @override
+  String get ytmCookieImportFailed => 'Không nhập được cookie đó';
+
+  @override
+  String get ytmSignOutFailed => 'Không đăng xuất được';
+
+  @override
+  String get ytmErrorDisabledTitle => 'YouTube Music không khả dụng';
+
+  @override
+  String get ytmErrorDisabledBody =>
+      'Bản dựng này không bao gồm hỗ trợ YouTube Music.';
+
+  @override
+  String get ytmErrorNotSignedInTitle => 'Đăng nhập YouTube Music';
+
+  @override
+  String get ytmErrorNotSignedInBody =>
+      'Đăng nhập để dùng thư viện YouTube Music, bài hát đã thích và danh sách phát.';
+
+  @override
+  String get ytmErrorAuthExpiredTitle =>
+      'Phiên đăng nhập YouTube Music đã hết hạn';
+
+  @override
+  String get ytmErrorAuthExpiredBody =>
+      'Đăng nhập lại để giữ thư viện và luồng Premium.';
+
+  @override
+  String get ytmErrorOfflineTitle => 'Không kết nối được YouTube Music';
+
+  @override
+  String get ytmErrorOfflineBody => 'Hãy kiểm tra kết nối mạng và thử lại.';
+
+  @override
+  String get ytmErrorUnsupportedTitle => 'Không khả dụng trên thiết bị này';
+
+  @override
+  String get ytmErrorUnsupportedBody =>
+      'Hành động này không được hỗ trợ cho YouTube Music tại đây.';
+
+  @override
+  String get ytmErrorGenericTitle => 'Không tải được YouTube Music';
+
+  @override
+  String get ytmErrorGenericBody => 'Đã xảy ra lỗi. Hãy thử lại.';
+
+  @override
+  String get ytmActionFailed => 'Không thực hiện được. Hãy thử lại.';
+
+  @override
+  String get playerVideoModeCover => 'Ảnh bìa';
+
+  @override
+  String get playerVideoModeVideo => 'Video';
+
+  @override
+  String get playerVideoLoading => 'Đang tải video…';
+
+  @override
+  String get playerVideoUnavailable => 'Bài này không có video nhạc';
+
+  @override
+  String get ytmCloseDialog => 'Đóng hộp thoại đăng nhập';
 }

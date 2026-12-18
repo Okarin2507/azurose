@@ -209,6 +209,45 @@ void main() {
     expect(_calls(bridge, 'undo').single.argument, 7);
   });
 
+  testWidgets('desktop Ctrl+1…5 follows the rail order with YT Music', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1440, 900),
+      snapshot: testSnapshot(ytmCompiled: true),
+      settings: AppSettings.defaults().copyWith(ytmEnabled: true),
+    );
+    await tester.pumpAndSettle();
+    final NavigationRail rail = tester.widget(find.byType(NavigationRail));
+    expect(rail.destinations, hasLength(5));
+    expect(
+      find.descendant(
+        of: find.byType(NavigationRail),
+        matching: find.text('YT Music'),
+      ),
+      findsOneWidget,
+    );
+    String path() =>
+        containerOf(tester)
+            .read(routerProvider)
+            .routerDelegate
+            .currentConfiguration
+            .uri
+            .path;
+
+    await _press(tester, LogicalKeyboardKey.digit3, control: true);
+    expect(path(), '/ytm');
+    await _press(tester, LogicalKeyboardKey.digit4, control: true);
+    expect(path(), '/stats');
+    await _press(tester, LogicalKeyboardKey.digit5, control: true);
+    expect(path(), '/settings');
+    await _press(tester, LogicalKeyboardKey.digit2, control: true);
+    expect(path(), '/playlists');
+    await _press(tester, LogicalKeyboardKey.digit1, control: true);
+    expect(path(), '/library');
+  });
+
   testWidgets('Alt+1…3 switch the Library tabs, even after a local tap', (
     WidgetTester tester,
   ) async {
