@@ -197,6 +197,7 @@ pub(crate) async fn build(
     if !azurose_core::CROSSFADE_CHOICES.contains(&settings.crossfade_seconds) {
         settings.crossfade_seconds = 0;
     }
+    let ytm_video_autoplay = settings.ytm_video_autoplay;
 
     let mut coord = Coordinator {
         settings,
@@ -265,7 +266,7 @@ pub(crate) async fn build(
         tags: crate::handlers::tags::TagState::new(),
         replaygain: crate::handlers::replaygain::ReplayGainState::new(),
         ytm: crate::handlers::ytm::YtmState::new(),
-        ytm_video: crate::handlers::ytm_video::YtmVideoState::new(),
+        ytm_video: crate::handlers::ytm_video::YtmVideoState::new(ytm_video_autoplay),
         emitter,
     };
 

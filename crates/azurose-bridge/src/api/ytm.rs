@@ -131,9 +131,6 @@ pub async fn ytm_explore(continuation: Option<String>) -> Result<YtmFeedDto, Bri
 }
 
 /// The signed-in YouTube Music library (playlists, saved albums/artists, liked songs).
-///
-/// `albums` and `artists` are always empty until WP10.2c adds the `InnertubeClient` parsers for
-/// those library shelves.
 pub async fn ytm_library() -> Result<YtmLibraryDto, BridgeError> {
     Ok(engine()?.ytm_library().await?.into())
 }

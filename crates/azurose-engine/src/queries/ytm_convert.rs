@@ -41,7 +41,7 @@ pub(super) fn online_filter(filter: YtmSearchFilter) -> OnlineFilter {
     }
 }
 
-fn album_card_from_online(card: OnlineAlbum) -> YtmAlbumCard {
+pub(super) fn album_card_from_online(card: OnlineAlbum) -> YtmAlbumCard {
     YtmAlbumCard {
         browse_id: card.browse_id,
         title: card.title,
@@ -51,7 +51,7 @@ fn album_card_from_online(card: OnlineAlbum) -> YtmAlbumCard {
     }
 }
 
-fn artist_card_from_online(card: OnlineArtist) -> YtmArtistCard {
+pub(super) fn artist_card_from_online(card: OnlineArtist) -> YtmArtistCard {
     YtmArtistCard {
         browse_id: card.browse_id,
         name: card.name,

@@ -137,6 +137,9 @@ pub struct AppSettings {
     pub ytm_discord_button: bool,
     /// The Guest-mode "Connect with <browser>" banner on the YouTube Music tab was closed.
     pub ytm_connect_banner_dismissed: bool,
+    /// Automatically play a track's official music video in Fullscreen video mode (D-31).
+    #[serde(default)]
+    pub ytm_video_autoplay: bool,
     /// Tallest music-video stream fetched for the Fullscreen video view.
     pub ytm_video_max_height: YtmVideoMaxHeight,
     /// Fullscreen music-video view without the lyrics / queue panel (larger video).
@@ -206,6 +209,7 @@ impl Default for AppSettings {
             ytm_autoplay_radio: true,
             ytm_discord_button: true,
             ytm_connect_banner_dismissed: false,
+            ytm_video_autoplay: false,
             ytm_video_max_height: YtmVideoMaxHeight::P1080,
             ytm_video_panel_hidden: false,
             ytm_video_panel_hint_shown: false,
@@ -721,6 +725,30 @@ mod tests {
 
         let bad = AppSettings::parse_lenient(r#"{"YtmVideoMaxHeight":"4k"}"#).unwrap();
         assert_eq!(bad.ytm_video_max_height, YtmVideoMaxHeight::P1080);
+    }
+
+    #[test]
+    fn ytm_video_autoplay_defaults_false_for_existing_settings_and_round_trips() {
+        let def = AppSettings::default();
+        assert!(!def.ytm_video_autoplay);
+        // An existing native-settings.json without the field upgrades with autoplay off.
+        let upgraded =
+            AppSettings::parse_lenient(r#"{"YtmEnabled":true,"Volume":0.4}"#).unwrap();
+        assert!(upgraded.ytm_enabled);
+        assert!(!upgraded.ytm_video_autoplay);
+
+        let custom = AppSettings {
+            ytm_video_autoplay: true,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&custom).unwrap();
+        assert!(json.contains(r#""YtmVideoAutoplay":true"#));
+        let back = AppSettings::parse_lenient(&json).unwrap();
+        assert!(back.ytm_video_autoplay);
+
+        let bad = AppSettings::parse_lenient(r#"{"YtmVideoAutoplay":"yes"}"#).unwrap();
+        assert!(!bad.ytm_video_autoplay);
+        assert!(!bad.extra.contains_key("YtmVideoAutoplay"));
     }
 
     #[test]

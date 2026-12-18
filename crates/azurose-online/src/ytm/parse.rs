@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::artwork_lookup::normalize::{collapse_spaces, validate_ytm_download_url};
 
-use super::models::{YtmPlaylistCard, YtmShelfItem};
+use super::models::{YtmAlbumCard, YtmArtistCard, YtmPlaylistCard, YtmShelfItem};
 
 const MAX_SEARCH_ITEMS: usize = 50;
 
@@ -209,6 +209,39 @@ pub fn parse_library_playlists(root: &Value) -> Vec<YtmPlaylistCard> {
         }
     }
     playlists
+}
+
+/// Saved albums from `FEmusic_liked_albums`, deduplicated by browse id.
+pub fn parse_library_albums(root: &Value) -> Vec<YtmAlbumCard> {
+    let mut items = Vec::new();
+    parse_shelf_items(root, &mut items);
+    let mut seen = HashSet::new();
+    let mut albums = Vec::new();
+    for item in items {
+        if let YtmShelfItem::Album(album) = item
+            && seen.insert(album.browse_id.clone())
+        {
+            albums.push(album);
+        }
+    }
+    albums
+}
+
+/// Saved/library artists from `FEmusic_library_corpus_track_artists`, deduplicated by normalized
+/// `UC…` browse id.
+pub fn parse_library_artists(root: &Value) -> Vec<YtmArtistCard> {
+    let mut items = Vec::new();
+    parse_shelf_items(root, &mut items);
+    let mut seen = HashSet::new();
+    let mut artists = Vec::new();
+    for item in items {
+        if let YtmShelfItem::Artist(artist) = item
+            && seen.insert(artist.browse_id.clone())
+        {
+            artists.push(artist);
+        }
+    }
+    artists
 }
 
 /// One page of the signed-in liked-songs playlist (`FEmusic_liked_videos`).

@@ -37,9 +37,6 @@ abstract interface class YtmBridge {
   Future<YtmFeed> ytmExplore({String? continuation});
 
   /// The signed-in YouTube Music library (playlists, albums/artists, liked songs).
-  ///
-  /// `albums` and `artists` are always empty until WP10.2c adds the `InnertubeClient` parsers
-  /// for those library shelves.
   Future<YtmLibrary> ytmLibrary();
 
   /// Searches YouTube Music, or continues a previous search page.

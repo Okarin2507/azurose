@@ -313,6 +313,7 @@ impl From<engine_ytm::YtmArtistDetail> for YtmArtistDetailDto {
     }
 }
 
+/// The signed-in YouTube Music library: playlists, saved albums/artists and liked songs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct YtmLibraryDto {
     pub playlists: Vec<YtmPlaylistCardDto>,

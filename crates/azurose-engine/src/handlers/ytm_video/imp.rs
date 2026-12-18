@@ -93,7 +93,7 @@ pub(crate) struct YtmVideoState {
 }
 
 impl YtmVideoState {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(autoplay: bool) -> Self {
         let (msg_tx, msg_rx) = mpsc::unbounded_channel();
         Self {
             view_open: false,
@@ -109,7 +109,7 @@ impl YtmVideoState {
             playing: None,
             hidden_at: None,
             clicked_at: None,
-            want_video: false,
+            want_video: autoplay,
             ui: VideoUi::default(),
             surface: None,
             msg_rx: Some(msg_rx),
@@ -390,7 +390,7 @@ impl Coordinator {
 
 #[cfg(test)]
 mod tests {
-    use super::map_position;
+    use super::{YtmVideoState, map_position};
 
     #[test]
     fn map_position_scales_by_progress_and_clamps() {
@@ -398,5 +398,64 @@ mod tests {
         assert_eq!(map_position(199.5, 200.0, Some(210.0)), 209.0);
         assert_eq!(map_position(-3.0, 200.0, Some(300.0)), 0.0);
         assert_eq!(map_position(f64::NAN, 200.0, Some(300.0)), 0.0);
+    }
+
+    #[test]
+    fn video_state_seeds_want_video_from_the_autoplay_setting() {
+        assert!(!YtmVideoState::new(false).want_video);
+        assert!(YtmVideoState::new(true).want_video);
+    }
+
+    #[test]
+    fn autoplay_setting_update_toggles_video_mode_for_the_session() {
+        use crate::backend::SilentBackend;
+        use crate::emit::Emitter;
+        use crate::queries::FeedCell;
+        use crate::runtime::EngineOptions;
+        use azurose_core::platform::{PlatformEvent, PlatformEventSender};
+
+        let (_guard, _dir) = crate::test_util::app_dir("ytm-video-autoplay");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime");
+        runtime.block_on(async {
+            let (emitter, _events) = Emitter::channel();
+            let mut startup = EngineOptions::new(Box::new(SilentBackend::new())).with_settings(
+                azurose_core::AppSettings {
+                    enable_tray: false,
+                    enable_discord_rpc: false,
+                    watch_folders: false,
+                    scan_on_startup: false,
+                    ytm_enabled: true,
+                    ytm_video_autoplay: true,
+                    ..azurose_core::AppSettings::default()
+                },
+            );
+            let (platform_tx, platform_rx) =
+                tokio::sync::mpsc::unbounded_channel::<PlatformEvent>();
+            let platform_events = PlatformEventSender::new(move |event| {
+                let _ = platform_tx.send(event);
+            });
+            let mut coord = crate::coordinator::build_for_tests(
+                &mut startup,
+                emitter,
+                FeedCell::new(),
+                platform_events,
+                platform_rx,
+            )
+            .await;
+            assert!(coord.ytm_video.want_video);
+
+            let mut next = coord.settings.clone();
+            next.ytm_video_autoplay = false;
+            coord.apply_updated_settings(next).await;
+            assert!(!coord.ytm_video.want_video);
+
+            let mut next = coord.settings.clone();
+            next.ytm_video_autoplay = true;
+            coord.apply_updated_settings(next).await;
+            assert!(coord.ytm_video.want_video);
+        });
     }
 }

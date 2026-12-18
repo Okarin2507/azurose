@@ -35,38 +35,60 @@ use crate::protocol::types::{SourceDescriptor, SourceKind};
 #[cfg(feature = "ytm")]
 use azurose_online::ytm::{InnertubeClient, YtmAuthContext, YtmError};
 
-/// Merges the liked-songs and playlist results of [`Engine::ytm_library`].
+/// Merges the liked-songs, playlists, saved-albums and saved-artists results of
+/// [`Engine::ytm_library`].
 ///
-/// An `AuthExpired` failure from either fetch takes precedence over every other error, so the
+/// An `AuthExpired` failure from any fetch takes precedence over every other error, so the
 /// expired session is reported to the coordinator (`ReportAuthExpired`) instead of being
-/// swallowed by the other branch's failure. Public only so integration tests can exercise this
-/// precedence without network access.
+/// swallowed by another branch's failure. A non-auth failure of the albums or artists shelf
+/// degrades to an empty list (logged at debug level) so a temporary endpoint hiccup never blanks
+/// the whole library; liked-song and playlist errors still propagate. Public only so integration
+/// tests can exercise this precedence without network access.
 #[cfg(feature = "ytm")]
 #[doc(hidden)]
 pub fn merge_ytm_library_results(
     liked_result: Result<(Vec<YtmTrack>, Option<String>), YtmError>,
     playlists_result: Result<Vec<azurose_online::ytm::YtmPlaylistCard>, YtmError>,
+    albums_result: Result<Vec<azurose_online::ytm::YtmAlbumCard>, YtmError>,
+    artists_result: Result<Vec<azurose_online::ytm::YtmArtistCard>, YtmError>,
 ) -> Result<YtmLibrary, YtmError> {
-    if liked_result
-        .as_ref()
-        .err()
-        .is_some_and(YtmError::is_auth_expired)
-        || playlists_result
-            .as_ref()
-            .err()
-            .is_some_and(YtmError::is_auth_expired)
+    let auth_expired = |err: Option<&YtmError>| err.is_some_and(YtmError::is_auth_expired);
+    if auth_expired(liked_result.as_ref().err())
+        || auth_expired(playlists_result.as_ref().err())
+        || auth_expired(albums_result.as_ref().err())
+        || auth_expired(artists_result.as_ref().err())
     {
         return Err(YtmError::AuthExpired);
     }
     let (liked_songs, liked_continuation) = liked_result?;
     let playlists = playlists_result?;
+    let albums = match albums_result {
+        Ok(albums) => albums,
+        Err(err) => {
+            tracing::debug!(error = %err, "YouTube Music library albums unavailable; using an empty list");
+            Vec::new()
+        }
+    };
+    let artists = match artists_result {
+        Ok(artists) => artists,
+        Err(err) => {
+            tracing::debug!(error = %err, "YouTube Music library artists unavailable; using an empty list");
+            Vec::new()
+        }
+    };
     Ok(YtmLibrary {
         playlists: playlists
             .into_iter()
             .map(super::ytm_convert::playlist_card_from_online)
             .collect(),
-        albums: Vec::new(),
-        artists: Vec::new(),
+        albums: albums
+            .into_iter()
+            .map(super::ytm_convert::album_card_from_online)
+            .collect(),
+        artists: artists
+            .into_iter()
+            .map(super::ytm_convert::artist_card_from_online)
+            .collect(),
         liked_songs,
         liked_continuation,
     })
@@ -163,8 +185,10 @@ impl Engine {
 
     /// The signed-in YouTube Music library: playlists, saved albums/artists and liked songs.
     ///
-    /// `albums` and `artists` are always empty until WP10.2c adds the `InnertubeClient` parsers
-    /// for those library shelves.
+    /// Liked songs, playlists, saved albums and saved artists are fetched in parallel. An
+    /// `AuthExpired` from any branch reports the expired session; a non-auth failure of the
+    /// albums or artists shelf degrades to an empty list so a temporary endpoint hiccup never
+    /// blanks the whole library, while liked-song and playlist errors propagate.
     #[cfg(feature = "ytm")]
     pub async fn ytm_library(&self) -> Result<YtmLibrary, YtmQueryError> {
         self.run_ytm_query(true, move |auth| {
@@ -172,17 +196,35 @@ impl Engine {
                 return Err(YtmError::AuthExpired);
             };
             let client = InnertubeClient::shared();
-            let (liked_result, playlists_result) = std::thread::scope(|scope| {
-                let playlists = scope.spawn(|| client.fetch_library_playlists(auth));
-                let liked = client.fetch_liked_songs_page(None, auth);
-                let playlists = playlists.join().unwrap_or_else(|_| {
-                    Err(YtmError::Transient(
-                        "library playlists task failed".to_owned(),
-                    ))
+            let (liked_result, playlists_result, albums_result, artists_result) =
+                std::thread::scope(|scope| {
+                    let playlists = scope.spawn(|| client.fetch_library_playlists(auth));
+                    let albums = scope.spawn(|| client.fetch_library_albums(auth));
+                    let artists = scope.spawn(|| client.fetch_library_artists(auth));
+                    let liked = client.fetch_liked_songs_page(None, auth);
+                    let playlists = playlists.join().unwrap_or_else(|_| {
+                        Err(YtmError::Transient(
+                            "library playlists task failed".to_owned(),
+                        ))
+                    });
+                    let albums = albums.join().unwrap_or_else(|_| {
+                        Err(YtmError::Transient(
+                            "library albums task failed".to_owned(),
+                        ))
+                    });
+                    let artists = artists.join().unwrap_or_else(|_| {
+                        Err(YtmError::Transient(
+                            "library artists task failed".to_owned(),
+                        ))
+                    });
+                    (liked, playlists, albums, artists)
                 });
-                (liked, playlists)
-            });
-            merge_ytm_library_results(liked_result, playlists_result)
+            merge_ytm_library_results(
+                liked_result,
+                playlists_result,
+                albums_result,
+                artists_result,
+            )
         })
         .await
     }

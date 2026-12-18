@@ -9905,6 +9905,7 @@ impl SseDecode for crate::api::settings::SettingsDto {
         let mut var_ytmAutoplayRadio = <bool>::sse_decode(deserializer);
         let mut var_ytmDiscordButton = <bool>::sse_decode(deserializer);
         let mut var_ytmConnectBannerDismissed = <bool>::sse_decode(deserializer);
+        let mut var_ytmVideoAutoplay = <bool>::sse_decode(deserializer);
         let mut var_ytmVideoMaxHeight =
             <crate::api::settings::YtmVideoMaxHeight>::sse_decode(deserializer);
         let mut var_ytmVideoPanelHidden = <bool>::sse_decode(deserializer);
@@ -9963,6 +9964,7 @@ impl SseDecode for crate::api::settings::SettingsDto {
             ytm_autoplay_radio: var_ytmAutoplayRadio,
             ytm_discord_button: var_ytmDiscordButton,
             ytm_connect_banner_dismissed: var_ytmConnectBannerDismissed,
+            ytm_video_autoplay: var_ytmVideoAutoplay,
             ytm_video_max_height: var_ytmVideoMaxHeight,
             ytm_video_panel_hidden: var_ytmVideoPanelHidden,
             ytm_video_panel_hint_shown: var_ytmVideoPanelHintShown,
@@ -14273,6 +14275,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::settings::SettingsDto {
             self.ytm_connect_banner_dismissed
                 .into_into_dart()
                 .into_dart(),
+            self.ytm_video_autoplay.into_into_dart().into_dart(),
             self.ytm_video_max_height.into_into_dart().into_dart(),
             self.ytm_video_panel_hidden.into_into_dart().into_dart(),
             self.ytm_video_panel_hint_shown.into_into_dart().into_dart(),
@@ -18442,6 +18445,7 @@ impl SseEncode for crate::api::settings::SettingsDto {
         <bool>::sse_encode(self.ytm_autoplay_radio, serializer);
         <bool>::sse_encode(self.ytm_discord_button, serializer);
         <bool>::sse_encode(self.ytm_connect_banner_dismissed, serializer);
+        <bool>::sse_encode(self.ytm_video_autoplay, serializer);
         <crate::api::settings::YtmVideoMaxHeight>::sse_encode(
             self.ytm_video_max_height,
             serializer,
