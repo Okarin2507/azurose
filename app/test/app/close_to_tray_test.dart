@@ -9,6 +9,7 @@ import 'package:azurose/app/app_theme.dart';
 import 'package:azurose/app/close_to_tray.dart';
 import 'package:azurose/app/shell/app_shell.dart';
 import 'package:azurose/app/shell/window_controls.dart';
+import 'package:azurose/app/shell/desktop_mini_player_surface.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:flutter/widgets.dart'
     show
@@ -269,8 +270,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       windowCalls.last,
-      'raiseWindow',
-      reason: 'no mini-player window yet: raise the main window (handoff)',
+      'enterMiniMode',
+      reason: 'WP5.20b: ToggleMiniPlayer enters the desktop mini-player card',
+    );
+    expect(
+      find.byType(DesktopMiniPlayerSurface),
+      findsOneWidget,
+      reason: 'the mini-player surface replaces the shell chrome',
     );
   });
 

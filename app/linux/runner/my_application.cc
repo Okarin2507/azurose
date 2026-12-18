@@ -4,6 +4,9 @@
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
 
 #include <clocale>
 
@@ -18,6 +21,14 @@ struct _MyApplication {
   // dispose. Neither outlives the application object.
   GtkWindow* window;
   FlMethodChannel* window_channel;
+  // WP5.20b (S12): the desktop mini-player mode resizes the same window; the
+  // normal geometry (and maximized state) is saved here and restored on exit.
+  gboolean mini_mode;
+  int saved_width;
+  int saved_height;
+  int saved_x;
+  int saved_y;
+  gboolean saved_maximized;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -79,6 +90,74 @@ static bool window_arg_int(FlValue* args, const char* key, int64_t* out) {
     return true;
   }
   return false;
+}
+
+// WP5.20b (S12): normal desktop limits (UX-D3 480x560) versus the compact
+// mini-player limits (340x128 .. 520x220). Passing max_w <= 0 leaves the
+// maximum unconstrained (GdkGeometry mask has no GDK_HINT_MAX_SIZE).
+static void apply_window_size_limits(GtkWindow* window, int min_w, int min_h,
+                                     int max_w, int max_h) {
+  if (window == nullptr) {
+    return;
+  }
+  gtk_widget_set_size_request(GTK_WIDGET(window), min_w, min_h);
+  GdkGeometry geometry = {};
+  geometry.min_width = min_w;
+  geometry.min_height = min_h;
+  GdkWindowHints hints = GDK_HINT_MIN_SIZE;
+  if (max_w > 0 && max_h > 0) {
+    geometry.max_width = max_w;
+    geometry.max_height = max_h;
+    hints = static_cast<GdkWindowHints>(hints | GDK_HINT_MAX_SIZE);
+  }
+  gtk_window_set_geometry_hints(window, nullptr, &geometry, hints);
+}
+
+// Clamps a remembered mini-player position so the entire (width x height) card
+// stays inside the matched monitor's workarea. Returns FALSE if the coordinate
+// does not fall on any known monitor or no monitor info is available.
+static gboolean clamp_mini_position(int* x, int* y, int width, int height) {
+  GdkDisplay* display = gdk_display_get_default();
+  if (display == nullptr) {
+    return FALSE;
+  }
+  const gint monitors = gdk_display_get_n_monitors(display);
+  if (monitors <= 0) {
+    return FALSE;
+  }
+  for (gint i = 0; i < monitors; ++i) {
+    GdkMonitor* monitor = gdk_display_get_monitor(display, i);
+    if (monitor == nullptr) {
+      continue;
+    }
+    GdkRectangle area;
+    gdk_monitor_get_workarea(monitor, &area);
+    if (area.width <= 0 || area.height <= 0) {
+      continue;
+    }
+    if (*x >= area.x && *x < area.x + area.width && *y >= area.y &&
+        *y < area.y + area.height) {
+      const int max_x = area.x + (area.width > width ? area.width - width : 0);
+      const int max_y =
+          area.y + (area.height > height ? area.height - height : 0);
+      if (*x > max_x) *x = max_x;
+      if (*y > max_y) *y = max_y;
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+static gboolean is_wayland_display() {
+  GdkDisplay* display = gdk_display_get_default();
+  if (display == nullptr) {
+    return FALSE;
+  }
+#ifdef GDK_WINDOWING_WAYLAND
+  return GDK_IS_WAYLAND_DISPLAY(display);
+#else
+  return FALSE;
+#endif
 }
 
 static void window_method_call(FlMethodChannel* channel,
@@ -152,6 +231,91 @@ static void window_method_call(FlMethodChannel* channel,
           static_cast<guint32>(g_get_monotonic_time() / 1000));
     }
     result = fl_value_new_null();
+  } else if (strcmp(method, "enterMiniMode") == 0) {
+    // WP5.20b (S12): shrink this window into the compact always-on-top
+    // mini-player card. The normal geometry is saved only on the first entry
+    // so a repeated enter never overwrites it with the mini size.
+    bool entered = false;
+    if (window != nullptr) {
+      int64_t width = 380;
+      int64_t height = 148;
+      window_arg_int(args, "width", &width);
+      window_arg_int(args, "height", &height);
+      width = width < 340 ? 340 : (width > 520 ? 520 : width);
+      height = height < 128 ? 128 : (height > 220 ? 220 : height);
+      if (!self->mini_mode) {
+        int current_w = 0;
+        int current_h = 0;
+        int current_x = 0;
+        int current_y = 0;
+        gtk_window_get_size(window, &current_w, &current_h);
+        gtk_window_get_position(window, &current_x, &current_y);
+        self->saved_width = current_w > 0 ? current_w : 1280;
+        self->saved_height = current_h > 0 ? current_h : 720;
+        self->saved_x = current_x;
+        self->saved_y = current_y;
+        self->saved_maximized = gtk_window_is_maximized(window);
+        self->mini_mode = TRUE;
+        if (self->saved_maximized) {
+          gtk_window_unmaximize(window);
+        }
+      }
+      apply_window_size_limits(window, 340, 128, 520, 220);
+      gtk_window_resize(window, static_cast<int>(width),
+                        static_cast<int>(height));
+      gtk_window_set_keep_above(window, TRUE);
+      int64_t x = 0;
+      int64_t y = 0;
+      if (window_arg_int(args, "x", &x) && window_arg_int(args, "y", &y)) {
+        int clamped_x = static_cast<int>(x);
+        int clamped_y = static_cast<int>(y);
+        if (clamp_mini_position(&clamped_x, &clamped_y, static_cast<int>(width),
+                                static_cast<int>(height))) {
+          gtk_window_move(window, clamped_x, clamped_y);
+        }
+      }
+      gtk_widget_show(GTK_WIDGET(window));
+      gtk_window_deiconify(window);
+      gtk_window_present(window);
+      entered = true;
+    }
+    result = fl_value_new_bool(entered);
+  } else if (strcmp(method, "exitMiniMode") == 0) {
+    // WP5.20b (S12): capture the mini card's position for ui.mini_x/y (X11
+    // only; Wayland always reports 0,0), then restore the main window's normal
+    // limits, size and maximized state.
+    gboolean has_position = FALSE;
+    int x = 0;
+    int y = 0;
+    if (window != nullptr) {
+      const gboolean was_mini = self->mini_mode;
+      if (was_mini && !is_wayland_display()) {
+        gtk_window_get_position(window, &x, &y);
+        has_position = TRUE;
+      }
+      gtk_window_set_keep_above(window, FALSE);
+      apply_window_size_limits(window, 480, 560, 0, 0);
+      if (was_mini) {
+        self->mini_mode = FALSE;
+        const int restore_w = self->saved_width >= 480 ? self->saved_width : 480;
+        const int restore_h =
+            self->saved_height >= 560 ? self->saved_height : 560;
+        gtk_window_resize(window, restore_w, restore_h);
+        if (self->saved_maximized) {
+          gtk_window_maximize(window);
+        } else {
+          gtk_window_move(window, self->saved_x, self->saved_y);
+        }
+      }
+      gtk_window_present(window);
+    }
+    if (has_position) {
+      result = fl_value_new_map();
+      fl_value_set_string_take(result, "x", fl_value_new_int(x));
+      fl_value_set_string_take(result, "y", fl_value_new_int(y));
+    } else {
+      result = fl_value_new_null();
+    }
   }
   if (result != nullptr) {
     response =
@@ -398,7 +562,14 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static void my_application_init(MyApplication* self) {
+  self->mini_mode = FALSE;
+  self->saved_width = 1280;
+  self->saved_height = 720;
+  self->saved_x = 0;
+  self->saved_y = 0;
+  self->saved_maximized = FALSE;
+}
 
 MyApplication* my_application_new() {
   // Set the program name to the application ID, which helps various systems

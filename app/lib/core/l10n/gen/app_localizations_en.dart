@@ -64,6 +64,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerNothingPlaying => 'Nothing playing';
 
   @override
+  String get playerMiniPlayer => 'Mini player';
+
+  @override
+  String get playerMiniPlayerTooltip => 'Mini player (Ctrl+M)';
+
+  @override
+  String get playerMiniOpenMain => 'Open Azurose';
+
+  @override
+  String get playerMiniEmptyArtist => 'Azurose Mini';
+
+  @override
   String get playerPlay => 'Play';
 
   @override

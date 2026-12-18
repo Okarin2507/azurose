@@ -24,7 +24,9 @@ library;
 
 import 'dart:async';
 
+import 'package:azurose/app/shell/desktop_mini_player_surface.dart';
 import 'package:azurose/app/shell/destinations.dart';
+import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/restored_dialog.dart';
 import 'package:azurose/features/library/presentation/widgets/missing_tracks_banner.dart';
 import 'package:azurose/features/settings/presentation/widgets/lyrics_batch_banner.dart';
@@ -41,6 +43,7 @@ import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
+import 'package:azurose/features/player/presentation/widgets/player_overflow_menu.dart';
 import 'package:azurose_ui/adaptive/adaptive_scaffold.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -107,6 +110,14 @@ class _AppShellState extends ConsumerState<AppShell> {
     final int selected = destinationIndexFor(widget.location);
     final double width = MediaQuery.sizeOf(context).width;
     final bool isDesktop = ref.watch(capabilitiesProvider).isDesktop;
+    final bool supportsMiniPlayer = ref
+        .watch(capabilitiesProvider)
+        .supportsMiniPlayerWindow;
+    // WP5.20b (S12, D-30): the desktop mini player replaces the whole shell
+    // chrome with the compact card surface; the runner has shrunk the window.
+    if (supportsMiniPlayer && ref.watch(miniPlayerModeProvider)) {
+      return const DesktopMiniPlayerSurface();
+    }
 
     final SupportingPaneState pane = ref.watch(supportingPaneProvider);
     final FullPlayerState fullPlayer = ref.watch(fullPlayerProvider);
@@ -235,6 +246,16 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
 
     // The one snackbar host lives at the app root (fix 3, round 2).
-    return content;
+    // WP5.20b: the shell owns the mini-player toggle; the overflow menu lives
+    // in the player feature, so it receives the callback through its scope
+    // rather than importing app/ (§3.8 rule 1).
+    if (!supportsMiniPlayer) {
+      return content;
+    }
+    return PlayerOverflowMenu.provideMiniPlayerToggle(
+      onToggle: () =>
+          ref.read(miniPlayerModeProvider.notifier).toggle().ignore(),
+      child: content,
+    );
   }
 }
