@@ -79,18 +79,22 @@ class RankedAlbumRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          SizedBox(
-            width: 96,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 96, maxWidth: 144),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
                   statsThousands(album.plays, locale),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: text.bodyMedium,
                 ),
                 Text(
                   statsListeningDuration(album.ms, locale, l10n),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: text.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),

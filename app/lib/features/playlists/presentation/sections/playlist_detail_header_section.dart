@@ -137,7 +137,7 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
             if (!compact && target.onExportM3u8 != null)
               IconButton(
                 tooltip: l10n.actionExportM3U8,
-                icon: const Icon(AzuroseIcons.folderOpen),
+                icon: const Icon(AzuroseIcons.fullscreen),
                 onPressed: target.onExportM3u8,
               ),
             ActionMenuButton(
@@ -210,7 +210,11 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
         placeholderIcon: AzuroseIcons.favorite,
       );
     } else if (trackCovers.length >= 2) {
-      child = _PlaylistMosaic(covers: trackCovers);
+      child = Semantics(
+        image: true,
+        label: name,
+        child: _PlaylistMosaic(covers: trackCovers),
+      );
     } else if (trackCovers.length == 1) {
       child = CoverImage(
         path: trackCovers.first,

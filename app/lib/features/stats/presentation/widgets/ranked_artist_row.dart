@@ -64,18 +64,22 @@ class RankedArtistRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          SizedBox(
-            width: 96,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 96, maxWidth: 144),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(
                   statsThousands(artist.plays, locale),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: text.bodyMedium,
                 ),
                 Text(
                   statsListeningDuration(artist.ms, locale, l10n),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: text.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),

@@ -107,61 +107,63 @@ class AlbumTrackListSection extends ConsumerWidget {
         }
         return false;
       },
-      child: ListView.builder(
-        padding: EdgeInsets.fromLTRB(
-          MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
-          16,
-          MediaQuery.sizeOf(context).width < 600 ? 16 : 24,
-          24,
-        ),
-        itemCount: entries.length,
-        itemBuilder: (BuildContext context, int index) {
-          return switch (entries[index]) {
-            _HeaderEntry() => Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: AlbumDetailHeaderSection(
-                state: state,
-                albumKey: albumKey,
-                summary: summary,
-              ),
-            ),
-            _SelectionBarEntry() => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: AlbumTracksSelectionBarSection(
-                state: state,
-                selection: selection,
-                onClear: onClearSelection,
-              ),
-            ),
-            _DiscEntry(:final int disc) => Padding(
-              padding: const EdgeInsets.only(top: 16, bottom: 4),
-              child: Text(
-                l10n.albumDisc(disc),
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-            ),
-            _TrackEntry(index: final int trackIndex) => AlbumTrackRow(
-              track: state.tracks[trackIndex],
-              index: trackIndex,
-              albumKey: albumKey,
-              albumArtist: first.artist,
-              mixedQuality: mixedQuality,
-              isPlaying: playingKey == state.tracks[trackIndex].key,
-              isSelected: selection.contains(trackIndex),
-              onTap: () => onTapRow(trackIndex),
-              onToggleSelected: () => onToggleRow(trackIndex),
-              // A selected row drags the whole selection (WP5.14); an
-              // unselected one drags only itself.
-              dragTrackKeys: selection.contains(trackIndex)
-                  ? <String>[
-                      for (final int index in selection.ordered)
-                        if (index < state.tracks.length)
-                          state.tracks[index].key,
-                    ]
-                  : null,
-              menuController: menuControllerFor(state.tracks[trackIndex].key),
-            ),
-          };
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double horizontal = constraints.maxWidth >= 600 ? 24 : 16;
+          return ListView.builder(
+            padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 24),
+            itemCount: entries.length,
+            itemBuilder: (BuildContext context, int index) {
+              return switch (entries[index]) {
+                _HeaderEntry() => Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: AlbumDetailHeaderSection(
+                    state: state,
+                    albumKey: albumKey,
+                    summary: summary,
+                  ),
+                ),
+                _SelectionBarEntry() => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: AlbumTracksSelectionBarSection(
+                    state: state,
+                    selection: selection,
+                    onClear: onClearSelection,
+                  ),
+                ),
+                _DiscEntry(:final int disc) => Padding(
+                  padding: const EdgeInsets.only(top: 16, bottom: 4),
+                  child: Text(
+                    l10n.albumDisc(disc),
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                _TrackEntry(index: final int trackIndex) => AlbumTrackRow(
+                  track: state.tracks[trackIndex],
+                  index: trackIndex,
+                  albumKey: albumKey,
+                  albumArtist: first.artist,
+                  mixedQuality: mixedQuality,
+                  isPlaying: playingKey == state.tracks[trackIndex].key,
+                  isSelected: selection.contains(trackIndex),
+                  onTap: () => onTapRow(trackIndex),
+                  onToggleSelected: () => onToggleRow(trackIndex),
+                  // A selected row drags the whole selection (WP5.14); an
+                  // unselected one drags only itself.
+                  dragTrackKeys: selection.contains(trackIndex)
+                      ? <String>[
+                          for (final int index in selection.ordered)
+                            if (index < state.tracks.length)
+                              state.tracks[index].key,
+                        ]
+                      : null,
+                  menuController: menuControllerFor(
+                    state.tracks[trackIndex].key,
+                  ),
+                ),
+              };
+            },
+          );
         },
       ),
     );
