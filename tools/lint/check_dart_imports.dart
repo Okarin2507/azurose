@@ -81,6 +81,7 @@ const Set<String> _uiDirectories = <String>{
   'adaptive',
   'widgets',
   'icons',
+  'scroll',
 };
 
 void main(List<String> arguments) {
@@ -689,7 +690,7 @@ void _checkPlacement(String path, void Function(Finding) add) {
           'ui-root:${parts[3]}',
           'only azurose_ui.dart may sit directly in packages/azurose_ui/lib/ '
               '(§3.8 package layout); move ${parts[3]} into theme/, adaptive/, '
-              'widgets/ or icons/',
+              'widgets/, icons/ or scroll/',
         );
       }
       return;
@@ -698,8 +699,8 @@ void _checkPlacement(String path, void Function(Finding) add) {
     if (!_uiDirectories.contains(directory)) {
       flag(
         'ui-dir:$directory',
-        'packages/azurose_ui/lib/ only holds theme/, adaptive/, widgets/ and '
-            'icons/ (§3.8 package layout), not $directory/',
+        'packages/azurose_ui/lib/ only holds theme/, adaptive/, widgets/, '
+            'icons/ and scroll/ (§3.8 package layout), not $directory/',
       );
     }
   }

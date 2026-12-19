@@ -196,6 +196,127 @@ void main() {
         expect(resolvedMotion.scheme, AzuroseMotionScheme.expressive);
       },
     );
+    test('styles the official component themes with scheme roles', () {
+      for (final Brightness brightness in Brightness.values) {
+        final ThemeData theme = buildTheme(seed: seed, brightness: brightness);
+        final ColorScheme scheme = theme.colorScheme;
+
+        final SearchBarThemeData search = theme.searchBarTheme;
+        expect(search.elevation!.resolve(<WidgetState>{}), 0);
+        expect(
+          search.backgroundColor!.resolve(<WidgetState>{}),
+          scheme.surfaceContainerHigh,
+        );
+        expect(
+          search.surfaceTintColor!.resolve(<WidgetState>{}),
+          Colors.transparent,
+        );
+        expect(search.shape!.resolve(<WidgetState>{}), isA<StadiumBorder>());
+        expect(search.side!.resolve(<WidgetState>{}), BorderSide.none);
+        expect(
+          search.side!.resolve(<WidgetState>{WidgetState.hovered}),
+          BorderSide(color: scheme.outlineVariant),
+        );
+        expect(
+          search.side!.resolve(<WidgetState>{WidgetState.focused}),
+          BorderSide(color: scheme.primary, width: 1.5),
+        );
+        expect(
+          search.hintStyle!.resolve(<WidgetState>{})?.color,
+          scheme.onSurfaceVariant,
+        );
+
+        final SliderThemeData slider = theme.sliderTheme;
+        expect(slider.trackHeight, 4);
+        expect(slider.activeTrackColor, scheme.primary);
+        expect(slider.inactiveTrackColor, scheme.surfaceContainerHighest);
+        expect(slider.thumbColor, scheme.primary);
+        expect(slider.overlayColor, scheme.primary.withValues(alpha: 0.12));
+        final RoundSliderThumbShape thumb =
+            slider.thumbShape! as RoundSliderThumbShape;
+        expect(thumb.elevation, 0);
+        expect(thumb.pressedElevation, 0);
+
+        final InputDecorationThemeData input = theme.inputDecorationTheme;
+        expect(input.filled, isTrue);
+        expect(input.fillColor, scheme.surfaceContainerHigh);
+        expect(input.contentPadding, isNotNull);
+        final OutlineInputBorder border = input.border! as OutlineInputBorder;
+        expect(border.borderRadius, BorderRadius.circular(12));
+        expect(border.borderSide, BorderSide.none);
+        final OutlineInputBorder enabled =
+            input.enabledBorder! as OutlineInputBorder;
+        expect(enabled.borderRadius, BorderRadius.circular(12));
+        expect(enabled.borderSide, BorderSide.none);
+        final OutlineInputBorder focused =
+            input.focusedBorder! as OutlineInputBorder;
+        expect(
+          focused.borderSide,
+          BorderSide(color: scheme.primary, width: 1.5),
+        );
+        final OutlineInputBorder error =
+            input.errorBorder! as OutlineInputBorder;
+        expect(error.borderSide.color, scheme.error);
+        final OutlineInputBorder focusedError =
+            input.focusedErrorBorder! as OutlineInputBorder;
+        expect(
+          focusedError.borderSide,
+          BorderSide(color: scheme.error, width: 1.5),
+        );
+
+        final CardThemeData card = theme.cardTheme;
+        expect(card.color, scheme.surfaceContainerLow);
+        expect(card.elevation, 0);
+        expect(card.surfaceTintColor, Colors.transparent);
+        final RoundedRectangleBorder cardShape =
+            card.shape! as RoundedRectangleBorder;
+        expect(cardShape.borderRadius, BorderRadius.circular(12));
+
+        final ChipThemeData chip = theme.chipTheme;
+        expect(chip.backgroundColor, scheme.surfaceContainerLow);
+        expect(chip.selectedColor, scheme.secondaryContainer);
+        expect(
+          WidgetStateProperty.resolveAs<BorderSide?>(chip.side, <WidgetState>{
+            WidgetState.selected,
+          }),
+          BorderSide.none,
+        );
+        expect(
+          WidgetStateProperty.resolveAs<BorderSide?>(
+            chip.side,
+            <WidgetState>{},
+          ),
+          BorderSide(color: scheme.outlineVariant),
+        );
+
+        expect(
+          theme.navigationRailTheme.backgroundColor,
+          scheme.surfaceContainerLow,
+        );
+        expect(
+          theme.navigationRailTheme.indicatorColor,
+          scheme.secondaryContainer,
+        );
+        expect(
+          theme.navigationBarTheme.backgroundColor,
+          scheme.surfaceContainer,
+        );
+        expect(
+          theme.navigationBarTheme.indicatorColor,
+          scheme.secondaryContainer,
+        );
+        expect(theme.navigationBarTheme.surfaceTintColor, Colors.transparent);
+
+        expect(
+          theme.tabBarTheme.dividerColor,
+          scheme.outlineVariant.withValues(alpha: 0.45),
+        );
+        expect(theme.tabBarTheme.labelColor, scheme.primary);
+        expect(theme.tabBarTheme.unselectedLabelColor, scheme.onSurfaceVariant);
+        expect(theme.scrollbarTheme.radius, const Radius.circular(999));
+        expect(theme.scrollbarTheme.minThumbLength, 40);
+      }
+    });
   });
 
   group('AzuroseMotion', () {

@@ -25,7 +25,6 @@ import 'package:azurose/features/player/application/full_player_controller.dart'
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/player/presentation/widgets/desktop_player_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/mini_player.dart';
-import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/application/search_controller.dart';

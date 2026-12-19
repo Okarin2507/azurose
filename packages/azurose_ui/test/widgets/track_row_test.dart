@@ -1,6 +1,7 @@
 /// TrackRow: content, playing and selected states, keyboard actions (WP5.0).
 library;
 
+import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:azurose_ui/azurose_ui.dart';
@@ -49,6 +50,69 @@ List<UiMenuSection> _menuSections() => <UiMenuSection>[
 ];
 
 void main() {
+  testWidgets('cover decode extent is 40 and hover waits for scroll end', (
+    WidgetTester tester,
+  ) async {
+    final ValueNotifier<bool> scrolling = ValueNotifier<bool>(true);
+    addTearDown(scrolling.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ScrollGlideScope(
+          scrolling: scrolling,
+          child: Scaffold(
+            body: SizedBox(
+              width: 700,
+              child: TrackRow(
+                title: 'First Light',
+                subtitle: 'The Lanterns',
+                number: 1,
+                coverPath:
+                    '${Directory.systemTemp.path}/azurose-missing-row.png',
+                menu: const SizedBox(key: Key('row-menu'), width: 24),
+                actions: const <Widget>[
+                  SizedBox(key: Key('hover-action'), width: 24),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.widget<CoverImage>(find.byType(CoverImage)).decodeExtent, 40);
+    expect(find.byKey(const Key('hover-action')), findsNothing);
+
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byType(ListTile)));
+    await tester.pump();
+    expect(find.byKey(const Key('hover-action')), findsNothing);
+
+    await mouse.moveTo(const Offset(10, 590));
+    await tester.pump();
+    scrolling.value = false;
+    await mouse.moveTo(tester.getCenter(find.byType(ListTile)));
+    await tester.pump();
+    expect(find.byKey(const Key('hover-action')), findsOneWidget);
+  });
+
+  testWidgets('playing title weight is w600 and subtitle/duration are muted', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(_host(_row(isPlaying: true)));
+    final ColorScheme scheme = Theme.of(tester.element(find.byType(TrackRow)))
+        .colorScheme;
+    final Text title = tester.widget<Text>(find.text('First Light'));
+    expect(title.style?.fontWeight, FontWeight.w600);
+    expect(title.style?.color, scheme.primary);
+    final Text subtitle = tester.widget<Text>(find.text('The Lanterns'));
+    expect(subtitle.style?.color, scheme.onSurfaceVariant);
+    final Text duration = tester.widget<Text>(find.text('3:52'));
+    expect(duration.style?.color, scheme.onSurfaceVariant);
+  });
+
   testWidgets('shows number, title, artist, duration and the menu', (
     WidgetTester tester,
   ) async {
