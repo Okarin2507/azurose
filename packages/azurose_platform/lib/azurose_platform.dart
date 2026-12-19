@@ -53,18 +53,18 @@ class AzurosePlatform {
   /// Starts the media service (which calls the uniffi `engine_init` itself if needed) and
   /// returns true when the Rust engine is running afterwards. Returns null on platforms
   /// where the plugin is absent (desktop tests calling through a stub keep working).
-  static Future<bool?> ensureEngine() => _call<bool>('ensureEngine');
+  static Future<bool?> ensureEngine() => _callSoft<bool>('ensureEngine');
 
   /// Re-gathers the MediaStore/SAF library feed on the Kotlin side, pushes it to the
   /// engine, and rescans through it (WP6.4 review fix 4: every user rescan on Android
   /// must go through here, not a bare engine Rescan, so permission grants and file
   /// changes since start-up are seen). Returns true when a fresh feed is in place.
   static Future<bool?> refreshLibraryFeed() =>
-      _call<bool>('refreshLibraryFeed');
+      _callSoft<bool>('refreshLibraryFeed');
 
   /// The running engine's instance id on the Kotlin side. Log it next to the frb
   /// `instanceId()` value: they must match within the process.
-  static Future<int?> engineInstanceId() => _call<int>('engineInstanceId');
+  static Future<int?> engineInstanceId() => _callSoft<int>('engineInstanceId');
 
   /// Reads the current media and notification permission state without prompting.
   static Future<AndroidPermissions?> checkPermissions() =>
@@ -78,36 +78,47 @@ class AzurosePlatform {
   /// Opens the embedded YouTube Music sign-in WebView (WP10.2c) and resolves to the raw
   /// Cookie header once the user signed in, or null when cancelled / unavailable. The
   /// caller hands the header to the engine and must never log or display it.
-  static Future<String?> signInYtm() => _call<String>('signInYtm');
+  static Future<String?> signInYtm() => _callSoft<String>('signInYtm');
 
   // ---- iOS (WP9.4–WP9.6) --------------------------------------------------------------
 
   /// Presents `UIDocumentPickerViewController` for folders (multi-select, iOS 15+),
   /// persists a security-scoped bookmark per picked folder under a stable `rootId`
   /// (O-02) and returns the granted roots as resolved absolute paths so the engine's
-  /// `DirectoryWalker` can scan them. Returns an empty list when cancelled, or null on
-  /// hosts where the plugin is absent / the call failed.
+  /// `DirectoryWalker` can scan them. Returns an empty list when cancelled, null when
+  /// the plugin is absent, and propagates `PlatformException` (e.g. `no_presenter` or
+  /// `picker_busy`) so the UI can distinguish transient failures and offer Retry.
   static Future<List<String>?> pickIosMusicFolders() =>
       _strings('pickIosMusicFolders');
 
   /// The app's Files-visible `Documents/` path. iOS exposes this folder in Files when the
   /// app declares `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`.
+  /// Returns null when the plugin is absent and propagates `PlatformException`.
   static Future<String?> iosDocumentsPath() =>
       _call<String>('iosDocumentsPath');
 
   /// Restores the active security-scoped bookmarks (calling
   /// `startAccessingSecurityScopedResource()` on each) and returns the accessible roots:
   /// the app's `Documents/` folder plus every resolved bookmark path. Use this to seed
-  /// `library_folders` on iOS after a restore or relaunch.
+  /// `library_folders` on iOS after a restore or relaunch. Returns null when the plugin
+  /// is absent and propagates `PlatformException`.
   static Future<List<String>?> iosAccessibleRoots() =>
       _strings('iosAccessibleRoots');
 
-  static Future<T?> _call<T>(String method) async {
+  static Future<T?> _callSoft<T>(String method) async {
     try {
       return await channel.invokeMethod<T>(method);
     } on MissingPluginException {
       return null;
     } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<T?> _call<T>(String method) async {
+    try {
+      return await channel.invokeMethod<T>(method);
+    } on MissingPluginException {
       return null;
     }
   }
@@ -121,7 +132,7 @@ class AzurosePlatform {
   }
 
   static Future<AndroidPermissions?> _permissions(String method) async {
-    final Object? raw = await _call<Object?>(method);
+    final Object? raw = await _callSoft<Object?>(method);
     return AndroidPermissions.fromMap(raw);
   }
 }

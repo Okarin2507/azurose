@@ -21,6 +21,29 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-library
 /// `DirectoryWalker` walks real folders); the same `rootId` is also the stable root
 /// identity needed for the O-02 `root:` track-ID mapping. Re-picking an already stored
 /// folder reuses its `rootId` instead of creating a new one.
+enum IosPickerError: Error {
+    case busy
+    case noPresenter(String)
+
+    var code: String {
+        switch self {
+        case .busy:
+            return "picker_busy"
+        case .noPresenter:
+            return "no_presenter"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .busy:
+            return "A folder picker is already open."
+        case .noPresenter(let detail):
+            return detail
+        }
+    }
+}
+
 final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Sendable {
     static let shared = IosLibraryRoots()
 
@@ -33,9 +56,15 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
     }
 
     private let lock = NSLock()
+    private let restoreQueue = DispatchQueue(
+        label: "dev.okarin.azurose.ios-library-restore",
+        qos: .utility
+    )
+    private let initialRestoreGroup = DispatchGroup()
+    private var initialRestoreScheduled = false
     private var activeScopes: [String: ActiveScope] = [:]
     // Main-thread only: one document picker at a time.
-    private var pendingPickerCompletion: (([String]) -> Void)?
+    private var pendingPickerCompletion: ((Result<[String], IosPickerError>) -> Void)?
 
     private override init() {
         super.init()
@@ -61,6 +90,31 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
 
     // MARK: - Restore / accessible roots
 
+    /// Starts restoring persisted bookmarks on a background utility queue so plugin
+    /// registration never blocks the main thread on slow cloud/file-provider bookmarks.
+    func restoreAccessibleRootsAsync() {
+        let shouldSchedule: Bool = withLock {
+            if self.initialRestoreScheduled { return false }
+            self.initialRestoreScheduled = true
+            self.initialRestoreGroup.enter()
+            return true
+        }
+        guard shouldSchedule else { return }
+        let group = self.initialRestoreGroup
+        restoreQueue.async { [weak self] in
+            defer { group.leave() }
+            guard let self = self else { return }
+            let roots = self.restoreAccessibleRoots()
+            log.info("background restore completed with \(roots.count) accessible iOS library root(s)")
+        }
+    }
+
+    /// Waits off the main thread for any in-flight startup bookmark restore to finish.
+    func waitForInitialRestore() {
+        assert(!Thread.isMainThread, "waitForInitialRestore must not run on the main thread")
+        initialRestoreGroup.wait()
+    }
+
     /// Resolves every persisted bookmark, starts security-scoped access for it (idempotent
     /// while the same root is already active), refreshes stale bookmarks, and returns the
     /// Documents folder followed by every accessible root as resolved absolute paths.
@@ -79,6 +133,9 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
                         relativeTo: nil,
                         bookmarkDataIsStale: &stale
                     )
+                    // Start security-scoped access BEFORE refreshing a stale bookmark so
+                    // iOS permits creating replacement bookmarkData for the URL.
+                    startAccessLocked(rootId: rootId, url: url)
                     if stale,
                        let refreshed = try? url.bookmarkData(
                            options: .minimalBookmark,
@@ -90,7 +147,6 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
                     } else {
                         updated[rootId] = data
                     }
-                    startAccessLocked(rootId: rootId, url: url)
                     let path = url.standardizedFileURL.path
                     if !path.isEmpty && !paths.contains(path) {
                         paths.append(path)
@@ -116,15 +172,19 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
                 scope.url.stopAccessingSecurityScopedResource()
             }
             activeScopes.removeAll()
+            initialRestoreScheduled = false
         }
     }
 
     // MARK: - Folder picker
 
     /// Presents the multi-select folder picker from `presenter` (must be called on the main
-    /// thread). `completion` receives the newly granted roots as resolved absolute paths,
-    /// or an empty list when cancelled / another picker is already presented.
-    func pickFolders(from presenter: UIViewController, completion: @escaping ([String]) -> Void) {
+    /// thread). `completion` receives `.success(paths)` (empty when cancelled) or
+    /// `.failure(IosPickerError)` when another picker is open or presentation is rejected.
+    func pickFolders(
+        from presenter: UIViewController,
+        completion: @escaping (Result<[String], IosPickerError>) -> Void
+    ) {
         if !Thread.isMainThread {
             DispatchQueue.main.async { [weak self] in
                 self?.pickFolders(from: presenter, completion: completion)
@@ -132,8 +192,16 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
             return
         }
         if pendingPickerCompletion != nil {
-            log.info("folder picker already presented; answering with empty list")
-            completion([])
+            log.info("folder picker already presented; reporting picker_busy")
+            completion(.failure(.busy))
+            return
+        }
+        if presenter.isBeingDismissed
+            || presenter.presentedViewController != nil
+            || presenter.viewIfLoaded?.window == nil
+        {
+            log.error("folder picker presenter cannot present right now")
+            completion(.failure(.noPresenter("Active view controller cannot present the folder picker right now.")))
             return
         }
         let picker = UIDocumentPickerViewController(
@@ -144,6 +212,13 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
         picker.delegate = self
         pendingPickerCompletion = completion
         presenter.present(picker, animated: true, completion: nil)
+        if presenter.presentedViewController !== picker && picker.presentingViewController == nil {
+            let failed = pendingPickerCompletion
+            pendingPickerCompletion = nil
+            log.error("UIKit refused to present iOS folder picker")
+            failed?(.failure(.noPresenter("Unable to present the folder picker.")))
+            return
+        }
         log.info("presented iOS folder picker")
     }
 
@@ -153,12 +228,12 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
         guard let completion = completion else { return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
-                DispatchQueue.main.async { completion([]) }
+                DispatchQueue.main.async { completion(.success([])) }
                 return
             }
             let paths = self.withLock { self.registerPickedFoldersLocked(urls) }
             DispatchQueue.main.async {
-                completion(paths)
+                completion(.success(paths))
             }
         }
     }
@@ -167,7 +242,7 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
         let completion = pendingPickerCompletion
         pendingPickerCompletion = nil
         log.info("iOS folder picker cancelled")
-        completion?([])
+        completion?(.success([]))
     }
 
     // MARK: - Bookmark storage
@@ -206,6 +281,7 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
             }
             // Hold the security scope for the process before any scan/read touches the
             // folder; `restoreAccessibleRoots` keeps it alive across launches.
+            let existedBefore = bookmarks[rootId] != nil
             startAccessLocked(rootId: rootId, url: url)
             do {
                 let data = try url.bookmarkData(
@@ -215,7 +291,12 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
                 )
                 bookmarks[rootId] = data
             } catch {
-                log.error("saving bookmark for \(url.lastPathComponent, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                log.error("saving bookmark for \(url.lastPathComponent, privacy: .public) failed: \(error.localizedDescription, privacy: .public); skipping unpersisted root")
+                if !existedBefore {
+                    stopAccessLocked(rootId: rootId)
+                    existingByPath.removeValue(forKey: path)
+                }
+                continue
             }
             if !granted.contains(path) {
                 granted.append(path)
@@ -224,6 +305,12 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
         }
         saveBookmarks(bookmarks)
         return granted
+    }
+
+    private func stopAccessLocked(rootId: String) {
+        if let existing = activeScopes.removeValue(forKey: rootId), existing.scoped {
+            existing.url.stopAccessingSecurityScopedResource()
+        }
     }
 
     private func startAccessLocked(rootId: String, url: URL) {

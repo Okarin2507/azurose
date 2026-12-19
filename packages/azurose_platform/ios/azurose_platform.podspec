@@ -18,6 +18,10 @@ roots, all talking to the shared Rust engine over uniffi.
   s.source_files     = 'Classes/**/*.swift'
   s.preserve_paths   = 'Classes/Generated/module.modulemap', 'Classes/Generated/azurose_bridgeFFI.h'
   s.dependency 'Flutter'
+  # Link against the single rust_lib_azurose dynamic framework (which force-loads
+  # libazurose_bridge.a once for both frb and uniffi); never statically link a second
+  # copy of libazurose_bridge.a here.
+  s.dependency 'rust_lib_azurose'
   s.platform         = :ios, '15.0'
   # Swift 5.9+ source; Xcode's SWIFT_VERSION setting only accepts language modes
   # (4.0/4.2/5.0/6.0), so this pod compiles in Swift 5 language mode.

@@ -82,12 +82,13 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
   `iosAccessibleRoots`, and tears down on detach.
 - `Classes/Generated/` — **generated** Swift uniffi bindings (`azurose_bridge.swift`,
   `azurose_bridgeFFI.h`, `module.modulemap`; the header/modulemap are wired via
-  `SWIFT_INCLUDE_PATHS` in the podspec). Regenerate with `tools/ios/generate-uniffi-bindings.sh`
-  (`uniffi-bindgen generate --language swift --library ...`): copy the generated
-  `azurose_bridge.swift` and `azurose_bridgeFFI.h` here and rename
-  `azurose_bridgeFFI.modulemap` to `module.modulemap`, whenever the uniffi surface in
-  `crates/azurose-bridge` changes; never edit by hand. The generated Swift file guards its
-  import with `#if canImport(azurose_bridgeFFI)`.
+  `SWIFT_INCLUDE_PATHS` in the podspec, and `s.dependency 'rust_lib_azurose'` links
+  against the single `rust_lib_azurose.framework` dynamic framework under `use_frameworks!`).
+  Regenerate with `tools/ios/generate-uniffi-bindings.sh`
+  (`uniffi-bindgen generate --language swift --library ...`) targeting
+  `packages/azurose_platform/ios/Classes/Generated/module.modulemap` whenever the uniffi
+  surface in `crates/azurose-bridge` changes; never edit by hand. The generated Swift file
+  guards its import with `#if canImport(azurose_bridgeFFI)`.
 
 App-side requirements (Runner `Info.plist`, owned by the iOS app target, not this package):
 `UIBackgroundModes` includes `audio`, `UIFileSharingEnabled = true` and

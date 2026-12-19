@@ -15,8 +15,9 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-plugin"
 ///    with `Application Support/Azurose` (so backups/settings stay out of the user-visible
 ///    `Documents/` folder while music lives there). Dart's first bridge `init` then reuses
 ///    this engine instance (`reused = true`).
-/// 2. Security-scoped bookmarks are restored synchronously so the engine's first scan can
-///    read every previously picked folder; `nowPlaying` subscribes to engine events.
+/// 2. Security-scoped bookmarks are restored asynchronously off the main thread so slow
+///    cloud/file providers never stall launch; `ensureEngine` waits for initial restore off
+///    main before returning to Dart, and `nowPlaying` subscribes to engine events.
 /// 3. The `dev.okarin.azurose/platform` channel serves `ensureEngine`, `engineInstanceId`,
 ///    `pickIosMusicFolders`, `iosDocumentsPath` and `iosAccessibleRoots`.
 ///
@@ -49,11 +50,17 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
     // MARK: - Bootstrap
 
     private func bootstrap() {
-        // Restore security-scoped roots before the engine starts its first scan.
-        let roots = libraryRoots.restoreAccessibleRoots()
-        log.info("restored \(roots.count) accessible iOS library root(s)")
+        // Restore security-scoped roots asynchronously off the main thread so slow cloud
+        // or file-provider bookmarks never stall launch or trigger a watchdog timeout.
+        // `ensureEngine()` waits for initial restore off-main before returning to Dart.
+        libraryRoots.restoreAccessibleRootsAsync()
 
-        // Remote commands are configured on main during plugin registration.
+        // Remote commands are configured on main during plugin registration, backed by
+        // the backend's live playback state so local interruption/route pauses never get
+        // masked by a stale 1 Hz engine snapshot.
+        nowPlaying.setIsPlayingProvider { [weak backend = self.backend] in
+            backend?.liveIsPlaying()
+        }
         nowPlaying.start()
 
         let supportDir = Self.applicationSupportDirectory()
@@ -93,6 +100,7 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
     }
 
     private func ensureEngineSync() -> Bool {
+        libraryRoots.waitForInitialRestore()
         if !engineIsRunning() {
             do {
                 let info = try engineInit(
@@ -104,6 +112,9 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
                 log.error("ensureEngine engineInit failed: \(String(describing: error), privacy: .public)")
                 return false
             }
+        }
+        nowPlaying.setIsPlayingProvider { [weak backend = self.backend] in
+            backend?.liveIsPlaying()
         }
         nowPlaying.start()
         let running = engineIsRunning()
@@ -153,20 +164,47 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
     // MARK: - UIDocumentPicker presentation
 
     private func pickMusicFolders(result: @escaping FlutterResult) {
-        guard let presenter = Self.topViewController() else {
+        guard let presenter = Self.topViewController(),
+              !presenter.isBeingDismissed,
+              presenter.presentedViewController == nil
+        else {
             log.error("pickIosMusicFolders: no view controller available to present from")
-            result([String]())
+            result(
+                FlutterError(
+                    code: "no_presenter",
+                    message: "No active view controller is available to present the folder picker.",
+                    details: nil
+                )
+            )
             return
         }
-        libraryRoots.pickFolders(from: presenter) { paths in
-            log.info("picked \(paths.count) iOS library folder(s)")
-            result(paths)
+        libraryRoots.pickFolders(from: presenter) { outcome in
+            switch outcome {
+            case .success(let paths):
+                log.info("picked \(paths.count) iOS library folder(s)")
+                result(paths)
+            case .failure(let error):
+                log.error("pickIosMusicFolders failed (\(error.code, privacy: .public)): \(error.message, privacy: .public)")
+                result(
+                    FlutterError(
+                        code: error.code,
+                        message: error.message,
+                        details: nil
+                    )
+                )
+            }
         }
     }
 
     private static func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let windows = scenes.flatMap { $0.windows }
+        let orderedScenes =
+            scenes.filter { $0.activationState == .foregroundActive }
+            + scenes.filter { $0.activationState == .foregroundInactive }
+            + scenes.filter {
+                $0.activationState != .foregroundActive && $0.activationState != .foregroundInactive
+            }
+        let windows = orderedScenes.flatMap { $0.windows }
         guard var controller = (windows.first { $0.isKeyWindow } ?? windows.first)?.rootViewController
         else {
             return nil

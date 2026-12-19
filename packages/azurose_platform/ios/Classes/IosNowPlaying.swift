@@ -30,6 +30,7 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
     // Lock-protected state (synchronous reads from callbacks / remote commands).
     private var subscribed = false
     private var latestSnapshot: SnapshotU?
+    private var isPlayingProvider: (() -> Bool?)?
     private var commandsConfigured = false
     private var commandTargets: [(MPRemoteCommand, Any)] = []
     private var timerStarted = false
@@ -46,6 +47,15 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
     private init() {}
 
     // MARK: - Lifecycle
+
+    /// Installs a live playback-state provider backed by `AzuroseIosBackend` so remote
+    /// `playCommand`/`pauseCommand` handlers never drop taps due to a stale 1 Hz snapshot
+    /// after a local interruption or route-change pause.
+    func setIsPlayingProvider(_ provider: @escaping () -> Bool?) {
+        withLock {
+            self.isPlayingProvider = provider
+        }
+    }
 
     /// Configures remote commands, starts the 1 Hz refresh timer and subscribes to the
     /// engine's snapshot stream. Idempotent; safe from any thread.
@@ -162,20 +172,29 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
     private func applySnapshot(_ snapshot: SnapshotU) {
         let key = snapshot.currentKey
         if key != detailKey {
-            detailKey = key
             detail = nil
             artwork = nil
             artworkKey = nil
             artworkRequest &+= 1
-            if let key = key, !key.isEmpty {
+            if key == nil || key == "" {
+                detailKey = key
+            } else {
+                // Leave detailKey uncommitted until trackById succeeds so the next
+                // snapshot or 1 Hz poll retries transient failures.
+                detailKey = nil
+            }
+        }
+        if let key = key, !key.isEmpty {
+            if detailKey != key {
                 do {
                     detail = try trackById(trackId: key)
+                    detailKey = key
                 } catch {
                     log.error("trackById(\(key, privacy: .public)) failed: \(String(describing: error), privacy: .public)")
                     detail = nil
                 }
-                startArtworkLoad(key: key, detail: detail)
             }
+            startArtworkLoad(key: key, detail: detail)
         }
         currentSnapshot = snapshot
         applyNowPlayingInfo()
@@ -185,15 +204,22 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
         let thumb = detail?.thumbPath ?? ""
         let full = detail?.fullPath ?? ""
         let path = !thumb.isEmpty ? thumb : full
-        if path.isEmpty || artworkKey == key + "|" + path {
+        let expectedKey = key + "|" + path
+        if path.isEmpty || artworkKey == expectedKey {
             return
         }
-        artworkKey = key + "|" + path
+        artworkKey = expectedKey
         artworkRequest &+= 1
         let request = artworkRequest
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let image = UIImage(contentsOfFile: path) else {
                 log.info("Now Playing artwork unavailable at \(path, privacy: .public)")
+                self?.queue.async { [weak self] in
+                    guard let self = self, self.artworkRequest == request else { return }
+                    // Clear artworkKey so a later snapshot / 1 Hz poll retries once the
+                    // cover file is ready.
+                    self.artworkKey = nil
+                }
                 return
             }
             let loaded = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
@@ -325,8 +351,7 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
 
         addRemoteTarget(center.playCommand) { [weak self] _ in
             guard let self = self else { return .commandFailed }
-            let playing: Bool? = self.withLock { self.latestSnapshot?.playing }
-            if playing == true {
+            if self.currentIsPlaying() == true {
                 return .success
             }
             return self.sendEngineCommand(.togglePlayPause)
@@ -334,8 +359,7 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
 
         addRemoteTarget(center.pauseCommand) { [weak self] _ in
             guard let self = self else { return .commandFailed }
-            let playing: Bool? = self.withLock { self.latestSnapshot?.playing }
-            if playing == false {
+            if self.currentIsPlaying() == false {
                 return .success
             }
             return self.sendEngineCommand(.togglePlayPause)
@@ -390,6 +414,16 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
         withLock {
             self.commandTargets.append((command, token))
         }
+    }
+
+    private func currentIsPlaying() -> Bool? {
+        let (provider, snapshotPlaying): ((() -> Bool?)?, Bool?) = withLock {
+            (self.isPlayingProvider, self.latestSnapshot?.playing)
+        }
+        if let live = provider?() {
+            return live
+        }
+        return snapshotPlaying
     }
 
     private func sendEngineCommand(_ command: EngineCommandU) -> MPRemoteCommandHandlerStatus {

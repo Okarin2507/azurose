@@ -57,6 +57,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     private var lockedMuted = false
     private var lockedPollIntervalMs: UInt64 = 250
     private var lockedFadeAbort = false
+    private var lockedPlaying = false
 
     // MARK: - Queues and session
 
@@ -83,6 +84,8 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     private var spareFormat: AVAudioFormat?
     private var activeUsesSpare = false
     private var activeFileFormat: AVAudioFormat?
+    private var graphHardwareSampleRate: Double = 0
+    private var graphHardwareChannels: AVAudioChannelCount = 0
 
     // MARK: - Audio-queue playback state
 
@@ -120,6 +123,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     private var currentDurationS: Double = 0
     private var currentBasePositionS: Double = 0
     private var currentAnchorUptime: Double = 0
+    private var activeNodeSampleOrigin: AVAudioFramePosition = 0
+    private var activeSegmentStartS: Double = 0
+    private var activeScheduledFrameCount: AVAudioFramePosition = 0
     private var lastPolledPositionS: Double = -1
     private var lastEmittedDurationS: Double = -1
     private var pollToken: UInt64 = 0
@@ -162,6 +168,11 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
             onRouteChanged: { [weak self] reason in
                 self?.audioQueue.async { [weak self] in
                     self?.handleRouteChangedLocked(reason)
+                }
+            },
+            onMediaServicesReset: { [weak self] in
+                self?.audioQueue.async { [weak self] in
+                    self?.handleMediaServicesResetLocked()
                 }
             }
         )
@@ -426,6 +437,15 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
 
     func disableVideo() {}
 
+    /// Live playback state safe to read from any thread (used by `IosNowPlaying` so
+    /// `playCommand`/`pauseCommand` never drop taps due to a stale 1 Hz engine snapshot).
+    func liveIsPlaying() -> Bool? {
+        withLock {
+            guard self.lockedKey != nil else { return nil }
+            return self.lockedPlaying
+        }
+    }
+
     // MARK: - Status / stream info (off-queue reads)
 
     private func currentOutputStatus() -> OutputStatusU {
@@ -522,6 +542,11 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
 
     private func lockedFadeAbortRequested() -> Bool {
         withLock { self.lockedFadeAbort }
+    }
+
+    private func setLocalPlayingLocked(_ playing: Bool) {
+        localPlaying = playing
+        withLock { self.lockedPlaying = playing }
     }
 
     private static func uptime() -> Double {
@@ -724,6 +749,8 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
             engine.connect(eqNode, to: engine.mainMixerNode, format: hardware)
             primaryFormat = nil
             spareFormat = nil
+            graphHardwareSampleRate = hardware.sampleRate
+            graphHardwareChannels = hardware.channelCount
         }
         connectNodeLocked(activeNode, bus: activeNodeBus, format: activeFormat, force: force)
         let spareTarget = spareTargetFormat ?? hardware
@@ -773,12 +800,15 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         scheduledNextEntry = nil
         nextItem = nil
         activeFileFormat = nil
-        localPlaying = false
+        setLocalPlayingLocked(false)
         currentItem = nil
         currentGainDb = nil
         currentFormat = nil
         currentDurationS = 0
         currentBasePositionS = 0
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = 0
+        activeScheduledFrameCount = 0
         interruptionPaused = false
         interruptionWasPlaying = false
         lastPolledPositionS = -1
@@ -857,15 +887,22 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
             file: file,
             fileFormat: processingFormat
         )
+        let actualStartS = min(
+            max(Double(startFrame) / processingFormat.sampleRate, 0),
+            max(0, durationS)
+        )
         activeEntry = entry
         activeFileFormat = processingFormat
         currentItem = item
         currentGainDb = gainDb
         currentFormat = formatInfo
         currentDurationS = durationS
-        currentBasePositionS = min(max(startS, 0), max(0, durationS))
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = actualStartS
+        activeScheduledFrameCount = remaining
+        currentBasePositionS = actualStartS
         currentAnchorUptime = Self.uptime()
-        localPlaying = autoplay
+        setLocalPlayingLocked(autoplay)
         withLock {
             self.lockedKey = item.key
             self.lockedIsStream = Self.isStreamSource(item.source)
@@ -887,14 +924,18 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     private func failLoadLocked(item: MediaItemU, reason: String, kind: String) {
-        localPlaying = false
+        setLocalPlayingLocked(false)
         currentItem = nil
         currentGainDb = nil
         currentFormat = nil
         currentDurationS = 0
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = 0
+        activeScheduledFrameCount = 0
         activeEntry = nil
         scheduledNextEntry = nil
         withLock {
+            self.lockedKey = nil
             self.lockedFormat = nil
             self.lockedGainDb = nil
         }
@@ -912,7 +953,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         guard let newItem = item else {
             if scheduledNextEntry != nil {
                 log.info("clearing gapless next: rescheduling active track")
-                let position = currentPositionLocked()
+                let position = accuratePlayerPositionLocked()
                 let wasPlaying = localPlaying
                 _ = rescheduleActiveLocked(fromPositionS: position, resumePlaying: wasPlaying)
             }
@@ -923,7 +964,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         }
         if scheduledNextEntry != nil {
             log.info("replacing gapless next: rescheduling active track")
-            let position = currentPositionLocked()
+            let position = accuratePlayerPositionLocked()
             let wasPlaying = localPlaying
             _ = rescheduleActiveLocked(fromPositionS: position, resumePlaying: wasPlaying)
             return
@@ -989,9 +1030,12 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         let previousFormat = currentFormat
         currentFormat = next.format
         currentDurationS = next.durationS
+        activeNodeSampleOrigin += activeScheduledFrameCount
+        activeSegmentStartS = 0
+        activeScheduledFrameCount = next.file.length
         currentBasePositionS = 0
         currentAnchorUptime = now
-        localPlaying = true
+        setLocalPlayingLocked(true)
         withLock {
             self.lockedKey = next.item.key
             self.lockedIsStream = Self.isStreamSource(next.item.source)
@@ -1042,15 +1086,12 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
             return false
         }
         let durationS = Double(file.length) / format.sampleRate
-        let requested = target ?? currentPositionLocked()
+        let requested = target ?? accuratePlayerPositionLocked()
         let targetS: Double
         if durationS > 0 {
             targetS = min(max(requested, 0), durationS)
         } else {
             targetS = max(requested, 0)
-        }
-        if !engine.isRunning {
-            _ = ensureEngineStartedLocked()
         }
         loadEpoch &+= 1
         let epoch = loadEpoch
@@ -1096,16 +1137,22 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
                 self?.entryCompleted(epoch: epoch, entryId: entryId)
             }
         }
+        let actualStartS = entry.durationS > 0
+            ? min(max(Double(startFrame) / format.sampleRate, 0), entry.durationS)
+            : max(Double(startFrame) / format.sampleRate, 0)
         activeEntry = entry
         activeFileFormat = format
         currentDurationS = entry.durationS
-        currentBasePositionS = targetS
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = actualStartS
+        activeScheduledFrameCount = remaining
+        currentBasePositionS = actualStartS
         currentAnchorUptime = Self.uptime()
-        localPlaying = resumePlaying
+        setLocalPlayingLocked(resumePlaying)
         applyActiveNodeVolumeLocked()
         if resumePlaying {
             guard ensureEngineStartedLocked() else {
-                localPlaying = false
+                setLocalPlayingLocked(false)
                 return false
             }
             node.play()
@@ -1137,12 +1184,15 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         scheduledNextEntry = nil
         nextItem = nil
         activeFileFormat = nil
-        localPlaying = false
+        setLocalPlayingLocked(false)
         currentItem = nil
         currentGainDb = nil
         currentFormat = nil
         currentDurationS = 0
         currentBasePositionS = 0
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = 0
+        activeScheduledFrameCount = 0
         interruptionPaused = false
         interruptionWasPlaying = false
         lastPolledPositionS = -1
@@ -1173,7 +1223,10 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         scheduledNextEntry = nil
         nextItem = nil
         currentItem = nil
-        localPlaying = false
+        setLocalPlayingLocked(false)
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = 0
+        activeScheduledFrameCount = 0
         if let observer = configObserver {
             NotificationCenter.default.removeObserver(observer)
             configObserver = nil
@@ -1240,7 +1293,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     private func finishActivePlaybackAtEndLocked() {
-        localPlaying = false
+        setLocalPlayingLocked(false)
         currentBasePositionS = currentDurationS
         currentAnchorUptime = Self.uptime()
         log.info("ended \(self.currentItem?.key ?? "-", privacy: .public)")
@@ -1258,13 +1311,13 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
                 }
                 return false
             }
-            currentBasePositionS = currentPositionLocked()
+            currentBasePositionS = accuratePlayerPositionLocked()
             currentAnchorUptime = Self.uptime()
             if fadeActive {
                 cancelCrossfadeLocked(restoreVol: lockedVolumeValue(), muted: lockedMutedValue())
             }
             activeNode.pause()
-            localPlaying = false
+            setLocalPlayingLocked(false)
             log.info("paused at \(self.currentBasePositionS)")
             emit(makeEvent(kind: "pause", paused: true))
             return true
@@ -1272,17 +1325,36 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         if localPlaying {
             return false
         }
-        if currentItem != nil {
-            guard ensureEngineStartedLocked() else { return false }
-            currentAnchorUptime = Self.uptime()
-            localPlaying = true
-            activeNode.play()
-        } else {
-            localPlaying = true
+        guard currentItem != nil, activeEntry != nil else {
+            return false
         }
+        guard ensureEngineStartedLocked() else { return false }
+        currentAnchorUptime = Self.uptime()
+        setLocalPlayingLocked(true)
+        activeNode.play()
         log.info("resumed")
         emit(makeEvent(kind: "pause", paused: false))
         return true
+    }
+
+    private func accuratePlayerPositionLocked() -> Double {
+        if activeEntry != nil,
+           let nodeTime = activeNode.lastRenderTime,
+           nodeTime.isSampleTimeValid,
+           let playerTime = activeNode.playerTime(forNodeTime: nodeTime),
+           playerTime.sampleRate > 0 {
+            let playedFrames = playerTime.sampleTime - activeNodeSampleOrigin
+            if playedFrames >= 0 {
+                let samplePos = activeSegmentStartS + (Double(playedFrames) / playerTime.sampleRate)
+                if samplePos.isFinite {
+                    if currentDurationS > 0 {
+                        return min(max(samplePos, 0), currentDurationS)
+                    }
+                    return max(samplePos, 0)
+                }
+            }
+        }
+        return currentPositionLocked()
     }
 
     private func currentPositionLocked() -> Double {
@@ -1494,11 +1566,14 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         let previousFormat = currentFormat
         currentFormat = incoming.entry.format
         currentDurationS = incoming.entry.durationS
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = 0
+        activeScheduledFrameCount = incoming.entry.file.length
         currentBasePositionS = positionS
         currentAnchorUptime = now
         // The incoming node was already playing during the fade; pause cancels the fade
         // before it can reach this point.
-        localPlaying = true
+        setLocalPlayingLocked(true)
         fadeKey = nil
         fadeIncoming = nil
         fadeDurationS = 0
@@ -1629,11 +1704,42 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         }
     }
 
-    private func handleConfigurationChangeLocked() {
+    private func handleMediaServicesResetLocked() {
+        guard !released else { return }
+        log.error("handling AVAudioSession mediaServicesWereReset; forcing graph rebuild")
+        primaryFormat = nil
+        spareFormat = nil
+        graphHardwareSampleRate = 0
+        graphHardwareChannels = 0
+        if let fileRate = activeFileFormat?.sampleRate, fileRate > 0, currentItem != nil {
+            session.prepareForPlayback(sampleRate: fileRate)
+        } else {
+            session.configureCategory()
+        }
+        if currentItem != nil, activeEntry != nil {
+            handleConfigurationChangeLocked(forceRebuild: true)
+        } else {
+            if engine.isRunning {
+                engine.stop()
+            }
+            refreshSessionInfoLocked(force: true)
+        }
+    }
+
+    private func handleConfigurationChangeLocked(forceRebuild: Bool = false) {
         guard !released else { return }
         guard let item = currentItem, activeEntry != nil else { return }
-        log.info("AVAudioEngine configuration change; rebuilding graph")
-        let position = currentPositionLocked()
+        let hardware = hardwareFormatLocked()
+        let formatUnchanged = graphHardwareSampleRate > 0
+            && abs(hardware.sampleRate - graphHardwareSampleRate) < 0.5
+            && hardware.channelCount == graphHardwareChannels
+        if !forceRebuild && engine.isRunning && formatUnchanged {
+            log.info("AVAudioEngine configuration change ignored (engine running, hardware format unchanged at \(hardware.sampleRate)Hz \(hardware.channelCount)ch)")
+            refreshSessionInfoLocked(force: false)
+            return
+        }
+        log.info("AVAudioEngine configuration change (force=\(forceRebuild)); rebuilding graph for \(hardware.sampleRate)Hz \(hardware.channelCount)ch")
+        let position = accuratePlayerPositionLocked()
         let wasPlaying = localPlaying
         if fadeActive {
             abandonFadeLocked("audio output configuration changed")
@@ -1664,7 +1770,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
                 reason: "Audio output changed and the current track could not be reloaded: \(reason)",
                 errorKind: "output"
             ))
-            localPlaying = false
+            setLocalPlayingLocked(false)
             return
         }
         let format = reopenFile.processingFormat
@@ -1676,16 +1782,6 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
             spareTargetFormat: nil,
             force: true
         )
-        guard ensureEngineStartedLocked() else {
-            emit(makeEvent(
-                kind: "error",
-                key: item.key,
-                reason: "Audio output failed to restart after a configuration change",
-                errorKind: "output"
-            ))
-            localPlaying = false
-            return
-        }
         let startS = min(max(position, 0), max(0, durationS))
         let entryId = allocateEntryId()
         let entry = PlaybackEntry(
@@ -1707,7 +1803,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         )
         let remaining = reopenFile.length - startFrame
         guard remaining > 0 else {
-            localPlaying = false
+            setLocalPlayingLocked(false)
             return
         }
         let frameCount = AVAudioFrameCount(min(remaining, AVAudioFramePosition(UInt32.max)))
@@ -1730,14 +1826,21 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
                 self?.entryCompleted(epoch: epoch, entryId: entryId)
             }
         }
+        let actualStartS = min(
+            max(Double(startFrame) / format.sampleRate, 0),
+            max(0, durationS)
+        )
         activeEntry = entry
         activeFileFormat = format
         currentGainDb = gainDb
         currentFormat = formatInfo
         currentDurationS = durationS
-        currentBasePositionS = startS
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = actualStartS
+        activeScheduledFrameCount = remaining
+        currentBasePositionS = actualStartS
         currentAnchorUptime = Self.uptime()
-        localPlaying = wasPlaying
+        setLocalPlayingLocked(wasPlaying)
         nextItem = savedNext
         withLock {
             self.lockedFormat = formatInfo
@@ -1745,6 +1848,16 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         }
         applyActiveNodeVolumeLocked()
         if wasPlaying {
+            guard ensureEngineStartedLocked() else {
+                emit(makeEvent(
+                    kind: "error",
+                    key: item.key,
+                    reason: "Audio output failed to restart after a configuration change",
+                    errorKind: "output"
+                ))
+                setLocalPlayingLocked(false)
+                return
+            }
             node.play()
         }
         if savedNext != nil {
@@ -1753,7 +1866,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         lastPolledPositionS = -1
         emit(makeEvent(kind: "stream_info", streamInfo: currentStreamInfo()))
         emit(makeEvent(kind: "status", status: currentOutputStatus()))
-        log.info("graph rebuilt after configuration change at \(startS)s playing=\(wasPlaying)")
+        log.info("graph rebuilt after configuration change at \(actualStartS)s playing=\(wasPlaying)")
     }
 
     // MARK: - Polling

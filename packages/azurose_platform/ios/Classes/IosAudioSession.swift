@@ -33,6 +33,7 @@ final class IosAudioSession: @unchecked Sendable {
     private var interruptionBeganHandler: (() -> Void)?
     private var interruptionEndedHandler: ((Bool) -> Void)?
     private var routeChangedHandler: ((AVAudioSession.RouteChangeReason) -> Void)?
+    private var mediaServicesResetHandler: (() -> Void)?
 
     private init() {
         registerObservers()
@@ -48,12 +49,14 @@ final class IosAudioSession: @unchecked Sendable {
     func setHandlers(
         onInterruptionBegan: @escaping () -> Void,
         onInterruptionEnded: @escaping (Bool) -> Void,
-        onRouteChanged: @escaping (AVAudioSession.RouteChangeReason) -> Void
+        onRouteChanged: @escaping (AVAudioSession.RouteChangeReason) -> Void,
+        onMediaServicesReset: @escaping () -> Void
     ) {
         lock.lock()
         interruptionBeganHandler = onInterruptionBegan
         interruptionEndedHandler = onInterruptionEnded
         routeChangedHandler = onRouteChanged
+        mediaServicesResetHandler = onMediaServicesReset
         lock.unlock()
     }
 
@@ -162,11 +165,21 @@ final class IosAudioSession: @unchecked Sendable {
             forName: AVAudioSession.mediaServicesWereResetNotification,
             object: nil,
             queue: nil
-        ) { _ in
-            log.error("AVAudioSession media services were reset")
+        ) { [weak self] _ in
+            self?.handleMediaServicesReset()
         }
 
         observers = [interruption, route, reset]
+    }
+
+    private func handleMediaServicesReset() {
+        log.error("AVAudioSession media services were reset; reconfiguring session")
+        lock.lock()
+        configuredCategory = false
+        let handler = mediaServicesResetHandler
+        lock.unlock()
+        configureCategory()
+        handler?()
     }
 
     private func handleInterruption(_ notification: Notification) {
