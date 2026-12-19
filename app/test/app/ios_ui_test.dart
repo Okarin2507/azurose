@@ -526,16 +526,14 @@ void main() {
                 .selectTab(tab);
             await tester.pumpAndSettle();
             if (tab == FullPlayerTab.upNext) {
-              final Rect strip = tester.getRect(find.byType(NowPlayingStrip));
-              expect(strip.bottom, lessThanOrEqualTo(size.height + 0.5));
-              final Finder stripButton = find
+              final Finder transportSlider = find
                   .descendant(
-                    of: find.byType(NowPlayingStrip),
-                    matching: find.byType(IconButton),
+                    of: find.byType(FullPlayerPage),
+                    matching: find.byType(Slider),
                   )
                   .first;
               expect(
-                tester.getRect(stripButton).bottom,
+                tester.getRect(transportSlider).bottom,
                 lessThanOrEqualTo(size.height - bottomInset + 0.5),
               );
             }

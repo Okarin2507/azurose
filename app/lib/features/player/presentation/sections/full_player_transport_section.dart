@@ -34,6 +34,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
     this.showAudioButton = false,
     this.onAudioPressed,
     this.embedded = false,
+    this.showVolume = true,
+    this.compact = false,
     this.foregroundColor,
     super.key,
   });
@@ -51,26 +53,17 @@ class FullPlayerTransportSection extends ConsumerWidget {
   /// header and the audio panel).
   final bool embedded;
 
+  /// Whether to render the inline volume row when not [embedded]. Compact
+  /// mobile layouts set this false (volume & DAC controls live in the Audio
+  /// panel, one tap from the top bar or output chip, matching Compose 1.0.1).
+  final bool showVolume;
+
+  /// Slightly tighter button sizes for short viewports / landscape phones.
+  final bool compact;
+
   /// On-media foreground for the transport icons and seek labels over the
   /// blurred backdrop; null keeps the scheme roles (compact layout).
-  ///
-  /// Applied through `IconButton.styleFrom` below, never as an
-  /// `Icon(color:)`: a baked icon colour would also override the
-  /// `isSelected` highlight (shuffle / repeat active) and the disabled
-  /// `onPressed: null` fading (0.38 alpha) that the button style owns —
-  /// over the dark scrim in a light scheme both must keep working.
   final Color? foregroundColor;
-
-  /// The transport buttons' style for [foregroundColor], or null for the
-  /// scheme defaults. Disabled keeps the conventional 0.38 alpha of the
-  /// on-media colour; the selected-state background still comes from the
-  /// toggleable defaults merged under this style.
-  ButtonStyle? get _iconStyle => foregroundColor == null
-      ? null
-      : IconButton.styleFrom(
-          foregroundColor: foregroundColor,
-          disabledForegroundColor: foregroundColor!.withValues(alpha: 0.38),
-        );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -128,32 +121,87 @@ class FullPlayerTransportSection extends ConsumerWidget {
         ),
         Padding(
           padding: embedded
-              ? const EdgeInsets.only(top: 4)
-              : const EdgeInsets.fromLTRB(24, 4, 24, 16),
+              ? const EdgeInsets.only(top: 6)
+              : EdgeInsets.fromLTRB(20, 4, 20, compact ? 10 : 16),
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
+              final ColorScheme scheme = Theme.of(context).colorScheme;
               // Compact widths cannot fit transport + volume on one row
               // (§4.7 puts the volume under the transport there).
               final bool narrow = constraints.maxWidth < 560;
+              final bool tighten = compact || constraints.maxWidth < 340;
+              final double modeBtnSize = tighten ? 40 : 44;
+              final double skipBtnSize = tighten ? 46 : 52;
+              final double playBtnSize = tighten ? 56 : 64;
+              final double ctrlGap = tighten ? 8 : 12;
+              final ButtonStyle modeStyle = foregroundColor != null
+                  ? IconButton.styleFrom(
+                      foregroundColor: foregroundColor!.withValues(alpha: 0.85),
+                      disabledForegroundColor: foregroundColor!.withValues(
+                        alpha: 0.38,
+                      ),
+                      minimumSize: Size.square(modeBtnSize),
+                    )
+                  : IconButton.styleFrom(minimumSize: Size.square(modeBtnSize));
+              final ButtonStyle activeModeStyle = foregroundColor != null
+                  ? IconButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.18),
+                      foregroundColor: foregroundColor,
+                      disabledForegroundColor: foregroundColor!.withValues(
+                        alpha: 0.38,
+                      ),
+                      minimumSize: Size.square(modeBtnSize),
+                    )
+                  : IconButton.styleFrom(
+                      backgroundColor: scheme.secondaryContainer,
+                      foregroundColor: scheme.onSecondaryContainer,
+                      minimumSize: Size.square(modeBtnSize),
+                    );
+              final ButtonStyle skipStyle = foregroundColor != null
+                  ? IconButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.12),
+                      foregroundColor: foregroundColor,
+                      disabledBackgroundColor: Colors.white.withValues(
+                        alpha: 0.05,
+                      ),
+                      disabledForegroundColor: foregroundColor!.withValues(
+                        alpha: 0.38,
+                      ),
+                      minimumSize: Size.square(skipBtnSize),
+                    )
+                  : IconButton.styleFrom(
+                      backgroundColor: scheme.surfaceContainerHigh,
+                      foregroundColor: scheme.onSurface,
+                      minimumSize: Size.square(skipBtnSize),
+                    );
+              final ButtonStyle playStyle = IconButton.styleFrom(
+                minimumSize: Size.square(playBtnSize),
+              );
               final List<Widget> transport = <Widget>[
                 IconButton(
+                  iconSize: tighten ? 20 : 22,
                   icon: const Icon(AzuroseIcons.shuffle),
-                  style: _iconStyle,
+                  style: queue.shuffle ? activeModeStyle : modeStyle,
                   tooltip: l10n.playerShuffle,
                   isSelected: queue.shuffle,
                   onPressed: track == null
                       ? null
                       : () => controller.toggleShuffle().ignore(),
                 ),
-                IconButton(
+                SizedBox(width: ctrlGap),
+                IconButton.filledTonal(
+                  iconSize: tighten ? 26 : 30,
                   icon: const Icon(AzuroseIcons.skipPrevious, fill: 1),
-                  style: _iconStyle,
+                  style: skipStyle,
                   tooltip: l10n.playerPreviousTooltip,
                   onPressed: track != null && queue.canPrevious
                       ? () => controller.previous().ignore()
                       : null,
                 ),
+                SizedBox(width: ctrlGap),
                 IconButton.filled(
+                  iconSize: tighten ? 30 : 34,
+                  style: playStyle,
                   icon: playback.buffering
                       ? const SizedBox.square(
                           dimension: 24,
@@ -170,21 +218,27 @@ class FullPlayerTransportSection extends ConsumerWidget {
                       ? null
                       : () => controller.togglePlayPause().ignore(),
                 ),
-                IconButton(
+                SizedBox(width: ctrlGap),
+                IconButton.filledTonal(
+                  iconSize: tighten ? 26 : 30,
                   icon: const Icon(AzuroseIcons.skipNext, fill: 1),
-                  style: _iconStyle,
+                  style: skipStyle,
                   tooltip: l10n.playerNextTooltip,
                   onPressed: track != null && queue.canNext
                       ? () => controller.next().ignore()
                       : null,
                 ),
+                SizedBox(width: ctrlGap),
                 IconButton(
+                  iconSize: tighten ? 20 : 22,
                   icon: Icon(
                     queue.repeat == RepeatMode.one
                         ? AzuroseIcons.repeatOne
                         : AzuroseIcons.repeat,
                   ),
-                  style: _iconStyle,
+                  style: queue.repeat != RepeatMode.off
+                      ? activeModeStyle
+                      : modeStyle,
                   tooltip: l10n.playerRepeat,
                   isSelected: queue.repeat != RepeatMode.off,
                   onPressed: track == null
@@ -209,9 +263,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
                   ),
                 ],
               ];
-              if (embedded) {
-                // The head block's centred transport row (WP5.19b); the
-                // volume and audio controls live in the layer header.
+              if (embedded || !showVolume) {
+                // Centred transport row (wide head block & compact phone layout).
                 return Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: transport,
@@ -222,6 +275,7 @@ class FullPlayerTransportSection extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     Row(mainAxisSize: MainAxisSize.min, children: transport),
+                    const SizedBox(height: 8),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: trailing,

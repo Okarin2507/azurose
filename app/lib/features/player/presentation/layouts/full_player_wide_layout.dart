@@ -64,13 +64,13 @@ class FullPlayerWideLayout extends ConsumerWidget {
   final VoidCallback onClose;
   final VoidCallback onAudioPressed;
 
-  /// The block's maximum total width (WP5.19b; legacy used 1160).
-  static const double _maxBlockWidth = 1120;
+  /// The block's maximum total width (matching legacy iced 1160).
+  static const double _maxBlockWidth = 1160;
 
   /// The block height's limits: never below the head block plus a usable
-  /// glass card, never above the legacy 560 dp cap.
+  /// glass card, matching the legacy iced 560–580 dp cap.
   static const double _minBlockHeight = 300;
-  static const double _maxBlockHeight = 560;
+  static const double _maxBlockHeight = 580;
 
   /// The least height the glass card keeps (its tab bar plus a usable
   /// tab body) when the head block is height-capped in a short block.
@@ -224,7 +224,7 @@ class FullPlayerWideLayout extends ConsumerWidget {
                       coverLetter: track.album,
                       coverSemanticLabel: track.title,
                       extent: blockH,
-                      cornerRadius: 16,
+                      cornerRadius: 20,
                     )
                   else
                     FullPlayerCover(
@@ -232,7 +232,7 @@ class FullPlayerWideLayout extends ConsumerWidget {
                       coverLetter: track.album,
                       coverSemanticLabel: track.title,
                       extent: blockH,
-                      cornerRadius: 16,
+                      cornerRadius: 20,
                     ),
                   SizedBox(width: gap),
                   SizedBox(
@@ -263,7 +263,11 @@ class FullPlayerWideLayout extends ConsumerWidget {
                           ),
                         ),
                         SizedBox(height: spacerH),
-                        const Expanded(child: FullPlayerGlassTabs()),
+                        Expanded(
+                          child: FullPlayerGlassTabs(
+                            onDarkBackdrop: mediaForeground != null,
+                          ),
+                        ),
                       ],
                     ),
                   ),

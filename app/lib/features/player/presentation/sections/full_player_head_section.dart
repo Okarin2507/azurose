@@ -90,8 +90,11 @@ class FullPlayerHeadSection extends StatelessWidget {
                     track.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: (compact ? text.titleLarge : text.headlineSmall)
-                        ?.copyWith(color: mediaForeground),
+                    style: (compact ? text.titleLarge : text.headlineMedium)
+                        ?.copyWith(
+                          color: mediaForeground,
+                          fontWeight: FontWeight.w700,
+                        ),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -100,7 +103,8 @@ class FullPlayerHeadSection extends StatelessWidget {
                         : l10n.playerArtistAlbum(track.artist, track.album),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.bodyLarge?.copyWith(color: variant),
+                    style: (compact ? text.bodyMedium : text.titleMedium)
+                        ?.copyWith(color: variant),
                   ),
                 ],
               ),
@@ -119,7 +123,7 @@ class FullPlayerHeadSection extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -135,12 +139,13 @@ class FullPlayerHeadSection extends StatelessWidget {
           ],
         ),
         if (includeTransport) ...<Widget>[
-          const SizedBox(height: 4),
+          SizedBox(height: compact ? 6 : 10),
           FullPlayerTransportSection(
             playback: playback!,
             queue: queue!,
             audio: audio,
             embedded: true,
+            compact: compact,
             foregroundColor: mediaForeground,
           ),
         ],

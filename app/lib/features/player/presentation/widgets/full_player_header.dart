@@ -53,7 +53,7 @@ class FullPlayerHeader extends StatelessWidget {
         mediaForeground?.withValues(alpha: 0.78) ?? scheme.onSurfaceVariant;
     const double sideWidth = 152;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
       child: Row(
         children: <Widget>[
           SizedBox(
@@ -61,6 +61,7 @@ class FullPlayerHeader extends StatelessWidget {
             child: Align(
               alignment: Alignment.centerLeft,
               child: IconButton(
+                iconSize: 28,
                 icon: Icon(
                   AzuroseIcons.keyboardArrowDown,
                   color: mediaForeground,
@@ -77,7 +78,10 @@ class FullPlayerHeader extends StatelessWidget {
                 Text(
                   l10n.queueNowPlaying,
                   textAlign: TextAlign.center,
-                  style: text.labelMedium?.copyWith(color: variant),
+                  style: text.labelMedium?.copyWith(
+                    color: variant,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 if (track != null && track!.album.isNotEmpty)
                   Text(
@@ -85,7 +89,10 @@ class FullPlayerHeader extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: text.titleSmall?.copyWith(color: mediaForeground),
+                    style: text.titleSmall?.copyWith(
+                      color: mediaForeground,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
               ],
             ),

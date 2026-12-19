@@ -83,20 +83,43 @@ class CompactPlayerSurface extends StatelessWidget {
                     shadowColor: scheme.surface.withValues(alpha: 0),
                     elevation: 0,
                     scrolledUnderElevation: 0,
+                    centerTitle: true,
                     leading: IconButton(
-                      icon: const Icon(AzuroseIcons.arrowBack),
+                      iconSize: 28,
+                      icon: const Icon(AzuroseIcons.keyboardArrowDown),
                       tooltip: l10n.playerCloseFull,
                       onPressed: onClose,
                     ),
-                    title: Text(
-                      track == null
-                          ? l10n.playerNothingPlaying
-                          : l10n.queueNowPlaying,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    title: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          track == null
+                              ? l10n.playerNothingPlaying
+                              : l10n.queueNowPlaying,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                        if (track != null && track.album.isNotEmpty)
+                          Text(
+                            track.album,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                      ],
                     ),
                     actions: <Widget>[
-                      if (track != null) FullPlayerActions(track: track),
+                      IconButton(
+                        icon: const Icon(AzuroseIcons.tune),
+                        tooltip: l10n.playerAudio,
+                        onPressed: onAudioPressed,
+                      ),
+                      if (track != null)
+                        FullPlayerActions(track: track, showFavorite: false),
                     ],
                   ),
                   Expanded(

@@ -43,12 +43,16 @@ class FullPlayerBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     if (!blurBackdrop) {
+      final Color topTint = Color.alphaBlend(
+        scheme.primaryContainer.withValues(alpha: 0.45),
+        scheme.surface,
+      );
       return DecoratedBox(
         decoration: BoxDecoration(
           gradient: RadialGradient(
-            center: const Alignment(-0.35, -0.45),
+            center: const Alignment(0.0, -0.75),
             radius: 1.35,
-            colors: <Color>[scheme.primaryContainer, scheme.surface],
+            colors: <Color>[topTint, scheme.surface],
           ),
         ),
       );
@@ -61,7 +65,20 @@ class FullPlayerBackdrop extends StatelessWidget {
             imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
             child: CoverImage(path: coverPath, letter: track?.album),
           ),
-          ColoredBox(color: Colors.black.withValues(alpha: 0.56)),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const <double>[0.0, 0.48, 1.0],
+                colors: <Color>[
+                  Colors.black.withValues(alpha: 0.54),
+                  Colors.black.withValues(alpha: 0.64),
+                  Colors.black.withValues(alpha: 0.76),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

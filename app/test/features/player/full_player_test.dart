@@ -370,15 +370,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(FullPlayerPage), findsOneWidget);
-    for (final String label in <String>[
-      'Playing',
-      'Up next',
-      'Lyrics',
-      'Audio',
-    ]) {
+    for (final String label in <String>['Playing', 'Up next', 'Lyrics']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
-    // No strip on the Playing tab (its own transport is pinned there).
+    expect(find.byTooltip('Audio'), findsOneWidget);
+    // Persistent seek bar + transport sit at the bottom on compact.
     expect(
       find.descendant(
         of: find.byType(FullPlayerPage),
@@ -388,7 +384,7 @@ void main() {
     );
   });
 
-  testWidgets('compact: lyric line click seeks; strip rides other tabs', (
+  testWidgets('compact: lyric line click seeks; transport stays visible', (
     WidgetTester tester,
   ) async {
     final FakeBridge bridge = await pumpApp(
@@ -409,8 +405,10 @@ void main() {
     expect(_calls(bridge, 'seek'), hasLength(1));
     expect(_calls(bridge, 'seek').single.argument, 20.0);
 
-    // The Audio tab: volume controls and the output chip; strip below.
-    await tester.tap(find.text('Audio'));
+    // Programmatic Audio tab still renders volume controls and output chip.
+    containerOf(tester)
+        .read(fullPlayerProvider.notifier)
+        .selectTab(FullPlayerTab.audio);
     await tester.pumpAndSettle();
     expect(find.text('Volume'), findsOneWidget);
     expect(find.text('Shared output'), findsOneWidget);
@@ -1141,11 +1139,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(FullPlayerPage), findsOneWidget);
 
-    // Compact header back arrow (WP6.5; not the title bar's close X).
+    // Compact header chevron-down close button (Compose NowPlayingScreen parity).
     await tester.tap(
       find.descendant(
         of: find.byType(AppBar),
-        matching: find.byIcon(AzuroseIcons.arrowBack),
+        matching: find.byIcon(AzuroseIcons.keyboardArrowDown),
       ),
     );
     await tester.pumpAndSettle();
@@ -1165,16 +1163,17 @@ void main() {
     expect(find.byType(FullPlayerPage), findsNothing);
   });
 
-  testWidgets('nit: strip absent on Playing, present on Lyrics', (
+  testWidgets('nit: transport controls stay pinned on Playing and Lyrics', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(400, 800), snapshot: _playing());
     await tester.tap(find.text('One').first);
     await tester.pumpAndSettle();
-    expect(find.byType(NowPlayingStrip), findsNothing);
+    expect(find.byType(Slider), findsOneWidget);
     await tester.tap(find.text('Lyrics'));
     await tester.pumpAndSettle();
-    expect(find.byType(NowPlayingStrip), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byIcon(AzuroseIcons.pause), findsOneWidget);
   });
 
   testWidgets('nit: cover swipes skip and swipe-down closes', (

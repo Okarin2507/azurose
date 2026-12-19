@@ -277,19 +277,21 @@ void main() {
         find.descendant(of: page, matching: find.byType(BackdropFilter)),
         findsNothing,
       );
-      for (final String tab in <String>['Playing', 'Up next', 'Lyrics', 'Audio']) {
+      for (final String tab in <String>['Playing', 'Up next', 'Lyrics']) {
         expect(find.text(tab), findsOneWidget, reason: tab);
       }
+      expect(find.byTooltip('Audio'), findsOneWidget);
       expect(find.byTooltip('Add to playlist…'), findsOneWidget);
       expect(find.byTooltip('More options'), findsOneWidget);
       expect(find.byTooltip('Add to favorites'), findsOneWidget);
       expect(find.text('One'), findsWidgets);
-      expect(find.text('Artist · Album'), findsOneWidget);
+      expect(find.text('Artist'), findsOneWidget);
+      expect(find.text('Album'), findsOneWidget);
       expect(find.textContaining('FLAC'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('back arrow and cover swipe-down close the route', (
+    testWidgets('chevron down and cover swipe-down close the route', (
       WidgetTester tester,
     ) async {
       await _pump(tester);
@@ -298,7 +300,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(AppBar),
-          matching: find.byIcon(AzuroseIcons.arrowBack),
+          matching: find.byIcon(AzuroseIcons.keyboardArrowDown),
         ),
       );
       await tester.pumpAndSettle();
@@ -379,7 +381,7 @@ void main() {
       expect(_calls(bridge, 'setEqEnabled'), isEmpty);
     });
 
-    testWidgets('Up next and Audio tabs keep the now-playing strip', (
+    testWidgets('Up next and Audio views keep persistent transport controls', (
       WidgetTester tester,
     ) async {
       await _pump(tester);
@@ -388,14 +390,13 @@ void main() {
 
       await tester.tap(find.text('Up next'));
       await tester.pumpAndSettle();
-      expect(find.byType(NowPlayingStrip), findsOneWidget);
+      expect(find.byType(Slider), findsOneWidget);
       expect(find.text('Up next'), findsWidgets);
 
-      await tester.ensureVisible(find.text('Audio'));
+      containerOf(tester)
+          .read(fullPlayerProvider.notifier)
+          .selectTab(FullPlayerTab.audio);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Audio'));
-      await tester.pumpAndSettle();
-      expect(find.byType(NowPlayingStrip), findsOneWidget);
       expect(find.text('Volume'), findsOneWidget);
       expect(find.text('Shared output'), findsOneWidget);
       expect(

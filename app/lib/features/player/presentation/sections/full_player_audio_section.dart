@@ -84,6 +84,11 @@ class FullPlayerAudioSection extends ConsumerWidget {
                   if (spec != null) StreamSpecChip(label: spec),
                 ],
               ),
+              const SizedBox(height: 16),
+              FilledButton.tonal(
+                onPressed: onOutputPressed,
+                child: Text(l10n.audioPanelOpenSettings),
+              ),
             ],
           ),
         ),

@@ -103,7 +103,14 @@ class FullPlayerStackedLayout extends ConsumerWidget {
                 ],
               ),
             ),
-            const Expanded(child: FullPlayerGlassTabs()),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: FullPlayerGlassTabs(
+                  onDarkBackdrop: mediaForeground != null,
+                ),
+              ),
+            ),
             // Below 1000 dp there is no head block to carry the
             // transport, so the shared section stays pinned here.
             FullPlayerTransportSection(

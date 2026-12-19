@@ -1,27 +1,33 @@
-/// The Compact/Medium full player (WP5.3, WP6.5, UX_SPEC §4.7 S11, UX-D21).
+/// The Compact/Medium full player (WP5.3, WP6.5, legacy Compose
+/// `NowPlayingScreen.kt` layout):
 ///
-/// One `TabBarView` of four tabs — Playing (the cover page), Up next,
-/// Lyrics and Audio — over the shared WP5.4 tab bodies, with the
-/// now-playing strip pinned under the last three so transport is always
-/// one tap away. The selected tab is the controller's last tab (default
-/// Playing); the Playing tab's output chip opens the O4 audio sheet directly
-/// (three steps from the mini player, UX_SPEC §5.1 T5). Compact tones come
-/// from `CompactPlayerSurface`; this file owns only the tabs and content.
+/// - Center stage (`Expanded`) showing the large rounded album cover (or YTM
+///   music video), `UpNextTab` in a crisp tonal card, `LyricsTab` in a crisp
+///   tonal card, or `FullPlayerAudioSection` if `FullPlayerTab.audio` is
+///   selected programmatically.
+/// - A centred 3-segment M3 `SegmentedButton` (`Playing | Up next | Lyrics`)
+///   directly below the center stage in easy thumb reach.
+/// - Persistent bottom controls — left-aligned bold title + artist + favourite
+///   heart, horizontal output/spec badge strip (output chip opens `AudioPanel`
+///   directly in 1 tap, T5), seek bar and expressive transport buttons — kept
+///   visible across every tab so playback never collapses to a tiny strip.
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose/features/player/application/full_player_actions_controller.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_audio_section.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
-import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
 import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
-import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
+import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
@@ -29,8 +35,8 @@ import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The compact route body: four tabs over the shared bodies, strip below.
-class FullPlayerCompactLayout extends ConsumerStatefulWidget {
+/// The compact route body: center stage, thumb switcher, persistent controls.
+class FullPlayerCompactLayout extends ConsumerWidget {
   const FullPlayerCompactLayout({
     required this.playback,
     required this.queue,
@@ -51,243 +57,340 @@ class FullPlayerCompactLayout extends ConsumerStatefulWidget {
   /// Swipe down on the cover (§4.7): close the route.
   final VoidCallback onClose;
 
-  /// The Playing output chip and Audio tab: open the O4 audio sheet.
+  /// The output chip and audio action: open the O4 audio sheet.
   final VoidCallback onAudioPressed;
 
   @override
-  ConsumerState<FullPlayerCompactLayout> createState() =>
-      _FullPlayerCompactLayoutState();
-}
-
-class _FullPlayerCompactLayoutState
-    extends ConsumerState<FullPlayerCompactLayout>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabs = TabController(
-      length: 4,
-      vsync: this,
-      initialIndex: fullPlayerCompactIndex(ref.read(fullPlayerProvider).tab),
-    );
-    _tabs.addListener(_onTabChanged);
-  }
-
-  @override
-  void dispose() {
-    _tabs.removeListener(_onTabChanged);
-    _tabs.dispose();
-    super.dispose();
-  }
-
-  void _onTabChanged() {
-    if (_tabs.indexIsChanging) {
-      return;
-    }
-    final FullPlayerTab tab = fullPlayerTabFromCompactIndex(_tabs.index);
-    if (tab != ref.read(fullPlayerProvider).tab) {
-      ref.read(fullPlayerProvider.notifier).selectTab(tab);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final FullPlayerState state = ref.watch(fullPlayerProvider);
-    // Q/L and the bar buttons select the tab under us (§9.2).
-    ref.listen<FullPlayerState>(fullPlayerProvider, (
-      FullPlayerState? previous,
-      FullPlayerState next,
-    ) {
-      if (_tabs.index != fullPlayerCompactIndex(next.tab)) {
-        _tabs.animateTo(fullPlayerCompactIndex(next.tab));
-      }
-    });
-    final Track? track = widget.playback.current;
+    final FullPlayerTab tab = ref.watch(fullPlayerProvider).tab;
+    final Track? track = playback.current;
     final bool showVideoSurface = ref.watch(ytmVideoSurfaceVisibleProvider);
-    // WP9.7: protect the medium route's transport/strip from the Home
-    // Indicator (and landscape side insets) on iPad. Compact wraps the whole
-    // surface in its own SafeArea, which removes the padding for this child,
-    // so there is no double padding; desktop insets are zero.
+    final bool liked = track == null
+        ? false
+        : ref.watch(likedTrackProvider(track.key)).value ?? false;
+
+    void onLikePressed() {
+      final Track? current = track;
+      if (current == null) {
+        return;
+      }
+      ref.read(catalogueCommandsProvider).toggleLikeTracks(<String>[
+        current.key,
+      ]).ignore();
+    }
+
     return SafeArea(
       top: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          TabBar(
-            controller: _tabs,
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            dividerColor: Theme.of(context).colorScheme.outlineVariant,
-            tabs: <Widget>[
-              Tab(text: l10n.playerTabPlaying),
-              Tab(text: l10n.paneUpNext),
-              Tab(text: l10n.paneLyrics),
-              Tab(text: l10n.playerAudio),
-            ],
-          ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabs,
-              children: <Widget>[
-                _PlayingTab(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool compact =
+              constraints.maxHeight < 640 ||
+              constraints.maxWidth < 370 ||
+              MediaQuery.textScalerOf(context).scale(1) > 1.35;
+          if (track == null) {
+            return StateMessage(
+              icon: AzuroseIcons.musicNote,
+              title: l10n.playerNothingPlaying,
+              body: l10n.playerNothingPlayingBody,
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Expanded(
+                child: _CenterStage(
+                  tab: tab,
+                  track: track,
+                  audio: audio,
+                  platform: platform,
+                  coverPath: coverPath,
+                  showVideoSurface: showVideoSurface,
+                  onClose: onClose,
+                  onAudioPressed: onAudioPressed,
                   onSwipePrevious: () =>
                       ref.read(playerControllerProvider).previous().ignore(),
                   onSwipeNext: () =>
                       ref.read(playerControllerProvider).next().ignore(),
-                  playback: widget.playback,
-                  queue: widget.queue,
-                  audio: widget.audio,
-                  platform: widget.platform,
-                  coverPath: widget.coverPath,
-                  showVideoSurface: showVideoSurface,
-                  onClose: widget.onClose,
-                  onAudioPressed: widget.onAudioPressed,
                 ),
-                const UpNextTab(swipeToDismiss: true),
-                const LyricsTab(),
-                FullPlayerAudioSection(
-                  audio: widget.audio,
-                  platform: widget.platform,
-                  track: track,
-                  onOutputPressed: widget.onAudioPressed,
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  compact ? 6 : 10,
+                  20,
+                  compact ? 4 : 8,
                 ),
-              ],
-            ),
-          ),
-          if (state.tab != FullPlayerTab.playing)
-            NowPlayingStrip(playback: widget.playback, queue: widget.queue),
-        ],
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<FullPlayerTab>(
+                        showSelectedIcon: false,
+                        emptySelectionAllowed: tab == FullPlayerTab.audio,
+                        style: SegmentedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        segments: <ButtonSegment<FullPlayerTab>>[
+                          ButtonSegment<FullPlayerTab>(
+                            value: FullPlayerTab.playing,
+                            label: Text(
+                              l10n.playerTabPlaying,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          ButtonSegment<FullPlayerTab>(
+                            value: FullPlayerTab.upNext,
+                            label: Text(
+                              l10n.paneUpNext,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          ButtonSegment<FullPlayerTab>(
+                            value: FullPlayerTab.lyrics,
+                            label: Text(
+                              l10n.paneLyrics,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                        selected: tab == FullPlayerTab.audio
+                            ? const <FullPlayerTab>{}
+                            : <FullPlayerTab>{tab},
+                        onSelectionChanged: (Set<FullPlayerTab> next) {
+                          if (next.isNotEmpty) {
+                            ref
+                                .read(fullPlayerProvider.notifier)
+                                .selectTab(next.first);
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _CompactBottomControls(
+                track: track,
+                playback: playback,
+                queue: queue,
+                audio: audio,
+                platform: platform,
+                liked: liked,
+                compact: compact || tab != FullPlayerTab.playing,
+                showBadges: tab == FullPlayerTab.playing,
+                onLikePressed: onLikePressed,
+                onAudioPressed: onAudioPressed,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-/// The Playing tab: large cover, title/artist, chips, transport (§4.7).
-class _PlayingTab extends StatelessWidget {
-  const _PlayingTab({
-    required this.onSwipePrevious,
-    required this.onSwipeNext,
-    required this.playback,
-    required this.queue,
+/// Center stage holding Cover/Video, Up next card, Lyrics card or Audio card.
+class _CenterStage extends StatelessWidget {
+  const _CenterStage({
+    required this.tab,
+    required this.track,
     required this.audio,
     required this.platform,
     required this.coverPath,
     required this.showVideoSurface,
     required this.onClose,
     required this.onAudioPressed,
+    required this.onSwipePrevious,
+    required this.onSwipeNext,
   });
 
-  final PlaybackState playback;
-  final QueueState queue;
+  final FullPlayerTab tab;
+  final Track track;
   final AudioState audio;
   final PlatformState platform;
   final String? coverPath;
   final bool showVideoSurface;
   final VoidCallback onClose;
+  final VoidCallback onAudioPressed;
   final VoidCallback onSwipePrevious;
   final VoidCallback onSwipeNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    if (tab == FullPlayerTab.playing) {
+      return LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double maxSide = math.min(
+            constraints.maxWidth - 40,
+            constraints.maxHeight - 12,
+          );
+          final double extent = maxSide.clamp(120.0, 360.0);
+          return Center(
+            child: showVideoSurface
+                ? MusicVideoSurface(
+                    coverPath: coverPath,
+                    coverLetter: track.album,
+                    coverSemanticLabel: track.title,
+                    extent: extent,
+                    cornerRadius: 20,
+                    onSwipePrevious: onSwipePrevious,
+                    onSwipeNext: onSwipeNext,
+                    onSwipeDown: onClose,
+                  )
+                : FullPlayerCover(
+                    coverPath: coverPath,
+                    coverLetter: track.album,
+                    coverSemanticLabel: track.title,
+                    extent: extent,
+                    cornerRadius: 20,
+                    onSwipePrevious: onSwipePrevious,
+                    onSwipeNext: onSwipeNext,
+                    onSwipeDown: onClose,
+                  ),
+          );
+        },
+      );
+    }
+    final Widget body = switch (tab) {
+      FullPlayerTab.playing => const SizedBox.shrink(),
+      FullPlayerTab.upNext => const UpNextTab(swipeToDismiss: true),
+      FullPlayerTab.lyrics => const LyricsTab(),
+      FullPlayerTab.audio => FullPlayerAudioSection(
+        audio: audio,
+        platform: platform,
+        track: track,
+        onOutputPressed: onAudioPressed,
+      ),
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Material(
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.84),
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: body,
+      ),
+    );
+  }
+}
+
+/// Persistent Compose-style bottom block: title/artist/heart, badges, seek,
+/// and expressive transport buttons.
+class _CompactBottomControls extends StatelessWidget {
+  const _CompactBottomControls({
+    required this.track,
+    required this.playback,
+    required this.queue,
+    required this.audio,
+    required this.platform,
+    required this.liked,
+    required this.compact,
+    required this.showBadges,
+    required this.onLikePressed,
+    required this.onAudioPressed,
+  });
+
+  final Track track;
+  final PlaybackState playback;
+  final QueueState queue;
+  final AudioState audio;
+  final PlatformState platform;
+  final bool liked;
+  final bool compact;
+  final bool showBadges;
+  final VoidCallback onLikePressed;
   final VoidCallback onAudioPressed;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final Track? track = playback.current;
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    if (track == null) {
-      return StateMessage(
-        icon: AzuroseIcons.musicNote,
-        title: l10n.playerNothingPlaying,
-        body: l10n.playerNothingPlayingBody,
-      );
-    }
     final String? spec = specChipLabel(l10n, track, platform.streamInfo);
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Expanded(
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              final double extent = (constraints.maxWidth - 48).clamp(
-                160.0,
-                320.0,
-              );
-              return SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+        Padding(
+          padding: EdgeInsets.fromLTRB(20, compact ? 4 : 8, 12, 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              Expanded(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Center(
-                      child: showVideoSurface
-                          ? MusicVideoSurface(
-                              coverPath: coverPath,
-                              coverLetter: track.album,
-                              coverSemanticLabel: track.title,
-                              extent: extent,
-                              onSwipePrevious: onSwipePrevious,
-                              onSwipeNext: onSwipeNext,
-                              onSwipeDown: onClose,
-                            )
-                          : FullPlayerCover(
-                              coverPath: coverPath,
-                              coverLetter: track.album,
-                              coverSemanticLabel: track.title,
-                              extent: extent,
-                              onSwipePrevious: onSwipePrevious,
-                              onSwipeNext: onSwipeNext,
-                              onSwipeDown: onClose,
-                            ),
-                    ),
-                    const SizedBox(height: 20),
                     Text(
                       track.title,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.headlineSmall,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      track.album.isEmpty
-                          ? track.artist
-                          : l10n.playerArtistAlbum(track.artist, track.album),
-                      textAlign: TextAlign.center,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: text.bodyLarge?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: (compact ? text.titleLarge : text.headlineSmall)
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
-                        children: <Widget>[
-                          StreamSpecChip(label: spec),
-                          OutputChip(
-                            status: platform.directStatus,
-                            audioKind: audio.bitPerfectKind,
-                            streamInfo: platform.streamInfo,
-                            onPressed: onAudioPressed,
-                          ),
-                        ],
+                    if (track.artist.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 2),
+                      Text(
+                        track.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: (compact ? text.bodyMedium : text.bodyLarge)
+                            ?.copyWith(color: scheme.onSurfaceVariant),
                       ),
-                    ),
+                    ],
                   ],
                 ),
-              );
-            },
+              ),
+              IconButton(
+                icon: Icon(
+                  AzuroseIcons.favorite,
+                  fill: liked ? 1 : 0,
+                  color: liked ? scheme.tertiary : scheme.onSurfaceVariant,
+                ),
+                isSelected: liked,
+                tooltip: liked
+                    ? l10n.actionRemoveFromFavorites
+                    : l10n.actionAddToFavorites,
+                onPressed: onLikePressed,
+              ),
+            ],
           ),
         ),
+        if (showBadges)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  OutputChip(
+                    status: platform.directStatus,
+                    audioKind: audio.bitPerfectKind,
+                    streamInfo: platform.streamInfo,
+                    onPressed: onAudioPressed,
+                  ),
+                  if (spec != null) ...<Widget>[
+                    const SizedBox(width: 8),
+                    StreamSpecChip(label: spec),
+                  ],
+                ],
+              ),
+            ),
+          ),
         FullPlayerTransportSection(
           playback: playback,
           queue: queue,
           audio: audio,
+          showVolume: false,
+          compact: compact,
         ),
       ],
     );

@@ -34,6 +34,7 @@ class FullPlayerActions extends ConsumerStatefulWidget {
   const FullPlayerActions({
     required this.track,
     this.primaryActions = true,
+    this.showFavorite = true,
     this.iconColor,
     super.key,
   });
@@ -42,6 +43,11 @@ class FullPlayerActions extends ConsumerStatefulWidget {
 
   /// False renders only the overflow menu (the wide layer's header).
   final bool primaryActions;
+
+  /// False omits the favourite heart when the layout renders it beside the
+  /// track title instead (compact Compose layout), while keeping Add to
+  /// playlist in the header for T3a.
+  final bool showFavorite;
 
   /// On-media foreground over the blurred backdrop (the wide layer's
   /// header in a light scheme): colours the overflow trigger — and the
@@ -74,20 +80,21 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         if (widget.primaryActions) ...<Widget>[
-          IconButton(
-            icon: Icon(
-              AzuroseIcons.favorite,
-              fill: liked ? 1 : 0,
-              color: liked ? scheme.tertiary : widget.iconColor,
+          if (widget.showFavorite)
+            IconButton(
+              icon: Icon(
+                AzuroseIcons.favorite,
+                fill: liked ? 1 : 0,
+                color: liked ? scheme.tertiary : widget.iconColor,
+              ),
+              isSelected: liked,
+              tooltip: liked
+                  ? l10n.actionRemoveFromFavorites
+                  : l10n.actionAddToFavorites,
+              onPressed: () => ref
+                  .read(catalogueCommandsProvider)
+                  .toggleLikeTracks(<String>[widget.track.key]),
             ),
-            isSelected: liked,
-            tooltip: liked
-                ? l10n.actionRemoveFromFavorites
-                : l10n.actionAddToFavorites,
-            onPressed: () => ref
-                .read(catalogueCommandsProvider)
-                .toggleLikeTracks(<String>[widget.track.key]),
-          ),
           IconButton(
             icon: Icon(AzuroseIcons.playlistPlay, color: widget.iconColor),
             tooltip: l10n.actionAddToPlaylist,
