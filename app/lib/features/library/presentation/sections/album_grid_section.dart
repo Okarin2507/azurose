@@ -167,11 +167,11 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
     BuildContext context,
     AlbumsState state,
     int index, {
+    required AppLocalizations l10n,
+    required CatalogueCommands commands,
     double? coverDecodeExtent,
   }) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
     final AlbumSummary album = state.albums[index];
-    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final String cardSubtitle = album.year > 0
         ? l10n.albumCardSubtitle(album.artist, album.year)
         : album.artist;
@@ -252,6 +252,7 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   Widget build(BuildContext context) {
     _syncBackLayer();
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final AsyncValue<AlbumsState> albums = ref.watch(albumsProvider);
 
     // A library change can shrink the list: drop stale selection indices.
@@ -368,6 +369,8 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                         context,
                         state,
                         index,
+                        l10n: l10n,
+                        commands: commands,
                         coverDecodeExtent: metrics.cardWidth,
                       ),
                     );
@@ -378,8 +381,13 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                   padding: const EdgeInsets.only(bottom: 16),
                   scrollCacheExtent: const ScrollCacheExtent.pixels(640),
                   itemCount: state.albums.length,
-                  itemBuilder: (BuildContext context, int index) =>
-                      _entry(context, state, index),
+                  itemBuilder: (BuildContext context, int index) => _entry(
+                    context,
+                    state,
+                    index,
+                    l10n: l10n,
+                    commands: commands,
+                  ),
                 );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

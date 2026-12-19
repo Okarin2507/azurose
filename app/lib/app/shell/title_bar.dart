@@ -1,8 +1,9 @@
 /// The borderless desktop title bar (S1, UX_SPEC §4.1, O-06, WP5.1).
 ///
-/// A `surface` region that carries the window drag, the wide-window search
-/// field (§2.5) and the official minimise / maximise-restore / close
-/// `IconButton`s. The GTK operations behind the buttons live in the Linux
+/// A `surfaceContainerLow` region with a bottom hairline divider that carries
+/// the window drag, the wide-window search field (§2.5) and the official
+/// minimise / maximise-restore / close `IconButton`s. The GTK operations behind
+/// the buttons live in the Linux
 /// runner (`azurose/window` channel, `window_controls.dart`); double-clicking
 /// the drag area toggles maximisation, like a native title bar. The close
 /// button runs the embedder's cancelable exit request itself
