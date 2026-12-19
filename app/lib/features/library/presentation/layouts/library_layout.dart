@@ -91,7 +91,7 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
         return meta == null ? null : (meta.albumCount, meta.trackCount);
       }),
     );
-    final String? summary = counts == null || (counts.$1 == 0 && counts.$2 == 0)
+    final String? summary = counts == null || counts.$1 <= 0 || counts.$2 <= 0
         ? null
         : '${l10n.artistAlbumCount(counts.$1)} · '
               '${l10n.albumTrackCount(counts.$2)}';

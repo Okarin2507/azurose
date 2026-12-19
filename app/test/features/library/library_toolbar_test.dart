@@ -73,7 +73,7 @@ void main() {
           (last.argument! as Map<String, Object>)['filter']! as AlbumFilter;
       expect(filter.favorites, isTrue);
       // Collapsing keeps the chip active: the tune button shows the badge dot.
-      await tester.tap(find.byTooltip('Filters and sorting'));
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       final Badge badge = tester.widget<Badge>(
         find.descendant(
@@ -105,6 +105,29 @@ void main() {
     await _pumpLibrary(tester, size: const Size(360, 800));
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Filters and sorting'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FilterChip), findsNWidgets(5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Vietnamese compact header and toolbar fit 360x800 at 200%', (
+    WidgetTester tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpApp(
+      tester,
+      size: const Size(360, 800),
+      uiState: const <String, String>{'locale': 'vi'},
+      snapshot: testSnapshot(
+        libraryGeneration: 1,
+        albumCount: 4,
+        libraryTrackCount: 8,
+      ),
+      albums: _albums(4),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Bộ lọc và sắp xếp'));
     await tester.pumpAndSettle();
     expect(find.byType(FilterChip), findsNWidgets(5));
     expect(tester.takeException(), isNull);

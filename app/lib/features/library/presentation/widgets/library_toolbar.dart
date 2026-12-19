@@ -135,10 +135,12 @@ class LibraryToolbar extends StatefulWidget {
 
 class _LibraryToolbarState extends State<LibraryToolbar> {
   bool _expanded = false;
+  bool _hasFilterText = false;
 
   @override
   void initState() {
     super.initState();
+    _hasFilterText = widget.filterController.text.trim().isNotEmpty;
     widget.filterController.addListener(_onFilterTextChanged);
   }
 
@@ -147,6 +149,7 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.filterController != widget.filterController) {
       oldWidget.filterController.removeListener(_onFilterTextChanged);
+      _hasFilterText = widget.filterController.text.trim().isNotEmpty;
       widget.filterController.addListener(_onFilterTextChanged);
     }
   }
@@ -158,8 +161,9 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
   }
 
   void _onFilterTextChanged() {
-    if (mounted) {
-      setState(() {});
+    final bool hasText = widget.filterController.text.trim().isNotEmpty;
+    if (mounted && hasText != _hasFilterText) {
+      setState(() => _hasFilterText = hasText);
     }
   }
 
@@ -295,12 +299,15 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
   Widget _compact(
     BuildContext context,
     AppLocalizations l10n,
+    double maxWidth,
     double horizontal, {
     required bool hasFilterText,
   }) {
     final bool anyChipActive = widget.chipStates.values.any((bool v) => v);
-    final double contentWidth =
-        MediaQuery.sizeOf(context).width - horizontal * 2;
+    final double contentWidth = (maxWidth - horizontal * 2).clamp(
+      0.0,
+      double.infinity,
+    );
     // At 200 % text scale the wrapped controls can consume the whole viewport
     // (360 dp @ 2x, Vietnamese); scroll the expanded controls instead.
     final bool largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
@@ -323,10 +330,12 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
               Expanded(child: _filterField(context, l10n, hasFilterText)),
               const SizedBox(width: 4),
               IconButton(
-                tooltip: l10n.libraryFiltersSortTooltip,
+                tooltip: _expanded
+                    ? l10n.commonClose
+                    : l10n.libraryFiltersSortTooltip,
                 isSelected: _expanded,
                 icon: Badge(
-                  isLabelVisible: anyChipActive || hasFilterText,
+                  isLabelVisible: anyChipActive,
                   smallSize: 8,
                   child: const Icon(AzuroseIcons.tune),
                 ),
@@ -374,6 +383,7 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
           return _compact(
             context,
             l10n,
+            constraints.maxWidth,
             horizontal,
             hasFilterText: hasFilterText,
           );
