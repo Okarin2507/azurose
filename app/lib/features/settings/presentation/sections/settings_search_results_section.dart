@@ -39,6 +39,7 @@ class SettingsSearchResultsSection extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return ListView(
       padding: const EdgeInsets.only(bottom: 24),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       children: <Widget>[
         for (final SettingsRowDef row in rows) ...<Widget>[
           Padding(

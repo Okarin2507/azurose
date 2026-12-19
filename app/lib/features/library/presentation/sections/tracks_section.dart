@@ -175,16 +175,16 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
 
   Widget _row(
     BuildContext context,
+    AppLocalizations l10n,
+    CatalogueCommands commands,
+    PlatformCapabilities caps,
+    double width,
     TracksState state,
     int index,
     String? playingKey,
   ) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
     final TrackRow track = state.tracks[index];
-    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
-    final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
     final bool unsupported = isIosUnsupportedTrack(caps, track);
-    final double width = MediaQuery.sizeOf(context).width;
     final String quality = trackQualityLabel(track);
     final String subtitle = <String>[
       track.artist,
@@ -282,7 +282,7 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
           menu: ActionMenuButton(
             controller: _menuControllerFor(track.key),
             tooltip: l10n.actionMoreOptions,
-            sections: TrackActions.menu(
+            sectionsBuilder: () => TrackActions.menu(
               commands,
               l10n,
               TrackTarget(
@@ -321,6 +321,9 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
     _syncBackLayer();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<TracksState> tracks = ref.watch(tracksProvider);
+    final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
+    final double width = MediaQuery.sizeOf(context).width;
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final String? playingKey = ref.watch(
       projectionProvider.select(
         (ProjectionState s) => s.snapshot?.playback.current?.key,
@@ -431,9 +434,18 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
                   },
                   child: ListView.builder(
                     controller: _scrollController,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(640),
                     itemCount: state.tracks.length,
-                    itemBuilder: (BuildContext context, int index) =>
-                        _row(context, state, index, playingKey),
+                    itemBuilder: (BuildContext context, int index) => _row(
+                      context,
+                      l10n,
+                      commands,
+                      caps,
+                      width,
+                      state,
+                      index,
+                      playingKey,
+                    ),
                   ),
                 ),
               ),

@@ -41,7 +41,8 @@ class _PlaylistRowMenuState extends State<PlaylistRowMenu> {
     return ActionMenuButton(
       controller: _controller,
       tooltip: widget.tooltip,
-      sections: PlaylistActions.menu(widget.commands, l10n, widget.target),
+      sectionsBuilder: () =>
+          PlaylistActions.menu(widget.commands, l10n, widget.target),
     );
   }
 }

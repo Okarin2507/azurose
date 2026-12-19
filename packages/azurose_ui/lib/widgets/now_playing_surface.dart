@@ -72,10 +72,18 @@ class NowPlayingSurface extends StatelessWidget {
     final double cover = coverExtent ?? _defaultCover;
     final Widget coverWidget = SizedBox.square(
       dimension: cover,
-      child: CoverImage(
-        path: coverPath,
-        letter: coverLetter,
-        semanticLabel: coverSemanticLabel,
+      child: Material(
+        color: scheme.surfaceContainerHighest,
+        // The official Material square carries the rounded corners (§3.6).
+        shape: MaterialShapeBorder(shape: MaterialShapes.square),
+        clipBehavior: Clip.antiAlias,
+        child: CoverImage(
+          path: coverPath,
+          letter: coverLetter,
+          semanticLabel: coverSemanticLabel,
+          // The edge is known here, so CoverImage skips its LayoutBuilder.
+          decodeExtent: cover,
+        ),
       ),
     );
     // The desktop bar gives the title two tight lines (WP5.19b): long
@@ -132,10 +140,13 @@ class NowPlayingSurface extends StatelessWidget {
 
     final Widget content = switch (layout) {
       NowPlayingLayout.bar => Row(
+        // Shrink-wrap the cover + text so a bar can tuck a trailing heart
+        // right beside the track info instead of stranding it at the pane edge.
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           coverWidget,
           const SizedBox(width: 12),
-          Expanded(child: titleBlock),
+          Flexible(child: titleBlock),
         ],
       ),
       NowPlayingLayout.mini => Row(

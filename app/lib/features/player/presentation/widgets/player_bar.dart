@@ -84,7 +84,9 @@ class PlayerBar extends ConsumerWidget {
     final String? coverPath = ref.watch(currentCoverProvider);
 
     return Material(
-      color: Theme.of(context).colorScheme.surfaceContainer,
+      // Transparent so desktop owns its tonal bar and the compact mini player
+      // can float as its own rounded card over the page surface.
+      color: Colors.transparent,
       child: SafeArea(
         top: false,
         child: LayoutBuilder(

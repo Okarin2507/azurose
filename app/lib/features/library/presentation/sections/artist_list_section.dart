@@ -168,8 +168,10 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
     AppLocalizations l10n, {
     String? selectedKey,
   }) {
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     return ListView.builder(
       controller: _scrollController,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       itemCount: state.artists.length,
       itemBuilder: (BuildContext context, int index) {
         final ArtistSummary artist = state.artists[index];
@@ -189,6 +191,7 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
                   letter: artist.name,
                   semanticLabel: artist.name,
                   placeholderIcon: AzuroseIcons.person,
+                  decodeExtent: 40,
                 ),
               ),
             ),
@@ -202,8 +205,8 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
             trailing: ActionMenuButton(
               controller: menuController,
               tooltip: l10n.actionMoreOptions,
-              sections: ArtistActions.menu(
-                ref.read(catalogueCommandsProvider),
+              sectionsBuilder: () => ArtistActions.menu(
+                commands,
                 l10n,
                 ArtistTarget(
                   name: artist.name,

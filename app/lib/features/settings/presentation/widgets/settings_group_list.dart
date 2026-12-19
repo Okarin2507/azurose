@@ -35,6 +35,7 @@ class SettingsGroupList extends StatelessWidget {
       type: MaterialType.transparency,
       child: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(640),
         children: <Widget>[
           for (final SettingsGroupId group in groups)
             ListTile(

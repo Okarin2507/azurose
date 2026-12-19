@@ -1,8 +1,9 @@
 /// The borderless desktop title bar (S1, UX_SPEC §4.1, O-06, WP5.1).
 ///
-/// A `surface` region that carries the window drag, the wide-window search
-/// field (§2.5) and the official minimise / maximise-restore / close
-/// `IconButton`s. The GTK operations behind the buttons live in the Linux
+/// A `surfaceContainerLow` region with a bottom hairline divider that carries
+/// the window drag, the wide-window search field (§2.5) and the official
+/// minimise / maximise-restore / close `IconButton`s. The GTK operations behind
+/// the buttons live in the Linux
 /// runner (`azurose/window` channel, `window_controls.dart`); double-clicking
 /// the drag area toggles maximisation, like a native title bar. The close
 /// button runs the embedder's cancelable exit request itself
@@ -299,115 +300,125 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     );
 
     return Material(
-      color: scheme.surface,
-      child: SizedBox(
-        height: TitleBar.height,
-        child: Stack(
-          children: <Widget>[
-            // The drag region fills the bar behind the controls: a pan moves
-            // the window, a double-click toggles maximisation (native
-            // title-bar behaviour). Buttons and the search field sit above
-            // it and keep their own hits.
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (DragStartDetails details) => controls
-                    .startMove(
-                      details.globalPosition.dx,
-                      details.globalPosition.dy,
-                    )
-                    .ignore(),
-                onDoubleTap: () => controls.toggleMaximized().ignore(),
-                child: const SizedBox.expand(),
-              ),
+      // Tonal title bar that reads as one piece with the rail below it.
+      color: scheme.surfaceContainerLow,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.45),
             ),
-            Row(
-              children: <Widget>[
-                const SizedBox(width: 16),
-                // The logo joins the name from 480 dp up; below that (with
-                // 200 % text) name + window buttons already fill the bar, so
-                // the bare name keeps the compact bar overflow-free.
-                if (width >= 480) ...<Widget>[
-                  const AzuroseLogo(size: 22),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  l10n.appTitle,
-                  style: text.titleSmall?.copyWith(color: scheme.onSurface),
+          ),
+        ),
+        child: SizedBox(
+          height: TitleBar.height,
+          child: Stack(
+            children: <Widget>[
+              // The drag region fills the bar behind the controls: a pan moves
+              // the window, a double-click toggles maximisation (native
+              // title-bar behaviour). Buttons and the search field sit above
+              // it and keep their own hits.
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (DragStartDetails details) => controls
+                      .startMove(
+                        details.globalPosition.dx,
+                        details.globalPosition.dy,
+                      )
+                      .ignore(),
+                  onDoubleTap: () => controls.toggleMaximized().ignore(),
+                  child: const SizedBox.expand(),
                 ),
-                if (showSearch) ...<Widget>[
-                  const SizedBox(width: 24),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: SizedBox(
-                        width: 560,
-                        child: Tooltip(
-                          message: l10n.titleSearchTooltip,
-                          child: SearchBar(
-                            controller: _searchController,
-                            focusNode: searchFocus,
-                            hintText: l10n.searchHint,
-                            // On /search the pill is the selected destination
-                            // (the rail has no Search item): secondaryContainer
-                            // fill + filled glyph, both official theme APIs.
-                            backgroundColor: widget.isSearchActive
-                                ? WidgetStatePropertyAll<Color?>(
-                                    scheme.secondaryContainer,
-                                  )
-                                : null,
-                            leading: Icon(
-                              AzuroseIcons.search,
-                              fill: widget.isSearchActive ? 1 : 0,
-                            ),
-                            trailing: <Widget>[
-                              ListenableBuilder(
-                                listenable: _searchController,
-                                builder: (BuildContext context, Widget? _) =>
-                                    _searchController.text.isEmpty
-                                    ? const SizedBox.shrink()
-                                    : IconButton(
-                                        icon: const Icon(AzuroseIcons.close),
-                                        tooltip: MaterialLocalizations.of(
-                                          context,
-                                        ).closeButtonTooltip,
-                                        onPressed: () {
-                                          _searchController.clear();
-                                          ref
-                                              .read(
-                                                searchControllerProvider
-                                                    .notifier,
-                                              )
-                                              .setQuery('');
-                                        },
-                                      ),
+              ),
+              Row(
+                children: <Widget>[
+                  const SizedBox(width: 16),
+                  // The logo joins the name from 480 dp up; below that (with
+                  // 200 % text) name + window buttons already fill the bar, so
+                  // the bare name keeps the compact bar overflow-free.
+                  if (width >= 480) ...<Widget>[
+                    const AzuroseLogo(size: 22),
+                    const SizedBox(width: 8),
+                  ],
+                  Text(
+                    l10n.appTitle,
+                    style: text.titleSmall?.copyWith(color: scheme.onSurface),
+                  ),
+                  if (showSearch) ...<Widget>[
+                    const SizedBox(width: 24),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.center,
+                        child: SizedBox(
+                          width: 560,
+                          child: Tooltip(
+                            message: l10n.titleSearchTooltip,
+                            child: SearchBar(
+                              controller: _searchController,
+                              focusNode: searchFocus,
+                              hintText: l10n.searchHint,
+                              // On /search the pill is the selected destination
+                              // (the rail has no Search item): secondaryContainer
+                              // fill + filled glyph, both official theme APIs.
+                              backgroundColor: widget.isSearchActive
+                                  ? WidgetStatePropertyAll<Color?>(
+                                      scheme.secondaryContainer,
+                                    )
+                                  : null,
+                              leading: Icon(
+                                AzuroseIcons.search,
+                                fill: widget.isSearchActive ? 1 : 0,
                               ),
-                            ],
-                            constraints: const BoxConstraints(
-                              minWidth: 200,
-                              maxWidth: 560,
-                              minHeight: 40,
-                              maxHeight: 40,
+                              trailing: <Widget>[
+                                ListenableBuilder(
+                                  listenable: _searchController,
+                                  builder: (BuildContext context, Widget? _) =>
+                                      _searchController.text.isEmpty
+                                      ? const SizedBox.shrink()
+                                      : IconButton(
+                                          icon: const Icon(AzuroseIcons.close),
+                                          tooltip: MaterialLocalizations.of(
+                                            context,
+                                          ).closeButtonTooltip,
+                                          onPressed: () {
+                                            _searchController.clear();
+                                            ref
+                                                .read(
+                                                  searchControllerProvider
+                                                      .notifier,
+                                                )
+                                                .setQuery('');
+                                          },
+                                        ),
+                                ),
+                              ],
+                              constraints: const BoxConstraints(
+                                minWidth: 200,
+                                maxWidth: 560,
+                                minHeight: 38,
+                                maxHeight: 38,
+                              ),
+                              onTap: _goToSearch,
+                              onChanged: (String value) {
+                                ref
+                                    .read(searchControllerProvider.notifier)
+                                    .setQuery(value);
+                                _goToSearch();
+                              },
+                              onSubmitted: (String _) => _activateTopHit(),
                             ),
-                            onTap: _goToSearch,
-                            onChanged: (String value) {
-                              ref
-                                  .read(searchControllerProvider.notifier)
-                                  .setQuery(value);
-                              _goToSearch();
-                            },
-                            onSubmitted: (String _) => _activateTopHit(),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ] else
-                  const Spacer(),
-                if (widget.showWindowButtons) windowButtons,
-              ],
-            ),
-          ],
+                  ] else
+                    const Spacer(),
+                  if (widget.showWindowButtons) windowButtons,
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

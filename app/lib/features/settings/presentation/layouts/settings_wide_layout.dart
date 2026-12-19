@@ -31,11 +31,18 @@ class SettingsWideLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        SizedBox(width: 300, child: groupList),
-        const VerticalDivider(width: 1),
+        SizedBox(
+          width: 300,
+          child: Material(color: scheme.surfaceContainerLow, child: groupList),
+        ),
+        VerticalDivider(
+          width: 1,
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

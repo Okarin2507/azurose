@@ -25,6 +25,7 @@ notifier re-reads. `Library::Changed` reloads every playlist's paged rows.
 
 **Structure.** `application/`: `collections_controller.dart`, `playlist_tracks_controller.dart`,
 `playlist_detail_state.dart`, `playlist_detail_controller.dart`, `playlist_import_controller.dart`.
-`presentation/pages` holds S5/S6, `presentation/sections` the master list, header and track list,
+`presentation/pages` holds S5/S6, `presentation/layouts` holds `PlaylistsWideLayout`,
+`presentation/sections` holds the master list, header and track list,
 `presentation/widgets` the O3 picker, S7 editor, drops, link/backup import dialogs and the S6 row.
 Menus come from `core/actions`; every string from the ARB pair; components are official Material.
