@@ -120,29 +120,44 @@ class YtmShelfSection extends StatelessWidget {
         children: <Widget>[
           if (shelf.title.trim().isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               child: Text(
                 shelf.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: text.titleMedium,
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
             ),
           LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
               final double width = constraints.maxWidth;
               if (width < 600) {
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      for (int i = 0; i < shelf.items.length; i++) ...<Widget>[
-                        if (i > 0) const SizedBox(width: _gap),
-                        card(shelf.items[i], _compactCardWidth),
-                      ],
-                    ],
+                final TextScaler scaler = MediaQuery.textScalerOf(context);
+                double lineHeight(TextStyle? style, double fallback) {
+                  final double size = style?.fontSize ?? fallback;
+                  return scaler.scale(size) * (style?.height ?? 1.3);
+                }
+
+                // The horizontal shelf is lazy (ListView.builder): give it a
+                // height that still fits two title lines and one subtitle line
+                // at the current text scale.
+                final double cardHeight =
+                    _compactCardWidth +
+                    20 +
+                    lineHeight(text.titleSmall, 14) * 2 +
+                    lineHeight(text.bodySmall, 12) +
+                    4;
+                return SizedBox(
+                  height: cardHeight,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: shelf.items.length,
+                    separatorBuilder: (BuildContext context, int index) =>
+                        const SizedBox(width: _gap),
+                    itemBuilder: (BuildContext context, int index) =>
+                        card(shelf.items[index], _compactCardWidth),
                   ),
                 );
               }

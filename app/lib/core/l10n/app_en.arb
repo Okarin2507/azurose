@@ -2063,6 +2063,10 @@
   "@libraryClearFilter": {
     "description": "Tooltip of the filter field's clear button."
   },
+  "libraryFiltersSortTooltip": "Filters and sorting",
+  "@libraryFiltersSortTooltip": {
+    "description": "Tooltip of the compact Library toolbar's expand/collapse button (WP6.10)."
+  },
   "libraryClearFilters": "Clear filters",
   "@libraryClearFilters": {
     "description": "Action of the no-matches state and the chip row's reset (UX_SPEC §5.5, §8.1)."

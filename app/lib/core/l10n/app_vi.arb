@@ -436,6 +436,7 @@
   "libraryFilterArtistsHint": "Lọc nghệ sĩ",
   "libraryFilterTracksHint": "Lọc bài hát",
   "libraryClearFilter": "Xóa bộ lọc",
+  "libraryFiltersSortTooltip": "Bộ lọc và sắp xếp",
   "libraryClearFilters": "Xóa các bộ lọc",
   "libraryNoAlbumsMatch": "Không có album nào khớp bộ lọc",
   "libraryNoArtistsMatch": "Không có nghệ sĩ nào khớp bộ lọc",

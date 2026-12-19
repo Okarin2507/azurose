@@ -74,6 +74,7 @@ class YtmArtwork extends StatelessWidget {
             cacheWidth: cache,
             cacheHeight: cache,
             filterQuality: FilterQuality.low,
+            gaplessPlayback: true,
             errorBuilder: (
               BuildContext context,
               Object error,

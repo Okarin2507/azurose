@@ -95,6 +95,7 @@ class SearchPlaylistTile extends ConsumerWidget {
               letter: playlist.name,
               semanticLabel: playlist.name,
               placeholderIcon: AzuroseIcons.queueMusic,
+              decodeExtent: 40,
             ),
           ),
           title: Text(
@@ -109,7 +110,7 @@ class SearchPlaylistTile extends ConsumerWidget {
           trailing: ActionMenuButton(
             controller: menuController,
             tooltip: l10n.actionMoreOptions,
-            sections: PlaylistActions.menu(
+            sectionsBuilder: () => PlaylistActions.menu(
               ref.read(catalogueCommandsProvider),
               l10n,
               PlaylistTarget(
