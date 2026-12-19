@@ -204,9 +204,19 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
             + scenes.filter {
                 $0.activationState != .foregroundActive && $0.activationState != .foregroundInactive
             }
-        let windows = orderedScenes.flatMap { $0.windows }
-        guard var controller = (windows.first { $0.isKeyWindow } ?? windows.first)?.rootViewController
-        else {
+        var root: UIViewController?
+        for scene in orderedScenes {
+            let candidates = scene.windows.filter { $0.rootViewController != nil }
+            if let key = candidates.first(where: { $0.isKeyWindow }) {
+                root = key.rootViewController
+                break
+            }
+            if let visible = candidates.first(where: { !$0.isHidden }) ?? candidates.first {
+                root = visible.rootViewController
+                break
+            }
+        }
+        guard var controller = root else {
             return nil
         }
         while let presented = controller.presentedViewController {

@@ -62,6 +62,7 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
     )
     private let initialRestoreGroup = DispatchGroup()
     private var initialRestoreScheduled = false
+    private var restoreGeneration: UInt64 = 0
     private var activeScopes: [String: ActiveScope] = [:]
     // Main-thread only: one document picker at a time.
     private var pendingPickerCompletion: ((Result<[String], IosPickerError>) -> Void)?
@@ -93,19 +94,25 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
     /// Starts restoring persisted bookmarks on a background utility queue so plugin
     /// registration never blocks the main thread on slow cloud/file-provider bookmarks.
     func restoreAccessibleRootsAsync() {
-        let shouldSchedule: Bool = withLock {
-            if self.initialRestoreScheduled { return false }
+        let generation: UInt64? = withLock {
+            if self.initialRestoreScheduled { return nil }
             self.initialRestoreScheduled = true
             self.initialRestoreGroup.enter()
-            return true
+            return self.restoreGeneration
         }
-        guard shouldSchedule else { return }
+        guard let expectedGeneration = generation else { return }
         let group = self.initialRestoreGroup
         restoreQueue.async { [weak self] in
             defer { group.leave() }
             guard let self = self else { return }
-            let roots = self.restoreAccessibleRoots()
-            log.info("background restore completed with \(roots.count) accessible iOS library root(s)")
+            let documents = self.documentsURL().path
+            let roots: [String]? = self.withLock {
+                guard self.restoreGeneration == expectedGeneration else { return nil }
+                return self.restoreAccessibleRootsLocked(documents: documents)
+            }
+            if let roots = roots {
+                log.info("background restore completed with \(roots.count) accessible iOS library root(s)")
+            }
         }
     }
 
@@ -121,53 +128,58 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
     func restoreAccessibleRoots() -> [String] {
         let documents = documentsURL().path
         return withLock {
-            let stored = storedBookmarks()
-            var updated: [String: Data] = [:]
-            var paths: [String] = []
-            for (rootId, data) in stored {
-                var stale = false
-                do {
-                    let url = try URL(
-                        resolvingBookmarkData: data,
-                        options: [.withoutUI],
-                        relativeTo: nil,
-                        bookmarkDataIsStale: &stale
-                    )
-                    // Start security-scoped access BEFORE refreshing a stale bookmark so
-                    // iOS permits creating replacement bookmarkData for the URL.
-                    startAccessLocked(rootId: rootId, url: url)
-                    if stale,
-                       let refreshed = try? url.bookmarkData(
-                           options: .minimalBookmark,
-                           includingResourceValuesForKeys: nil,
-                           relativeTo: nil
-                       ) {
-                        updated[rootId] = refreshed
-                        log.info("refreshed stale bookmark for root \(rootId, privacy: .public)")
-                    } else {
-                        updated[rootId] = data
-                    }
-                    let path = url.standardizedFileURL.path
-                    if !path.isEmpty && !paths.contains(path) {
-                        paths.append(path)
-                    }
-                } catch {
-                    log.error("bookmark for root \(rootId, privacy: .public) failed to resolve: \(error.localizedDescription, privacy: .public)")
-                    // Keep the stored bookmark so a temporarily unavailable provider can
-                    // recover on a later launch.
+            restoreAccessibleRootsLocked(documents: documents)
+        }
+    }
+
+    private func restoreAccessibleRootsLocked(documents: String) -> [String] {
+        let stored = storedBookmarks()
+        var updated: [String: Data] = [:]
+        var paths: [String] = []
+        for (rootId, data) in stored {
+            var stale = false
+            do {
+                let url = try URL(
+                    resolvingBookmarkData: data,
+                    options: [.withoutUI],
+                    relativeTo: nil,
+                    bookmarkDataIsStale: &stale
+                )
+                // Start security-scoped access BEFORE refreshing a stale bookmark so
+                // iOS permits creating replacement bookmarkData for the URL.
+                startAccessLocked(rootId: rootId, url: url)
+                if stale,
+                   let refreshed = try? url.bookmarkData(
+                       options: .minimalBookmark,
+                       includingResourceValuesForKeys: nil,
+                       relativeTo: nil
+                   ) {
+                    updated[rootId] = refreshed
+                    log.info("refreshed stale bookmark for root \(rootId, privacy: .public)")
+                } else {
                     updated[rootId] = data
                 }
+                let path = url.standardizedFileURL.path
+                if !path.isEmpty && !paths.contains(path) {
+                    paths.append(path)
+                }
+            } catch {
+                log.error("bookmark for root \(rootId, privacy: .public) failed to resolve: \(error.localizedDescription, privacy: .public)")
+                // Keep the stored bookmark so a temporarily unavailable provider can
+                // recover on a later launch.
+                updated[rootId] = data
             }
-            if updated != stored {
-                saveBookmarks(updated)
-            }
-            return [documents] + paths.sorted()
         }
+        if updated != stored {
+            saveBookmarks(updated)
+        }
+        return [documents] + paths.sorted()
     }
 
     /// Balances every active security-scoped access (plugin detach / teardown).
     func stopAccess() {
         withLock {
+            restoreGeneration &+= 1
             for scope in activeScopes.values where scope.scoped {
                 scope.url.stopAccessingSecurityScopedResource()
             }

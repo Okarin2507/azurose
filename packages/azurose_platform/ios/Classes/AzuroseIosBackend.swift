@@ -72,11 +72,11 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
 
     // MARK: - Audio graph
 
-    private let engine = AVAudioEngine()
-    private let primaryNode = AVAudioPlayerNode()
-    private let spareNode = AVAudioPlayerNode()
-    private let crossfadeMixer = AVAudioMixerNode()
-    private let eqNode = AVAudioUnitEQ(numberOfBands: IosPeqMapper.maxBands)
+    private var engine = AVAudioEngine()
+    private var primaryNode = AVAudioPlayerNode()
+    private var spareNode = AVAudioPlayerNode()
+    private var crossfadeMixer = AVAudioMixerNode()
+    private var eqNode = AVAudioUnitEQ(numberOfBands: IosPeqMapper.maxBands)
 
     private var graphAttached = false
     private var configObserver: NSObjectProtocol?
@@ -176,6 +176,14 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
                 }
             }
         )
+        registerConfigObserverLocked()
+    }
+
+    private func registerConfigObserverLocked() {
+        if let observer = configObserver {
+            NotificationCenter.default.removeObserver(observer)
+            configObserver = nil
+        }
         configObserver = NotificationCenter.default.addObserver(
             forName: Notification.Name.AVAudioEngineConfigurationChange,
             object: engine,
@@ -185,6 +193,32 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
                 self?.handleConfigurationChangeLocked()
             }
         }
+    }
+
+    private func recreateGraphLocked() {
+        if let observer = configObserver {
+            NotificationCenter.default.removeObserver(observer)
+            configObserver = nil
+        }
+        if engine.isRunning {
+            engine.stop()
+        }
+        primaryNode.stop()
+        spareNode.stop()
+        engine.reset()
+        engine = AVAudioEngine()
+        primaryNode = AVAudioPlayerNode()
+        spareNode = AVAudioPlayerNode()
+        crossfadeMixer = AVAudioMixerNode()
+        eqNode = AVAudioUnitEQ(numberOfBands: IosPeqMapper.maxBands)
+        graphAttached = false
+        primaryFormat = nil
+        spareFormat = nil
+        activeUsesSpare = false
+        graphHardwareSampleRate = 0
+        graphHardwareChannels = 0
+        registerConfigObserverLocked()
+        log.info("recreated AVAudioEngine graph and audio units")
     }
 
     deinit {
@@ -1342,6 +1376,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
            let nodeTime = activeNode.lastRenderTime,
            nodeTime.isSampleTimeValid,
            let playerTime = activeNode.playerTime(forNodeTime: nodeTime),
+           playerTime.isSampleTimeValid,
            playerTime.sampleRate > 0 {
             let playedFrames = playerTime.sampleTime - activeNodeSampleOrigin
             if playedFrames >= 0 {
@@ -1706,11 +1741,18 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
 
     private func handleMediaServicesResetLocked() {
         guard !released else { return }
-        log.error("handling AVAudioSession mediaServicesWereReset; forcing graph rebuild")
-        primaryFormat = nil
-        spareFormat = nil
-        graphHardwareSampleRate = 0
-        graphHardwareChannels = 0
+        log.error("handling AVAudioSession mediaServicesWereReset; recreating AVAudioEngine graph")
+        let savedPosition = accuratePlayerPositionLocked()
+        let savedPlaying = localPlaying
+        if fadeActive {
+            abandonFadeLocked("media services were reset")
+        }
+        // Snapshot position before tearing down the orphaned engine/nodes so
+        // handleConfigurationChangeLocked restores from the right offset.
+        currentBasePositionS = savedPosition
+        currentAnchorUptime = Self.uptime()
+        setLocalPlayingLocked(savedPlaying)
+        recreateGraphLocked()
         if let fileRate = activeFileFormat?.sampleRate, fileRate > 0, currentItem != nil {
             session.prepareForPlayback(sampleRate: fileRate)
         } else {
@@ -1719,9 +1761,6 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         if currentItem != nil, activeEntry != nil {
             handleConfigurationChangeLocked(forceRebuild: true)
         } else {
-            if engine.isRunning {
-                engine.stop()
-            }
             refreshSessionInfoLocked(force: true)
         }
     }
