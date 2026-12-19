@@ -347,4 +347,25 @@ void main() {
     await tester.tap(find.byType(Checkbox));
     expect(next, isTrue);
   });
+
+  testWidgets('cover stays top-aligned without subtitle or quality', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const AlbumCard(
+          title: 'Minimal',
+          coverOverride: ColoredBox(
+            key: ValueKey<String>('cover'),
+            color: Color(0xFF336699),
+          ),
+        ),
+      ),
+    );
+    final double cardTop = tester.getTopLeft(find.byType(AlbumCard)).dy;
+    final double coverTop = tester
+        .getTopLeft(find.byKey(const ValueKey<String>('cover')))
+        .dy;
+    expect(coverTop - cardTop, lessThanOrEqualTo(6));
+  });
 }

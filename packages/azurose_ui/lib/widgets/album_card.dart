@@ -197,7 +197,8 @@ class _AlbumCardState extends State<AlbumCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Expanded(
-              child: Center(
+              child: Align(
+                alignment: Alignment.topCenter,
                 child: AspectRatio(
                   aspectRatio: 1,
                   child: Stack(

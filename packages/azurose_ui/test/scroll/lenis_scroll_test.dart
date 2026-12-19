@@ -96,11 +96,15 @@ void main() {
       expect(lenisStep(0, 1000, 0), 0);
     });
 
-    test('scales small mouse-wheel notches toward the step', () {
+    test('scales small mouse-wheel notches smoothly without discontinuity', () {
       expect(lenisWheelDelta(0), 0);
+      expect(lenisWheelDelta(20), 50);
       expect(lenisWheelDelta(40), 100);
       expect(lenisWheelDelta(-40), -100);
-      expect(lenisWheelDelta(80), 80);
+      expect(lenisWheelDelta(59.9), 100);
+      expect(lenisWheelDelta(60), 100);
+      expect(lenisWheelDelta(80), 100);
+      expect(lenisWheelDelta(120), 120);
       expect(lenisWheelDelta(5000), 600);
       expect(lenisWheelDelta(-5000), -600);
     });
@@ -406,6 +410,72 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(ScrollGlideScope.isScrollingOf(itemContext), isFalse);
+    });
+
+    testWidgets('ignores NeverScrollableScrollPhysics lists', (
+      WidgetTester tester,
+    ) async {
+      final ScrollController controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _host(
+          ListView.builder(
+            controller: controller,
+            physics: const NeverScrollableScrollPhysics(),
+            itemExtent: 40,
+            itemCount: 50,
+            itemBuilder: (BuildContext context, int index) =>
+                Center(child: Text('item $index')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _wheel(
+        tester,
+        tester.getCenter(find.byType(ListView)),
+        const Offset(0, 40),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(controller.offset, 0);
+    });
+
+    testWidgets('same-frame external jump rebases subsequent wheel notch', (
+      WidgetTester tester,
+    ) async {
+      final ScrollController controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_host(_list(controller)));
+      await tester.pumpAndSettle();
+      final Offset center = tester.getCenter(find.byType(ListView));
+
+      await _wheel(tester, center, const Offset(0, 40));
+      await tester.pump();
+      expect(controller.offset, lessThan(100));
+
+      // Jump externally and send another notch before the next tick runs.
+      controller.jumpTo(500);
+      await _wheel(tester, center, const Offset(0, 40));
+      await _pumpUntil(tester, () => (controller.offset - 600).abs() < 0.01);
+      expect(controller.offset, closeTo(600, 0.01));
+    });
+
+    testWidgets('Meta + wheel passes through to native scrolling', (
+      WidgetTester tester,
+    ) async {
+      final ScrollController controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_host(_list(controller)));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      addTearDown(() => tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft));
+      await _wheel(
+        tester,
+        tester.getCenter(find.byType(ListView)),
+        const Offset(0, 40),
+      );
+      expect(controller.offset, 40);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(controller.offset, 40);
     });
   });
 }

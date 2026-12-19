@@ -55,14 +55,21 @@ double lenisStep(
   return current + remaining * (1.0 - math.exp(-lambda * dt));
 }
 
-/// Scales a mouse-wheel delta: typical 20–55 px notches become ~100 px steps.
+/// Scales a mouse-wheel delta continuously: typical 40–100 px notches map to a
+/// smooth 100 px step without discontinuities, while larger deltas pass 1:1 up
+/// to the per-event cap.
 double lenisWheelDelta(double dy) {
   if (dy == 0) {
     return 0;
   }
-  final double scaled = dy.abs() < 60.0 ? dy * (lenisStepPx / 40.0) : dy;
+  final double abs = dy.abs();
+  final double mag = abs <= 40.0
+      ? abs * (lenisStepPx / 40.0)
+      : abs < lenisStepPx
+      ? lenisStepPx
+      : abs;
   const double cap = lenisStepPx * 6;
-  return scaled.clamp(-cap, cap).toDouble();
+  return (dy.sign * mag).clamp(-cap, cap).toDouble();
 }
 
 /// Smooth wheel scrolling for one vertical scrollable on desktop.
@@ -105,7 +112,7 @@ class _LenisSmoothScrollState extends State<LenisSmoothScroll>
         controller.positions.length == 1) {
       return controller.position;
     }
-    return Scrollable.maybeOf(context)?.position;
+    return null;
   }
 
   void _handlePointerSignal(PointerSignalEvent event) {
@@ -118,14 +125,17 @@ class _LenisSmoothScrollState extends State<LenisSmoothScroll>
     final HardwareKeyboard keyboard = HardwareKeyboard.instance;
     if (keyboard.isShiftPressed ||
         keyboard.isControlPressed ||
-        keyboard.isAltPressed) {
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
       return;
     }
     if (event.kind != PointerDeviceKind.mouse || event.scrollDelta.dy == 0) {
       return;
     }
     final ScrollPosition? position = _resolvePosition();
-    if (position == null || !position.hasContentDimensions) {
+    if (position == null ||
+        !position.hasContentDimensions ||
+        !position.physics.shouldAcceptUserOffset(position)) {
       return;
     }
     final double dy = axisDirectionIsReversed(widget.axisDirection)
@@ -135,7 +145,14 @@ class _LenisSmoothScrollState extends State<LenisSmoothScroll>
     if (delta == 0) {
       return;
     }
-    final double base = _ticker.isActive ? _target : position.pixels;
+    final bool continueGlide =
+        _ticker.isActive &&
+        identical(_position, position) &&
+        (position.pixels - _current).abs() <= lenisTakeoverPx;
+    if (_ticker.isActive && !continueGlide) {
+      _cancelGlide();
+    }
+    final double base = continueGlide ? _target : position.pixels;
     final double min = position.minScrollExtent;
     final double max = position.maxScrollExtent;
     final double target = (base + delta).clamp(min, max).toDouble();
@@ -173,7 +190,10 @@ class _LenisSmoothScrollState extends State<LenisSmoothScroll>
         ? 1 / 60
         : (elapsed - last).inMicroseconds / Duration.microsecondsPerSecond;
     final ScrollPosition? position = _position;
-    if (position == null || !position.hasContentDimensions) {
+    if (!mounted ||
+        position == null ||
+        !identical(_resolvePosition(), position) ||
+        !position.hasContentDimensions) {
       _cancelGlide();
       return;
     }
@@ -185,7 +205,8 @@ class _LenisSmoothScrollState extends State<LenisSmoothScroll>
     final double max = position.maxScrollExtent;
     _target = _target.clamp(min, max).toDouble();
     _current = _current.clamp(min, max).toDouble();
-    if ((_target - _current).abs() <= lenisSettlePx) {
+    if (MediaQuery.disableAnimationsOf(context) ||
+        (_target - _current).abs() <= lenisSettlePx) {
       _current = _target;
       if ((position.pixels - _current).abs() > 0.001) {
         position.jumpTo(_current);

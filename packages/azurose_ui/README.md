@@ -12,8 +12,8 @@ adaptive navigation scaffold, the shared composite widgets (WP5.0) and the icon 
   bundled fonts are Apache-2.0 (see [Fonts](#fonts) and [`../../NOTICE.md`](../../NOTICE.md)).
 - **No component kit.** If an Expressive component has not shipped, the app uses the baseline M3 counterpart from
   the §3.6 mapping table and the gap is logged in [`EXPRESSIVE_ADOPTION.md`](EXPRESSIVE_ADOPTION.md).
-- **No custom styling.** Colours, shapes, motion and state layers come from official tokens
-  (§3.6 rule 4); hardcoded colours, font sizes and radii are not allowed.
+- **Official theme styling only.** Colours, shapes, motion and state layers come from official `ThemeData`
+  component themes and `ColorScheme` tokens (§3.6 rule 4, D-32); hardcoded colours and font sizes are not allowed.
 
 ## Public API
 
@@ -41,7 +41,8 @@ Import `package:azurose_ui/azurose_ui.dart`; `material_ui` is imported separatel
   clean `Slider` thumb without the dark shadow, filled rounded `InputDecoration`, `Card`,
   `Chip`, `NavigationRail`/`NavigationBar`, `TabBar` and pill `Scrollbar` themes.
 
-There is no local radius or opacity table: custom widgets use `MaterialShapes` and the scheme roles.
+Custom widgets use `MaterialShapes` and the scheme roles directly; standard Material components follow the
+official component themes configured in `buildTheme`.
 
 ### Adaptive navigation
 

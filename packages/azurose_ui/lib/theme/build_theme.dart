@@ -117,11 +117,17 @@ ThemeData buildTheme({
       selectedColor: colorScheme.secondaryContainer,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      side: WidgetStateBorderSide.resolveWith(
-        (Set<WidgetState> states) => states.contains(WidgetState.selected)
-            ? BorderSide.none
-            : BorderSide(color: colorScheme.outlineVariant),
-      ),
+      side: WidgetStateBorderSide.resolveWith((Set<WidgetState> states) {
+        if (states.contains(WidgetState.selected)) {
+          return BorderSide.none;
+        }
+        if (states.contains(WidgetState.disabled)) {
+          return BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.38),
+          );
+        }
+        return BorderSide(color: colorScheme.outlineVariant);
+      }),
     ),
     navigationRailTheme: NavigationRailThemeData(
       backgroundColor: colorScheme.surfaceContainerLow,

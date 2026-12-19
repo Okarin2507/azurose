@@ -103,6 +103,17 @@ void main() {
     expect(builds, 1);
     expect(find.byType(MenuAnchor), findsOneWidget);
     expect(find.text('Play'), findsOneWidget);
+
+    // Closing clears cached sections; resizing to compact before post-frame
+    // open never throws on a detached MenuAnchor.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Play'), findsNothing);
+
+    controller.open();
+    tester.view.physicalSize = const Size(400, 800);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('an external controller opens the menu', (

@@ -103,8 +103,11 @@ class ActionMenuButton extends StatefulWidget {
 
 class _ActionMenuButtonState extends State<ActionMenuButton> {
   final MenuController _controller = MenuController();
+  final GlobalKey _buttonKey = GlobalKey();
   final FocusNode _triggerFocus = FocusNode();
   bool _menuBuilt = false;
+  bool _openPending = false;
+  Offset? _pendingGlobalPosition;
   List<UiMenuSection>? _openSections;
 
   List<UiMenuSection> _resolveSections() =>
@@ -150,18 +153,27 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
     if (_controller.isOpen) {
       _controller.close();
     }
+    _pendingGlobalPosition = globalPosition;
     setState(() {
       _menuBuilt = true;
       _openSections = sections;
     });
+    if (_openPending) {
+      return;
+    }
+    _openPending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _openAt(globalPosition);
-      }
+      _openPending = false;
+      final Offset? pending = _pendingGlobalPosition;
+      _pendingGlobalPosition = null;
+      _openAt(pending);
     });
   }
 
   void _openAt(Offset? globalPosition) {
+    if (!mounted || !_menuBuilt || _isCompact(context)) {
+      return;
+    }
     final RenderBox? box = context.findRenderObject() as RenderBox?;
     Offset? position;
     if (globalPosition != null && box != null && box.hasSize) {
@@ -171,6 +183,13 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
       _controller.close();
     }
     _controller.open(position: position);
+  }
+
+  void _onMenuClose() {
+    if (!mounted || _openSections == null) {
+      return;
+    }
+    setState(() => _openSections = null);
   }
 
   bool _isCompact(BuildContext context) =>
@@ -184,6 +203,7 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
       return const SizedBox.shrink();
     }
     final Widget button = IconButton(
+      key: _buttonKey,
       focusNode: _triggerFocus,
       icon: Icon(widget.icon, color: widget.iconColor),
       tooltip: widget.tooltip,
@@ -194,6 +214,8 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
     }
     return MenuAnchor(
       controller: _controller,
+      childFocusNode: _triggerFocus,
+      onClose: _onMenuClose,
       menuChildren: _menuChildren(
         context,
         _openSections ?? const <UiMenuSection>[],
