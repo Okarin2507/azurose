@@ -289,6 +289,7 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
                 return false;
               },
               child: CustomScrollView(
+                scrollCacheExtent: const ScrollCacheExtent.pixels(640),
                 slivers: <Widget>[
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
@@ -321,7 +322,7 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
                             menu: ActionMenuButton(
                               controller: _headerMenuController,
                               tooltip: l10n.actionMoreOptions,
-                              sections: ArtistActions.menu(
+                              sectionsBuilder: () => ArtistActions.menu(
                                 ref.read(catalogueCommandsProvider),
                                 l10n,
                                 ArtistTarget(

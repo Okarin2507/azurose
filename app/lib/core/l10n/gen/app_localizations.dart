@@ -2715,6 +2715,12 @@ abstract class AppLocalizations {
   /// **'Clear filter'**
   String get libraryClearFilter;
 
+  /// Tooltip of the compact Library toolbar's expand/collapse button (WP6.10).
+  ///
+  /// In en, this message translates to:
+  /// **'Filters and sorting'**
+  String get libraryFiltersSortTooltip;
+
   /// Action of the no-matches state and the chip row's reset (UX_SPEC §5.5, §8.1).
   ///
   /// In en, this message translates to:

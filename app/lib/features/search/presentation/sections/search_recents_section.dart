@@ -37,6 +37,7 @@ class SearchRecentsSection extends StatelessWidget {
     }
     final TextTheme text = Theme.of(context).textTheme;
     return ListView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       children: <Widget>[
         Text(l10n.searchRecentTitle, style: text.titleSmall),

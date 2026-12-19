@@ -168,7 +168,9 @@ class _YtmPageState extends ConsumerState<YtmPage> {
         if (!mounted) {
           return;
         }
-        final YtmSearchState latest = ref.read(ytmFeedControllerProvider).search;
+        final YtmSearchState latest = ref
+            .read(ytmFeedControllerProvider)
+            .search;
         if (!latest.active &&
             _searchController.text.trim().isNotEmpty &&
             _searchController.text != latest.query) {
@@ -243,31 +245,35 @@ class _YtmPageState extends ConsumerState<YtmPage> {
           ),
         if (searchActive)
           Expanded(
-            child: SingleChildScrollView(
-              child: YtmSearchSection(
-                search: feed.search,
-                signedIn: account.signedIn,
-                playingKey: playingKey,
-                likedVideoIds: likedIds,
-                onScopeChanged: _feed.setSearchScope,
-                onRetry: _feed.retrySearch,
-                onLoadMore: _feed.loadMoreSearch,
-                onSignIn: signIn,
-                onOpenAlbum: _openAlbum,
-                onOpenArtist: _openArtist,
-                onOpenPlaylist: _openPlaylist,
-                onPlayTracks: _playTracks,
-                onPlayNext: (YtmTrack t) =>
-                    unawaited(_handleAction(() => _detail.playNext(t))),
-                onAddToQueue: (YtmTrack t) =>
-                    unawaited(_handleAction(() => _detail.addToQueue(t))),
-                onStartRadio: (YtmTrack t) =>
-                    unawaited(_handleAction(() => _detail.startRadio(t))),
-                onToggleLike: (YtmTrack t) =>
-                    unawaited(_handleAction(() => _detail.toggleLike(t))),
-                onOpenInBrowser: (YtmTrack t) =>
-                    unawaited(_handleAction(() => _detail.openInBrowser(t))),
-              ),
+            child: ListView(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+              padding: EdgeInsets.zero,
+              children: <Widget>[
+                YtmSearchSection(
+                  search: feed.search,
+                  signedIn: account.signedIn,
+                  playingKey: playingKey,
+                  likedVideoIds: likedIds,
+                  onScopeChanged: _feed.setSearchScope,
+                  onRetry: _feed.retrySearch,
+                  onLoadMore: _feed.loadMoreSearch,
+                  onSignIn: signIn,
+                  onOpenAlbum: _openAlbum,
+                  onOpenArtist: _openArtist,
+                  onOpenPlaylist: _openPlaylist,
+                  onPlayTracks: _playTracks,
+                  onPlayNext: (YtmTrack t) =>
+                      unawaited(_handleAction(() => _detail.playNext(t))),
+                  onAddToQueue: (YtmTrack t) =>
+                      unawaited(_handleAction(() => _detail.addToQueue(t))),
+                  onStartRadio: (YtmTrack t) =>
+                      unawaited(_handleAction(() => _detail.startRadio(t))),
+                  onToggleLike: (YtmTrack t) =>
+                      unawaited(_handleAction(() => _detail.toggleLike(t))),
+                  onOpenInBrowser: (YtmTrack t) =>
+                      unawaited(_handleAction(() => _detail.openInBrowser(t))),
+                ),
+              ],
             ),
           )
         else ...<Widget>[
@@ -299,65 +305,72 @@ class _YtmPageState extends ConsumerState<YtmPage> {
             ),
           ),
           Expanded(
-            child: SingleChildScrollView(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1440),
-                  child: switch (feed.section) {
-                    YtmSection.home => YtmFeedSection(
-                      remote: feed.home,
-                      onOpenAlbum: _openAlbum,
-                      onOpenArtist: _openArtist,
-                      onOpenPlaylist: _openPlaylist,
-                      onPlayTracks: _playTracks,
-                      onLoadMore: () =>
-                          unawaited(_feed.loadHome(refresh: false)),
-                      onRetry: () => unawaited(_feed.loadHome(refresh: true)),
-                      onSignIn: signIn,
-                      onOpenSettings: _openOnlineSources,
-                    ),
-                    YtmSection.explore => YtmFeedSection(
-                      remote: feed.explore,
-                      onOpenAlbum: _openAlbum,
-                      onOpenArtist: _openArtist,
-                      onOpenPlaylist: _openPlaylist,
-                      onPlayTracks: _playTracks,
-                      onLoadMore: () =>
-                          unawaited(_feed.loadExplore(refresh: false)),
-                      onRetry: () =>
-                          unawaited(_feed.loadExplore(refresh: true)),
-                      onSignIn: signIn,
-                      onOpenSettings: _openOnlineSources,
-                    ),
-                    YtmSection.library => YtmLibrarySection(
-                      remote: feed.library,
-                      signedIn: account.signedIn,
-                      playingKey: playingKey,
-                      likedVideoIds: likedIds,
-                      onOpenAlbum: _openAlbum,
-                      onOpenArtist: _openArtist,
-                      onOpenPlaylist: _openPlaylist,
-                      onPlayTracks: _playTracks,
-                      onPlayNext: (YtmTrack t) =>
-                          unawaited(_handleAction(() => _detail.playNext(t))),
-                      onAddToQueue: (YtmTrack t) =>
-                          unawaited(_handleAction(() => _detail.addToQueue(t))),
-                      onStartRadio: (YtmTrack t) =>
-                          unawaited(_handleAction(() => _detail.startRadio(t))),
-                      onToggleLike: (YtmTrack t) =>
-                          unawaited(_handleAction(() => _detail.toggleLike(t))),
-                      onOpenInBrowser: (YtmTrack t) => unawaited(
-                        _handleAction(() => _detail.openInBrowser(t)),
+            child: ListView(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+              padding: EdgeInsets.zero,
+              children: <Widget>[
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1440),
+                    child: switch (feed.section) {
+                      YtmSection.home => YtmFeedSection(
+                        remote: feed.home,
+                        onOpenAlbum: _openAlbum,
+                        onOpenArtist: _openArtist,
+                        onOpenPlaylist: _openPlaylist,
+                        onPlayTracks: _playTracks,
+                        onLoadMore: () =>
+                            unawaited(_feed.loadHome(refresh: false)),
+                        onRetry: () => unawaited(_feed.loadHome(refresh: true)),
+                        onSignIn: signIn,
+                        onOpenSettings: _openOnlineSources,
                       ),
-                      onSignIn: signIn,
-                      onRetry: () =>
-                          unawaited(_feed.loadLibrary(refresh: true)),
-                      onOpenSettings: _openOnlineSources,
-                    ),
-                  },
+                      YtmSection.explore => YtmFeedSection(
+                        remote: feed.explore,
+                        onOpenAlbum: _openAlbum,
+                        onOpenArtist: _openArtist,
+                        onOpenPlaylist: _openPlaylist,
+                        onPlayTracks: _playTracks,
+                        onLoadMore: () =>
+                            unawaited(_feed.loadExplore(refresh: false)),
+                        onRetry: () =>
+                            unawaited(_feed.loadExplore(refresh: true)),
+                        onSignIn: signIn,
+                        onOpenSettings: _openOnlineSources,
+                      ),
+                      YtmSection.library => YtmLibrarySection(
+                        remote: feed.library,
+                        signedIn: account.signedIn,
+                        playingKey: playingKey,
+                        likedVideoIds: likedIds,
+                        onOpenAlbum: _openAlbum,
+                        onOpenArtist: _openArtist,
+                        onOpenPlaylist: _openPlaylist,
+                        onPlayTracks: _playTracks,
+                        onPlayNext: (YtmTrack t) =>
+                            unawaited(_handleAction(() => _detail.playNext(t))),
+                        onAddToQueue: (YtmTrack t) => unawaited(
+                          _handleAction(() => _detail.addToQueue(t)),
+                        ),
+                        onStartRadio: (YtmTrack t) => unawaited(
+                          _handleAction(() => _detail.startRadio(t)),
+                        ),
+                        onToggleLike: (YtmTrack t) => unawaited(
+                          _handleAction(() => _detail.toggleLike(t)),
+                        ),
+                        onOpenInBrowser: (YtmTrack t) => unawaited(
+                          _handleAction(() => _detail.openInBrowser(t)),
+                        ),
+                        onSignIn: signIn,
+                        onRetry: () =>
+                            unawaited(_feed.loadLibrary(refresh: true)),
+                        onOpenSettings: _openOnlineSources,
+                      ),
+                    },
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ],

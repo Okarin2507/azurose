@@ -5,6 +5,12 @@
 /// and every change leaves through a callback into the section's notifier.
 /// Official `material_ui` components only — `TextField`, `FilterChip`,
 /// `DropdownMenu`, `SegmentedButton` — with no restyling beyond theme tokens.
+///
+/// Wide windows (≥ 600 dp) show every control as before. Compact phones
+/// (WP6.10, D-32) keep a single ~48 dp filter/play row so four or more album
+/// covers appear on the first screen; chips, sort, direction, view and
+/// Shuffle expand in place from the tune button, with a badge dot while any
+/// chip is active.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -77,7 +83,7 @@ String _chipLabel(AppLocalizations l10n, LibraryToolbarChip chip) =>
     };
 
 /// The filter / chips / sort / view / Play-Shuffle row block of a library tab.
-class LibraryToolbar extends StatelessWidget {
+class LibraryToolbar extends StatefulWidget {
   const LibraryToolbar({
     required this.filterController,
     required this.filterHint,
@@ -124,39 +130,84 @@ class LibraryToolbar extends StatelessWidget {
   final VoidCallback? onShuffle;
 
   @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final LibrarySortField field = _fieldForSort(sort);
-    final bool descending = _isDescending(sort);
-    final bool hasFilterText = filterController.text.trim().isNotEmpty;
+  State<LibraryToolbar> createState() => _LibraryToolbarState();
+}
 
-    Widget filterField() => TextField(
-      controller: filterController,
-      decoration: InputDecoration(
-        hintText: filterHint,
-        isDense: true,
-        border: const OutlineInputBorder(),
-        suffixIcon: hasFilterText
-            ? IconButton(
-                icon: const Icon(AzuroseIcons.close),
-                tooltip: l10n.libraryClearFilter,
-                onPressed: onClearFilter,
-              )
-            : null,
-      ),
-      onChanged: onFilterChanged,
-    );
+class _LibraryToolbarState extends State<LibraryToolbar> {
+  bool _expanded = false;
 
-    Widget chip(LibraryToolbarChip chip) => FilterChip(
-      label: Text(_chipLabel(l10n, chip)),
-      selected: chipStates[chip] ?? false,
-      onSelected: (bool selected) => onChipChanged?.call(chip, selected),
-    );
+  @override
+  void initState() {
+    super.initState();
+    widget.filterController.addListener(_onFilterTextChanged);
+  }
 
-    List<Widget> sortRow(double? dropdownWidth) => <Widget>[
+  @override
+  void didUpdateWidget(covariant LibraryToolbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.filterController != widget.filterController) {
+      oldWidget.filterController.removeListener(_onFilterTextChanged);
+      widget.filterController.addListener(_onFilterTextChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.filterController.removeListener(_onFilterTextChanged);
+    super.dispose();
+  }
+
+  void _onFilterTextChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Widget _filterField(
+    BuildContext context,
+    AppLocalizations l10n,
+    bool hasFilterText,
+  ) => TextField(
+    controller: widget.filterController,
+    decoration: InputDecoration(
+      hintText: widget.filterHint,
+      isDense: true,
+      // WP-UI-0's filled rounded InputDecorationTheme supplies the surface;
+      // no OutlineInputBorder here, so the field stays sleek and tonal.
+      prefixIcon: const Icon(AzuroseIcons.search, size: 18),
+      prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      suffixIcon: hasFilterText
+          ? IconButton(
+              icon: const Icon(AzuroseIcons.close),
+              tooltip: l10n.libraryClearFilter,
+              onPressed: widget.onClearFilter,
+            )
+          : null,
+    ),
+    onChanged: widget.onFilterChanged,
+  );
+
+  Widget _chip(AppLocalizations l10n, LibraryToolbarChip chip) => FilterChip(
+    label: Text(_chipLabel(l10n, chip)),
+    selected: widget.chipStates[chip] ?? false,
+    onSelected: (bool selected) => widget.onChipChanged?.call(chip, selected),
+  );
+
+  List<Widget> _sortControls(
+    BuildContext context,
+    AppLocalizations l10n,
+    double? dropdownWidth, {
+    bool showPlayButton = true,
+  }) {
+    final LibrarySortField field = _fieldForSort(widget.sort);
+    final bool descending = _isDescending(widget.sort);
+    return <Widget>[
       DropdownMenu<LibrarySortField>(
         width: dropdownWidth,
         initialSelection: field,
+        // Use the theme's filled, rounded, borderless field decoration so the
+        // sort control matches the filter field instead of drawing a raw box.
+        inputDecorationTheme: Theme.of(context).inputDecorationTheme,
         dropdownMenuEntries: <DropdownMenuEntry<LibrarySortField>>[
           for (final LibrarySortField entry in LibrarySortField.values)
             DropdownMenuEntry<LibrarySortField>(
@@ -166,7 +217,9 @@ class LibraryToolbar extends StatelessWidget {
         ],
         onSelected: (LibrarySortField? selected) {
           if (selected != null) {
-            onSortChanged(_sortForField(selected, descending: descending));
+            widget.onSortChanged(
+              _sortForField(selected, descending: descending),
+            );
           }
         },
       ),
@@ -176,9 +229,9 @@ class LibraryToolbar extends StatelessWidget {
             ? l10n.librarySortDescending
             : l10n.librarySortAscending,
         onPressed: () =>
-            onSortChanged(_sortForField(field, descending: !descending)),
+            widget.onSortChanged(_sortForField(field, descending: !descending)),
       ),
-      if (showViewToggle)
+      if (widget.showViewToggle)
         SegmentedButton<LibraryViewMode>(
           segments: <ButtonSegment<LibraryViewMode>>[
             ButtonSegment<LibraryViewMode>(
@@ -190,85 +243,139 @@ class LibraryToolbar extends StatelessWidget {
               label: Text(l10n.libraryViewList),
             ),
           ],
-          selected: <LibraryViewMode>{viewMode},
+          selected: <LibraryViewMode>{widget.viewMode},
           onSelectionChanged: (Set<LibraryViewMode> selected) {
             if (selected.isNotEmpty) {
-              onViewModeChanged?.call(selected.first);
+              widget.onViewModeChanged?.call(selected.first);
             }
           },
         ),
-      if (showPlayButtons) ...<Widget>[
-        Tooltip(
-          message: playTooltip,
-          child: FilledButton.icon(
-            onPressed: playEnabled ? onPlay : null,
-            icon: const Icon(AzuroseIcons.playArrow),
-            label: Text(l10n.playerPlay),
+      if (widget.showPlayButtons) ...<Widget>[
+        if (showPlayButton)
+          Tooltip(
+            message: widget.playTooltip,
+            child: FilledButton.icon(
+              onPressed: widget.playEnabled ? widget.onPlay : null,
+              icon: const Icon(AzuroseIcons.playArrow),
+              label: Text(l10n.playerPlay),
+            ),
           ),
-        ),
         Tooltip(
-          message: shuffleTooltip,
+          message: widget.shuffleTooltip,
           child: FilledButton.tonalIcon(
-            onPressed: playEnabled ? onShuffle : null,
+            onPressed: widget.playEnabled ? widget.onShuffle : null,
             icon: const Icon(AzuroseIcons.shuffle),
             label: Text(l10n.playerShuffle),
           ),
         ),
       ],
     ];
+  }
 
+  Widget _chipStrip(
+    BuildContext context,
+    AppLocalizations l10n, {
+    double top = 8,
+  }) => Padding(
+    padding: EdgeInsets.only(top: top),
+    child: SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: <Widget>[
+          for (final LibraryToolbarChip chipValue in LibraryToolbarChip.values)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _chip(l10n, chipValue),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _compact(
+    BuildContext context,
+    AppLocalizations l10n,
+    double horizontal, {
+    required bool hasFilterText,
+  }) {
+    final bool anyChipActive = widget.chipStates.values.any((bool v) => v);
+    final double contentWidth =
+        MediaQuery.sizeOf(context).width - horizontal * 2;
+    // At 200 % text scale the wrapped controls can consume the whole viewport
+    // (360 dp @ 2x, Vietnamese); scroll the expanded controls instead.
+    final bool largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
+    final double scaledSortWidth = (contentWidth * 0.72) < 240.0
+        ? contentWidth * 0.72
+        : 240.0;
+    final List<Widget> controls = _sortControls(
+      context,
+      l10n,
+      largeText ? scaledSortWidth : null,
+      showPlayButton: false,
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(horizontal, 6, horizontal, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(child: _filterField(context, l10n, hasFilterText)),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: l10n.libraryFiltersSortTooltip,
+                isSelected: _expanded,
+                icon: Badge(
+                  isLabelVisible: anyChipActive || hasFilterText,
+                  smallSize: 8,
+                  child: const Icon(AzuroseIcons.tune),
+                ),
+                selectedIcon: const Icon(AzuroseIcons.close),
+                onPressed: () => setState(() => _expanded = !_expanded),
+              ),
+              if (widget.showPlayButtons)
+                IconButton.filled(
+                  tooltip: widget.playTooltip,
+                  icon: const Icon(AzuroseIcons.playArrow),
+                  onPressed: widget.playEnabled ? widget.onPlay : null,
+                ),
+            ],
+          ),
+          if (_expanded) ...<Widget>[
+            if (widget.showChips) _chipStrip(context, l10n),
+            const SizedBox(height: 8),
+            if (largeText)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(spacing: 8, children: controls),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: controls,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool hasFilterText = widget.filterController.text.trim().isNotEmpty;
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final double horizontal = constraints.maxWidth >= 600 ? 24 : 16;
         final bool compact = constraints.maxWidth < 600;
+        final double horizontal = compact ? 16 : 24;
         if (compact) {
-          final double contentWidth = constraints.maxWidth - horizontal * 2;
-          // At 200% text scale the wrapped controls can consume the whole
-          // viewport (360 dp @ 2x, Vietnamese); scroll the controls instead.
-          final bool largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
-          final double scaledSortWidth = (contentWidth * 0.72) < 240.0
-              ? contentWidth * 0.72
-              : 240.0;
-          final List<Widget> controls = sortRow(
-            largeText ? scaledSortWidth : null,
-          );
-          return Padding(
-            padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                filterField(),
-                if (showChips) ...<Widget>[
-                  const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: <Widget>[
-                        for (final LibraryToolbarChip chipValue
-                            in LibraryToolbarChip.values)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: chip(chipValue),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                if (largeText)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(spacing: 8, children: controls),
-                  )
-                else
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: controls,
-                  ),
-              ],
-            ),
+          return _compact(
+            context,
+            l10n,
+            horizontal,
+            hasFilterText: hasFilterText,
           );
         }
         return Padding(
@@ -281,11 +388,14 @@ class LibraryToolbar extends StatelessWidget {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: <Widget>[
-                  SizedBox(width: 280, child: filterField()),
-                  if (showChips)
+                  SizedBox(
+                    width: 280,
+                    child: _filterField(context, l10n, hasFilterText),
+                  ),
+                  if (widget.showChips)
                     for (final LibraryToolbarChip chipValue
                         in LibraryToolbarChip.values)
-                      chip(chipValue),
+                      _chip(l10n, chipValue),
                 ],
               ),
               const SizedBox(height: 8),
@@ -293,7 +403,7 @@ class LibraryToolbar extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                children: sortRow(null),
+                children: _sortControls(context, l10n, null),
               ),
             ],
           ),

@@ -1,9 +1,10 @@
 /// The compact mini player (UX_SPEC §2.4 rule 5, Compose `MiniBar.kt`,
-/// WP6.5): a 64 dp tonal surface above the `NavigationBar`.
+/// WP6.5/WP6.10): a floating rounded tonal card above the `NavigationBar`.
 ///
 /// Cover, title and artist (with the Bit-perfect / Direct output suffix,
-/// UX-D6), a favourite heart hidden below 360 dp, play/pause and next over a
-/// thin top-edge progress line. The progress line listens to the position
+/// UX-D6), a favourite heart hidden below 360 dp, next and play/pause over a
+/// thin bottom-edge progress line tucked inside the clipped card (matching
+/// legacy `MiniBar.kt`). The progress line listens to the position
 /// `ValueNotifier` inside a local `ValueListenableBuilder` (rubric §7.3 rule 4),
 /// so ticks never rebuild the bar. Tap or swipe up opens `/player`; horizontal
 /// swipes skip next/previous.
@@ -15,7 +16,6 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/full_player_actions_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
-import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -68,51 +68,47 @@ class CompactMiniPlayer extends ConsumerWidget {
     final ValueNotifier<double> position = ref.watch(playbackPositionProvider);
     final double durationS = playback.durationS;
 
-    return SizedBox(
-      height: PlayerBar.miniHeight,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onCoverTap,
-        onHorizontalDragEnd: (DragEndDetails details) {
-          final double velocity = details.primaryVelocity ?? 0;
-          if (velocity > 300) {
-            controller.previous().ignore();
-          } else if (velocity < -300) {
-            controller.next().ignore();
-          }
-        },
-        onVerticalDragEnd: (DragEndDetails details) {
-          if ((details.primaryVelocity ?? 0) < -300) {
-            onCoverTap?.call();
-          }
-        },
-        child: Column(
-          children: <Widget>[
-            RepaintBoundary(
-              child: ValueListenableBuilder<double>(
-                valueListenable: position,
-                builder: (BuildContext context, double value, Widget? _) =>
-                    LinearProgressIndicator(
-                      value: durationS <= 0
-                          ? 0
-                          : (value / durationS).clamp(0.0, 1.0).toDouble(),
-                      minHeight: 3,
-                      color: scheme.primary,
-                      backgroundColor: scheme.surfaceContainerHighest,
-                    ),
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      child: Material(
+        color: scheme.surfaceContainerHigh,
+        elevation: 2,
+        shadowColor: scheme.shadow,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onCoverTap,
+          onHorizontalDragEnd: (DragEndDetails details) {
+            final double velocity = details.primaryVelocity ?? 0;
+            if (velocity > 300) {
+              controller.previous().ignore();
+            } else if (velocity < -300) {
+              controller.next().ignore();
+            }
+          },
+          onVerticalDragEnd: (DragEndDetails details) {
+            if ((details.primaryVelocity ?? 0) < -300) {
+              onCoverTap?.call();
+            }
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
                 child: Row(
                   children: <Widget>[
-                    SizedBox.square(
-                      dimension: 40,
-                      child: CoverImage(
-                        path: coverPath,
-                        letter: track.album,
-                        semanticLabel: track.album,
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox.square(
+                        dimension: 44,
+                        child: CoverImage(
+                          path: coverPath,
+                          letter: track.album,
+                          semanticLabel: track.album,
+                          decodeExtent: 44,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -130,6 +126,7 @@ class CompactMiniPlayer extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                               style: text.titleSmall?.copyWith(
                                 color: scheme.onSurface,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                             Text(
@@ -147,22 +144,38 @@ class CompactMiniPlayer extends ConsumerWidget {
                     ),
                     if (showHeart) _MiniHeart(trackKey: track.key),
                     IconButton(
-                      icon: Icon(playing ? AzuroseIcons.pause : AzuroseIcons.playArrow),
+                      icon: const Icon(AzuroseIcons.skipNext),
+                      tooltip: l10n.playerNextTooltip,
+                      onPressed: () => controller.next().ignore(),
+                    ),
+                    IconButton.filledTonal(
+                      icon: Icon(
+                        playing ? AzuroseIcons.pause : AzuroseIcons.playArrow,
+                      ),
                       tooltip: playing
                           ? l10n.playerPauseTooltip
                           : l10n.playerPlayTooltip,
                       onPressed: () => controller.togglePlayPause().ignore(),
                     ),
-                    IconButton(
-                      icon: const Icon(AzuroseIcons.skipNext),
-                      tooltip: l10n.playerNextTooltip,
-                      onPressed: () => controller.next().ignore(),
-                    ),
                   ],
                 ),
               ),
-            ),
-          ],
+              RepaintBoundary(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: position,
+                  builder: (BuildContext context, double value, Widget? _) =>
+                      LinearProgressIndicator(
+                        value: durationS <= 0
+                            ? 0
+                            : (value / durationS).clamp(0.0, 1.0).toDouble(),
+                        minHeight: 3,
+                        color: scheme.primary,
+                        backgroundColor: scheme.surfaceContainerHighest,
+                      ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -184,16 +197,15 @@ class _MiniHeart extends ConsumerWidget {
       icon: Icon(
         AzuroseIcons.favorite,
         fill: liked ? 1 : 0,
-        color: liked ? scheme.tertiary : scheme.onSurfaceVariant,
+        color: liked ? scheme.primary : scheme.onSurfaceVariant,
       ),
       isSelected: liked,
       tooltip: liked
           ? l10n.actionRemoveFromFavorites
           : l10n.actionAddToFavorites,
-      onPressed: () => ref
-          .read(catalogueCommandsProvider)
-          .toggleLikeTracks(<String>[trackKey])
-          .ignore(),
+      onPressed: () => ref.read(catalogueCommandsProvider).toggleLikeTracks(
+        <String>[trackKey],
+      ).ignore(),
     );
   }
 }

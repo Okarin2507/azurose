@@ -95,6 +95,7 @@ class SearchArtistTile extends ConsumerWidget {
                 letter: artist.name,
                 semanticLabel: artist.name,
                 placeholderIcon: AzuroseIcons.person,
+                decodeExtent: 40,
               ),
             ),
           ),
@@ -112,7 +113,7 @@ class SearchArtistTile extends ConsumerWidget {
           trailing: ActionMenuButton(
             controller: menuController,
             tooltip: l10n.actionMoreOptions,
-            sections: ArtistActions.menu(
+            sectionsBuilder: () => ArtistActions.menu(
               ref.read(catalogueCommandsProvider),
               l10n,
               ArtistTarget(

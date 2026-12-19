@@ -66,7 +66,7 @@ class SearchAlbumTile extends ConsumerWidget {
         menu: ActionMenuButton(
           controller: menuController,
           tooltip: l10n.actionMoreOptions,
-          sections: AlbumActions.menu(
+          sectionsBuilder: () => AlbumActions.menu(
             ref.read(catalogueCommandsProvider),
             l10n,
             AlbumTarget(

@@ -219,7 +219,9 @@ void main() {
       expect(nav.height, greaterThanOrEqualTo(80 + 48 - 0.5));
 
       final Rect mini = tester.getRect(find.byType(CompactMiniPlayer));
-      expect(mini.height, closeTo(64, 0.5));
+      // Floating rounded card: icon row + padding + progress + outer gap.
+      expect(mini.height, greaterThanOrEqualTo(64));
+      expect(mini.height, lessThanOrEqualTo(84));
       expect(mini.bottom, lessThanOrEqualTo(nav.top + 0.5));
 
       await _go(tester, PlayerRoutes.fullPlayer);

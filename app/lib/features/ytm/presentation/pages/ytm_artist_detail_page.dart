@@ -219,163 +219,166 @@ class _YtmArtistDetailPageState extends ConsumerState<YtmArtistDetailPage> {
     final String sourceTitle = artist.name.trim().isEmpty
         ? l10n.ytmTitle
         : artist.name;
-    return SingleChildScrollView(
+    return ListView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1080),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              YtmArtistHeaderSection(
-                name: artist.name.isEmpty ? sourceTitle : artist.name,
-                description: artist.description,
-                subscribers: artist.subscribers,
-                artworkUrl: artist.thumbnailUrl,
-              ),
-              const SizedBox(height: 16),
-              if (songs.isNotEmpty) ...<Widget>[
-                Text(
-                  l10n.ytmTopSongs,
-                  style: Theme.of(context).textTheme.titleMedium,
+      children: <Widget>[
+        Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1080),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                YtmArtistHeaderSection(
+                  name: artist.name.isEmpty ? sourceTitle : artist.name,
+                  description: artist.description,
+                  subscribers: artist.subscribers,
+                  artworkUrl: artist.thumbnailUrl,
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    FilledButton.icon(
-                      onPressed: () => unawaited(
+                const SizedBox(height: 16),
+                if (songs.isNotEmpty) ...<Widget>[
+                  Text(
+                    l10n.ytmTopSongs,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      FilledButton.icon(
+                        onPressed: () => unawaited(
+                          _handleAction(
+                            () => _detail.playTracks(
+                              songs,
+                              startIndex: 0,
+                              sourceTitle: sourceTitle,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(AzuroseIcons.playArrow),
+                        label: Text(l10n.playerPlay),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => unawaited(
+                          _handleAction(
+                            () => _detail.playTracks(
+                              List<YtmTrack>.of(songs)..shuffle(),
+                              startIndex: 0,
+                              sourceTitle: sourceTitle,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(AzuroseIcons.shuffle),
+                        label: Text(l10n.playerShuffle),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => unawaited(
+                          _handleAction(() => _detail.startRadio(songs.first)),
+                        ),
+                        icon: const Icon(AzuroseIcons.musicNote),
+                        label: Text(l10n.ytmStartRadio),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  for (int i = 0; i < songs.length; i++)
+                    YtmTrackRow(
+                      track: songs[i],
+                      signedIn: signedIn,
+                      isLiked: likedIds.contains(songs[i].videoId),
+                      isPlaying: playingKey == songs[i].key,
+                      onPlay: () => unawaited(
                         _handleAction(
                           () => _detail.playTracks(
                             songs,
-                            startIndex: 0,
+                            startIndex: i,
                             sourceTitle: sourceTitle,
                           ),
                         ),
                       ),
-                      icon: const Icon(AzuroseIcons.playArrow),
-                      label: Text(l10n.playerPlay),
+                      onPlayNext: () => unawaited(
+                        _handleAction(() => _detail.playNext(songs[i])),
+                      ),
+                      onAddToQueue: () => unawaited(
+                        _handleAction(() => _detail.addToQueue(songs[i])),
+                      ),
+                      onStartRadio: () => unawaited(
+                        _handleAction(() => _detail.startRadio(songs[i])),
+                      ),
+                      onToggleLike: () => unawaited(
+                        _handleAction(() => _detail.toggleLike(songs[i])),
+                      ),
+                      onOpenInBrowser: () => unawaited(
+                        _handleAction(() => _detail.openInBrowser(songs[i])),
+                      ),
                     ),
-                    FilledButton.tonalIcon(
-                      onPressed: () => unawaited(
-                        _handleAction(
-                          () => _detail.playTracks(
-                            List<YtmTrack>.of(songs)..shuffle(),
-                            startIndex: 0,
-                            sourceTitle: sourceTitle,
+                  const SizedBox(height: 12),
+                ],
+                if (artist.albums.isNotEmpty)
+                  YtmShelfSection(
+                    shelf: YtmShelf(
+                      title: l10n.ytmAlbums,
+                      items: <YtmShelfItem>[
+                        for (final YtmAlbumCard album in artist.albums)
+                          YtmShelfItem(
+                            kind: YtmShelfItemKind.album,
+                            album: album,
                           ),
-                        ),
-                      ),
-                      icon: const Icon(AzuroseIcons.shuffle),
-                      label: Text(l10n.playerShuffle),
+                      ],
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () => unawaited(
-                        _handleAction(() => _detail.startRadio(songs.first)),
-                      ),
-                      icon: const Icon(AzuroseIcons.musicNote),
-                      label: Text(l10n.ytmStartRadio),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                for (int i = 0; i < songs.length; i++)
-                  YtmTrackRow(
-                    track: songs[i],
-                    signedIn: signedIn,
-                    isLiked: likedIds.contains(songs[i].videoId),
-                    isPlaying: playingKey == songs[i].key,
-                    onPlay: () => unawaited(
-                      _handleAction(
-                        () => _detail.playTracks(
-                          songs,
-                          startIndex: i,
-                          sourceTitle: sourceTitle,
-                        ),
-                      ),
-                    ),
-                    onPlayNext: () => unawaited(
-                      _handleAction(() => _detail.playNext(songs[i])),
-                    ),
-                    onAddToQueue: () => unawaited(
-                      _handleAction(() => _detail.addToQueue(songs[i])),
-                    ),
-                    onStartRadio: () => unawaited(
-                      _handleAction(() => _detail.startRadio(songs[i])),
-                    ),
-                    onToggleLike: () => unawaited(
-                      _handleAction(() => _detail.toggleLike(songs[i])),
-                    ),
-                    onOpenInBrowser: () => unawaited(
-                      _handleAction(() => _detail.openInBrowser(songs[i])),
-                    ),
+                    onOpenAlbum: _openAlbum,
+                    onOpenArtist: _openArtist,
+                    onOpenPlaylist: _openPlaylist,
+                    onPlayTracks: (List<YtmTrack> tracks, int index, String s) {
+                      if (tracks.isNotEmpty) {
+                        unawaited(
+                          _handleAction(
+                            () => _detail.playTracks(
+                              tracks,
+                              startIndex: index,
+                              sourceTitle: s,
+                            ),
+                          ),
+                        );
+                      }
+                    },
                   ),
-                const SizedBox(height: 12),
+                if (artist.singles.isNotEmpty)
+                  YtmShelfSection(
+                    shelf: YtmShelf(
+                      title: l10n.ytmSingles,
+                      items: <YtmShelfItem>[
+                        for (final YtmAlbumCard album in artist.singles)
+                          YtmShelfItem(
+                            kind: YtmShelfItemKind.album,
+                            album: album,
+                          ),
+                      ],
+                    ),
+                    onOpenAlbum: _openAlbum,
+                    onOpenArtist: _openArtist,
+                    onOpenPlaylist: _openPlaylist,
+                    onPlayTracks: (List<YtmTrack> tracks, int index, String s) {
+                      if (tracks.isNotEmpty) {
+                        unawaited(
+                          _handleAction(
+                            () => _detail.playTracks(
+                              tracks,
+                              startIndex: index,
+                              sourceTitle: s,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                  ),
               ],
-              if (artist.albums.isNotEmpty)
-                YtmShelfSection(
-                  shelf: YtmShelf(
-                    title: l10n.ytmAlbums,
-                    items: <YtmShelfItem>[
-                      for (final YtmAlbumCard album in artist.albums)
-                        YtmShelfItem(
-                          kind: YtmShelfItemKind.album,
-                          album: album,
-                        ),
-                    ],
-                  ),
-                  onOpenAlbum: _openAlbum,
-                  onOpenArtist: _openArtist,
-                  onOpenPlaylist: _openPlaylist,
-                  onPlayTracks: (List<YtmTrack> tracks, int index, String s) {
-                    if (tracks.isNotEmpty) {
-                      unawaited(
-                        _handleAction(
-                          () => _detail.playTracks(
-                            tracks,
-                            startIndex: index,
-                            sourceTitle: s,
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                ),
-              if (artist.singles.isNotEmpty)
-                YtmShelfSection(
-                  shelf: YtmShelf(
-                    title: l10n.ytmSingles,
-                    items: <YtmShelfItem>[
-                      for (final YtmAlbumCard album in artist.singles)
-                        YtmShelfItem(
-                          kind: YtmShelfItemKind.album,
-                          album: album,
-                        ),
-                    ],
-                  ),
-                  onOpenAlbum: _openAlbum,
-                  onOpenArtist: _openArtist,
-                  onOpenPlaylist: _openPlaylist,
-                  onPlayTracks: (List<YtmTrack> tracks, int index, String s) {
-                    if (tracks.isNotEmpty) {
-                      unawaited(
-                        _handleAction(
-                          () => _detail.playTracks(
-                            tracks,
-                            startIndex: index,
-                            sourceTitle: s,
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                ),
-            ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

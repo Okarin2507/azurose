@@ -207,6 +207,7 @@ class SearchResultsSection extends ConsumerWidget {
         progress,
         Expanded(
           child: ListView(
+            scrollCacheExtent: const ScrollCacheExtent.pixels(640),
             padding: const EdgeInsets.only(bottom: 16),
             children: <Widget>[
               if (state.failed) _errorBanner(context, l10n),

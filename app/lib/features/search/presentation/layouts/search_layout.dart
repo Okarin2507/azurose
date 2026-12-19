@@ -444,7 +444,7 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
       children: <Widget>[
         if (widget.showField)
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: SearchField(
               controller: _fieldController,
               focusNode: _fieldFocusNode,
