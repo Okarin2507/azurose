@@ -17,6 +17,7 @@ import 'package:azurose/core/util/skeleton_box.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/application/playlist_import_controller.dart';
+import 'package:azurose/features/playlists/presentation/layouts/playlists_wide_layout.dart';
 import 'package:azurose/features/playlists/presentation/sections/playlist_master_section.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_backup_import_dialog.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_link_import_dialog.dart';
@@ -264,32 +265,26 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
             if (!wide) {
               return master;
             }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                SizedBox(width: 320, child: master),
-                const VerticalDivider(width: 1),
-                Expanded(
-                  child: _selected == null
-                      ? StateMessage(
-                          icon: AzuroseIcons.playlistPlay,
-                          title: l10n.playlistsSelectPrompt,
-                        )
-                      : Align(
-                          alignment: Alignment.topCenter,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 960),
-                            child: PlaylistDetailPage(
-                              playlist: _selected!,
-                              embedded: true,
-                              onResetSelection: () => setState(
-                                () => _selected = const PlaylistRef.liked(),
-                              ),
-                            ),
+            return PlaylistsWideLayout(
+              master: master,
+              detail: _selected == null
+                  ? StateMessage(
+                      icon: AzuroseIcons.playlistPlay,
+                      title: l10n.playlistsSelectPrompt,
+                    )
+                  : Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 960),
+                        child: PlaylistDetailPage(
+                          playlist: _selected!,
+                          embedded: true,
+                          onResetSelection: () => setState(
+                            () => _selected = const PlaylistRef.liked(),
                           ),
                         ),
-                ),
-              ],
+                      ),
+                    ),
             );
           },
         ),

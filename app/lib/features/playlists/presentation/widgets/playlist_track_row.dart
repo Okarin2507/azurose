@@ -137,7 +137,7 @@ class PlaylistTrackRow extends ConsumerWidget {
           menu: ActionMenuButton(
             controller: menuController,
             tooltip: l10n.actionMoreOptions,
-            sections: TrackActions.menu(
+            sectionsBuilder: () => TrackActions.menu(
               commands,
               l10n,
               TrackTarget(

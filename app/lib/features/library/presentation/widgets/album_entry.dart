@@ -38,6 +38,7 @@ class AlbumEntry extends ConsumerWidget {
     this.dragAlbumKeys,
     this.dragCount,
     this.menuController,
+    this.coverDecodeExtent,
     super.key,
   });
 
@@ -77,6 +78,9 @@ class AlbumEntry extends ConsumerWidget {
 
   final ActionMenuController? menuController;
 
+  /// Known grid-tile edge; lets CoverImage skip its LayoutBuilder decode path.
+  final double? coverDecodeExtent;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -85,7 +89,9 @@ class AlbumEntry extends ConsumerWidget {
     final Widget menu = ActionMenuButton(
       controller: menuController,
       tooltip: l10n.actionMoreOptions,
-      sections: AlbumActions.menu(
+      // Build the catalogue entries only when the menu opens, never for every
+      // album card built during a scroll.
+      sectionsBuilder: () => AlbumActions.menu(
         ref.read(catalogueCommandsProvider),
         l10n,
         AlbumTarget(
@@ -114,6 +120,7 @@ class AlbumEntry extends ConsumerWidget {
           coverPath: album.coverThumbPath,
           letter: album.name,
           coverSemanticLabel: album.name,
+          coverDecodeExtent: coverDecodeExtent,
           playTooltip: l10n.playerPlay,
           selected: selected,
           selectionMode: selectionMode,

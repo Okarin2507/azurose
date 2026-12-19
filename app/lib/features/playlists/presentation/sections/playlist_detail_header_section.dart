@@ -142,7 +142,8 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
               ),
             ActionMenuButton(
               tooltip: l10n.actionMoreOptions,
-              sections: PlaylistActions.menu(commands, l10n, target),
+              sectionsBuilder: () =>
+                  PlaylistActions.menu(commands, l10n, target),
             ),
           ],
         );

@@ -61,6 +61,9 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   LibrarySelection _selection = const LibrarySelection();
   LibraryViewMode _viewMode = LibraryViewMode.grid;
 
+  /// One-shot so the first useful frame is marked once, not on every rebuild.
+  bool _reportedFirstFrame = false;
+
   ActionMenuController _menuControllerFor(String albumKey) =>
       _menuControllers.putIfAbsent(albumKey, ActionMenuController.new);
 
@@ -160,7 +163,12 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   );
 
   /// One album, as a grid card or a list row, with its calibre of callbacks.
-  Widget _entry(BuildContext context, AlbumsState state, int index) {
+  Widget _entry(
+    BuildContext context,
+    AlbumsState state,
+    int index, {
+    double? coverDecodeExtent,
+  }) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AlbumSummary album = state.albums[index];
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
@@ -212,6 +220,7 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
         cardSubtitle: cardSubtitle,
         listSubtitle: listSubtitle,
         durationLabel: formatDuration(album.durationS),
+        coverDecodeExtent: coverDecodeExtent,
         selected: _selection.contains(index),
         selectionMode: _selection.isNotEmpty,
         dragAlbumKeys: dragAlbumKeys,
@@ -325,18 +334,19 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
             );
           }
           // The album grid is the first useful frame; the perf harness times startup to it.
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => markFirstUsefulFrame(),
-          );
+          if (!_reportedFirstFrame) {
+            _reportedFirstFrame = true;
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => markFirstUsefulFrame(),
+            );
+          }
           final bool selecting = _selection.ordered.any(
             (int i) => i < state.albums.length,
           );
           final Widget list = _viewMode == LibraryViewMode.grid
               ? LayoutBuilder(
                   builder: (BuildContext context, BoxConstraints constraints) {
-                    final TextScaler scaler = MediaQuery.textScalerOf(
-                      context,
-                    );
+                    final TextScaler scaler = MediaQuery.textScalerOf(context);
                     final AlbumGridMetrics metrics = AlbumGridMetrics.forWidth(
                       constraints.maxWidth,
                       textScale: scaler.scale(14) / 14,
@@ -350,15 +360,23 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                         crossAxisSpacing: metrics.spacing,
                         mainAxisExtent: metrics.cardHeight,
                       ),
+                      // Pre-decode covers a screenful ahead so scrolling in
+                      // never shows the placeholder first.
+                      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
                       itemCount: state.albums.length,
-                      itemBuilder: (BuildContext context, int index) =>
-                          _entry(context, state, index),
+                      itemBuilder: (BuildContext context, int index) => _entry(
+                        context,
+                        state,
+                        index,
+                        coverDecodeExtent: metrics.cardWidth,
+                      ),
                     );
                   },
                 )
               : ListView.builder(
                   controller: _scrollController,
                   padding: const EdgeInsets.only(bottom: 16),
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(640),
                   itemCount: state.albums.length,
                   itemBuilder: (BuildContext context, int index) =>
                       _entry(context, state, index),

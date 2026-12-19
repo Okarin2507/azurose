@@ -130,7 +130,7 @@ class DesktopPlayerBar extends ConsumerWidget {
         final bool medium = width < 1000;
         final bool narrow = width < 760;
         final bool showVolumeSlider = width >= 1150;
-        final double padH = medium ? 12 : 16;
+        final double padH = medium ? 12 : 20;
         final double columnGap = medium ? 10 : 16;
         final double usable = width - padH * 2 - columnGap * 2;
         // Dead-center column, as in the legacy bar: about a third of the
@@ -298,49 +298,67 @@ class DesktopPlayerBar extends ConsumerWidget {
           children: rightChildren,
         );
 
-        return SizedBox(
-          height: PlayerBar.barHeight,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: padH, vertical: 2),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: NowPlayingSurface(
-                          title: track?.title ?? l10n.playerNothingPlaying,
-                          artist: track?.artist,
-                          coverPath: coverPath,
-                          coverLetter: track?.album,
-                          onTap: onCoverTap,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        icon: Icon(
-                          AzuroseIcons.favorite,
-                          fill: liked ? 1 : 0,
-                          color: liked ? scheme.tertiary : null,
-                        ),
-                        isSelected: liked,
-                        tooltip: liked
-                            ? l10n.actionRemoveFromFavorites
-                            : l10n.actionAddToFavorites,
-                        onPressed: track == null
-                            ? null
-                            : () => commands.toggleLikeTracks(<String>[
-                                track.key,
-                              ]).ignore(),
-                      ),
-                    ],
-                  ),
+        return Material(
+          color: scheme.surfaceContainer,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: scheme.outlineVariant.withValues(alpha: 0.45),
                 ),
-                SizedBox(width: columnGap),
-                center,
-                SizedBox(width: columnGap),
-                Expanded(child: right),
-              ],
+              ),
+            ),
+            child: SizedBox(
+              height: PlayerBar.barHeight,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: padH, vertical: 2),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Flexible(
+                              child: NowPlayingSurface(
+                                title:
+                                    track?.title ?? l10n.playerNothingPlaying,
+                                artist: track?.artist,
+                                coverPath: coverPath,
+                                coverLetter: track?.album,
+                                coverExtent: 52,
+                                onTap: onCoverTap,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              icon: Icon(
+                                AzuroseIcons.favorite,
+                                fill: liked ? 1 : 0,
+                                color: liked ? scheme.tertiary : null,
+                              ),
+                              isSelected: liked,
+                              tooltip: liked
+                                  ? l10n.actionRemoveFromFavorites
+                                  : l10n.actionAddToFavorites,
+                              onPressed: track == null
+                                  ? null
+                                  : () => commands.toggleLikeTracks(<String>[
+                                      track.key,
+                                    ]).ignore(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: columnGap),
+                    center,
+                    SizedBox(width: columnGap),
+                    Expanded(child: right),
+                  ],
+                ),
+              ),
             ),
           ),
         );
