@@ -65,7 +65,7 @@
 | P6 | Android parity | Done (merged into `dev`, awaiting real-device DAC & 1.0.1→2.0.0 hardware verification, D-31) | 2026-12-14 | 2026-12-19 |
 | P7 | Cutover: Azurose 2.0.0 (Linux + Android), retire legacy | Not started | | |
 | P8 | Windows | Not started | | |
-| P9 | iOS (free sideload) | In progress (branch `phase/p9`, CI-build only per D-24/D-31) | 2026-12-19 | |
+| P9 | iOS (free sideload) | Done (merged into `dev`, awaiting macOS CI IPA build & real iPhone/iPad sideload verification, D-24/D-31) | 2026-12-19 | 2026-12-19 |
 | P10 | YouTube Music port | Done (merged into `dev`) | 2026-12-14 | 2026-12-19 |
 
 **Execution order (D-27, D-29, 2026-12-14):** P5 → **P10 (YTM) starts right after P5** (Linux first; Android YTM once WP6.5 has the compact UI; the rest of P6 runs in parallel in free implementer slots) → P6 done → **P7 (cutover 2.0.0 with YTM)** → P9 (iOS) → **P8 (Windows, last)**. Phase numbers and WP IDs are kept; only the order changes.
@@ -1433,16 +1433,16 @@ manual test checklist (media keys, SMTC flyout, tray, second-instance file forwa
   capabilities (V-07).
 - There is no Xcode debugger, so most logic must be testable on Linux.
 
-- [ ] **WP9.1 CI build.** `ios.yml` runs `flutter build ios --release --no-codesign`, packages `Payload/Runner.app` into
+- [x] **WP9.1 CI build.** `ios.yml` runs `flutter build ios --release --no-codesign`, packages `Payload/Runner.app` into
   `Azurose-X.Y.Z-ios-unsigned.ipa`, and attaches it to the release as "for sideloading".
-- [ ] **WP9.2 Sideload workflow doc.**
+- [x] **WP9.2 Sideload workflow doc.**
   - Compare SideStore (on-device refresh), AltStore with AltServer-Linux, and Sideloader (runs on Linux). Pick one.
   - Debugging from Linux: `idevicesyslog` and `idevicecrashreport` (libimobiledevice), plus the in-app error log export.
-- [ ] **WP9.3 Rust on iOS.**
+- [x] **WP9.3 Rust on iOS.**
   - A static library inside an xcframework via cargokit.
   - Dart uses `DynamicLibrary.process()`.
   - Swift uses the uniffi Swift bindings from the same binary.
-- [ ] **WP9.4 Swift backend (`packages/azurose_platform/ios`).**
+- [x] **WP9.4 Swift backend (`packages/azurose_platform/ios`).**
   - `AVAudioEngine` + `AVAudioPlayerNode`:
     - **gapless** by scheduling the next file on the same node
     - **crossfade** with two nodes and mixer ramps (`BackendDriven`)
@@ -1451,14 +1451,14 @@ manual test checklist (media keys, SMTC flyout, tray, second-instance file forwa
   - `AVAudioSession` category `.playback`, interruptions and route changes, and `preferredSampleRate` set to the file
     rate for USB DACs. This counts as "sample-rate matched", **not bit-perfect**.
   - Supported formats: FLAC, ALAC, AAC, MP3, WAV, AIFF. No Ogg Vorbis, no DSD, no APE or WavPack; the UI greys those out.
-- [ ] **WP9.5 Now Playing.** `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` send their commands straight to the
+- [x] **WP9.5 Now Playing.** `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` send their commands straight to the
   engine.
-- [ ] **WP9.6 Library on iOS.**
+- [x] **WP9.6 Library on iOS.**
   - Folders chosen through `UIDocumentPicker` are kept as security-scoped bookmarks.
   - The app's Documents folder is exposed with `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`.
   - Scanning uses `DirectoryWalker` over the accessible roots.
   - Track IDs use the `root:` scheme (O-02).
-- [ ] **WP9.7** Mobile UI checks on iPhone and iPad: safe areas, Cupertino-style back-swipe behaviour inside the M3 UI.
+- [x] **WP9.7** Mobile UI checks on iPhone and iPad: safe areas, Cupertino-style back-swipe behaviour inside the M3 UI.
 
 **Exit:**
 - The sideloaded build plays the local library in the background with lock-screen controls.
@@ -1883,6 +1883,7 @@ These are estimates, not commitments. Re-estimate at every gate using actual vel
 | 2026-12-19 | **D-31 recorded** (owner): switched cross-reviewer to **1× Gemini Helium (high)** with multi-provider juggling (`antigravity_family` ↔ `antigravity` ↔ `opencode`, Claude fallback only if all Gemini quota exhausted), 15-min watcher active; overnight run covers P6 + P10 (`WP10.2c` + `WP10.4`) → `dev` → P9 (iOS CI), local-only (no push/P7); YTM `ytm_enabled` default `false`, Library Albums/Artists parsers, Android WebView sign-in, runtime + persisted Auto-play video setting; GAP-E8 uniffi `bit_perfect_reasons` drift & Android `libclang`/`rquickjs` CI wiring approved. **WP6.7** and **WP6.8** (incl. GAP-E8 uniffi fix, R1 + R2 Gemini Helium high reviews) merged into `phase/p6`. |
 | 2026-12-19 | **P6 closed & merged into `dev`** (`0207bced`, awaiting real-device DAC & 1.0.1→2.0.0 hardware checks per D-31): **WP6.5** (Compose 1.0.1 compact parity, 5-slot `NavigationBar` with `ytmEnabledProvider` slot-4 swap, `CompactMiniPlayer`, `FullPlayerPage` compact tonal backdrop & scrollable tabs, O4 `AudioPanel` EQ profile & D-28(3) direct-output disable, Android edge-to-edge/predictive-back/`SystemBackScope`/`AzurosePlatformPlugin` permissions & `azurose_platform` pubspec wiring, compact T1–T6 acceptance & Vietnamese 360×800 @ 2× overflow sweep; R1 + R2 Gemini Helium high reviews fixed), **WP6.7** (`verify-upgrade-contract.sh` + V-13 verified + 1.0.1→2.0.0 runbook), and **WP6.8** (USB Direct bit-perfect/DSD/PEQ-bypass/crossfade audit, GAP-E8 uniffi `BitPerfectReasonU` regen, JVM/Rust tests, `docs/ANDROID_DAC_CHECKLIST.md`; R1 + R2 Gemini Helium high reviews fixed). Full P6 gate green: `verify-upgrade-contract.sh` (--self-test + tree), `check_crate_deps.sh`, `check_dart_imports.dart`, `check_feature_readmes.sh`, workspace `cargo test` & `clippy -D warnings`, `flutter analyze`, 778/778 `flutter test`, Gradle JVM tests. Next: merge `dev` → `phase/p10` and complete **WP10.2c** (YTM UI Desktop + Mobile) and **WP10.4** (Music Video). |
 | 2026-12-19 | **P10 closed & merged into `dev`** (`91012de1`): **WP10.2a** (pure-Rust `azurose-online::ytm` with QuickJS embedded solver, multi-client Innertube cascade, decipher, video stream resolver; reviewed by Gemini 4 Hydrogen high), **WP10.2b + WP10.2b-ext** (`Engine::ytm_*` queries, Library Albums/Artists parsers with `MPLAUC…`→`UC…` normalization, dedicated `Ytm*` `BridgeErrorCode`s, FRB bindings, Dart projection sync, persisted `ytm_video_autoplay` default `false`, Android `libclang-dev` + Cargokit `BINDGEN_EXTRA_CLANG_ARGS` wired and verified on `arm64-v8a` & `x86_64`; reviewed R1/R2 + ext by Gemini Helium high), **WP10.2c** (dedicated mobile-style **YT Music** destination on Desktop left rail & Mobile bottom bar, Home/Explore/Library 4-section/Search/Collection/Artist views, Settings → Online sources YTM controls searchable in en/vi, Android embedded WebView `YtmSignInActivity` with Android 15 insets + predictive back + cookie hardening, 114 en/vi ARB keys; reviewed R1 + R2 by Gemini Helium high), **WP10.3** (iOS YTM default-off enforced in `azurose-bridge/Cargo.toml`), and **WP10.4** (Music Video: Linux mpv `FlPixelBufferTexture` with direct zero-scratch `rgb0`→RGBA copy and finalize-safe lifetime, Android ExoPlayer `SurfaceProducer` + `MergingMediaSource`, FullPlayer Cover/Video toggle & `ytmSetVideoView` lifecycle with zero idle overhead; reviewed R1 + R2 by Gemini Helium high). Full P10 gate green: `verify-upgrade-contract.sh`, crate/Dart/README/FRB codegen lints, Cargo test/clippy matrix (`--all-features` & `--no-default-features`), `cargo ndk` `arm64-v8a` & `x86_64` clippy `-D warnings`, `flutter analyze`, **840/840 `flutter test`**, `flutter build linux --release`, Android Gradle JVM tests. Next per D-31: start **P9 (iOS CI)** on `phase/p9` while holding **P7 cutover** for owner approval. |
+| 2026-12-19 | **P9 closed & merged into `dev`** (`2f7605b8`, awaiting macOS CI IPA build & real iPhone/iPad sideload verification per D-24/D-31): **WP9.1–WP9.3** (Flutter iOS Runner `dev.okarin.azurose` iOS 15+, `Info.plist` audio background + `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`, `app/rust_builder/ios/rust_lib_azurose.podspec` Cargokit `-force_load` single binary, `tools/ios/generate-uniffi-bindings.sh`, `.github/workflows/ios.yml` with `rust-ios` + `swift-bindings` + unsigned `ipa` + YTM default-off check, `docs/IOS_SIDELOAD.md`; reviewed R1 by Gemini Helium high), **WP9.4–WP9.6** (`packages/azurose_platform/ios/`: `AzuroseIosBackend.swift` `AVAudioEngine` gapless/equal-power crossfade/32-band `AVAudioUnitEQ`/ReplayGain/sample-accurate reschedule/graph recreation on `mediaServicesWereReset` and never claiming bit-perfect, `IosAudioSession.swift`, `IosNowPlaying.swift` live-state `MPNowPlayingInfoCenter`/`MPRemoteCommandCenter` + retryable metadata/artwork, `IosLibraryRoots.swift` `UIDocumentPicker` security-scoped bookmarks + async restore + `Documents/`, `azurose_platform.podspec` linking `s.dependency 'rust_lib_azurose'`, committed Swift uniffi bindings under `Classes/Generated/`; reviewed R1 + R2 by Gemini Helium high, all findings fixed), and **WP9.7** (iOS UI polish: `ExternalLibrary.process(iKnowHowToUseIt: true)` in `frb_bridge.dart`, Cupertino back-swipe, safe areas, unsupported-format grey-out & playback/selection/queue gating across Ogg/Opus/DSD/APE/WavPack, `ios_platform.dart` soft `ensureEngine` + error-propagating picker/roots, 26 `ios_ui_test.dart` tests; reviewed R1 + R2 by Gemini Helium high, all findings fixed). Synced `docs/Architect.md`. Full P9 gate green: `tools/ios/generate-uniffi-bindings.sh --check` (byte-identical), `verify-upgrade-contract.sh` (0 violations), YTM default-off verified on `aarch64-apple-ios`, `check_crate_deps.sh`, `check_dart_imports.dart`, `check_feature_readmes.sh`, `check_frb_codegen.sh`, `cargo clippy/test -p azurose-bridge`, `dart analyze` (`azurose_platform`), `flutter analyze`, **866/866 `flutter test`**, Android Gradle JVM tests. Per D-31, holding **P7 (2.0.0 cutover)**, push, `main`, tags, and real-device checklists for the owner. |
 
 ## Appendix A — Core Divergence Table and Recommended Merge Base
 
