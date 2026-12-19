@@ -1,6 +1,7 @@
 name: azurose_platform
-description: Azurose Android platform plugin — the Media3 media service, USB/DSD playback
-  backend and cover provider, talking to the Rust engine over uniffi (never through Dart).
+description: Azurose mobile platform plugin — Android Media3 service/USB-DSD playback
+  and iOS AVAudioEngine backend, Now Playing and security-scoped library roots,
+  talking to the Rust engine over uniffi (never through Dart).
 publish_to: none
 version: 0.0.1
 
@@ -25,4 +26,9 @@ flutter:
         # backend with the Rust engine as soon as the Flutter engine attaches; the Dart
         # surface is the small method channel in lib/azurose_platform.dart.
         package: dev.okarin.azurose.platform
+        pluginClass: AzurosePlatformPlugin
+      ios:
+        # The Swift plugin class (AzurosePlatformPlugin.swift) registers the
+        # AVAudioEngine backend, Now Playing / Remote Command Center and the
+        # security-scoped library roots with the same Rust engine.
         pluginClass: AzurosePlatformPlugin

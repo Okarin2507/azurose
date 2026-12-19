@@ -18,6 +18,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_platform.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -203,6 +204,17 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
 
   /// Picks library folders to add (multi-select).
   Future<List<String>> pickFolders() => _pick(_bridge.pickMusicFolders);
+
+  /// iOS (WP9.6/WP9.7): picks music folders through the Swift document
+  /// picker channel. A missing plugin maps to [PickerUnavailable] like a
+  /// missing desktop portal so the surface shows its failure snackbar.
+  Future<List<String>> pickIosFolders() async {
+    final List<String>? roots = await IosPlatform.pickIosMusicFolders();
+    if (roots == null) {
+      throw const PickerUnavailable();
+    }
+    return roots;
+  }
 
   /// Picks music files to add (multi-select).
   Future<List<String>> pickMusicFiles() => _pick(_bridge.pickMusicFiles);

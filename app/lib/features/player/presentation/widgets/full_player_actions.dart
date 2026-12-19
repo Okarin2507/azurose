@@ -12,6 +12,8 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/full_player_actions_controller.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
@@ -63,6 +65,11 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
     final String? albumKey = widget.track.albumKey;
     final String? artistKey = widget.track.artistKey;
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool unsupported = isIosUnsupportedFormat(
+      ref.watch(capabilitiesProvider),
+      key: widget.track.key,
+      codec: widget.track.codec,
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -101,6 +108,7 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
             TrackTarget(
               trackKey: widget.track.key,
               title: widget.track.title,
+              playable: !unsupported,
               onPlay: () => unawaited(
                 ref
                     .read(catalogueCommandsProvider)

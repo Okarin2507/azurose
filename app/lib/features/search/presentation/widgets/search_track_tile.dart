@@ -12,6 +12,8 @@ import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/tag_editor/tag_editor.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -68,6 +70,8 @@ class SearchTrackTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
+    final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
+    final bool unsupported = isIosUnsupportedTrack(caps, track);
     void addToPlaylist() => unawaited(
       showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
     );
@@ -92,34 +96,43 @@ class SearchTrackTile extends ConsumerWidget {
       onEditTags: editTags,
       child: Material(
         type: MaterialType.transparency,
-        child: ui.TrackRow(
-          title: track.title,
-          subtitle: subtitle,
-          coverPath: track.coverThumbPath,
-          coverLetter: track.album,
-          durationLabel: durationLabel,
-          isSelected: isSelected,
-          isPlaying: isPlaying,
-          playingSemanticLabel: playingLabel,
-          focusNode: focusNode,
-          menuController: menuController,
-          onTap: onTap,
-          onPlay: onPlay,
-          onPlayNext: onPlayNext,
-          onAddToQueue: onQueue,
-          menu: ActionMenuButton(
-            controller: menuController,
-            tooltip: l10n.actionMoreOptions,
-            sections: TrackActions.menu(
-              commands,
-              l10n,
-              TrackTarget(
-                trackKey: track.key,
-                title: track.title,
-                onPlay: onPlay,
-                onGoToArtist: onGoToArtist,
-                onAddToPlaylist: addToPlaylist,
-                onEditTags: editTags,
+        child: IosTrackSupport(
+          unsupported: unsupported,
+          label: l10n.iosUnsupportedFormatLabel,
+          child: ui.TrackRow(
+            title: track.title,
+            subtitle: iosTrackSubtitle(
+              subtitle,
+              unsupported: unsupported,
+              label: l10n.iosUnsupportedFormatLabel,
+            ),
+            coverPath: track.coverThumbPath,
+            coverLetter: track.album,
+            durationLabel: durationLabel,
+            isSelected: isSelected,
+            isPlaying: isPlaying,
+            playingSemanticLabel: playingLabel,
+            focusNode: focusNode,
+            menuController: menuController,
+            onTap: unsupported ? null : onTap,
+            onPlay: unsupported ? null : onPlay,
+            onPlayNext: unsupported ? null : onPlayNext,
+            onAddToQueue: unsupported ? null : onQueue,
+            menu: ActionMenuButton(
+              controller: menuController,
+              tooltip: l10n.actionMoreOptions,
+              sections: TrackActions.menu(
+                commands,
+                l10n,
+                TrackTarget(
+                  trackKey: track.key,
+                  title: track.title,
+                  playable: !unsupported,
+                  onPlay: unsupported ? null : onPlay,
+                  onGoToArtist: onGoToArtist,
+                  onAddToPlaylist: addToPlaylist,
+                  onEditTags: editTags,
+                ),
               ),
             ),
           ),

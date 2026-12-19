@@ -1311,6 +1311,14 @@
   "@settingsLibraryFoldersDescription": {
     "description": "One-line description of the library folders list (UX_SPEC §10.5)."
   },
+  "settingsIosDocumentsHint": "Add music through the Files app (On My iPhone → Azurose), or choose a folder below.",
+  "@settingsIosDocumentsHint": {
+    "description": "iOS library guidance: the app Documents folder is exposed in the Files app and folders can be chosen with the document picker (WP9.6/WP9.7)."
+  },
+  "settingsIosChooseFolder": "Choose folder…",
+  "@settingsIosChooseFolder": {
+    "description": "iOS Settings → Library action: open the document picker for music folders (WP9.7)."
+  },
   "settingsAddFolders": "Add folders…",
   "@settingsAddFolders": {
     "description": "Library action: add folders to scan (UX_SPEC §6.2 group 4)."
@@ -2289,6 +2297,22 @@
   "onboardingAndroidRefreshFailedBody": "Azurose couldn't refresh your music library. Try again.",
   "@onboardingAndroidRefreshFailedBody": {
     "description": "First-run onboarding body on Android when the library feed refresh failed (UX_SPEC §8.1 S16 error column)."
+  },
+  "onboardingIosTitle": "Add your music",
+  "@onboardingIosTitle": {
+    "description": "First-run onboarding title on iOS (WP9.7)."
+  },
+  "onboardingIosBody": "Put audio files in the Azurose folder in the Files app, or choose a folder. Supported formats: FLAC, ALAC, AAC, MP3, WAV and AIFF.",
+  "@onboardingIosBody": {
+    "description": "First-run onboarding body on iOS explaining the Files app Documents folder, the folder picker and the supported AVFoundation formats (WP9.6/WP9.7)."
+  },
+  "onboardingIosChooseFolder": "Choose folder…",
+  "@onboardingIosChooseFolder": {
+    "description": "First-run onboarding primary action on iOS: open the document picker for music folders (WP9.7)."
+  },
+  "iosUnsupportedFormatLabel": "Not supported on iOS",
+  "@iosUnsupportedFormatLabel": {
+    "description": "Label and tooltip on iOS track rows whose audio format the AVFoundation backend cannot decode (WP9.4/WP9.7)."
   },
   "onboardingBody": "Azurose reads the folders you choose and keeps them up to date.",
   "@onboardingBody": {

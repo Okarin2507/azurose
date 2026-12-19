@@ -11,6 +11,8 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/player/application/current_cover_controller.dart';
@@ -50,6 +52,11 @@ class QueueNowPlayingRow extends ConsumerWidget {
         style: text.labelMedium,
       ),
     );
+    final bool unsupported = isIosUnsupportedFormat(
+      ref.watch(capabilitiesProvider),
+      key: track.key,
+      codec: track.codec,
+    );
     final Widget menu = ActionMenuButton(
       tooltip: l10n.actionMoreOptions,
       sections: TrackActions.menu(
@@ -60,6 +67,7 @@ class QueueNowPlayingRow extends ConsumerWidget {
           title: track.title,
           queueSection: currentRef?.section,
           queueIndex: currentRef?.index,
+          playable: !unsupported,
         ),
       ),
     );

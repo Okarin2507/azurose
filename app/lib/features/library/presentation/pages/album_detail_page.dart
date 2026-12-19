@@ -14,6 +14,8 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/state/transient_back_controller.dart';
 import 'package:azurose/core/util/state_message.dart';
@@ -46,6 +48,7 @@ class AlbumDetailPage extends ConsumerStatefulWidget {
 
 class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
   late final TransientBackController _back;
+
   /// One menu controller per track, so an `itemBuilder` rebuild never reallocates it.
   final Map<String, ActionMenuController> _menuControllers =
       <String, ActionMenuController>{};
@@ -71,7 +74,20 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
   void _onRowTap(int index) {
     final HardwareKeyboard keyboard = HardwareKeyboard.instance;
     if (!keyboard.isAltPressed && keyboard.isShiftPressed) {
-      setState(() => _selection = _selection.rangeTo(index));
+      final PlatformCapabilities caps = ref.read(capabilitiesProvider);
+      final List<TrackRow>? rows = ref
+          .read(albumTracksProvider(albumKey))
+          .value
+          ?.tracks;
+      setState(
+        () => _selection = _selection.rangeTo(
+          index,
+          isSelectable: rows == null
+              ? null
+              : (int i) =>
+                    i >= rows.length || !isIosUnsupportedTrack(caps, rows[i]),
+        ),
+      );
       return;
     }
     if (!keyboard.isAltPressed && keyboard.isControlPressed) {
@@ -169,8 +185,13 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
         onSelectAll: () {
           final AlbumTracksState? state = tracks.value;
           if (state != null) {
+            final PlatformCapabilities caps = ref.read(capabilitiesProvider);
             setState(
-              () => _selection = _selection.selectAll(state.tracks.length),
+              () => _selection = _selection.selectAll(
+                state.tracks.length,
+                isSelectable: (int i) =>
+                    !isIosUnsupportedTrack(caps, state.tracks[i]),
+              ),
             );
           }
         },

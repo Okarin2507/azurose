@@ -11,6 +11,8 @@ import 'package:azurose/core/actions/catalogue_key_shortcuts.dart';
 import 'package:azurose/core/actions/track_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/util/catalogue_drag.dart';
 import 'package:azurose/core/util/catalogue_drag_source.dart';
 import 'package:azurose/core/util/format.dart';
@@ -65,6 +67,8 @@ class AlbumTrackRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
+    final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
+    final bool unsupported = isIosUnsupportedTrack(caps, track);
     final String subtitle = <String>[
       if (track.artist != albumArtist) track.artist,
       if (mixedQuality && track.quality.isNotEmpty) track.quality,
@@ -109,55 +113,68 @@ class AlbumTrackRow extends ConsumerWidget {
                 title: l10n.playlistSongs(dragKeys.length),
                 count: dragKeys.length,
               ),
-        child: ui.TrackRow(
-          title: track.title,
-          subtitle: subtitle.isEmpty ? null : subtitle,
-          number: track.trackNumber > 0 ? track.trackNumber : null,
-          durationLabel: formatDuration(track.durationS),
-          isPlaying: isPlaying,
-          isSelected: isSelected,
-          playingSemanticLabel: l10n.trackPlaying,
-          onTap: onTap,
-          onPlay: play,
-          onToggleSelected: onToggleSelected,
-          onPlayNext: () => unawaited(
-            commands.playNext(<String>[
-              track.key,
-            ], confirmation: l10n.snackPlaysNext(1)),
-          ),
-          onAddToQueue: () => unawaited(
-            commands.addToQueue(<String>[
-              track.key,
-            ], confirmation: l10n.snackAddedToQueue(1)),
-          ),
-          menuController: menuController,
-          menu: ActionMenuButton(
-            controller: menuController,
-            tooltip: l10n.actionMoreOptions,
-            sections: TrackActions.menu(
-              commands,
-              l10n,
-              TrackTarget(
-                trackKey: track.key,
-                title: track.title,
-                albumKey: albumKey,
-                albumStart: index,
-                onGoToArtist: artistKey == null
-                    ? null
-                    : () => context.go(LibraryRoutes.artist(artistKey)),
-                onAddToPlaylist: () => unawaited(
-                  showAddToPlaylist(
-                    context,
-                    ref,
-                    trackKeys: <String>[track.key],
+        child: IosTrackSupport(
+          unsupported: unsupported,
+          label: l10n.iosUnsupportedFormatLabel,
+          child: ui.TrackRow(
+            title: track.title,
+            subtitle: iosTrackSubtitle(
+              subtitle.isEmpty ? null : subtitle,
+              unsupported: unsupported,
+              label: l10n.iosUnsupportedFormatLabel,
+            ),
+            number: track.trackNumber > 0 ? track.trackNumber : null,
+            durationLabel: formatDuration(track.durationS),
+            isPlaying: isPlaying,
+            isSelected: isSelected,
+            playingSemanticLabel: l10n.trackPlaying,
+            onTap: unsupported ? null : onTap,
+            onPlay: unsupported ? null : play,
+            onToggleSelected: unsupported ? null : onToggleSelected,
+            onPlayNext: unsupported
+                ? null
+                : () => unawaited(
+                    commands.playNext(<String>[
+                      track.key,
+                    ], confirmation: l10n.snackPlaysNext(1)),
                   ),
-                ),
-                onEditTags: () => unawaited(
-                  showTagEditor(
-                    context,
-                    paths: <String>[track.key],
-                    albumKey: albumKey,
-                    seed: seed,
+            onAddToQueue: unsupported
+                ? null
+                : () => unawaited(
+                    commands.addToQueue(<String>[
+                      track.key,
+                    ], confirmation: l10n.snackAddedToQueue(1)),
+                  ),
+            menuController: menuController,
+            menu: ActionMenuButton(
+              controller: menuController,
+              tooltip: l10n.actionMoreOptions,
+              sections: TrackActions.menu(
+                commands,
+                l10n,
+                TrackTarget(
+                  trackKey: track.key,
+                  title: track.title,
+                  playable: !unsupported,
+                  albumKey: albumKey,
+                  albumStart: index,
+                  onGoToArtist: artistKey == null
+                      ? null
+                      : () => context.go(LibraryRoutes.artist(artistKey)),
+                  onAddToPlaylist: () => unawaited(
+                    showAddToPlaylist(
+                      context,
+                      ref,
+                      trackKeys: <String>[track.key],
+                    ),
+                  ),
+                  onEditTags: () => unawaited(
+                    showTagEditor(
+                      context,
+                      paths: <String>[track.key],
+                      albumKey: albumKey,
+                      seed: seed,
+                    ),
                   ),
                 ),
               ),

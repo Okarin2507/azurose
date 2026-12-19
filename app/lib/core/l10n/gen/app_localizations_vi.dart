@@ -920,6 +920,13 @@ class AppLocalizationsVi extends AppLocalizations {
       'Các thư mục Azurose quét để tìm nhạc.';
 
   @override
+  String get settingsIosDocumentsHint =>
+      'Thêm nhạc qua ứng dụng Tệp (Trên iPhone của tôi → Azurose), hoặc chọn thư mục bên dưới.';
+
+  @override
+  String get settingsIosChooseFolder => 'Chọn thư mục…';
+
+  @override
   String get settingsAddFolders => 'Thêm thư mục…';
 
   @override
@@ -1704,6 +1711,19 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String get onboardingAndroidRefreshFailedBody =>
       'Azurose không làm mới được thư viện nhạc. Hãy thử lại.';
+
+  @override
+  String get onboardingIosTitle => 'Thêm nhạc của bạn';
+
+  @override
+  String get onboardingIosBody =>
+      'Sao chép tệp âm thanh vào thư mục Azurose trong ứng dụng Tệp, hoặc chọn một thư mục. Định dạng hỗ trợ: FLAC, ALAC, AAC, MP3, WAV và AIFF.';
+
+  @override
+  String get onboardingIosChooseFolder => 'Chọn thư mục…';
+
+  @override
+  String get iosUnsupportedFormatLabel => 'Không hỗ trợ trên iOS';
 
   @override
   String get onboardingBody =>

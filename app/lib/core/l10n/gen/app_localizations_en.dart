@@ -916,6 +916,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Folders Azurose scans for music.';
 
   @override
+  String get settingsIosDocumentsHint =>
+      'Add music through the Files app (On My iPhone → Azurose), or choose a folder below.';
+
+  @override
+  String get settingsIosChooseFolder => 'Choose folder…';
+
+  @override
   String get settingsAddFolders => 'Add folders…';
 
   @override
@@ -1704,6 +1711,19 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get onboardingAndroidRefreshFailedBody =>
       'Azurose couldn\'t refresh your music library. Try again.';
+
+  @override
+  String get onboardingIosTitle => 'Add your music';
+
+  @override
+  String get onboardingIosBody =>
+      'Put audio files in the Azurose folder in the Files app, or choose a folder. Supported formats: FLAC, ALAC, AAC, MP3, WAV and AIFF.';
+
+  @override
+  String get onboardingIosChooseFolder => 'Choose folder…';
+
+  @override
+  String get iosUnsupportedFormatLabel => 'Not supported on iOS';
 
   @override
   String get onboardingBody =>

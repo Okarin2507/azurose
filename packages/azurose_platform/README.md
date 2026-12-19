@@ -1,36 +1,107 @@
 # azurose_platform
 
-The Azurose Android platform plugin: everything Android-specific that is **not** Dart.
+The Azurose mobile platform plugin: everything Android- and iOS-specific that is **not** Dart.
+Both native sides talk to the shared Rust engine directly over uniffi (never through Dart);
+the Dart surface in `lib/azurose_platform.dart` is only the small method channel for engine
+bootstrap, Android permissions/feed refreshes and iOS library roots.
 
-- `android/` — the Kotlin library (namespace `dev.okarin.azurose.platform`):
-  - `dev.okarin.azurose.playback` — the ported "Keep" playback files from the frozen
-    Compose app (`AzuroseMediaService`, `AzurosePlayer`, `PlayerFactory`, `MediaItems`,
-    `CoverProvider`, `AudioRouteWatcher`, `PlaybackCommands`, plus `usb/`, `dsd/`,
-    `dsp/`), adapted in WP6.2 to drive the Rust engine over uniffi instead of the
-    legacy Kotlin coordinator.
-  - `AzuroseMobileBackend` — the `MobilePlaybackBackend` uniffi foreign trait
-    (ExoPlayer/Media3 execution, USB-direct player swaps, position polling, DSP),
-    also the session player's hooks and its engine-snapshot sink.
-  - `AzuroseMediaService` — the foreground `MediaLibraryService`: browse tree and
-    custom commands call the engine directly via uniffi (never through Dart), and the
-    service calls `engine_init` itself when started without the UI.
-  - `dev.okarin.azurose.platform.AzurosePlatformPlugin` — the Flutter plugin class:
-    registers the backend singleton on engine attach (before Dart's first bridge
-    `init`, so both faces share the one engine) and serves the `ensureEngine`,
-    `engineInstanceId`, `refreshLibraryFeed`, `checkPermissions` and
-    `requestPermissions` method-channel calls.
-  - `uniffi/azurose_bridge/` — **generated** Kotlin bindings (uniffi). Regenerate with
-    `tools/android/generate-uniffi-bindings.sh` whenever `crates/azurose-bridge`'s
-    uniffi surface changes; never edit by hand.
-  - Manifest merges the media service, cover provider and USB attach activity into the
-    app. The app's `applicationId`, signing and `versionCode` are never touched here.
-- `lib/azurose_platform.dart` — the small Dart surface (`ensureEngine`,
-  `engineInstanceId`, `refreshLibraryFeed`, `checkPermissions`,
-  `requestPermissions`).
+## Android (`android/`)
+
+The Kotlin library (namespace `dev.okarin.azurose.platform`):
+
+- `dev.okarin.azurose.playback` — the ported "Keep" playback files from the frozen
+  Compose app (`AzuroseMediaService`, `AzurosePlayer`, `PlayerFactory`, `MediaItems`,
+  `CoverProvider`, `AudioRouteWatcher`, `PlaybackCommands`, plus `usb/`, `dsd/`,
+  `dsp/`), adapted in WP6.2 to drive the Rust engine over uniffi instead of the
+  legacy Kotlin coordinator.
+- `AzuroseMobileBackend` — the `MobilePlaybackBackend` uniffi foreign trait
+  (ExoPlayer/Media3 execution, USB-direct player swaps, position polling, DSP),
+  also the session player's hooks and its engine-snapshot sink.
+- `AzuroseMediaService` — the foreground `MediaLibraryService`: browse tree and
+  custom commands call the engine directly via uniffi (never through Dart), and the
+  service calls `engine_init` itself when started without the UI.
+- `dev.okarin.azurose.platform.AzurosePlatformPlugin` — the Flutter plugin class:
+  registers the backend singleton on engine attach (before Dart's first bridge
+  `init`, so both faces share the one engine) and serves the `ensureEngine`,
+  `engineInstanceId`, `refreshLibraryFeed`, `checkPermissions` and
+  `requestPermissions` method-channel calls.
+- `uniffi/azurose_bridge/` — **generated** Kotlin bindings (uniffi). Regenerate with
+  `tools/android/generate-uniffi-bindings.sh` whenever `crates/azurose-bridge`'s
+  uniffi surface changes; never edit by hand.
+- Manifest merges the media service, cover provider and USB attach activity into the
+  app. The app's `applicationId`, signing and `versionCode` are never touched here.
+
+## iOS (`ios/`, WP9.4–WP9.6)
+
+The Swift library (`ios/Classes/`, podspec `ios/azurose_platform.podspec`, iOS 15+,
+Swift 5.9+ source compiled in Swift 5 language mode because Xcode's `SWIFT_VERSION`
+accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait with
+`AVAudioEngine` and adds Now Playing + security-scoped library roots:
+
+- `AzuroseIosBackend.swift` — the uniffi `MobilePlaybackBackend`:
+  - Graph: `primaryPlayer` + `sparePlayer` → `crossfadeMixer` → `AVAudioUnitEQ` (32 bands,
+    bypassed when PEQ is off) → `mainMixerNode` → `outputNode`.
+  - **Gapless:** `setNext` schedules the next `AVAudioFile` on the active
+    `AVAudioPlayerNode`; its completion reports `advanced` for the queued item or `ended`.
+  - **Crossfade (`BackendDriven`):** `beginCrossfade` loads the incoming file on the spare
+    node and steps the equal-power ramp on a 40 ms timer; `commitCrossfade` promotes the
+    spare and emits `crossfade_completed`; `cancelCrossfade` stops the spare and restores
+    the outgoing volume. All queue/shuffle/repeat/crossfade policy stays in Rust.
+  - **PEQ** via `AVAudioUnitEQ`, **ReplayGain** + app volume folded into the player node's
+    clip-safe linear `volume` (`pow(10, dB / 20)`), **position polling** on the engine's
+    interval, **configuration-change** graph rebuild and unsupported-format errors
+    (`ogg`/`opus`/`dsf`/`dff`/`ape`/`wv` fail cleanly).
+  - Supported formats: FLAC, ALAC, AAC/M4A, MP3, WAV, AIFF (`AVAudioFile`).
+  - Capabilities: `bitPerfect = .unverified`, `gapless = true`,
+    `crossfade = .backendDriven`, `peqStage = .backend`, `dsd = .none`,
+    `hwVolume = false`, `video = false` (YTM is default-off on iOS per WP10.3).
+  - **Never bit-perfect:** status reports `"Sample-rate matched"` only when
+    `AVAudioSession.sampleRate` equals the file rate, otherwise `"Shared output"`.
+- `IosAudioSession.swift` — `AVAudioSession` category `.playback`, activation,
+  `setPreferredSampleRate(fileRate)` for USB DACs/external interfaces, interruption
+  handling (pause on began; on `.ended` with `.shouldResume` the backend asks the engine to
+  resume through `engineSend`), and route-change refresh/pause on `.oldDeviceUnavailable`.
+- `IosPeqMapper.swift` — pure mapping of `PeqChainU`/`PeqBandU` (`pk`/`lsq`/`hsq`/`lp`/`hp`)
+  onto `AVAudioUnitEQ` filter types, preamp `globalGain`, Nyquist skipping, and the Q → octave
+  bandwidth formula `bw = 2 * asinh(1 / (2 * Q)) / ln(2)`.
+- `IosNowPlaying.swift` — `MPNowPlayingInfoCenter` (title, artist, album, duration,
+  elapsed/rate, artwork decoded off-main from the cover path) fed by the uniffi
+  `engineEvents` stream + a 1 Hz snapshot refresh, and `MPRemoteCommandCenter`
+  (play/pause/toggle/next/previous/changePlaybackPosition) sending commands straight to
+  `engineSend`/`engineSeek` on a background queue.
+- `IosLibraryRoots.swift` — the app's Files-visible `Documents/` folder plus folders picked
+  with `UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)`;
+  security-scoped bookmarks are stored in `UserDefaults`
+  (`dev.okarin.azurose.ios.bookmarks`) keyed by a stable `rootId` (O-02). Access is restored
+  at plugin attach and balanced on teardown. Picked/accessible roots are returned as
+  resolved absolute paths for the engine's `DirectoryWalker`.
+- `AzurosePlatformPlugin.swift` — Flutter plugin (`dev.okarin.azurose/platform`): restores
+  roots, configures Now Playing, parks the backend, calls uniffi `engineInit` with
+  `Application Support/Azurose` (keeping settings/backups out of `Documents/`), serves
+  `ensureEngine`, `engineInstanceId`, `pickIosMusicFolders`, `iosDocumentsPath` and
+  `iosAccessibleRoots`, and tears down on detach.
+- `Classes/Generated/` — **generated** Swift uniffi bindings (`azurose_bridge.swift`,
+  `azurose_bridgeFFI.h`, `module.modulemap`; the header/modulemap are wired via
+  `SWIFT_INCLUDE_PATHS` in the podspec, and `s.dependency 'rust_lib_azurose'` links
+  against the single `rust_lib_azurose.framework` dynamic framework under `use_frameworks!`).
+  Regenerate with `tools/ios/generate-uniffi-bindings.sh`
+  (`uniffi-bindgen generate --language swift --library ...`) targeting
+  `packages/azurose_platform/ios/Classes/Generated/module.modulemap` whenever the uniffi
+  surface in `crates/azurose-bridge` changes; never edit by hand. The generated Swift file
+  guards its import with `#if canImport(azurose_bridgeFFI)`.
+
+App-side requirements (Runner `Info.plist`, owned by the iOS app target, not this package):
+`UIBackgroundModes` includes `audio`, `UIFileSharingEnabled = true` and
+`LSSupportsOpeningDocumentsInPlace = true` so the `Documents/` folder is visible in Files.
+
+## Dart (`lib/azurose_platform.dart`)
+
+Android methods are unchanged (`ensureEngine`, `engineInstanceId`, `refreshLibraryFeed`,
+`checkPermissions`, `requestPermissions`, `signInYtm`). The iOS helpers share the same
+channel: `pickIosMusicFolders()`, `iosDocumentsPath()` and `iosAccessibleRoots()`.
 
 Deliberately not ported (WP6.3, engine-side): `PlaybackCoordinator`, `CrossfadeFsm`,
-`WindowReconciler` queue-window logic. YouTube Music stays parked for P10 (no YTM
-commands, data source or artwork URLs in this plugin).
+`WindowReconciler` queue-window logic. YouTube Music stays default-off on iOS (WP10.3).
 
 ## Build & test
 
@@ -46,4 +117,5 @@ FLUTTER_ROOT="$HOME/develop/flutter" ANDROID_HOME="$HOME/Android/Sdk" ./gradlew 
 The native library (`libazurose_bridge.so`, arm64-v8a + x86_64) is packaged by the app
 build (builds are split by ABI, WP6.9); this directory does not bundle a prebuilt `.so`.
 On-device behaviour (DAC, DSD, background controls) is verified on the owner's hardware
-per WP6.8 — never by pairing test devices from CI or agent sessions.
+per WP6.8 — never by pairing test devices from CI or agent sessions. The iOS build runs on
+GitHub `macos-latest` (`ios.yml`); there is no local Mac/Xcode in the agent environment.

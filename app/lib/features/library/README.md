@@ -4,7 +4,7 @@
 
 **Routes.** `/library` (`?tab=artists|tracks`), `/library/albums/:key`, `/library/artists/:key` (opaque, percent-encoded keys).
 
-**Commands sent.** `playScope`/`playNextScope`/`addScopeToQueue` (toolbar, selection, artist), `playAlbum` (cards/rows), `scanReplayGainAlbum` (album menu, GAP-E7), `rescanLibrary`/`cancelScan`, `pickMusicFolders` + `scanFolders` (the empty states' "Add music", WP5.13), artist-picture change/reset/refresh (GAP-B3; Change uses the portal image picker), `setAlbumCoverFromUrls`/`setAlbumCoverFromFile`/`resetAlbumCover` (O5 cover picker, WP5.6), `pruneMissing` (O9 Review), `deleteAlbums` (§8.3), `saveTags` (O5 from rows), `pickCoverImage`. Paged reads: `albums_page`/`artists_page`/`tracks_page` with the tab's sort and `AlbumFilter`/`ArtistFilter`/`TrackFilter`.
+**Commands sent.** `playScope`/`playNextScope`/`addScopeToQueue` (toolbar, selection, artist), `playAlbum` (cards/rows), `scanReplayGainAlbum` (album menu, GAP-E7), `rescanLibrary`/`cancelScan`, `pickMusicFolders` + `scanFolders` (the empty states' "Add music", WP5.13; iOS uses `IosPlatform.pickIosMusicFolders`, WP9.7), artist-picture change/reset/refresh (GAP-B3; Change uses the portal image picker), `setAlbumCoverFromUrls`/`setAlbumCoverFromFile`/`resetAlbumCover` (O5 cover picker, WP5.6), `pruneMissing` (O9 Review), `deleteAlbums` (§8.3), `saveTags` (O5 from rows), `pickCoverImage`. Paged reads: `albums_page`/`artists_page`/`tracks_page` with the tab's sort and `AlbumFilter`/`ArtistFilter`/`TrackFilter`.
 
 **Events read.** `Library::Changed` (generation reloads), `ScanProgress`/`ScanFinished` (banner, via the projection store), `ArtistPictureChanged` (live header picture), playback current key (playing row only).
 

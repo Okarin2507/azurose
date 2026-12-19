@@ -22,9 +22,14 @@ dev_dependencies:
 flutter:
   plugin:
     platforms:
-      # Linux (P4) and Android (WP6.9: android/build.gradle applies the vendored
-      # Cargokit Gradle plugin). iOS arrives with P9.
+      # Linux (P4), Android (WP6.9: android/build.gradle applies the vendored
+      # Cargokit Gradle plugin) and iOS (WP9.3: ios/rust_lib_azurose.podspec runs
+      # Cargokit's build_pod.sh and links the static library into the Runner binary).
+      # iOS needs a plugin class so CocoaPods builds a framework we can -force_load
+      # into; the Swift class is a marker only (the Rust bridge registers itself).
       linux:
         ffiPlugin: true
       android:
         ffiPlugin: true
+      ios:
+        pluginClass: RustLibAzurosePlugin

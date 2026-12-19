@@ -121,6 +121,26 @@ AZUROSE_KEY_ALIAS=… AZUROSE_KEY_PASSWORD=… \
   flutter build apk --release --split-per-abi --target-platform android-arm64 --target-platform android-x64
 ```
 
+iOS (`app/ios/`, WP9.1/WP9.3) is the Flutter iOS runner: bundle ID `dev.okarin.azurose`,
+minimum iOS 15.0 (`app/ios/Podfile` and `Runner.xcodeproj`), `UIBackgroundModes = [audio]`,
+`UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`. It builds on a macOS host with
+Xcode and CocoaPods (CI: `.github/workflows/ios.yml` on free `macos-latest`), producing an
+unsigned IPA for free-Apple-ID sideloading — see [`IOS_SIDELOAD.md`](IOS_SIDELOAD.md) for the
+refresh-tool comparison, free-account limits, Linux debugging and the device checklist.
+`app/rust_builder/ios/rust_lib_azurose.podspec` runs Cargokit's `build_pod.sh` and
+force-loads the one static bridge library (both frb and uniffi faces) into the Runner binary;
+`tools/ios/generate-uniffi-bindings.sh [--out-dir DIR] [--check]` generates the Swift
+bindings from host metadata (no Mac needed so long as the host cdylib builds).
+
+```bash
+# On macOS with Xcode + CocoaPods (what ios.yml runs):
+cd app && flutter build ios --release --no-codesign
+# Package Payload/Runner.app into dist/Azurose-<version>-ios-unsigned.ipa (see ios.yml).
+# From Linux, the Rust half is checked directly:
+cargo clippy --target aarch64-apple-ios -p azurose-bridge --locked -- -D warnings
+cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
+```
+
 - **Version codes.** With `--split-per-abi` the app build script overrides Flutter's per-ABI
   versionCode scheme with the legacy multi-APK formula `base * 10 + offset` (universal 0,
   x86_64 1, arm64-v8a 2; base from `-PversionCode` or pubspec). Non-split builds keep the
@@ -641,6 +661,7 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 | `rust.yml` | push or PR to `main`, `dev` or `phase/**` (paths `**` minus `legacy/**` and `app/**`), or `workflow_dispatch` | test (`--locked`) and clippy `-D warnings` (default and `--no-default-features`) on the workspace crates; `azurose-core` with `--all-features` and `--no-default-features`; cross-target checks for Android, Windows and iOS |
 | `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `changes` (computes the frb-relevant diff), `structure` (§3.8 checks plus every checker self-test), `frb-codegen` (the stale-bindings check; only when `changes` says the mirrored crates, generated Dart, codegen config or `tools/ci/**` changed), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
 | `android.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/android/**` or the workflow itself; `workflow_dispatch` | `rust-android` (cargo-ndk clippy/check of `azurose-bridge` for both ABIs), `plugin-tests` (`testDebugUnitTest` in `packages/azurose_platform/android`), `apk` (`flutter test`, then split-per-ABI APKs built unsigned and signed afterwards with `apksigner` — `workflow_dispatch` only, from the `ANDROID_*` secrets, which never enter the build; push/PR runs are debug-signed; the verify step asserts the `base*10+{0,1,2}` versionCodes with `aapt2` and, on signed builds, `base*10 > 22` plus the signer certificate SHA-256; artifact `azurose-release-apks`/`azurose-debug-apk` kept 14 days). No emulator job yet (documented TODO in the workflow; needs the WP6.5 integration tests) |
+| `ios.yml` | push to `dev`, `phase/p9`, `p9/**` or `v*` tags, PR to `dev`/`phase/p9`, or `workflow_dispatch` (paths `app/**`, `packages/**`, `crates/**`, Cargo/rust-toolchain/frb config, `tools/ios/**`, the workflow) | `rust-ios` (pinned Rust toolchain + iOS device/simulator targets; clippy `aarch64-apple-ios`, check `aarch64-apple-ios-sim`, and asserts YTM stays default-off on iOS per D-24/WP10.3), `ipa` (Flutter 3.50.3 + CocoaPods, `flutter build ios --release --no-codesign`, packages and verifies `Payload/Runner.app` into `Azurose-<version>-ios-unsigned.ipa`, uploads it for 14 days; see `docs/IOS_SIDELOAD.md`) |
 
 `frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7 because regenerating the bindings
 needs the Flutter/Dart SDK, so it belongs with the Flutter jobs. `rust.yml` no longer runs it and

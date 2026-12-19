@@ -1,0 +1,7 @@
+module azurose_bridgeFFI {
+    header "azurose_bridgeFFI.h"
+    export *
+    use "Darwin"
+    use "_Builtin_stdbool"
+    use "_Builtin_stdint"
+}

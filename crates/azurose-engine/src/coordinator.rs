@@ -161,6 +161,7 @@ pub(crate) struct Coordinator {
     pub(crate) ytm_video: YtmVideoState,
     /// The active decoded-video surface (P10), shared with the engine handle so the platform
     /// texture C-ABI can read frames. Cleared as soon as the coordinator drops the surface.
+    #[cfg_attr(not(feature = "ytm"), allow(dead_code))] // only the ytm video handler publishes it
     pub(crate) video_surface: Arc<std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>>,
     pub(crate) emitter: Emitter,
 }

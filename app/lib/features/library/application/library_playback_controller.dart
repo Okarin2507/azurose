@@ -12,6 +12,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_platform.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -99,12 +100,13 @@ final class LibraryPlaybackController {
   /// sends them as `Library::ScanFolders` (WP5.13; onboarding does the same
   /// through its own controller so Library never imports onboarding).
   ///
-  /// Re-entry is guarded, so two quick clicks never open two pickers. A
-  /// failure is surfaced as an error snackbar ([failureText], or
-  /// [unavailableText] when no system picker exists) rather than logged and
-  /// swallowed; cancelling the picker changes nothing. Both texts are
-  /// required so no call site can silently swallow a failure (WP5.13
-  /// re-review).
+  /// On iOS the picker is the Swift document picker (`IosPlatform`) instead
+  /// of the bridge's Linux portal picker. Re-entry is guarded, so two quick
+  /// clicks never open two pickers. A failure is surfaced as an error
+  /// snackbar ([failureText], or [unavailableText] when no system picker
+  /// exists) rather than logged and swallowed; cancelling the picker changes
+  /// nothing. Both texts are required so no call site can silently swallow a
+  /// failure (WP5.13 re-review).
   Future<AddMusicOutcome> pickAndScanMusicFolders({
     required String failureText,
     required String unavailableText,
@@ -114,7 +116,19 @@ final class LibraryPlaybackController {
     }
     _pickingMusicFolders = true;
     try {
-      final List<String> folders = await _bridge.pickMusicFolders();
+      final List<String> folders;
+      if (_ref.read(capabilitiesProvider).isIos) {
+        final List<String>? roots = await IosPlatform.pickIosMusicFolders();
+        if (roots == null) {
+          _ref
+              .read(actionSnackBarProvider)
+              .show(SnackMessage(text: unavailableText, isError: true));
+          return AddMusicOutcome.unavailable;
+        }
+        folders = roots;
+      } else {
+        folders = await _bridge.pickMusicFolders();
+      }
       if (folders.isEmpty) {
         return AddMusicOutcome.cancelled;
       }
