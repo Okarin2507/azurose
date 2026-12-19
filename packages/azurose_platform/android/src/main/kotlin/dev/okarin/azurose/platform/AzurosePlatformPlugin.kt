@@ -361,12 +361,15 @@ class AzurosePlatformPlugin :
         }
 
         private fun startService() {
+            // Use startService (not startForegroundService): ensureEngine runs while the
+            // Activity is foreground, and Media3's MediaLibraryService only calls
+            // startForeground() once playback starts — calling startForegroundService()
+            // while idle triggers ForegroundServiceDidNotStartInTimeException after ~10 s.
             runCatching {
-                ContextCompat.startForegroundService(
-                    appContext,
+                appContext.startService(
                     Intent(appContext, AzuroseMediaService::class.java),
                 )
-            }.onFailure { Log.w(TAG, "startForegroundService failed: ${it.message}") }
+            }.onFailure { Log.w(TAG, "startService failed: ${it.message}") }
         }
     }
 
