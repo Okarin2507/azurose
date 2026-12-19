@@ -10,21 +10,21 @@
 #
 # Requirements: a host Rust toolchain pinned by rust-toolchain.toml and python3.
 # Run it whenever `crates/azurose-bridge/src/uniffi_api/` changes, and commit the result:
-# the generated files under `packages/azurose_platform/ios/Generated/` are what the Swift
-# platform plugin compiles against (the `--check` mode verifies they are current).
+# the generated files under `packages/azurose_platform/ios/Classes/Generated/` are what the
+# Swift platform plugin compiles against (the `--check` mode verifies they are current).
 #
 # Usage:
 #   tools/ios/generate-uniffi-bindings.sh [--out-dir DIR] [--check]
 #
 #   --out-dir DIR  Write the generated files to DIR (default:
-#                  packages/azurose_platform/ios/Generated).
+#                  packages/azurose_platform/ios/Classes/Generated).
 #   --check        Generate into a temp dir and compare with DIR without modifying it; exit 1
 #                  when the committed bindings are missing or stale.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-OUT_DIR="packages/azurose_platform/ios/Generated"
+OUT_DIR="packages/azurose_platform/ios/Classes/Generated"
 CHECK=0
 
 usage() {
@@ -32,7 +32,7 @@ usage() {
 Usage: tools/ios/generate-uniffi-bindings.sh [--out-dir DIR] [--check]
 
   --out-dir DIR  Write the generated files to DIR (default:
-                 packages/azurose_platform/ios/Generated).
+                 packages/azurose_platform/ios/Classes/Generated).
   --check        Generate into a temp dir and compare with DIR without modifying it; exit 1
                  when the committed bindings are missing or stale.
 EOF
@@ -97,11 +97,18 @@ cargo run --locked -p azurose-bridge --features bindgen-cli --bin uniffi-bindgen
   --out-dir "$OUT/swift" \
   --no-format
 
-# Swift bindgen emits these three files for the `azurose_bridge` namespace.
-EXPECTED=(azurose_bridge.swift azurose_bridgeFFI.h azurose_bridgeFFI.modulemap)
-for file in "${EXPECTED[@]}"; do
-  if [[ ! -s "$OUT/swift/$file" ]]; then
-    echo "error: uniffi-bindgen did not produce $file" >&2
+# Swift bindgen emits these three files for the `azurose_bridge` namespace. Rename
+# `azurose_bridgeFFI.modulemap` -> `module.modulemap` in the target directory so Clang
+# auto-discovers the C module via `SWIFT_INCLUDE_PATHS` (azurose_platform.podspec).
+PAIRS=(
+  "azurose_bridge.swift:azurose_bridge.swift"
+  "azurose_bridgeFFI.h:azurose_bridgeFFI.h"
+  "azurose_bridgeFFI.modulemap:module.modulemap"
+)
+for pair in "${PAIRS[@]}"; do
+  src="${pair%%:*}"
+  if [[ ! -s "$OUT/swift/$src" ]]; then
+    echo "error: uniffi-bindgen did not produce $src" >&2
     exit 1
   fi
 done
@@ -112,9 +119,11 @@ if [[ "$CHECK" == 1 ]]; then
     exit 1
   fi
   stale=0
-  for file in "${EXPECTED[@]}"; do
-    if [[ ! -f "$OUT_DIR/$file" ]] || ! cmp -s "$OUT/swift/$file" "$OUT_DIR/$file"; then
-      echo "stale: $OUT_DIR/$file" >&2
+  for pair in "${PAIRS[@]}"; do
+    src="${pair%%:*}"
+    dst="${pair##*:}"
+    if [[ ! -f "$OUT_DIR/$dst" ]] || ! cmp -s "$OUT/swift/$src" "$OUT_DIR/$dst"; then
+      echo "stale: $OUT_DIR/$dst" >&2
       stale=1
     fi
   done
@@ -127,8 +136,10 @@ if [[ "$CHECK" == 1 ]]; then
 fi
 
 mkdir -p "$OUT_DIR"
-for file in "${EXPECTED[@]}"; do
-  cp "$OUT/swift/$file" "$OUT_DIR/$file"
+for pair in "${PAIRS[@]}"; do
+  src="${pair%%:*}"
+  dst="${pair##*:}"
+  cp "$OUT/swift/$src" "$OUT_DIR/$dst"
 done
 
-echo "==> wrote $OUT_DIR/{azurose_bridge.swift,azurose_bridgeFFI.h,azurose_bridgeFFI.modulemap}"
+echo "==> wrote $OUT_DIR/{azurose_bridge.swift,azurose_bridgeFFI.h,module.modulemap}"

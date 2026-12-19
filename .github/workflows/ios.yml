@@ -90,15 +90,32 @@ jobs:
             exit 1
           fi
           echo "YTM is default-off on aarch64-apple-ios (no azurose-online/ytm or rquickjs)"
-      # TODO(WP9.4 merge): once packages/azurose_platform/ios/Generated/ is committed, add a
-      # `tools/ios/generate-uniffi-bindings.sh --check` step (preferably on Linux CI to save macOS minutes).
+
+  # Verify the committed Swift uniffi bindings in packages/azurose_platform/ios/Classes/Generated/
+  # match crates/azurose-bridge. Runs on ubuntu-latest to save macOS runner minutes.
+  swift-bindings:
+    name: Swift uniffi bindings check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install the Rust toolchain pinned by rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Check Swift uniffi bindings are current
+        run: tools/ios/generate-uniffi-bindings.sh --check
 
   # WP9.1: unsigned IPA for free-Apple-ID sideloading. The .ipa is a zip with
   # Payload/Runner.app; the verify step checks the bundle binary and the Info.plist keys
   # the audio platform work depends on before uploading.
   ipa:
     name: Unsigned IPA
-    needs: rust-ios
+    needs: [rust-ios, swift-bindings]
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -129,7 +146,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('app/pubspec.lock', 'packages/azurose_ui/pubspec.yaml', 'packages/azurose_ui/pubspec.lock') }}
+          key: pub-${{ runner.os }}-${{ hashFiles('app/pubspec.lock', 'packages/azurose_ui/pubspec.yaml', 'packages/azurose_ui/pubspec.lock', 'packages/azurose_platform/pubspec.yaml', 'packages/azurose_platform/pubspec.lock') }}
           restore-keys: pub-${{ runner.os }}-
 
       - name: Pub get
