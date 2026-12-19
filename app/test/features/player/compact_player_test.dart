@@ -15,7 +15,6 @@ import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_backdrop.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/mini_player.dart';
-import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -25,6 +25,97 @@ List<UiMenuSection> _menuSections() => <UiMenuSection>[
 ];
 
 void main() {
+  testWidgets('hover play button is mounted only while actions show', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        AlbumCard(
+          title: 'Afterglow',
+          letter: 'Afterglow',
+          playTooltip: 'Play',
+          onPlay: () {},
+        ),
+      ),
+    );
+    expect(find.byIcon(AzuroseIcons.playArrow), findsNothing);
+
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byType(AlbumCard)));
+    await tester.pump();
+    expect(find.byIcon(AzuroseIcons.playArrow), findsOneWidget);
+
+    await mouse.moveTo(const Offset(1, 1));
+    await tester.pump();
+    expect(find.byIcon(AzuroseIcons.playArrow), findsNothing);
+  });
+
+  testWidgets('uses surfaceContainerLow and forwards coverDecodeExtent', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const AlbumCard(
+          title: 'Afterglow',
+          letter: 'Afterglow',
+          coverDecodeExtent: 80,
+        ),
+      ),
+    );
+    final ColorScheme scheme = Theme.of(tester.element(find.byType(AlbumCard)))
+        .colorScheme;
+    final Card card = tester.widget<Card>(find.byType(Card));
+    expect(card.color, scheme.surfaceContainerLow);
+    expect(tester.widget<CoverImage>(find.byType(CoverImage)).decodeExtent, 80);
+  });
+
+  testWidgets('hover is ignored while an ancestor scrollable is scrolling', (
+    WidgetTester tester,
+  ) async {
+    final ValueNotifier<bool> scrolling = ValueNotifier<bool>(true);
+    addTearDown(scrolling.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ScrollGlideScope(
+          scrolling: scrolling,
+          child: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 240,
+                height: 320,
+                child: AlbumCard(
+                  title: 'Afterglow',
+                  letter: 'Afterglow',
+                  playTooltip: 'Play',
+                  onPlay: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final TestGesture mouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byType(AlbumCard)));
+    await tester.pump();
+    expect(find.byIcon(AzuroseIcons.playArrow), findsNothing);
+
+    await mouse.moveTo(const Offset(1, 1));
+    await tester.pump();
+    scrolling.value = false;
+    await mouse.moveTo(tester.getCenter(find.byType(AlbumCard)));
+    await tester.pump();
+    expect(find.byIcon(AzuroseIcons.playArrow), findsOneWidget);
+  });
+
   testWidgets('shows the album, artist line and the quality data label', (
     WidgetTester tester,
   ) async {

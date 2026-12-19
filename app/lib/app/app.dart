@@ -15,6 +15,7 @@ import 'package:azurose/core/state/app_language.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/scroll/lenis_scroll.dart';
 import 'package:azurose_ui/theme/build_theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -100,6 +101,7 @@ class AzuroseApp extends ConsumerWidget {
           supportedLocales: AppLocalizations.supportedLocales,
           locale: locale,
           routerConfig: ref.watch(routerProvider),
+          scrollBehavior: const AzuroseScrollBehavior(),
           debugShowCheckedModeBanner: false,
           // I2: WidgetsApp installs its own `Shortcuts` for the focus arrows. Ours must sit
           // *below* it (inside the app), otherwise `DirectionalFocusIntent` wins and the transport

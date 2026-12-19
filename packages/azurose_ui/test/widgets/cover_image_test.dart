@@ -73,6 +73,32 @@ void main() {
     expect(provider.width, 256);
     expect(provider.height, isNull);
     expect(image.fit, BoxFit.cover);
+    expect(image.gaplessPlayback, isTrue);
+  });
+
+  testWidgets('decodeExtent skips LayoutBuilder and uses extent × DPR', (
+    WidgetTester tester,
+  ) async {
+    final File missing = File(
+      '${Directory.systemTemp.path}/azurose-wp50-missing-3.png',
+    );
+    await tester.pumpWidget(
+      _host(
+        SizedBox(
+          width: 100,
+          height: 100,
+          child: CoverImage(path: missing.path, decodeExtent: 90),
+        ),
+        dpr: 2,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(LayoutBuilder), findsNothing);
+    final Image image = tester.widget<Image>(find.byType(Image));
+    final ResizeImage provider = image.image as ResizeImage;
+    expect(provider.width, 256);
+    expect(image.gaplessPlayback, isTrue);
   });
 
   testWidgets('a semantic label turns the cover into one image node', (

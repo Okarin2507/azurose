@@ -36,9 +36,11 @@ Import `package:azurose_ui/azurose_ui.dart`; `material_ui` is imported separatel
 - the Tonal Spot scheme from the seed (Rust `scheme_seed()`);
 - the Material 3 type scale with the bundled Roboto; non-Latin scripts reach the system fonts
   through fontconfig, with the app's bundle rejecting bitmap fonts (see [Fonts](#fonts));
-- `AzuroseMotion.expressive` in `extensions`.
+- `AzuroseMotion.expressive` in `extensions`;
+- tonal component themes built purely from the scheme roles: borderless pill `SearchBar`,
+  clean `Slider` thumb without the dark shadow, filled rounded `InputDecoration`, `Card`,
+  `Chip`, `NavigationRail`/`NavigationBar`, `TabBar` and pill `Scrollbar` themes.
 
-It leaves component shapes, motion and state layers on the library defaults, so they follow the official tokens.
 There is no local radius or opacity table: custom widgets use `MaterialShapes` and the scheme roles.
 
 ### Adaptive navigation
@@ -79,11 +81,20 @@ logic. They compose official components and scheme roles only.
 
 | Widget | Purpose |
 |---|---|
-| `CoverImage` | A cover from a Rust cover-cache path, decoded at `cacheWidth`/`cacheHeight` = laid-out size × DPR, with a letter-tile placeholder and an error fallback. |
-| `AlbumCard` | A filled `Card`: cover, title, subtitle, quality data label, official selection checkbox, hover/focus play button; `Enter` plays, `Alt+Enter` opens, `Space` selects. |
-| `TrackRow` | A `ListTile` row: number or cover, title, artist, duration, equalizer for the playing row, `ListTile.selected`, action slots and the catalogue's menu; Enter / Ctrl+Enter / Shift+Enter / Space. |
+| `CoverImage` | A cover from a Rust cover-cache path, decoded at `cacheWidth`/`cacheHeight` = laid-out size × DPR (or an optional known `decodeExtent` without a `LayoutBuilder`), with `gaplessPlayback`, a letter-tile placeholder and an error fallback. |
+| `AlbumCard` | A filled `Card` on `surfaceContainerLow`: square cover, bold title, muted subtitle/quality data label, official selection checkbox, hover/focus play button mounted only while actions show, and the menu; `Enter` plays, `Alt+Enter` opens, `Space` selects. Hover is suppressed while an ancestor is scrolling. |
+| `TrackRow` | A `ListTile` row: number or 40 dp cover, title, muted subtitle/duration, equalizer for the playing row, `ListTile.selected`, hover-suppressed action slots and the catalogue's menu; Enter / Ctrl+Enter / Shift+Enter / Space. |
 | `NowPlayingSurface` | The cover + title/artist block for the bar, mini player and full player; a position tick rebuilds only its `LinearProgressIndicator`. |
-| `ActionMenuButton` | The one action-menu presenter: `MenuAnchor` on wide windows, a modal bottom sheet on compact, from `UiMenuSection`/`UiMenuAction`. |
+| `ActionMenuButton` | The one lazy action-menu presenter: a light trigger `IconButton` until opened, then `MenuAnchor` on wide windows or a modal bottom sheet on compact, from `UiMenuSection`/`UiMenuAction` (or a deferred `sectionsBuilder`). |
+
+### Smooth scrolling
+
+| API | Purpose |
+|---|---|
+| `AzuroseScrollBehavior` | `MaterialScrollBehavior` wired into the app: Lenis wheel glides on desktop vertical scrollables and `ScrollGlideScope` tracking everywhere. |
+| `LenisSmoothScroll` | One scrollable's VSync-damped wheel glide (no idle ticker, native touch/trackpad/modified-wheel path, takeover and pointer-down cancellation). |
+| `lenisStep` / `lenisWheelDelta` | Pure smoothing math matching legacy iced `STEP=100`, `LAMBDA=8.5`, `SETTLE_PX=0.5`. |
+| `ScrollGlideScope` | Inherited `ValueListenable<bool>` of active scrolling/gliding; `isScrollingOf(context)` reads without registering a rebuild. |
 
 ### Icons
 

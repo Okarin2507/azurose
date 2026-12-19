@@ -1,18 +1,13 @@
-/// The album card, on the official `Card` (WP5.0, UX_SPEC §4.2 S2a).
-///
-/// The card is app-agnostic: every label is passed in, so the package never
-/// imports the app's localisations or bridge models. It draws only official
-/// Material widgets and theme roles; the hover and focus state layers are the
-/// ones `Card`/`InkWell` already provide, and there is no custom restyling.
+/// The album card on the official `Card` (WP5.0, UX_SPEC §4.2 S2a); labels in, scheme roles only.
 library;
 
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/scroll/lenis_scroll.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A filled album card: cover, title, subtitle line and a hover play button.
 class AlbumCard extends StatefulWidget {
   const AlbumCard({
     required this.title,
@@ -28,6 +23,7 @@ class AlbumCard extends StatefulWidget {
     this.onSecondaryTap,
     this.menu,
     this.menuController,
+    this.coverDecodeExtent,
     this.selected = false,
     this.selectionMode = false,
     this.onSelectionChanged,
@@ -35,52 +31,37 @@ class AlbumCard extends StatefulWidget {
     super.key,
   });
 
-  /// The album name, one line.
   final String title;
 
-  /// The artist and year line, already localised by the app ("Artist · 2024").
   final String? subtitle;
 
-  /// The engine's quality string, shown verbatim as a data label.
   final String? quality;
 
-  /// The cover thumb path, or null for a letter tile.
   final String? coverPath;
 
-  /// A test/preview override for the cover widget; production uses
-  /// [coverPath]/[CoverImage].
   final Widget? coverOverride;
 
-  /// The fallback letter (the album name's first letter).
   final String? letter;
 
-  /// The play button's tooltip; required when [onPlay] is set.
   final String? playTooltip;
 
-  /// The cover's accessibility label.
   final String? coverSemanticLabel;
 
-  /// Card click: open the album's page.
   final VoidCallback? onOpen;
 
-  /// The cover's play button; null hides it.
   final VoidCallback? onPlay;
 
-  /// Right-click: the app opens the album catalogue menu.
   final VoidCallback? onSecondaryTap;
 
-  /// An optional catalogue menu button, drawn over the cover.
   final Widget? menu;
 
-  /// The controller the menu button uses, so the card can open it from
-  /// right-click, `Menu`/`Shift+F10` or long-press.
   final ActionMenuController? menuController;
 
+  final double? coverDecodeExtent;
   final bool selected;
   final bool selectionMode;
   final ValueChanged<bool>? onSelectionChanged;
 
-  /// Optional external focus node for grids and tests.
   final FocusNode? focusNode;
 
   @override
@@ -174,6 +155,19 @@ class _AlbumCardState extends State<AlbumCard> {
 
   bool get _showActions => _hovered || _focused || widget.selected;
 
+  void _updateHover(bool value) {
+    if (!mounted) {
+      return;
+    }
+    if (value && ScrollGlideScope.isScrollingOf(context)) {
+      return;
+    }
+    if (_hovered == value) {
+      return;
+    }
+    setState(() => _hovered = value);
+  }
+
   void _toggleSelection() {
     widget.onSelectionChanged?.call(!widget.selected);
   }
@@ -186,6 +180,7 @@ class _AlbumCardState extends State<AlbumCard> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool selection = widget.selectionMode || widget.selected;
     final Widget card = Card.filled(
+      color: scheme.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         focusNode: _focusNode,
@@ -196,61 +191,64 @@ class _AlbumCardState extends State<AlbumCard> {
         onLongPress: widget.onSelectionChanged != null
             ? _toggleSelection
             : (widget.menuController == null ? null : _openMenu),
-        onHover: (bool value) => setState(() => _hovered = value),
+        onHover: _updateHover,
         onFocusChange: (bool value) => setState(() => _focused = value),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  widget.coverOverride ??
-                      CoverImage(
-                        path: widget.coverPath,
-                        letter: widget.letter ?? widget.title,
-                        semanticLabel: widget.coverSemanticLabel,
-                      ),
-                  if (widget.onPlay != null)
-                    Positioned(
-                      right: 8,
-                      bottom: 8,
-                      child: Visibility(
-                        visible: _showActions,
-                        maintainSize: true,
-                        maintainAnimation: true,
-                        maintainState: true,
-                        child: IconButton.filled(
-                          icon: const Icon(AzuroseIcons.playArrow),
-                          tooltip: widget.playTooltip,
-                          onPressed: widget.onPlay,
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      widget.coverOverride ??
+                          CoverImage(
+                            path: widget.coverPath,
+                            letter: widget.letter ?? widget.title,
+                            semanticLabel: widget.coverSemanticLabel,
+                            decodeExtent: widget.coverDecodeExtent,
+                          ),
+                      if (widget.menu != null)
+                        Positioned(
+                          key: const ValueKey<String>('album-card-menu'),
+                          right: 4,
+                          top: 4,
+                          child: Visibility(
+                            visible: _showActions,
+                            maintainSize: true,
+                            maintainAnimation: true,
+                            maintainState: true,
+                            child: widget.menu!,
+                          ),
                         ),
-                      ),
-                    ),
-                  if (widget.menu != null)
-                    Positioned(
-                      right: 4,
-                      top: 4,
-                      child: Visibility(
-                        visible: _showActions,
-                        maintainSize: true,
-                        maintainAnimation: true,
-                        maintainState: true,
-                        child: widget.menu!,
-                      ),
-                    ),
-                  if (selection)
-                    Positioned(
-                      left: 4,
-                      top: 4,
-                      child: Checkbox(
-                        value: widget.selected,
-                        onChanged: widget.onSelectionChanged == null
-                            ? null
-                            : (bool? _) => _toggleSelection(),
-                      ),
-                    ),
-                ],
+                      if (selection)
+                        Positioned(
+                          key: const ValueKey<String>('album-card-selection'),
+                          left: 4,
+                          top: 4,
+                          child: Checkbox(
+                            value: widget.selected,
+                            onChanged: widget.onSelectionChanged == null
+                                ? null
+                                : (bool? _) => _toggleSelection(),
+                          ),
+                        ),
+                      if (widget.onPlay != null && _showActions)
+                        Positioned(
+                          key: const ValueKey<String>('album-card-play'),
+                          right: 8,
+                          bottom: 8,
+                          child: IconButton.filled(
+                            icon: const Icon(AzuroseIcons.playArrow),
+                            tooltip: widget.playTooltip,
+                            onPressed: widget.onPlay,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
             Padding(
@@ -263,7 +261,9 @@ class _AlbumCardState extends State<AlbumCard> {
                     widget.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.titleSmall,
+                    style: text.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   if (widget.subtitle != null)
                     Text(
@@ -279,7 +279,7 @@ class _AlbumCardState extends State<AlbumCard> {
                       widget.quality!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: text.labelSmall?.copyWith(
+                      style: text.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
@@ -292,8 +292,8 @@ class _AlbumCardState extends State<AlbumCard> {
     );
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) => _updateHover(true),
+      onExit: (_) => _updateHover(false),
       child: card,
     );
   }
