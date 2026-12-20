@@ -99,8 +99,9 @@ fi
 
 # Verify the binary exports the standard FlView/FlEngine symbols before replacing.
 if command -v nm >/dev/null 2>&1; then
+  SYMBOLS="$(nm -D "$SRC")"
   for sym in fl_view_new fl_engine_new fl_dart_project_new; do
-    if ! nm -D "$SRC" | grep -q " T ${sym}$"; then
+    if ! grep -qE " T ${sym}(@|$)" <<<"$SYMBOLS"; then
       echo "Sanity check failed: ${SRC} does not export ${sym}" >&2
       exit 1
     fi
