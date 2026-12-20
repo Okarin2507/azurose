@@ -63,13 +63,22 @@ Future<(FakeBridge, ProviderContainer)> _pumpPage(WidgetTester tester) async {
 List<BridgeCall> _calls(FakeBridge bridge, String name) =>
     bridge.calls.where((BridgeCall call) => call.name == name).toList();
 
-Future<void> _openHeaderMenu(WidgetTester tester) async {
-  await tester.tap(
-    find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byTooltip('More options'),
-    ),
-  );
+/// D-33: wide Playlists shows the actions directly in its header bar; the
+/// narrow AppBar keeps the overflow menu.
+Future<void> _tapHeaderAction(WidgetTester tester, String label) async {
+  if (find.byType(AppBar).evaluate().isNotEmpty) {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('More options'),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+  final Finder action = find.text(label);
+  await tester.ensureVisible(action);
+  await tester.pumpAndSettle();
+  await tester.tap(action);
   await tester.pumpAndSettle();
 }
 
@@ -82,9 +91,7 @@ void main() {
     );
     bridge.pickedImportFile = '/tmp/list.m3u8';
 
-    await _openHeaderMenu(tester);
-    await tester.tap(find.text('Import playlist or backup…'));
-    await tester.pumpAndSettle();
+    await _tapHeaderAction(tester, 'Import playlist or backup…');
 
     expect(
       _calls(bridge, 'importPlaylistM3u').single.argument,
@@ -103,9 +110,7 @@ void main() {
     bridge.pickedImportFile = '/tmp/list.zip';
     bridge.backupZipSummary = _summary(single: true);
 
-    await _openHeaderMenu(tester);
-    await tester.tap(find.text('Import playlist or backup…'));
-    await tester.pumpAndSettle();
+    await _tapHeaderAction(tester, 'Import playlist or backup…');
 
     expect(find.text('Import this backup?'), findsNothing);
     expect(_calls(bridge, 'importBackupZip').single.argument, <String, Object>{
@@ -119,9 +124,7 @@ void main() {
     bridge.pickedImportFile = '/tmp/backup.zip';
     bridge.backupZipSummary = _summary();
 
-    await _openHeaderMenu(tester);
-    await tester.tap(find.text('Import playlist or backup…'));
-    await tester.pumpAndSettle();
+    await _tapHeaderAction(tester, 'Import playlist or backup…');
 
     expect(find.text('Import this backup?'), findsOneWidget);
     await tester.tap(find.text('Merge'));
@@ -140,9 +143,7 @@ void main() {
     bridge.pickedImportFile = '/tmp/backup.zip';
     bridge.backupZipSummary = _summary();
 
-    await _openHeaderMenu(tester);
-    await tester.tap(find.text('Import playlist or backup…'));
-    await tester.pumpAndSettle();
+    await _tapHeaderAction(tester, 'Import playlist or backup…');
 
     await tester.tap(find.text('Replace'));
     await tester.pumpAndSettle();
@@ -181,9 +182,7 @@ void main() {
       unmatched: <UnmatchedRemoteTrack>[],
     );
 
-    await _openHeaderMenu(tester);
-    await tester.tap(find.text('Import from Spotify or YouTube Music link…'));
-    await tester.pumpAndSettle();
+    await _tapHeaderAction(tester, 'Import from Spotify or YouTube Music link…');
 
     expect(find.text('Import from a link'), findsOneWidget);
     await tester.enterText(
@@ -216,9 +215,7 @@ void main() {
       'not a playlist link',
     );
 
-    await _openHeaderMenu(tester);
-    await tester.tap(find.text('Import from Spotify or YouTube Music link…'));
-    await tester.pumpAndSettle();
+    await _tapHeaderAction(tester, 'Import from Spotify or YouTube Music link…');
 
     await tester.enterText(
       find.byType(TextField).first,

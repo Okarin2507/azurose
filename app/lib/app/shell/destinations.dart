@@ -3,11 +3,11 @@
 /// The compact `NavigationBar` keeps five destinations, Search included. When
 /// YouTube Music is enabled (D-30, P10 `WP10.2c`) slot 4 swaps from Stats to
 /// **YT Music**; Stats stays reachable through the Library compact header
-/// action button (Compose `Navigation.kt` parity). The desktop `NavigationRail`
-/// shows only [railDestinationPaths] (or [railDestinationPathsFor] with YTM):
-/// on desktop the title-bar search field is the Search entry point (WP5.19a),
-/// and with YouTube Music enabled the rail gains a dedicated YT Music item
-/// alongside Stats (D-30).
+/// action button (Compose `Navigation.kt` parity). Desktop uses the horizontal
+/// top bar (D-33, WP5.22) with Albums / Tracks / Artists / Playlists / Stats /
+/// YT Music pills; [railDestinationPaths] remains the touch-platform rail set
+/// (no Search: the chrome search field owns it), and with YouTube Music
+/// enabled the rail gains a dedicated YT Music item alongside Stats (D-30).
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';

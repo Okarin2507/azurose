@@ -29,6 +29,7 @@ class _Harness extends StatelessWidget {
     this.railCollapsed = false,
     this.showRailToggle = true,
     this.onRailMenuPressed,
+    this.useRail = true,
   });
 
   final ValueChanged<int> onSelected;
@@ -41,6 +42,7 @@ class _Harness extends StatelessWidget {
   final bool railCollapsed;
   final bool showRailToggle;
   final VoidCallback? onRailMenuPressed;
+  final bool useRail;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +58,7 @@ class _Harness extends StatelessWidget {
         railCollapsed: railCollapsed,
         showRailToggle: showRailToggle,
         onRailMenuPressed: onRailMenuPressed,
+        useRail: useRail,
         body:
             body ??
             const ColoredBox(
@@ -111,6 +114,7 @@ void main() {
     bool railCollapsed = false,
     bool showRailToggle = true,
     VoidCallback? onRailMenuPressed,
+    bool useRail = true,
   }) async {
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -127,6 +131,7 @@ void main() {
         railCollapsed: railCollapsed,
         showRailToggle: showRailToggle,
         onRailMenuPressed: onRailMenuPressed,
+        useRail: useRail,
       ),
     );
     await tester.pumpAndSettle();
@@ -396,6 +401,25 @@ void main() {
 
     final NavigationBar bar = tester.widget(find.byType(NavigationBar));
     expect(bar.selectedIndex, 2);
+  });
+
+  testWidgets('useRail false hides the rail on wide while keeping the compact bar', (
+    WidgetTester tester,
+  ) async {
+    for (final double width in <double>[700, 900, 1300, 1920]) {
+      await pumpAtWidth(tester, width, useRail: false);
+
+      expect(find.byType(NavigationRail), findsNothing, reason: '$width dp');
+      expect(find.byType(NavigationBar), findsNothing, reason: '$width dp');
+      expect(find.byType(VerticalDivider), findsNothing, reason: '$width dp');
+      expect(find.text('Screen body'), findsOneWidget);
+      expect(tester.getSize(find.byKey(_bodyKey)).width, width);
+    }
+
+    await pumpAtWidth(tester, 500, useRail: false);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.text('Library'), findsOneWidget);
   });
 
   testWidgets('a stateful body survives resizing through every size class', (

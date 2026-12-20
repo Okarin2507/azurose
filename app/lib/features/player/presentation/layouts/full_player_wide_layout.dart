@@ -70,7 +70,7 @@ class FullPlayerWideLayout extends ConsumerWidget {
   /// The block height's limits: never below the head block plus a usable
   /// glass card, matching the legacy iced 560–580 dp cap.
   static const double _minBlockHeight = 300;
-  static const double _maxBlockHeight = 580;
+  static const double _maxBlockHeight = 560;
 
   /// The least height the glass card keeps (its tab bar plus a usable
   /// tab body) when the head block is height-capped in a short block.

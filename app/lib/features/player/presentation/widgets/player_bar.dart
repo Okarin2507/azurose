@@ -42,7 +42,7 @@ class PlayerBar extends ConsumerWidget {
   /// fits the original 88 dp with a slim seek row), 64 dp for the compact
   /// mini player. The centre transport column is width-constrained inside
   /// the desktop bar, which supersedes the old 1440 dp content cap (D-25).
-  static const double barHeight = 88;
+  static const double barHeight = 92;
   static const double miniHeight = 64;
 
   /// Opens the full player (shell supplies the navigation).

@@ -13,7 +13,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/app_shell.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
-import 'package:azurose/app/shell/title_bar.dart';
+import 'package:azurose/app/shell/desktop_top_nav.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
@@ -121,8 +121,8 @@ void main() {
 
     expect(find.byType(FullPlayerLayer), findsOneWidget);
     expect(find.byType(PlayerBar), findsNothing);
-    expect(find.byType(TitleBar), findsOneWidget);
-    expect(find.byType(NavigationRail), findsWidgets);
+    expect(find.byType(DesktopTopNav), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
     expect(find.byType(FullPlayerPage), findsNothing);
     expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isTrue);
 
@@ -1359,7 +1359,7 @@ void main() {
 
     await tester.tap(
       find.descendant(
-        of: find.byType(TitleBar),
+        of: find.byType(DesktopTopNav),
         matching: find.byType(SearchBar),
       ),
     );
@@ -1375,14 +1375,15 @@ void main() {
     await _pressKey(tester, LogicalKeyboardKey.keyF);
     expect(find.byType(FullPlayerLayer), findsOneWidget);
 
-    await tester.tap(
-      find
-          .descendant(
-            of: find.byType(NavigationRail),
-            matching: find.byIcon(AzuroseIcons.queueMusic),
-          )
-          .first,
-    );
+    final Finder playlistsPill = find
+        .descendant(
+          of: find.byType(DesktopTopNav),
+          matching: find.text('Playlists'),
+        )
+        .first;
+    await tester.ensureVisible(playlistsPill);
+    await tester.pumpAndSettle();
+    await tester.tap(playlistsPill);
     await tester.pumpAndSettle();
     expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
     expect(find.byType(PlaylistsPage), findsOneWidget);

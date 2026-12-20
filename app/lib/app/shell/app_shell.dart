@@ -1,31 +1,30 @@
-/// The shell (S1, UX_SPEC §2.2, §4.1): borderless title bar, adaptive
+/// The shell (S1, UX_SPEC §2.2, §4.1): borderless desktop chrome, adaptive
 /// navigation, the page, the supporting pane and the player bar.
 ///
 /// `AdaptiveScaffold` (from `azurose_ui`) picks the official navigation
 /// component for the window size class and keeps the page's state across a
-/// resize. The shell stacks, top to bottom: the desktop title bar (drag,
-/// wide search field, window buttons — §2.5, §4.1), the page row (rail,
-/// content, and on wide windows the 360 dp "Up next | Lyrics" supporting
-/// pane), and the persistent player bar in the full-width bottom slot, so
+/// resize. On desktop above 600 dp the legacy horizontal top bar (D-33,
+/// WP5.22: brand, Albums/Tracks/Artists/Playlists/Stats/YT Music pills,
+/// search pill, Add music, Settings, mini-player and window controls)
+/// replaces the left rail; compact desktop keeps the slim title bar and
+/// touch platforms keep their adaptive rail/NavigationBar. The shell stacks,
+/// top to bottom: the chrome, the page row (content plus the 360 dp
+/// "Up next | Lyrics" pane when open), and the persistent player bar, so
 /// music is always one action away (§3.7 principle 1, UX_SPEC §2.4).
 ///
 /// Pane rules (§2.2): the pane pushes the content while at least 480 dp of
-/// content remains (window ≥ 920 dp with the compact rail); below that it
-/// overlays as a modal side sheet. The rail is a fixed compact rail with no
-/// expand/collapse toggle (WP5.19a): on desktop it carries Library,
-/// Playlists, Stats and Settings — plus **YT Music** when `ytmEnabled` (D-30);
-/// Search lives only in the title-bar field (and, on compact windows, in the
-/// bottom bar's Search tab). On
-/// medium/compact the queue and lyrics toggles
-/// open the full-player route instead. On wide windows the full player is
-/// a content-area layer (UX-D7, WP5.3): it covers the page (which stays
-/// mounted underneath), hides the player bar and the pane, and keeps the
-/// rail and title bar; navigating to a destination closes it.
+/// content remains (≥ 920 dp with the touch rail, ≥ 840 dp on desktop where
+/// the top bar frees the rail width); below that it overlays as a modal side
+/// sheet. On wide windows the full player is a content-area layer (UX-D7,
+/// WP5.3): it covers the page (which stays mounted underneath), hides the
+/// player bar and the pane, and keeps the chrome; navigating to a destination
+/// closes it.
 library;
 
 import 'dart:async';
 
 import 'package:azurose/app/shell/desktop_mini_player_surface.dart';
+import 'package:azurose/app/shell/desktop_top_nav.dart';
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/restored_dialog.dart';
@@ -131,12 +130,15 @@ class _AppShellState extends ConsumerState<AppShell> {
     // predicate, review round 1); narrowed below 840 dp the page and bar
     // simply come back (the layer state is kept, widening restores it).
     final bool layerVisible = fullPlayerLayerVisible(fullPlayer, width);
-    // §2.2 pane rule: inline while the content keeps ≥ 480 dp (80 dp rail +
-    // 360 dp pane + 480 dp = 920 dp), a modal side sheet below that. The
-    // layer carries the same tabs, so the pane hides while it shows.
-    final bool paneInline = pane.isOpen && width >= 920 && !layerVisible;
+    // §2.2 pane rule: inline while the content keeps ≥ 480 dp. Touch shells
+    // keep the 80 dp rail (80 + 360 + 480 = 920 dp); the desktop horizontal
+    // top bar (D-33, WP5.22) has no rail, so the 360 dp pane fits inline from
+    // 840 dp (360 + 480) with an overlay side sheet below that.
+    final double paneInlineWidth = isDesktop ? 840 : 920;
+    final bool paneInline =
+        pane.isOpen && width >= paneInlineWidth && !layerVisible;
     final bool paneOverlay =
-        pane.isOpen && width >= 840 && width < 920 && !layerVisible;
+        pane.isOpen && width >= 840 && width < paneInlineWidth && !layerVisible;
 
     // The body is always this Stack (review WP5.1 I6): the modal pane
     // overlays only the content area — below the title bar, above the
@@ -216,6 +218,9 @@ class _AppShellState extends ConsumerState<AppShell> {
               );
             }
           : null,
+      // Desktop replaces the left rail with the horizontal top bar (D-33);
+      // touch platforms keep their adaptive rail above the compact class.
+      useRail: !isDesktop,
       // Fixed compact rail: never extended, and no hamburger toggle.
       railCollapsed: true,
       showRailToggle: false,
@@ -253,14 +258,24 @@ class _AppShellState extends ConsumerState<AppShell> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (isDesktop)
-          TitleBar(
-            showWindowButtons: ref.watch(titleBarWindowButtonsProvider),
-            // The title-bar search pill carries the highlight on /search,
-            // where the rail (no Search item) highlights nothing.
-            isSearchActive:
-                widget.location == '/search' ||
-                widget.location.startsWith('/search/'),
-          ),
+          width >= 600
+              ? DesktopTopNav(
+                  location: widget.location,
+                  ytmEnabled: ytmEnabled,
+                  showWindowButtons: ref.watch(
+                    titleBarWindowButtonsProvider,
+                  ),
+                  isSearchActive:
+                      widget.location == '/search' ||
+                      widget.location.startsWith('/search/'),
+                )
+              : TitleBar(
+                  showWindowButtons: ref.watch(titleBarWindowButtonsProvider),
+                  showSearchField: false,
+                  isSearchActive:
+                      widget.location == '/search' ||
+                      widget.location.startsWith('/search/'),
+                ),
         // §8.4 global state: the non-blocking scan banner rides above every
         // destination (and never in the player bar).
         const ScanBanner(),

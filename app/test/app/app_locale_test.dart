@@ -57,7 +57,7 @@ void main() {
       find.byType(MaterialApp),
     );
     expect(app.locale, isNull);
-    expect(find.text('Library'), findsWidgets);
+    expect(find.text('Albums'), findsWidgets);
   });
 
   testWidgets('a stored vi locale renders Vietnamese from the first frame', (
@@ -73,7 +73,7 @@ void main() {
       find.byType(MaterialApp),
     );
     expect(app.locale, const Locale('vi'));
-    expect(find.text('Thư viện'), findsWidgets);
+    expect(find.text('Album'), findsWidgets);
     expect(bridge.uiStateStore[languageUiKey], _stored('vi'));
   });
 
@@ -97,7 +97,7 @@ void main() {
       tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
       const Locale('vi'),
     );
-    expect(find.text('Thư viện'), findsWidgets);
+    expect(find.text('Album'), findsWidgets);
     expect(find.text('Ngôn ngữ'), findsOneWidget);
 
     await tester.tap(_languageChoice('English'));
@@ -107,7 +107,7 @@ void main() {
       tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
       const Locale('en'),
     );
-    expect(find.text('Library'), findsWidgets);
+    expect(find.text('Albums'), findsWidgets);
 
     // System deletes the key again, so the platform locale applies.
     await tester.tap(_languageChoice('System'));
@@ -157,7 +157,7 @@ void main() {
       tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
       const Locale('en'),
     );
-    expect(find.text('Library'), findsWidgets);
+    expect(find.text('Albums'), findsWidgets);
     expect(
       bridge.calls.where((BridgeCall call) => call.name == 'uiState'),
       isNotEmpty,

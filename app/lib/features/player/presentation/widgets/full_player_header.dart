@@ -51,9 +51,9 @@ class FullPlayerHeader extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final Color variant =
         mediaForeground?.withValues(alpha: 0.78) ?? scheme.onSurfaceVariant;
-    const double sideWidth = 152;
+    const double sideWidth = 288;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
       child: Row(
         children: <Widget>[
           SizedBox(

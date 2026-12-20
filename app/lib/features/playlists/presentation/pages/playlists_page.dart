@@ -21,6 +21,7 @@ import 'package:azurose/features/playlists/presentation/layouts/playlists_wide_l
 import 'package:azurose/features/playlists/presentation/sections/playlist_master_section.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_backup_import_dialog.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_link_import_dialog.dart';
+import 'package:azurose/features/playlists/presentation/widgets/playlists_header_bar.dart';
 import 'package:azurose/features/playlists/presentation/widgets/smart_playlist_dialog.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/settings/settings.dart';
@@ -159,136 +160,167 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
     final AsyncValue<CollectionsSnapshot> collections = ref.watch(
       collectionsProvider,
     );
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.navPlaylists),
-        actions: <Widget>[
-          IconButton(
-            icon: const Icon(AzuroseIcons.add),
-            tooltip: l10n.actionNewPlaylist,
-            onPressed: _newPlaylist,
-          ),
-          PopupMenuButton<String>(
-            tooltip: l10n.actionMoreOptions,
-            onSelected: (String value) {
-              switch (value) {
-                case 'new':
-                  unawaited(_newPlaylist());
-                case 'smart':
-                  unawaited(showSmartPlaylistDialog(context));
-                case 'import':
-                  unawaited(_importFile());
-                case 'link':
-                  unawaited(_importLink());
-                case 'backup':
-                  GoRouter.of(context).go(SettingsRoutes.group('backup'));
-              }
-            },
-            itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(
-                value: 'new',
-                child: Text(l10n.actionNewPlaylist),
-              ),
-              PopupMenuItem<String>(
-                value: 'smart',
-                child: Text(l10n.actionNewSmartPlaylist),
-              ),
-              PopupMenuItem<String>(
-                value: 'import',
-                child: Text(l10n.playlistImportFile),
-              ),
-              PopupMenuItem<String>(
-                value: 'link',
-                child: Text(l10n.playlistImportLink),
-              ),
-              PopupMenuItem<String>(
-                value: 'backup',
-                child: Text(l10n.playlistsBackupRestore),
-              ),
-            ],
-          ),
-        ],
-      ),
-      floatingActionButton: MediaQuery.sizeOf(context).width < 600
-          ? FloatingActionButton(
-              tooltip: l10n.actionNewPlaylist,
-              onPressed: _newPlaylist,
-              child: const Icon(AzuroseIcons.add),
-            )
-          : null,
-      body: collections.when(
-        // Initial load (WP5.19a): skeleton rows in place of a blank flash
-        // while the collections snapshot arrives.
-        loading: () => ListView(
-          padding: const EdgeInsets.all(16),
-          children: const <Widget>[
-            SkeletonBox(height: 56),
-            SizedBox(height: 12),
-            SkeletonBox(height: 56),
-            SizedBox(height: 12),
-            SkeletonBox(height: 56),
-            SizedBox(height: 12),
-            SkeletonBox(height: 56),
-            SizedBox(height: 12),
-            SkeletonBox(height: 56),
-          ],
-        ),
-        error: (Object error, StackTrace stack) => StateMessage(
-          icon: AzuroseIcons.close,
-          title: l10n.playlistsLoadError,
-          body: l10n.playlistsLoadErrorBody,
-          actionLabel: l10n.libraryRetry,
-          onAction: () => ref.read(collectionsProvider.notifier).refresh(),
-        ),
-        data: (CollectionsSnapshot data) => LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints c) {
-            final bool wide = c.maxWidth >= _listDetailWidth;
-            void select(PlaylistRef playlist) {
-              if (wide) {
-                setState(() => _selected = playlist);
-              } else {
-                context.go(_route(playlist));
-              }
-            }
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints page) {
+        final bool widePage = page.maxWidth >= _listDetailWidth;
+        return Scaffold(
+          appBar: widePage
+              ? null
+              : AppBar(
+                  title: Text(l10n.navPlaylists),
+                  actions: <Widget>[
+                    IconButton(
+                      icon: const Icon(AzuroseIcons.add),
+                      tooltip: l10n.actionNewPlaylist,
+                      onPressed: _newPlaylist,
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: l10n.actionMoreOptions,
+                      onSelected: (String value) {
+                        switch (value) {
+                          case 'new':
+                            unawaited(_newPlaylist());
+                          case 'smart':
+                            unawaited(showSmartPlaylistDialog(context));
+                          case 'import':
+                            unawaited(_importFile());
+                          case 'link':
+                            unawaited(_importLink());
+                          case 'backup':
+                            GoRouter.of(
+                              context,
+                            ).go(SettingsRoutes.group('backup'));
+                        }
+                      },
+                      itemBuilder: (BuildContext context) =>
+                          <PopupMenuEntry<String>>[
+                            PopupMenuItem<String>(
+                              value: 'new',
+                              child: Text(l10n.actionNewPlaylist),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'smart',
+                              child: Text(l10n.actionNewSmartPlaylist),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'import',
+                              child: Text(l10n.playlistImportFile),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'link',
+                              child: Text(l10n.playlistImportLink),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'backup',
+                              child: Text(l10n.playlistsBackupRestore),
+                            ),
+                          ],
+                    ),
+                  ],
+                ),
+          floatingActionButton: page.maxWidth < 600
+              ? FloatingActionButton(
+                  tooltip: l10n.actionNewPlaylist,
+                  onPressed: _newPlaylist,
+                  child: const Icon(AzuroseIcons.add),
+                )
+              : null,
+          body: collections.when(
+            // Initial load (WP5.19a): skeleton rows in place of a blank flash
+            // while the collections snapshot arrives.
+            loading: () => ListView(
+              padding: const EdgeInsets.all(16),
+              children: const <Widget>[
+                SkeletonBox(height: 56),
+                SizedBox(height: 12),
+                SkeletonBox(height: 56),
+                SizedBox(height: 12),
+                SkeletonBox(height: 56),
+                SizedBox(height: 12),
+                SkeletonBox(height: 56),
+                SizedBox(height: 12),
+                SkeletonBox(height: 56),
+              ],
+            ),
+            error: (Object error, StackTrace stack) => StateMessage(
+              icon: AzuroseIcons.close,
+              title: l10n.playlistsLoadError,
+              body: l10n.playlistsLoadErrorBody,
+              actionLabel: l10n.libraryRetry,
+              onAction: () => ref.read(collectionsProvider.notifier).refresh(),
+            ),
+            data: (CollectionsSnapshot data) => LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints c) {
+                final bool wide = c.maxWidth >= _listDetailWidth;
+                void select(PlaylistRef playlist) {
+                  if (wide) {
+                    setState(() => _selected = playlist);
+                  } else {
+                    context.go(_route(playlist));
+                  }
+                }
 
-            final Widget master = PlaylistMasterSection(
-              data: data,
-              selected: wide ? _selected : null,
-              onSelect: select,
-              onCreatePlaylist: _newPlaylist,
-              onCreateSmart: () => unawaited(showSmartPlaylistDialog(context)),
-              onRename: (PlaylistData playlist) => unawaited(_rename(playlist)),
-              onEditSmart: (SmartPlaylistData playlist) => unawaited(
-                showSmartPlaylistDialog(context, existing: playlist),
-              ),
-            );
-            if (!wide) {
-              return master;
-            }
-            return PlaylistsWideLayout(
-              master: master,
-              detail: _selected == null
-                  ? StateMessage(
-                      icon: AzuroseIcons.playlistPlay,
-                      title: l10n.playlistsSelectPrompt,
-                    )
-                  : Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 960),
-                        child: PlaylistDetailPage(
-                          playlist: _selected!,
-                          embedded: true,
-                          onResetSelection: () => setState(
-                            () => _selected = const PlaylistRef.liked(),
-                          ),
-                        ),
+                final Widget master = PlaylistMasterSection(
+                  data: data,
+                  selected: wide ? _selected : null,
+                  onSelect: select,
+                  onCreatePlaylist: _newPlaylist,
+                  onCreateSmart: () =>
+                      unawaited(showSmartPlaylistDialog(context)),
+                  onRename: (PlaylistData playlist) =>
+                      unawaited(_rename(playlist)),
+                  onEditSmart: (SmartPlaylistData playlist) => unawaited(
+                    showSmartPlaylistDialog(context, existing: playlist),
+                  ),
+                );
+                if (!wide) {
+                  return master;
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    PlaylistsHeaderBar(
+                      customCount: data.playlists.length,
+                      smartCount: data.smart?.length ?? 0,
+                      onCreatePlaylist: _newPlaylist,
+                      onCreateSmart: () =>
+                          unawaited(showSmartPlaylistDialog(context)),
+                      onImport: () => unawaited(_importFile()),
+                      onImportLink: () => unawaited(_importLink()),
+                    ),
+                    Expanded(
+                      child: PlaylistsWideLayout(
+                        master: master,
+                        detail: _selected == null
+                            ? StateMessage(
+                                icon: AzuroseIcons.playlistPlay,
+                                title: l10n.playlistsSelectPrompt,
+                              )
+                            : Align(
+                                alignment: Alignment.topCenter,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 960,
+                                  ),
+                                  child: PlaylistDetailPage(
+                                    playlist: _selected!,
+                                    embedded: true,
+                                    onResetSelection: () => setState(
+                                      () =>
+                                          _selected = const PlaylistRef.liked(),
+                                    ),
+                                  ),
+                                ),
+                              ),
                       ),
                     ),
-            );
-          },
-        ),
-      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 }

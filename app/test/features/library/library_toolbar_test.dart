@@ -6,6 +6,7 @@ library;
 import 'dart:convert';
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/features/library/presentation/widgets/desktop_library_header.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -92,16 +93,32 @@ void main() {
     },
   );
 
-  testWidgets('wide library keeps scrollable tabs and every control visible', (
+  testWidgets('wide desktop uses the single-row D-33 header', (
     WidgetTester tester,
   ) async {
     await _pumpLibrary(tester, size: const Size(1000, 800));
-    final TabBar bar = tester.widget<TabBar>(find.byType(TabBar));
-    expect(bar.isScrollable, isTrue);
-    expect(bar.tabAlignment, TabAlignment.start);
+    // The top bar owns Albums / Tracks / Artists; the page has no heading
+    // and no in-page TabBar on desktop.
+    expect(find.byType(TabBar), findsNothing);
+    expect(find.byType(DesktopLibraryHeader), findsOneWidget);
+    expect(find.text('Play'), findsOneWidget);
+    expect(find.text('Shuffle'), findsOneWidget);
+    expect(find.textContaining('Sort:'), findsOneWidget);
+    expect(find.byTooltip('Filters and sorting'), findsOneWidget);
+    // Clean default row: filter field, chips and view toggle stay tucked away.
+    final Finder inHeader = find.descendant(
+      of: find.byType(DesktopLibraryHeader),
+      matching: find.byType(TextField),
+    );
+    expect(inHeader, findsNothing);
+    expect(find.byType(FilterChip), findsNothing);
+    expect(find.byType(SegmentedButton<LibraryViewMode>), findsNothing);
+
+    await tester.tap(find.byTooltip('Filters and sorting'));
+    await tester.pumpAndSettle();
     expect(find.byType(FilterChip), findsNWidgets(5));
-    expect(find.byType(DropdownMenu<LibrarySortField>), findsOneWidget);
-    expect(find.byTooltip('Filters and sorting'), findsNothing);
+    expect(find.text('Filter albums'), findsOneWidget);
+    expect(find.byType(SegmentedButton<LibraryViewMode>), findsOneWidget);
   });
 
   testWidgets('expanded compact toolbar fits 360x800 at 200% text scale', (
