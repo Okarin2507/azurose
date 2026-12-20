@@ -176,6 +176,7 @@ class _PlaylistTrackListSectionState
         onNotification: _onScroll,
         child: ListView.builder(
           padding: const EdgeInsets.only(bottom: 16),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(640),
           itemCount: count + 1,
           itemBuilder: (BuildContext context, int index) => index == 0
               ? _header()
@@ -190,6 +191,7 @@ class _PlaylistTrackListSectionState
       onNotification: _onScroll,
       child: ReorderableListView.builder(
         padding: const EdgeInsets.only(bottom: 16),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(640),
         header: _header(),
         buildDefaultDragHandles: false,
         itemCount: count,

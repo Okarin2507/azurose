@@ -33,6 +33,7 @@ class YtmShelfCard extends StatelessWidget {
       width: width,
       child: Card.filled(
         margin: EdgeInsets.zero,
+        color: scheme.surfaceContainerLow,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,

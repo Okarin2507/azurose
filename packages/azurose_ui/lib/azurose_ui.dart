@@ -9,6 +9,7 @@ library;
 export 'package:azurose_ui/adaptive/adaptive_scaffold.dart';
 export 'package:azurose_ui/adaptive/window_size_class.dart';
 export 'package:azurose_ui/icons/azurose_icons.dart';
+export 'package:azurose_ui/scroll/lenis_scroll.dart';
 export 'package:azurose_ui/theme/build_theme.dart';
 export 'package:azurose_ui/theme/color.dart';
 export 'package:azurose_ui/theme/motion.dart';

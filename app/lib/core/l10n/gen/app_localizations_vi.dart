@@ -1505,6 +1505,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get libraryClearFilter => 'Xóa bộ lọc';
 
   @override
+  String get libraryFiltersSortTooltip => 'Bộ lọc và sắp xếp';
+
+  @override
   String get libraryClearFilters => 'Xóa các bộ lọc';
 
   @override

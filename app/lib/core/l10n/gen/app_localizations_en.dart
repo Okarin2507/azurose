@@ -1505,6 +1505,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryClearFilter => 'Clear filter';
 
   @override
+  String get libraryFiltersSortTooltip => 'Filters and sorting';
+
+  @override
   String get libraryClearFilters => 'Clear filters';
 
   @override

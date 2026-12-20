@@ -19,7 +19,6 @@ import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_tabs.dart';
-import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/volume_controls.dart';

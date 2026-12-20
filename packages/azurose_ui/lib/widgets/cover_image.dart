@@ -24,6 +24,7 @@ class CoverImage extends StatelessWidget {
     this.semanticLabel,
     this.placeholderIcon = AzuroseIcons.album,
     this.fit = BoxFit.cover,
+    this.decodeExtent,
     super.key,
   });
 
@@ -42,6 +43,10 @@ class CoverImage extends StatelessWidget {
 
   final BoxFit fit;
 
+  /// A known square-ish display extent; when set (> 0), decoding skips the
+  /// [LayoutBuilder] and derives `cacheWidth` directly from this extent × DPR.
+  final double? decodeExtent;
+
   /// Decode buckets for the long edge; a resize within one bucket reuses the
   /// same image, and the bucket list caps the decoded size.
   static const List<int> _decodeBuckets = <int>[
@@ -54,42 +59,55 @@ class CoverImage extends StatelessWidget {
     1024,
   ];
 
+  int _cacheWidthFor(double target) => _decodeBuckets.firstWhere(
+    (int bucket) => bucket >= target,
+    orElse: () => _decodeBuckets.last,
+  );
+
+  Widget _decoded(BuildContext context, String file, double target) {
+    final int cacheWidth = _cacheWidthFor(target);
+    return Image.file(
+      File(file),
+      fit: fit,
+      cacheWidth: cacheWidth,
+      filterQuality: FilterQuality.low,
+      gaplessPlayback: true,
+      errorBuilder: (
+        BuildContext context,
+        Object error,
+        StackTrace? stackTrace,
+      ) => _Placeholder(letter: letter, icon: placeholderIcon),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final Widget image = LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final String? file = path;
-        if (file == null || file.isEmpty) {
-          return _Placeholder(letter: letter, icon: placeholderIcon);
-        }
-        final double dpr = MediaQuery.devicePixelRatioOf(context);
-        // One edge only: decode by the longer side and let BoxFit.cover crop
-        // the other, so the aspect ratio is preserved and a resize step within
-        // the same bucket does not re-decode.
-        final double width = constraints.hasBoundedWidth
-            ? constraints.maxWidth
-            : 48;
-        final double height = constraints.hasBoundedHeight
-            ? constraints.maxHeight
-            : width;
-        final double target = (width > height ? width : height) * dpr;
-        final int cacheWidth = _decodeBuckets.firstWhere(
-          (int bucket) => bucket >= target,
-          orElse: () => _decodeBuckets.last,
-        );
-        return Image.file(
-          File(file),
-          fit: fit,
-          cacheWidth: cacheWidth,
-          filterQuality: FilterQuality.low,
-          errorBuilder: (
-            BuildContext context,
-            Object error,
-            StackTrace? stackTrace,
-          ) => _Placeholder(letter: letter, icon: placeholderIcon),
-        );
-      },
-    );
+    final String? file = path;
+    final double? extent = decodeExtent;
+    final Widget image;
+    if (file == null || file.isEmpty) {
+      image = _Placeholder(letter: letter, icon: placeholderIcon);
+    } else if (extent != null && extent > 0) {
+      final double dpr = MediaQuery.devicePixelRatioOf(context);
+      image = _decoded(context, file, extent * dpr);
+    } else {
+      image = LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double dpr = MediaQuery.devicePixelRatioOf(context);
+          // One edge only: decode by the longer side and let BoxFit.cover crop
+          // the other, so the aspect ratio is preserved and a resize step within
+          // the same bucket does not re-decode.
+          final double width = constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : 48;
+          final double height = constraints.hasBoundedHeight
+              ? constraints.maxHeight
+              : width;
+          final double target = (width > height ? width : height) * dpr;
+          return _decoded(context, file, target);
+        },
+      );
+    }
     final String? label = semanticLabel;
     if (label == null) {
       return ExcludeSemantics(child: image);

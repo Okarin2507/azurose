@@ -1,10 +1,5 @@
-/// The action-menu presenter (WP5.0).
-///
-/// The catalogue in the app builds [UiMenuSection]s; this widget is the one
-/// place that chooses the official container for them: `MenuAnchor` on desktop
-/// and expanded widths, a modal bottom sheet on compact (UX_SPEC §3.2 O1, §7).
-/// It never invents a menu look: `MenuItemButton`, `ListTile`, `Divider` and
-/// the scheme roles do the drawing.
+/// The action-menu presenter (WP5.0): `MenuAnchor` on wide windows, a modal
+/// bottom sheet on compact (UX_SPEC §3.2 O1, §7), styled only by scheme roles.
 library;
 
 import 'package:azurose_ui/adaptive/window_size_class.dart';
@@ -27,12 +22,10 @@ class UiMenuAction {
 
   /// The catalogue id, for tests and analytics; not rendered.
   final String? id;
-
   final String label;
   final VoidCallback onSelected;
   final IconData? icon;
 
-  /// The shortcut hint ("Ctrl+Enter"); separate from the label (UX_SPEC §10.2).
   final String? shortcut;
 
   /// The same shortcut as an activator, so `MenuItemButton` owns its keyboard
@@ -46,10 +39,8 @@ class UiMenuAction {
 @immutable
 class UiMenuSection {
   const UiMenuSection({required this.actions, this.danger = false});
-
   final List<UiMenuAction> actions;
 
-  /// Draws the whole section in the error role (UX_SPEC §7.0 danger group).
   final bool danger;
 }
 
@@ -76,7 +67,8 @@ class ActionMenuController {
 class ActionMenuButton extends StatefulWidget {
   const ActionMenuButton({
     required this.tooltip,
-    required this.sections,
+    this.sections = const <UiMenuSection>[],
+    this.sectionsBuilder,
     this.icon = AzuroseIcons.moreVert,
     this.compact,
     this.controller,
@@ -86,13 +78,17 @@ class ActionMenuButton extends StatefulWidget {
 
   /// The button's tooltip, in ARB ("More options").
   final String tooltip;
+
+  /// Already-built menu sections (ignored when [sectionsBuilder] is set).
   final List<UiMenuSection> sections;
+
+  /// Builds the sections only when the menu opens, so long lists never
+  /// allocate `UiMenuAction` entries for off-screen or closed rows.
+  final List<UiMenuSection> Function()? sectionsBuilder;
   final IconData icon;
 
-  /// Foreground for the trigger icon only (never the menu surface): set
-  /// when the button sits over a dark backdrop (a blurred cover) in a
-  /// light scheme, where the default `onSurfaceVariant` icon would be
-  /// dark-on-dark. Null keeps the scheme role.
+  /// Foreground for the trigger icon only (never the menu surface), e.g. on a
+  /// dark cover backdrop in a light scheme; null keeps `onSurfaceVariant`.
   final Color? iconColor;
 
   /// Force the compact container; by default the window width decides.
@@ -107,6 +103,18 @@ class ActionMenuButton extends StatefulWidget {
 
 class _ActionMenuButtonState extends State<ActionMenuButton> {
   final MenuController _controller = MenuController();
+  final GlobalKey _buttonKey = GlobalKey();
+  final FocusNode _triggerFocus = FocusNode();
+  bool _menuBuilt = false;
+  bool _openPending = false;
+  Offset? _pendingGlobalPosition;
+  List<UiMenuSection>? _openSections;
+
+  List<UiMenuSection> _resolveSections() =>
+      widget.sectionsBuilder?.call() ?? widget.sections;
+
+  bool _hasActions(List<UiMenuSection> sections) =>
+      sections.any((UiMenuSection section) => section.actions.isNotEmpty);
 
   @override
   void initState() {
@@ -126,16 +134,44 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
   @override
   void dispose() {
     widget.controller?._detach(this);
+    _triggerFocus.dispose();
     super.dispose();
   }
 
   void _open(Offset? globalPosition) {
-    if (!mounted ||
-        widget.sections.every((UiMenuSection s) => s.actions.isEmpty)) {
+    if (!mounted) {
+      return;
+    }
+    final List<UiMenuSection> sections = _resolveSections();
+    if (!_hasActions(sections)) {
       return;
     }
     if (_isCompact(context)) {
-      _showSheet(context);
+      _showSheet(context, sections);
+      return;
+    }
+    if (_controller.isOpen) {
+      _controller.close();
+    }
+    _pendingGlobalPosition = globalPosition;
+    setState(() {
+      _menuBuilt = true;
+      _openSections = sections;
+    });
+    if (_openPending) {
+      return;
+    }
+    _openPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _openPending = false;
+      final Offset? pending = _pendingGlobalPosition;
+      _pendingGlobalPosition = null;
+      _openAt(pending);
+    });
+  }
+
+  void _openAt(Offset? globalPosition) {
+    if (!mounted || !_menuBuilt || _isCompact(context)) {
       return;
     }
     final RenderBox? box = context.findRenderObject() as RenderBox?;
@@ -149,6 +185,13 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
     _controller.open(position: position);
   }
 
+  void _onMenuClose() {
+    if (!mounted || _openSections == null) {
+      return;
+    }
+    setState(() => _openSections = null);
+  }
+
   bool _isCompact(BuildContext context) =>
       widget.compact ??
       WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
@@ -156,33 +199,39 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.sections.every((UiMenuSection s) => s.actions.isEmpty)) {
+    if (widget.sectionsBuilder == null && !_hasActions(widget.sections)) {
       return const SizedBox.shrink();
     }
-    if (_isCompact(context)) {
-      return IconButton(
-        icon: Icon(widget.icon, color: widget.iconColor),
-        tooltip: widget.tooltip,
-        onPressed: () => _showSheet(context),
-      );
+    final Widget button = IconButton(
+      key: _buttonKey,
+      focusNode: _triggerFocus,
+      icon: Icon(widget.icon, color: widget.iconColor),
+      tooltip: widget.tooltip,
+      onPressed: () => _controller.isOpen ? _controller.close() : _open(null),
+    );
+    if (!_menuBuilt || _isCompact(context)) {
+      return button;
     }
     return MenuAnchor(
       controller: _controller,
-      menuChildren: _menuChildren(context),
-      child: IconButton(
-        icon: Icon(widget.icon, color: widget.iconColor),
-        tooltip: widget.tooltip,
-        onPressed: () =>
-            _controller.isOpen ? _controller.close() : _controller.open(),
+      childFocusNode: _triggerFocus,
+      onClose: _onMenuClose,
+      menuChildren: _menuChildren(
+        context,
+        _openSections ?? const <UiMenuSection>[],
       ),
+      child: button,
     );
   }
 
-  List<Widget> _menuChildren(BuildContext context) {
+  List<Widget> _menuChildren(
+    BuildContext context,
+    List<UiMenuSection> sections,
+  ) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final List<Widget> children = <Widget>[];
-    for (int i = 0; i < widget.sections.length; i++) {
-      final UiMenuSection section = widget.sections[i];
+    for (int i = 0; i < sections.length; i++) {
+      final UiMenuSection section = sections[i];
       if (section.actions.isEmpty) {
         continue;
       }
@@ -210,7 +259,10 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
     return children;
   }
 
-  Future<void> _showSheet(BuildContext context) async {
+  Future<void> _showSheet(
+    BuildContext context,
+    List<UiMenuSection> sections,
+  ) async {
     await showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
@@ -219,8 +271,8 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
         final ColorScheme scheme = Theme.of(context).colorScheme;
         final TextTheme text = Theme.of(context).textTheme;
         final List<Widget> children = <Widget>[];
-        for (int i = 0; i < widget.sections.length; i++) {
-          final UiMenuSection section = widget.sections[i];
+        for (int i = 0; i < sections.length; i++) {
+          final UiMenuSection section = sections[i];
           if (section.actions.isEmpty) {
             continue;
           }

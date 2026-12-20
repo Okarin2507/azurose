@@ -61,6 +61,9 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   LibrarySelection _selection = const LibrarySelection();
   LibraryViewMode _viewMode = LibraryViewMode.grid;
 
+  /// One-shot so the first useful frame is marked once, not on every rebuild.
+  bool _reportedFirstFrame = false;
+
   ActionMenuController _menuControllerFor(String albumKey) =>
       _menuControllers.putIfAbsent(albumKey, ActionMenuController.new);
 
@@ -160,10 +163,15 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   );
 
   /// One album, as a grid card or a list row, with its calibre of callbacks.
-  Widget _entry(BuildContext context, AlbumsState state, int index) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
+  Widget _entry(
+    BuildContext context,
+    AlbumsState state,
+    int index, {
+    required AppLocalizations l10n,
+    required CatalogueCommands commands,
+    double? coverDecodeExtent,
+  }) {
     final AlbumSummary album = state.albums[index];
-    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final String cardSubtitle = album.year > 0
         ? l10n.albumCardSubtitle(album.artist, album.year)
         : album.artist;
@@ -212,6 +220,7 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
         cardSubtitle: cardSubtitle,
         listSubtitle: listSubtitle,
         durationLabel: formatDuration(album.durationS),
+        coverDecodeExtent: coverDecodeExtent,
         selected: _selection.contains(index),
         selectionMode: _selection.isNotEmpty,
         dragAlbumKeys: dragAlbumKeys,
@@ -243,6 +252,7 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
   Widget build(BuildContext context) {
     _syncBackLayer();
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final AsyncValue<AlbumsState> albums = ref.watch(albumsProvider);
 
     // A library change can shrink the list: drop stale selection indices.
@@ -325,18 +335,19 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
             );
           }
           // The album grid is the first useful frame; the perf harness times startup to it.
-          WidgetsBinding.instance.addPostFrameCallback(
-            (_) => markFirstUsefulFrame(),
-          );
+          if (!_reportedFirstFrame) {
+            _reportedFirstFrame = true;
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => markFirstUsefulFrame(),
+            );
+          }
           final bool selecting = _selection.ordered.any(
             (int i) => i < state.albums.length,
           );
           final Widget list = _viewMode == LibraryViewMode.grid
               ? LayoutBuilder(
                   builder: (BuildContext context, BoxConstraints constraints) {
-                    final TextScaler scaler = MediaQuery.textScalerOf(
-                      context,
-                    );
+                    final TextScaler scaler = MediaQuery.textScalerOf(context);
                     final AlbumGridMetrics metrics = AlbumGridMetrics.forWidth(
                       constraints.maxWidth,
                       textScale: scaler.scale(14) / 14,
@@ -350,18 +361,33 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                         crossAxisSpacing: metrics.spacing,
                         mainAxisExtent: metrics.cardHeight,
                       ),
+                      // Pre-decode covers a screenful ahead so scrolling in
+                      // never shows the placeholder first.
+                      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
                       itemCount: state.albums.length,
-                      itemBuilder: (BuildContext context, int index) =>
-                          _entry(context, state, index),
+                      itemBuilder: (BuildContext context, int index) => _entry(
+                        context,
+                        state,
+                        index,
+                        l10n: l10n,
+                        commands: commands,
+                        coverDecodeExtent: metrics.cardWidth,
+                      ),
                     );
                   },
                 )
               : ListView.builder(
                   controller: _scrollController,
                   padding: const EdgeInsets.only(bottom: 16),
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(640),
                   itemCount: state.albums.length,
-                  itemBuilder: (BuildContext context, int index) =>
-                      _entry(context, state, index),
+                  itemBuilder: (BuildContext context, int index) => _entry(
+                    context,
+                    state,
+                    index,
+                    l10n: l10n,
+                    commands: commands,
+                  ),
                 );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

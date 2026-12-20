@@ -180,6 +180,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
             child: Row(
               children: <Widget>[
                 ?rail,
+                if (rail != null) const VerticalDivider(width: 1, thickness: 1),
                 Expanded(
                   child: KeyedSubtree(key: _bodyKey, child: widget.body),
                 ),

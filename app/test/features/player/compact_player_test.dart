@@ -1,5 +1,6 @@
-/// WP6.5 compact player: CompactMiniPlayer (64 dp surface, top progress
-/// ValueListenableBuilder, heart threshold, Bit-perfect/Direct suffix, gestures)
+/// WP6.5/WP6.10 compact player: CompactMiniPlayer (floating rounded tonal
+/// card, bottom progress ValueListenableBuilder, heart threshold, Bit-perfect/
+/// Direct suffix, gestures)
 /// and the Compose-aligned FullPlayerPage compact route (tonal no-blur surface,
 /// back arrow/swipe-down close, four tabs, O4 audio sheet).
 @TestOn('vm')
@@ -15,7 +16,6 @@ import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_backdrop.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/mini_player.dart';
-import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,42 +108,56 @@ List<BridgeCall> _calls(FakeBridge bridge, String name) =>
 
 void main() {
   group('CompactMiniPlayer', () {
-    testWidgets('64 dp surface sits above the bar with a local progress line', (
-      WidgetTester tester,
-    ) async {
-      await _pump(tester);
-      final Finder mini = find.byType(CompactMiniPlayer);
-      expect(mini, findsOneWidget);
-      expect(tester.getSize(mini).height, closeTo(64, 0.5));
-      expect(
-        tester.getRect(mini).bottom,
-        closeTo(tester.getRect(find.byType(NavigationBar)).top, 0.5),
-      );
+    testWidgets(
+      'floating tonal card sits above the bar with a bottom progress line',
+      (WidgetTester tester) async {
+        await _pump(tester);
+        final Finder mini = find.byType(CompactMiniPlayer);
+        expect(mini, findsOneWidget);
+        // 48 dp buttons + 8+8 row padding + 3 dp progress + 6+6 outer gap.
+        expect(tester.getSize(mini).height, closeTo(79, 0.5));
+        expect(
+          tester.getRect(mini).bottom,
+          closeTo(tester.getRect(find.byType(NavigationBar)).top, 0.5),
+        );
+        final ColorScheme scheme = Theme.of(tester.element(mini)).colorScheme;
+        final Material card = tester.widget<Material>(
+          find.descendant(of: mini, matching: find.byType(Material)).first,
+        );
+        expect(card.color, scheme.surfaceContainerHigh);
+        expect(
+          (card.shape! as RoundedRectangleBorder).borderRadius,
+          BorderRadius.circular(16),
+        );
 
-      // The progress line lives above the row and listens to the notifier.
-      final Finder progress = find.descendant(
-        of: mini,
-        matching: find.byType(LinearProgressIndicator),
-      );
-      expect(progress, findsOneWidget);
-      expect(
-        find.descendant(
+        // The progress line lives at the card's bottom edge and listens to the notifier.
+        final Finder progress = find.descendant(
           of: mini,
-          matching: find.byType(ValueListenableBuilder<double>),
-        ),
-        findsOneWidget,
-      );
-      expect(tester.getRect(progress).top, closeTo(tester.getRect(mini).top, 0.5));
-      expect(tester.widget<LinearProgressIndicator>(progress).value, 0.25);
+          matching: find.byType(LinearProgressIndicator),
+        );
+        expect(progress, findsOneWidget);
+        expect(
+          find.descendant(
+            of: mini,
+            matching: find.byType(ValueListenableBuilder<double>),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getRect(progress).bottom,
+          closeTo(tester.getRect(mini).bottom - 6, 0.5),
+        );
+        expect(tester.widget<LinearProgressIndicator>(progress).value, 0.25);
 
-      containerOf(tester).read(playbackPositionProvider).value = 120;
-      await tester.pump();
-      expect(
-        tester.widget<LinearProgressIndicator>(progress).value,
-        closeTo(0.5, 0.001),
-      );
-      expect(tester.takeException(), isNull);
-    });
+        containerOf(tester).read(playbackPositionProvider).value = 120;
+        await tester.pump();
+        expect(
+          tester.widget<LinearProgressIndicator>(progress).value,
+          closeTo(0.5, 0.001),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('heart shows at 390 dp and is hidden below 360 dp', (
       WidgetTester tester,

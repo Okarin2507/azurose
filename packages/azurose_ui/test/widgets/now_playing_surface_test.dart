@@ -188,4 +188,86 @@ void main() {
     );
     expect(find.byType(LinearProgressIndicator), findsNothing);
   });
+
+  testWidgets('passes cover decodeExtent and clips with MaterialShapes.square', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: NowPlayingSurface(title: 'First Light', coverExtent: 52),
+        ),
+      ),
+    );
+
+    final CoverImage cover = tester.widget<CoverImage>(find.byType(CoverImage));
+    expect(cover.decodeExtent, 52);
+
+    final Material clip = tester.widget<Material>(
+      find.ancestor(
+        of: find.byType(CoverImage),
+        matching: find.byWidgetPredicate(
+          (Widget w) =>
+              w is Material &&
+              w.shape is MaterialShapeBorder &&
+              w.clipBehavior == Clip.antiAlias,
+        ),
+      ),
+    );
+    expect((clip.shape! as MaterialShapeBorder).shape, MaterialShapes.square);
+  });
+
+  testWidgets(
+    'bar layout shrink-wraps short titles and ellipsizes long titles in a Row',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Flexible(
+                    child: NowPlayingSurface(title: 'Hi', artist: 'A'),
+                  ),
+                  SizedBox(width: 8),
+                  Icon(AzuroseIcons.favorite, key: ValueKey<String>('heart')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final double shortGap =
+          tester.getTopLeft(find.byKey(const ValueKey<String>('heart'))).dx -
+          tester.getTopRight(find.byType(NowPlayingSurface)).dx;
+      expect(shortGap, closeTo(8, 1));
+      expect(tester.getSize(find.byType(NowPlayingSurface)).width, lessThan(200));
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 180,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Flexible(
+                    child: NowPlayingSurface(
+                      title: 'A very long track title that must ellipsize cleanly',
+                      artist: 'An equally long artist name',
+                    ),
+                  ),
+                  SizedBox(width: 8),
+                  Icon(AzuroseIcons.favorite),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

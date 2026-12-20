@@ -111,6 +111,7 @@ class AlbumTrackListSection extends ConsumerWidget {
         builder: (BuildContext context, BoxConstraints constraints) {
           final double horizontal = constraints.maxWidth >= 600 ? 24 : 16;
           return ListView.builder(
+            scrollCacheExtent: const ScrollCacheExtent.pixels(640),
             padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 24),
             itemCount: entries.length,
             itemBuilder: (BuildContext context, int index) {

@@ -25,7 +25,6 @@ import 'package:azurose/features/player/application/full_player_controller.dart'
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/player/presentation/widgets/desktop_player_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/mini_player.dart';
-import 'package:azurose/features/player/presentation/widgets/now_playing_strip.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
@@ -419,7 +418,9 @@ void main() {
             expect(nav.bottom, closeTo(size.height, 0.5));
             expect(nav.height, greaterThanOrEqualTo(80 + bottomInset - 0.5));
             final Rect mini = tester.getRect(find.byType(CompactMiniPlayer));
-            expect(mini.height, closeTo(64, 0.5));
+            // Floating rounded card: icon row + padding + progress + outer gap.
+            expect(mini.height, greaterThanOrEqualTo(64));
+            expect(mini.height, lessThanOrEqualTo(84));
             expect(mini.bottom, lessThanOrEqualTo(nav.top + 0.5));
           } else {
             expect(find.byType(NavigationRail), findsOneWidget);

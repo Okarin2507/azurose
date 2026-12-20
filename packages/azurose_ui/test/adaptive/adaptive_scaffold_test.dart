@@ -187,6 +187,19 @@ void main() {
     expect(find.text('Library'), findsOneWidget);
   });
 
+  testWidgets('rail layouts put a 1 dp divider beside the rail', (
+    WidgetTester tester,
+  ) async {
+    await pumpAtWidth(tester, 500);
+    expect(find.byType(VerticalDivider), findsNothing);
+
+    await pumpAtWidth(tester, 900);
+    expect(find.byType(VerticalDivider), findsOneWidget);
+    final VerticalDivider divider = tester.widget(find.byType(VerticalDivider));
+    expect(divider.width, 1);
+    expect(divider.thickness, 1);
+  });
+
   testWidgets('extra-large width keeps the extended NavigationRail', (
     WidgetTester tester,
   ) async {

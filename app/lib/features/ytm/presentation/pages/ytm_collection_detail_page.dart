@@ -315,6 +315,7 @@ class _YtmCollectionDetailPageState
       ),
     );
     return CustomScrollView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       slivers: <Widget>[
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),

@@ -41,10 +41,13 @@ class PlaylistMasterSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final Color hairline = Theme.of(context).colorScheme.outlineVariant
+        .withValues(alpha: 0.45);
     final List<PlaylistData> custom = data.playlists;
     final List<SmartPlaylistData> smart =
         data.smart ?? const <SmartPlaylistData>[];
     return ListView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       children: <Widget>[
         CatalogueDropTarget(
           onAccept: (CatalogueDrag drag) => unawaited(
@@ -62,7 +65,7 @@ class PlaylistMasterSection extends ConsumerWidget {
             onSelect: onSelect,
           ),
         ),
-        const Divider(),
+        Divider(height: 1, color: hairline),
         _heading(context, l10n.playlistsCustomSection),
         if (custom.isEmpty)
           ListTile(
@@ -99,7 +102,7 @@ class PlaylistMasterSection extends ConsumerWidget {
             onPressed: onCreatePlaylist,
           ),
         ),
-        const Divider(),
+        Divider(height: 1, color: hairline),
         _heading(context, l10n.playlistsSmartSection),
         for (final SmartPlaylistData playlist in smart)
           CatalogueDropTarget(

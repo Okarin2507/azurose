@@ -7,6 +7,7 @@
 /// glyph in the `primary` role (UX_SPEC §4.2).
 library;
 
+import 'package:azurose_ui/scroll/lenis_scroll.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row_leading.dart';
 import 'package:flutter/services.dart';
@@ -192,6 +193,19 @@ class _TrackRowState extends State<TrackRow> {
   bool get _showActions =>
       _hovered || _focused || widget.isPlaying || widget.isSelected;
 
+  void _updateHover(bool value) {
+    if (!mounted) {
+      return;
+    }
+    if (value && ScrollGlideScope.isScrollingOf(context)) {
+      return;
+    }
+    if (_hovered == value) {
+      return;
+    }
+    setState(() => _hovered = value);
+  }
+
   void _openMenu() => widget.menuController?.open();
 
   VoidCallback? get _longPress {
@@ -207,9 +221,23 @@ class _TrackRowState extends State<TrackRow> {
     final TextTheme text = Theme.of(context).textTheme;
     final List<Widget> trailing = <Widget>[
       if (widget.durationLabel != null)
-        Text(widget.durationLabel!, style: text.labelMedium),
-      if (_showActions) ...widget.actions,
-      if (widget.menu != null) widget.menu!,
+        KeyedSubtree(
+          key: const ValueKey<String>('track-row-duration'),
+          child: Text(
+            widget.durationLabel!,
+            style: text.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ),
+      if (_showActions && widget.actions.isNotEmpty)
+        KeyedSubtree(
+          key: const ValueKey<String>('track-row-actions'),
+          child: Row(mainAxisSize: MainAxisSize.min, children: widget.actions),
+        ),
+      if (widget.menu != null)
+        KeyedSubtree(
+          key: const ValueKey<String>('track-row-menu'),
+          child: widget.menu!,
+        ),
     ];
     final Widget tile = ListTile(
       focusNode: _focusNode,
@@ -234,8 +262,11 @@ class _TrackRowState extends State<TrackRow> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: widget.isPlaying
-            ? text.bodyLarge?.copyWith(color: scheme.primary)
-            : null,
+            ? text.bodyLarge?.copyWith(
+                color: scheme.primary,
+                fontWeight: FontWeight.w600,
+              )
+            : text.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
       ),
       subtitle: widget.subtitle == null
           ? null
@@ -243,6 +274,7 @@ class _TrackRowState extends State<TrackRow> {
               widget.subtitle!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
       trailing: trailing.isEmpty
           ? null
@@ -250,8 +282,8 @@ class _TrackRowState extends State<TrackRow> {
     );
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
+      onEnter: (_) => _updateHover(true),
+      onExit: (_) => _updateHover(false),
       child: GestureDetector(
         onSecondaryTapDown: (TapDownDetails details) =>
             widget.menuController?.open(position: details.globalPosition),

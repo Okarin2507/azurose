@@ -19,8 +19,9 @@ import 'package:material_ui/material_ui.dart';
 ///   here and the size/weight geometry comes from the localized theme that
 ///   `MaterialApp` installs from `Typography.material2021`,
 /// * the official spring tokens, exposed as [AzuroseMotion],
-/// * component shapes, motion and state layers: untouched, so they stay on the
-///   library's official tokens (§3.6 rule 4),
+/// * component appearance: every override below goes through the official
+///   `ThemeData` component theme and colour-scheme roles, so the surfaces stay
+///   tonal instead of falling back to harsh default borders and shadows,
 /// * visual density: the library default, which is compact on desktop and
 ///   standard on mobile (§3.6 "Desktop specifics").
 ///
@@ -37,6 +38,7 @@ ThemeData buildTheme({
     variant: variant,
   );
   const StyleVariant expressive = StyleVariant.material3Expressive;
+  final BorderRadius fieldRadius = BorderRadius.circular(12);
   return ThemeData(
     colorScheme: colorScheme,
     // The asset-qualified family; non-Latin scripts reach the system fonts through fontconfig.
@@ -46,5 +48,104 @@ ThemeData buildTheme({
     elevatedButtonTheme: const ElevatedButtonThemeData(variant: expressive),
     outlinedButtonTheme: const OutlinedButtonThemeData(variant: expressive),
     extensions: const <ThemeExtension<dynamic>>[AzuroseMotion.expressive],
+    searchBarTheme: SearchBarThemeData(
+      elevation: const WidgetStatePropertyAll<double>(0),
+      backgroundColor: WidgetStatePropertyAll<Color>(
+        colorScheme.surfaceContainerHigh,
+      ),
+      surfaceTintColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+      shape: const WidgetStatePropertyAll<OutlinedBorder>(StadiumBorder()),
+      side: WidgetStateProperty.resolveWith<BorderSide?>((
+        Set<WidgetState> states,
+      ) {
+        if (states.contains(WidgetState.focused)) {
+          return BorderSide(color: colorScheme.primary, width: 1.5);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return BorderSide(color: colorScheme.outlineVariant);
+        }
+        return BorderSide.none;
+      }),
+      hintStyle: WidgetStatePropertyAll<TextStyle?>(
+        TextStyle(color: colorScheme.onSurfaceVariant),
+      ),
+    ),
+    sliderTheme: SliderThemeData(
+      trackHeight: 4,
+      activeTrackColor: colorScheme.primary,
+      inactiveTrackColor: colorScheme.surfaceContainerHighest,
+      thumbColor: colorScheme.primary,
+      overlayColor: colorScheme.primary.withValues(alpha: 0.12),
+      thumbShape: const RoundSliderThumbShape(
+        elevation: 0,
+        pressedElevation: 0,
+      ),
+    ),
+    inputDecorationTheme: InputDecorationThemeData(
+      filled: true,
+      fillColor: colorScheme.surfaceContainerHigh,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      border: OutlineInputBorder(
+        borderRadius: fieldRadius,
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: fieldRadius,
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: fieldRadius,
+        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: fieldRadius,
+        borderSide: BorderSide(color: colorScheme.error),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: fieldRadius,
+        borderSide: BorderSide(color: colorScheme.error, width: 1.5),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: colorScheme.surfaceContainerLow,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: fieldRadius),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: colorScheme.surfaceContainerLow,
+      selectedColor: colorScheme.secondaryContainer,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      side: WidgetStateBorderSide.resolveWith((Set<WidgetState> states) {
+        if (states.contains(WidgetState.selected)) {
+          return BorderSide.none;
+        }
+        if (states.contains(WidgetState.disabled)) {
+          return BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.38),
+          );
+        }
+        return BorderSide(color: colorScheme.outlineVariant);
+      }),
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: colorScheme.surfaceContainerLow,
+      indicatorColor: colorScheme.secondaryContainer,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: colorScheme.surfaceContainer,
+      indicatorColor: colorScheme.secondaryContainer,
+      surfaceTintColor: Colors.transparent,
+    ),
+    tabBarTheme: TabBarThemeData(
+      dividerColor: colorScheme.outlineVariant.withValues(alpha: 0.45),
+      labelColor: colorScheme.primary,
+      unselectedLabelColor: colorScheme.onSurfaceVariant,
+    ),
+    scrollbarTheme: const ScrollbarThemeData(
+      radius: Radius.circular(999),
+      minThumbLength: 40,
+    ),
   );
 }

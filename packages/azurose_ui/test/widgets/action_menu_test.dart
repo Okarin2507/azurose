@@ -57,6 +57,65 @@ void main() {
     expect(played, 1);
   });
 
+  testWidgets('wide menu is lazy until opened and builds sections on demand', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    int builds = 0;
+    final ActionMenuController controller = ActionMenuController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ActionMenuButton(
+              controller: controller,
+              tooltip: 'More options',
+              sectionsBuilder: () {
+                builds++;
+                return <UiMenuSection>[
+                  UiMenuSection(
+                    actions: <UiMenuAction>[
+                      UiMenuAction(label: 'Play', onSelected: () {}),
+                    ],
+                  ),
+                ];
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.descendant(
+        of: find.byType(ActionMenuButton),
+        matching: find.byType(MenuAnchor),
+      ),
+      findsNothing,
+    );
+    expect(builds, 0);
+    expect(find.byType(IconButton), findsOneWidget);
+
+    controller.open();
+    await tester.pumpAndSettle();
+    expect(builds, 1);
+    expect(find.byType(MenuAnchor), findsOneWidget);
+    expect(find.text('Play'), findsOneWidget);
+
+    // Closing clears cached sections; resizing to compact before post-frame
+    // open never throws on a detached MenuAnchor.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Play'), findsNothing);
+
+    controller.open();
+    tester.view.physicalSize = const Size(400, 800);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('an external controller opens the menu', (
     WidgetTester tester,
   ) async {

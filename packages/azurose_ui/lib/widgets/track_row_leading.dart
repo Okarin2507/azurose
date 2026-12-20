@@ -42,6 +42,7 @@ class TrackRowLeading extends StatelessWidget {
         path: coverPath,
         letter: coverLetter,
         semanticLabel: coverSemanticLabel,
+        decodeExtent: 40,
       );
     }
     if (number != null) {

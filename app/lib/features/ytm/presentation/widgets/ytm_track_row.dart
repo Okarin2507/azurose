@@ -85,7 +85,7 @@ class _YtmTrackRowState extends State<YtmTrackRow> {
           ActionMenuButton(
             controller: _menu,
             tooltip: l10n.actionMoreOptions,
-            sections: <UiMenuSection>[
+            sectionsBuilder: () => <UiMenuSection>[
               UiMenuSection(
                 actions: <UiMenuAction>[
                   UiMenuAction(
