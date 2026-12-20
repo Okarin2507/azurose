@@ -93,8 +93,9 @@ logic. They compose official components and scheme roles only.
 | API | Purpose |
 |---|---|
 | `AzuroseScrollBehavior` | `MaterialScrollBehavior` wired into the app: Lenis wheel glides on desktop vertical scrollables and `ScrollGlideScope` tracking everywhere. |
-| `LenisSmoothScroll` | One scrollable's VSync-damped wheel glide (no idle ticker, native touch/trackpad/modified-wheel path, takeover and pointer-down cancellation). |
-| `lenisStep` / `lenisWheelDelta` | Pure smoothing math matching legacy iced `STEP=100`, `LAMBDA=8.5`, `SETTLE_PX=0.5`. |
+| `LenisSmoothScroll` | One scrollable's VSync-damped wheel glide and 1:1 trackpad movement, resolved from its own `ScrollableState` (works without a controller or with a shared primary controller). No idle ticker; modified wheels, reduced motion, pointer-down, inertia-cancel and pan/zoom cancel or stay native. |
+| `LenisScrollActivity` / `LenisTrackpadActivity` | Continuous `ScrollActivity` drivers: one `ScrollStart`/`ScrollEnd` pair per glide via `setPixels`, retarget in place, and trackpad kinetic coast (`FLING_LAMBDA=3.2`). |
+| `lenisStep` / `lenisWheelDelta` / `lenisReleaseVelocity` | Pure math matching legacy iced `STEP=100`, `LAMBDA=8.5`, `SETTLE_PX=0.5`, fling constants and 100 ms touchpad velocity window. |
 | `ScrollGlideScope` | Inherited `ValueListenable<bool>` of active scrolling/gliding; `isScrollingOf(context)` reads without registering a rebuild. |
 
 ### Icons
