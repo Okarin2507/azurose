@@ -71,15 +71,21 @@ ThemeData buildTheme({
       ),
     ),
     sliderTheme: SliderThemeData(
+      // Legacy `ui/slider.rs` proportions: the track spans the whole slider
+      // (zero horizontal inset) with a compact thumb and a subtle 12 dp halo.
+      padding: EdgeInsets.zero,
       trackHeight: 4,
       activeTrackColor: colorScheme.primary,
       inactiveTrackColor: colorScheme.surfaceContainerHighest,
       thumbColor: colorScheme.primary,
       overlayColor: colorScheme.primary.withValues(alpha: 0.12),
       thumbShape: const RoundSliderThumbShape(
+        enabledThumbRadius: 6,
+        disabledThumbRadius: 6,
         elevation: 0,
         pressedElevation: 0,
       ),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
