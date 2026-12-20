@@ -1,0 +1,143 @@
+name: Linux Engine (High-Hz VSync)
+
+# Builds a drop-in patched `libflutter_linux_gtk.so` for Linux x64 that wires
+# `FlutterProjectArgs.vsync_callback` to Wayland `wl_surface_frame` (and X11
+# monitor refresh rate), unlocking 144/240/360 Hz on desktop until upstream
+# Flutter resolves flutter/flutter#183703 and #191245.
+#
+# Runs only on manual dispatch (or when tools/linux-engine/ changes) so normal
+# PRs never pay for a Flutter engine build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_unittests:
+        description: "Also build and run flutter_linux_unittests"
+        type: boolean
+        default: true
+  push:
+    branches: [dev]
+    paths:
+      - "tools/linux-engine/**"
+      - ".github/workflows/linux-engine.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-linux-x64:
+    name: Build patched libflutter_linux_gtk.so (x64 release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Azurose
+        uses: actions/checkout@v4
+
+      - name: Load pinned Flutter engine revision
+        id: pin
+        run: |
+          set -a
+          source tools/linux-engine/engine.env
+          set +a
+          echo "flutter_version=${FLUTTER_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "framework_sha=${FLUTTER_FRAMEWORK_SHA}" >> "$GITHUB_OUTPUT"
+          echo "engine_sha=${FLUTTER_ENGINE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Pinned Flutter ${FLUTTER_VERSION} (framework ${FLUTTER_FRAMEWORK_SHA}, engine ${FLUTTER_ENGINE_SHA})"
+
+      - name: Free runner disk space for engine checkout
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Install Linux GTK / Wayland build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang curl git lld ninja-build pkg-config python3 xz-utils \
+            libgtk-3-dev libwayland-dev libegl1-mesa-dev libepoxy-dev \
+            libx11-dev libxkbcommon-dev xvfb
+
+      - name: Install depot_tools
+        run: |
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+
+      - name: Sync Flutter engine at pinned revision
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir -p engine-work
+          cd engine-work
+          cat > .gclient <<EOF
+          solutions = [
+            {
+              "managed": False,
+              "name": ".",
+              "url": "https://github.com/flutter/flutter.git@${{ steps.pin.outputs.engine_sha }}",
+              "custom_deps": {},
+              "deps_file": "DEPS",
+              "safesync_url": "",
+              "custom_vars": {
+                "download_android_deps": False,
+                "download_windows_deps": False,
+                "download_esbuild": False,
+                "download_fuchsia_sdk": False,
+                "download_dart_sdk": True,
+              },
+            },
+          ]
+          EOF
+          gclient sync --no-history --shallow -j "$(nproc)"
+
+      - name: Apply high-refresh-rate VSync patch
+        working-directory: ${{ runner.temp }}/engine-work
+        run: |
+          git apply --check "${{ github.workspace }}/tools/linux-engine/vsync-high-refresh.patch"
+          git apply "${{ github.workspace }}/tools/linux-engine/vsync-high-refresh.patch"
+          git diff --stat
+
+      - name: Configure and build release libflutter_linux_gtk.so
+        working-directory: ${{ runner.temp }}/engine-work/engine/src
+        run: |
+          ./flutter/tools/gn \
+            --runtime-mode=release \
+            --no-goma \
+            --no-rbe
+          ninja -C out/host_release -j "$(nproc)" flutter/shell/platform/linux:flutter_linux_gtk
+
+      - name: Build and run Linux embedder unit tests
+        if: ${{ inputs.run_unittests != false }}
+        working-directory: ${{ runner.temp }}/engine-work/engine/src
+        run: |
+          ./flutter/tools/gn \
+            --unoptimized \
+            --runtime-mode=debug \
+            --no-goma \
+            --no-rbe
+          ninja -C out/host_debug_unopt -j "$(nproc)" flutter/shell/platform/linux:flutter_linux_unittests
+          xvfb-run -a ./out/host_debug_unopt/flutter_linux_unittests
+
+      - name: Package libflutter_linux_gtk.so and SHA256SUMS
+        run: |
+          OUT="${{ runner.temp }}/artifact"
+          mkdir -p "$OUT"
+          SO="${{ runner.temp }}/engine-work/engine/src/out/host_release/libflutter_linux_gtk.so"
+          cp -a "$SO" "$OUT/libflutter_linux_gtk.so"
+          strip --strip-unneeded "$OUT/libflutter_linux_gtk.so" || true
+          (
+            cd "$OUT"
+            sha256sum libflutter_linux_gtk.so > SHA256SUMS
+            ls -lh libflutter_linux_gtk.so SHA256SUMS
+            cat SHA256SUMS
+          )
+          cp tools/linux-engine/engine.env "$OUT/engine.env"
+
+      - name: Upload patched Linux engine artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: azurose-linux-engine-x64-${{ steps.pin.outputs.flutter_version }}
+          path: ${{ runner.temp }}/artifact/
+          retention-days: 90
