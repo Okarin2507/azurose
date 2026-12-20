@@ -71,12 +71,15 @@ ThemeData buildTheme({
       ),
     ),
     sliderTheme: SliderThemeData(
+      // Touch-friendly 48 dp hit target by default (§3.6); desktop compact
+      // controls (player bar seek & volume) apply zero-padding locally.
       trackHeight: 4,
       activeTrackColor: colorScheme.primary,
       inactiveTrackColor: colorScheme.surfaceContainerHighest,
       thumbColor: colorScheme.primary,
       overlayColor: colorScheme.primary.withValues(alpha: 0.12),
       thumbShape: const RoundSliderThumbShape(
+        enabledThumbRadius: 7,
         elevation: 0,
         pressedElevation: 0,
       ),

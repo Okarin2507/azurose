@@ -9,7 +9,9 @@
 /// narrower windows get it as a modal overlay — §2.2's pane rule). This
 /// widget only renders it and keeps the `TabBar` in step with
 /// [supportingPaneProvider], so `Q` / `L` switch tabs without a rebuild of
-/// the page beside it.
+/// the page beside it. WP-DESK-1 aligns the header with legacy iced's right
+/// sidebar (compact left-aligned tabs, bold labels, hairline divider) and
+/// honours `MediaQuery.disableAnimations` for the tab transition.
 library;
 
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
@@ -21,6 +23,8 @@ import 'package:material_ui/material_ui.dart';
 
 /// The pane's width in dp (UX_SPEC §2.2).
 const double supportingPaneWidth = 360;
+
+const Duration _paneTabDuration = Duration(milliseconds: 220);
 
 /// The "Up next | Lyrics" supporting pane.
 class SupportingPane extends ConsumerStatefulWidget {
@@ -35,33 +39,43 @@ class SupportingPane extends ConsumerStatefulWidget {
 }
 
 class _SupportingPaneState extends ConsumerState<SupportingPane>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+    with TickerProviderStateMixin {
+  TabController? _tabs;
+  Duration? _tabDuration;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final Duration next = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : _paneTabDuration;
+    if (_tabs != null && next == _tabDuration) return;
+    _tabDuration = next;
+    final int index =
+        _tabs?.index ?? ref.read(supportingPaneProvider).tab.index;
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     _tabs = TabController(
       length: 2,
       vsync: this,
-      initialIndex: ref.read(supportingPaneProvider).tab.index,
-    );
-    _tabs.addListener(_onTabChanged);
+      initialIndex: index,
+      animationDuration: next,
+    )..addListener(_onTabChanged);
   }
 
   @override
   void dispose() {
-    _tabs.removeListener(_onTabChanged);
-    _tabs.dispose();
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     super.dispose();
   }
 
   void _onTabChanged() {
-    // Review WP5.1 Nit 1: sync on taps and TabBarView swipes alike (the
-    // indexIsChanging guard missed swipe-settled tabs). The provider
-    // round-trip is guarded by inequality, so this cannot loop with the
-    // build-time listener that animates the controller.
-    final SupportingPaneTab tab = SupportingPaneTabIndex.fromIndex(_tabs.index);
+    // Sync on taps and TabBarView swipes alike; the provider round-trip is
+    // guarded by inequality, so this cannot loop with the build-time listener.
+    final TabController? tabs = _tabs;
+    if (tabs == null) return;
+    final SupportingPaneTab tab = SupportingPaneTabIndex.fromIndex(tabs.index);
     if (tab != ref.read(supportingPaneProvider).tab) {
       ref.read(supportingPaneProvider.notifier).select(tab);
     }
@@ -76,11 +90,16 @@ class _SupportingPaneState extends ConsumerState<SupportingPane>
       SupportingPaneState? previous,
       SupportingPaneState next,
     ) {
-      if (_tabs.index != next.tab.index) {
-        _tabs.animateTo(next.tab.index);
+      final TabController? tabs = _tabs;
+      if (tabs != null && tabs.index != next.tab.index) {
+        tabs.animateTo(next.tab.index);
       }
     });
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final TextStyle? tabLabel = text.labelLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+    );
     return Material(
       color: scheme.surfaceContainerLow,
       elevation: widget.elevation,
@@ -89,24 +108,40 @@ class _SupportingPaneState extends ConsumerState<SupportingPane>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: TabBar(
-                    controller: _tabs,
-                    tabs: <Widget>[
-                      Tab(text: l10n.paneUpNext),
-                      Tab(text: l10n.paneLyrics),
-                    ],
+            Padding(
+              padding: const EdgeInsets.only(left: 8, right: 4),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: TabBar(
+                      controller: _tabs,
+                      isScrollable: true,
+                      tabAlignment: TabAlignment.start,
+                      indicatorSize: TabBarIndicatorSize.label,
+                      indicatorWeight: 3,
+                      dividerHeight: 0,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+                      labelStyle: tabLabel,
+                      unselectedLabelStyle: tabLabel,
+                      tabs: <Widget>[
+                        Tab(text: l10n.paneUpNext),
+                        Tab(text: l10n.paneLyrics),
+                      ],
+                    ),
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(AzuroseIcons.close),
-                  tooltip: l10n.paneClose,
-                  onPressed: () =>
-                      ref.read(supportingPaneProvider.notifier).close(),
-                ),
-              ],
+                  IconButton(
+                    icon: const Icon(AzuroseIcons.close),
+                    tooltip: l10n.paneClose,
+                    onPressed: () =>
+                        ref.read(supportingPaneProvider.notifier).close(),
+                  ),
+                ],
+              ),
+            ),
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: scheme.outlineVariant.withValues(alpha: 0.45),
             ),
             Expanded(
               child: TabBarView(

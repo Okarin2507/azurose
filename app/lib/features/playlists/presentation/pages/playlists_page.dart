@@ -13,15 +13,14 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/skeleton_box.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/application/playlist_import_controller.dart';
-import 'package:azurose/features/playlists/presentation/layouts/playlists_wide_layout.dart';
 import 'package:azurose/features/playlists/presentation/sections/playlist_master_section.dart';
+import 'package:azurose/features/playlists/presentation/sections/playlists_wide_section.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_backup_import_dialog.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_link_import_dialog.dart';
-import 'package:azurose/features/playlists/presentation/widgets/playlists_header_bar.dart';
+import 'package:azurose/features/playlists/presentation/widgets/playlists_loading_skeleton.dart';
 import 'package:azurose/features/playlists/presentation/widgets/smart_playlist_dialog.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/settings/settings.dart';
@@ -187,9 +186,8 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                           case 'link':
                             unawaited(_importLink());
                           case 'backup':
-                            GoRouter.of(
-                              context,
-                            ).go(SettingsRoutes.group('backup'));
+                            GoRouter.of(context)
+                                .go(SettingsRoutes.group('backup'));
                         }
                       },
                       itemBuilder: (BuildContext context) =>
@@ -228,20 +226,7 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
           body: collections.when(
             // Initial load (WP5.19a): skeleton rows in place of a blank flash
             // while the collections snapshot arrives.
-            loading: () => ListView(
-              padding: const EdgeInsets.all(16),
-              children: const <Widget>[
-                SkeletonBox(height: 56),
-                SizedBox(height: 12),
-                SkeletonBox(height: 56),
-                SizedBox(height: 12),
-                SkeletonBox(height: 56),
-                SizedBox(height: 12),
-                SkeletonBox(height: 56),
-                SizedBox(height: 12),
-                SkeletonBox(height: 56),
-              ],
-            ),
+            loading: () => const PlaylistsLoadingSkeleton(),
             error: (Object error, StackTrace stack) => StateMessage(
               icon: AzuroseIcons.close,
               title: l10n.playlistsLoadError,
@@ -276,48 +261,25 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                 if (!wide) {
                   return master;
                 }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    PlaylistsHeaderBar(
-                      customCount: data.playlists.length,
-                      smartCount: data.smart?.length ?? 0,
-                      onCreatePlaylist: _newPlaylist,
-                      onCreateSmart: () =>
-                          unawaited(showSmartPlaylistDialog(context)),
-                      onImport: () => unawaited(_importFile()),
-                      onImportLink: () => unawaited(_importLink()),
-                      onOpenBackup: () => GoRouter.of(
-                        context,
-                      ).go(SettingsRoutes.group('backup')),
-                    ),
-                    Expanded(
-                      child: PlaylistsWideLayout(
-                        master: master,
-                        detail: _selected == null
-                            ? StateMessage(
-                                icon: AzuroseIcons.playlistPlay,
-                                title: l10n.playlistsSelectPrompt,
-                              )
-                            : Align(
-                                alignment: Alignment.topCenter,
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 960,
-                                  ),
-                                  child: PlaylistDetailPage(
-                                    playlist: _selected!,
-                                    embedded: true,
-                                    onResetSelection: () => setState(
-                                      () =>
-                                          _selected = const PlaylistRef.liked(),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                      ),
-                    ),
-                  ],
+                return PlaylistsWideSection(
+                  data: data,
+                  selected: _selected,
+                  onSelect: (PlaylistRef playlist) =>
+                      setState(() => _selected = playlist),
+                  onResetSelection: () =>
+                      setState(() => _selected = const PlaylistRef.liked()),
+                  onCreatePlaylist: _newPlaylist,
+                  onCreateSmart: () =>
+                      unawaited(showSmartPlaylistDialog(context)),
+                  onRename: (PlaylistData playlist) =>
+                      unawaited(_rename(playlist)),
+                  onEditSmart: (SmartPlaylistData playlist) => unawaited(
+                    showSmartPlaylistDialog(context, existing: playlist),
+                  ),
+                  onImport: () => unawaited(_importFile()),
+                  onImportLink: () => unawaited(_importLink()),
+                  onOpenBackup: () =>
+                      GoRouter.of(context).go(SettingsRoutes.group('backup')),
                 );
               },
             ),

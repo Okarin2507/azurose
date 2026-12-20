@@ -46,10 +46,8 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
   final Map<String, FocusNode> _rowFocusNodes = <String, FocusNode>{};
   final Map<String, ActionMenuController> _menuControllers =
       <String, ActionMenuController>{};
-
   /// The flat visible index carrying the highlight (§4.5 top hit).
   int _highlightedIndex = 0;
-
   /// The last track tap, for the Expanded double-click-to-play rule
   /// (§7.1, matching the library Tracks tab's timing window).
   String? _lastTapHitId;
@@ -63,8 +61,7 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
       MediaQuery.sizeOf(context).width >= 600 &&
       ref.read(capabilitiesProvider).isDesktop;
 
-  GlobalSearchController get _search =>
-      ref.read(searchControllerProvider.notifier);
+  GlobalSearchController get _search => ref.read(searchControllerProvider.notifier);
 
   @override
   void initState() {
@@ -473,19 +470,24 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
         Expanded(child: _section(state)),
         if (width >= 600)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Text(
-              // Shortcut labels come from the catalogue definitions
-              // (§4.5: formatted from the definition, never typed into
-              // the string); the bare ↓ label is named with the field-key
-              // classifier in search_focus_controller.dart.
-              l10n.searchKeyboardHint(
-                TrackActions.play.shortcut ?? 'Enter',
-                TrackActions.addToQueue.shortcut ?? 'Shift+Enter',
-                searchMoveDownShortcut,
-              ),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Text(
+                    l10n.searchKeyboardHint(
+                      TrackActions.play.shortcut ?? 'Enter',
+                      TrackActions.addToQueue.shortcut ?? 'Shift+Enter',
+                      searchMoveDownShortcut,
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

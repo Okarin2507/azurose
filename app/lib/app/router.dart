@@ -1,9 +1,8 @@
 /// Every route in one place (O-16, UX_SPEC §2.3).
 ///
-/// Top-level destinations are siblings inside the shell and use
-/// `NoTransitionPage` (WP5.19a): switching tabs swaps the page with zero
-/// overlap, instead of the default Material transition briefly stacking the
-/// outgoing and incoming pages. Detail sub-routes keep the default
+/// Top-level destinations are siblings inside the shell and switch with an
+/// expressive fade + subtle rise (`_shellPage`), snapping instantly when
+/// `MediaQuery.disableAnimations` is true. Detail sub-routes keep the default
 /// transition. Album and
 /// artist keys contain U+001F, so `LibraryRoutes` percent-encodes them exactly once when it builds
 /// a location; go_router 18 decodes each path parameter exactly once while matching, so the page
@@ -26,10 +25,116 @@ import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose/features/ytm/ytm.dart';
-import 'package:material_ui/material_ui.dart' show MaterialPage;
+import 'package:azurose_ui/theme/motion.dart';
+import 'package:material_ui/material_ui.dart' show MaterialPage, Theme;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+/// Top-level shell pages switch with an expressive fade + subtle 8 dp rise
+/// (~200 ms). When animations are disabled the transition is zero-duration
+/// and returns the child directly.
+Page<void> _shellPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) {
+  final bool disabled = MediaQuery.disableAnimationsOf(context);
+  final Duration duration = disabled
+      ? Duration.zero
+      : const Duration(milliseconds: 200);
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    name: state.name ?? state.path,
+    restorationId: state.pageKey.value,
+    transitionDuration: duration,
+    reverseTransitionDuration: duration,
+    transitionsBuilder:
+        (
+          BuildContext context,
+          Animation<double> animation,
+          Animation<double> secondaryAnimation,
+          Widget child,
+        ) {
+          if (disabled || MediaQuery.disableAnimationsOf(context)) {
+            return child;
+          }
+          return _ShellPageTransition(animation: animation, child: child);
+        },
+    child: child,
+  );
+}
+
+/// Manages a disposed [CurvedAnimation] for [_shellPage] so repeated calls to
+/// `transitionsBuilder` never leak status listeners on the route's animation.
+class _ShellPageTransition extends StatefulWidget {
+  const _ShellPageTransition({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<_ShellPageTransition> createState() => _ShellPageTransitionState();
+}
+
+class _ShellPageTransitionState extends State<_ShellPageTransition> {
+  CurvedAnimation? _curved;
+
+  void _rebuildCurve(BuildContext context) {
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final CurvedAnimation? existing = _curved;
+    if (existing != null &&
+        identical(existing.parent, widget.animation) &&
+        existing.curve == motion.emphasizedDecelerate &&
+        existing.reverseCurve == motion.emphasizedAccelerate) {
+      return;
+    }
+    existing?.dispose();
+    _curved = CurvedAnimation(
+      parent: widget.animation,
+      curve: motion.emphasizedDecelerate,
+      reverseCurve: motion.emphasizedAccelerate,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rebuildCurve(context);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ShellPageTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.animation, widget.animation)) {
+      _rebuildCurve(context);
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final CurvedAnimation curved = _curved!;
+    return FadeTransition(
+      opacity: curved,
+      child: AnimatedBuilder(
+        animation: curved,
+        child: widget.child,
+        builder: (BuildContext context, Widget? child) => Transform.translate(
+          offset: Offset(0, 8 * (1 - curved.value)),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
 
 /// The root navigator key. The shutdown observer (which lives above `MaterialApp`)
 /// shows the close-to-tray prompt through it (WP5.8).
@@ -50,11 +155,10 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           GoRoute(
             path: LibraryRoutes.library,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                NoTransitionPage<void>(
-                  key: state.pageKey,
-                  name: state.name ?? state.path,
-                  restorationId: state.pageKey.value,
-                  child: LibraryPage(
+                _shellPage(
+                  context,
+                  state,
+                  LibraryPage(
                     initialTab: state.uri.queryParameters['tab'],
                   ),
                 ),
@@ -80,12 +184,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           GoRoute(
             path: PlaylistsRoutes.playlists,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                NoTransitionPage<void>(
-                  key: state.pageKey,
-                  name: state.name ?? state.path,
-                  restorationId: state.pageKey.value,
-                  child: const PlaylistsPage(),
-                ),
+                _shellPage(context, state, const PlaylistsPage()),
             routes: <RouteBase>[
               GoRoute(
                 path: 'liked',
@@ -135,32 +234,17 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           GoRoute(
             path: SearchRoutes.search,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                NoTransitionPage<void>(
-                  key: state.pageKey,
-                  name: state.name ?? state.path,
-                  restorationId: state.pageKey.value,
-                  child: const SearchPage(),
-                ),
+                _shellPage(context, state, const SearchPage()),
           ),
           GoRoute(
             path: StatsRoutes.stats,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                NoTransitionPage<void>(
-                  key: state.pageKey,
-                  name: state.name ?? state.path,
-                  restorationId: state.pageKey.value,
-                  child: const StatsPage(),
-                ),
+                _shellPage(context, state, const StatsPage()),
           ),
           GoRoute(
             path: YtmRoutes.ytm,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                NoTransitionPage<void>(
-                  key: state.pageKey,
-                  name: state.name ?? state.path,
-                  restorationId: state.pageKey.value,
-                  child: const YtmPage(),
-                ),
+                _shellPage(context, state, const YtmPage()),
             routes: <RouteBase>[
               GoRoute(
                 path: 'collection/:browseId',
@@ -187,12 +271,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           GoRoute(
             path: SettingsRoutes.settings,
             pageBuilder: (BuildContext context, GoRouterState state) =>
-                NoTransitionPage<void>(
-                  key: state.pageKey,
-                  name: state.name ?? state.path,
-                  restorationId: state.pageKey.value,
-                  child: const SettingsPage(),
-                ),
+                _shellPage(context, state, const SettingsPage()),
             routes: <RouteBase>[
               GoRoute(
                 path: ':group',

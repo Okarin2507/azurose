@@ -171,61 +171,97 @@ class _DesktopTopSearchState extends ConsumerState<DesktopTopSearch> {
         node.requestFocus();
       }
     });
+    final bool animationsDisabled = MediaQuery.disableAnimationsOf(context);
     return Tooltip(
       message: l10n.titleSearchTooltip,
-      child: SizedBox(
-        width: widget.width,
-        height: 40,
-        child: SearchBar(
-          controller: _searchController,
-          focusNode: searchFocus,
-          hintText: l10n.searchHint,
-          elevation: const WidgetStatePropertyAll<double>(0),
-          backgroundColor: WidgetStatePropertyAll<Color?>(
-            active ? scheme.secondaryContainer : scheme.surfaceContainerHigh,
-          ),
-          leading: Icon(
-            AzuroseIcons.search,
-            size: 20,
-            fill: active ? 1 : 0,
-            color: active ? scheme.primary : scheme.onSurfaceVariant,
-          ),
-          trailing: <Widget>[
-            ListenableBuilder(
-              listenable: _searchController,
-              builder: (BuildContext context, Widget? _) =>
-                  _searchController.text.isEmpty
-                  ? const SizedBox.shrink()
-                  : IconButton(
-                      icon: const Icon(AzuroseIcons.close, size: 18),
-                      tooltip: MaterialLocalizations.of(
-                        context,
-                      ).closeButtonTooltip,
-                      onPressed: () {
-                        _searchController.clear();
-                        ref
-                            .read(searchControllerProvider.notifier)
-                            .setQuery('');
-                      },
+      child: ListenableBuilder(
+        listenable: searchFocus,
+        builder: (BuildContext context, Widget? _) {
+          final bool lit = active || searchFocus.hasFocus;
+          return TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: lit ? 1 : 0),
+            duration: animationsDisabled ? Duration.zero : Durations.short3,
+            curve: Easing.standard,
+            builder: (BuildContext context, double t, Widget? child) =>
+                DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: Color.lerp(
+                      scheme.surfaceContainerHigh,
+                      scheme.secondaryContainer,
+                      t,
                     ),
+                    shape: StadiumBorder(
+                      side: BorderSide(
+                        color: Color.lerp(
+                          Colors.transparent,
+                          scheme.primary,
+                          t,
+                        )!,
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                  child: child,
+                ),
+            child: SizedBox(
+              width: widget.width,
+              height: 40,
+              child: SearchBar(
+                controller: _searchController,
+                focusNode: searchFocus,
+                hintText: l10n.searchHint,
+                elevation: const WidgetStatePropertyAll<double>(0),
+                backgroundColor: const WidgetStatePropertyAll<Color?>(
+                  Colors.transparent,
+                ),
+                side: const WidgetStatePropertyAll<BorderSide?>(
+                  BorderSide.none,
+                ),
+                leading: Icon(
+                  AzuroseIcons.search,
+                  size: 20,
+                  fill: lit ? 1 : 0,
+                  color: lit ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+                trailing: <Widget>[
+                  ListenableBuilder(
+                    listenable: _searchController,
+                    builder: (BuildContext context, Widget? _) =>
+                        _searchController.text.isEmpty
+                        ? const SizedBox.shrink()
+                        : IconButton(
+                            icon: const Icon(AzuroseIcons.close, size: 18),
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).closeButtonTooltip,
+                            onPressed: () {
+                              _searchController.clear();
+                              ref
+                                  .read(searchControllerProvider.notifier)
+                                  .setQuery('');
+                            },
+                          ),
+                  ),
+                ],
+                constraints: BoxConstraints(
+                  minWidth: widget.width,
+                  maxWidth: widget.width,
+                  minHeight: 40,
+                  maxHeight: 40,
+                ),
+                padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+                  EdgeInsets.symmetric(horizontal: 14),
+                ),
+                onTap: _goToSearch,
+                onChanged: (String value) {
+                  ref.read(searchControllerProvider.notifier).setQuery(value);
+                  _goToSearch();
+                },
+                onSubmitted: (String _) => _activateTopHit(),
+              ),
             ),
-          ],
-          constraints: BoxConstraints(
-            minWidth: widget.width,
-            maxWidth: widget.width,
-            minHeight: 40,
-            maxHeight: 40,
-          ),
-          padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
-            EdgeInsets.symmetric(horizontal: 14),
-          ),
-          onTap: _goToSearch,
-          onChanged: (String value) {
-            ref.read(searchControllerProvider.notifier).setQuery(value);
-            _goToSearch();
-          },
-          onSubmitted: (String _) => _activateTopHit(),
-        ),
+          );
+        },
       ),
     );
   }

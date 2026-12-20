@@ -228,12 +228,14 @@ void main() {
 
         final SliderThemeData slider = theme.sliderTheme;
         expect(slider.trackHeight, 4);
+        expect(slider.padding, isNull);
         expect(slider.activeTrackColor, scheme.primary);
         expect(slider.inactiveTrackColor, scheme.surfaceContainerHighest);
         expect(slider.thumbColor, scheme.primary);
         expect(slider.overlayColor, scheme.primary.withValues(alpha: 0.12));
         final RoundSliderThumbShape thumb =
             slider.thumbShape! as RoundSliderThumbShape;
+        expect(thumb.enabledThumbRadius, 7);
         expect(thumb.elevation, 0);
         expect(thumb.pressedElevation, 0);
 
@@ -349,6 +351,24 @@ void main() {
       expect(
         AzuroseMotion.expressive.lerp(null, 1).scheme,
         AzuroseMotionScheme.expressive,
+      );
+    });
+
+    test('simulation builds an official-token spring between endpoints', () {
+      final AzuroseMotion motion = AzuroseMotion.expressive;
+      final simulation = motion.simulation(
+        motion.spatialDefault,
+        start: 0,
+        end: 1,
+      );
+      expect(simulation.x(0), 0);
+      expect(simulation.x(1), closeTo(1, 0.2));
+      expect(simulation.isDone(10), isTrue);
+      expect(motion.emphasizedDecelerate, Easing.emphasizedDecelerate);
+      expect(motion.emphasizedAccelerate, Easing.emphasizedAccelerate);
+      expect(
+        AzuroseMotion.standard.emphasizedDecelerate,
+        Easing.standardDecelerate,
       );
     });
   });

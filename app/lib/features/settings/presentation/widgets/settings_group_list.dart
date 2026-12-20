@@ -38,17 +38,62 @@ class SettingsGroupList extends StatelessWidget {
         scrollCacheExtent: const ScrollCacheExtent.pixels(640),
         children: <Widget>[
           for (final SettingsGroupId group in groups)
-            ListTile(
-              leading: Icon(_iconFor(group)),
-              title: Text(settingsGroupTitle(l10n, group)),
-              subtitle: Text(settingsGroupSummary(l10n, group)),
-              trailing: showTrailing
-                  ? const Icon(AzuroseIcons.chevronRight)
-                  : null,
-              selected: group == selected,
-              onTap: () => onSelect(group),
-            ),
+            showTrailing
+                ? _compactTile(context, l10n, group)
+                : _wideTile(context, l10n, group),
         ],
+      ),
+    );
+  }
+
+  Widget _compactTile(
+    BuildContext context,
+    AppLocalizations l10n,
+    SettingsGroupId group,
+  ) => ListTile(
+    leading: Icon(_iconFor(group)),
+    title: Text(settingsGroupTitle(l10n, group)),
+    subtitle: Text(settingsGroupSummary(l10n, group)),
+    trailing: const Icon(AzuroseIcons.chevronRight),
+    selected: group == selected,
+    onTap: () => onSelect(group),
+  );
+
+  Widget _wideTile(
+    BuildContext context,
+    AppLocalizations l10n,
+    SettingsGroupId group,
+  ) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool selectedGroup = group == selected;
+    final bool disabled = MediaQuery.disableAnimationsOf(context);
+    final RoundedRectangleBorder shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: AnimatedContainer(
+        duration: disabled ? Duration.zero : Durations.short4,
+        curve: Easing.standard,
+        decoration: ShapeDecoration(
+          shape: shape,
+          color: selectedGroup ? scheme.secondaryContainer : Colors.transparent,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            shape: shape,
+            selected: selectedGroup,
+            selectedColor: scheme.onSecondaryContainer,
+            selectedTileColor: Colors.transparent,
+            leading: Icon(_iconFor(group)),
+            title: Text(settingsGroupTitle(l10n, group)),
+            subtitle: Text(settingsGroupSummary(l10n, group)),
+            onTap: () => onSelect(group),
+          ),
+        ),
       ),
     );
   }

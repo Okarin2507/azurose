@@ -19,6 +19,6 @@ settings generation (history on/off flag).
 **Selectors.** `statsControllerProvider` (page state), `recapControllerProvider` (story,
 family by period), `projectionProvider` (history events above).
 
-**Structure.** `application/` two controllers; `presentation/layouts` the page frame with
-the time control and §8 states; `sections/` overview, rankings, history and the story;
-`widgets/` bar chart + chart data, ranked rows, due card, dialogs, formatting.
+**Structure.** `application/` two controllers; `presentation/layouts` the page frame;
+`sections/` header, body, overview, rankings, history and the story;
+`widgets/` KPI grid, pane switcher, bar chart + chart data, ranked rows, due card, dialogs, formatting.

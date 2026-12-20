@@ -22,6 +22,7 @@ import 'package:azurose/features/player/application/full_player_controller.dart'
 import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/azurose_logo.dart';
+import 'package:azurose_ui/widgets/sliding_pill_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -96,43 +97,6 @@ class DesktopTopNav extends ConsumerWidget {
     ),
   );
 
-  Widget _navPill(
-    BuildContext context,
-    String label, {
-    required bool active,
-    required VoidCallback onTap,
-  }) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final TextStyle? labelStyle = Theme.of(
-      context,
-    ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700);
-    if (active) {
-      return FilledButton.tonal(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(
-          backgroundColor: scheme.secondaryContainer,
-          foregroundColor: scheme.onSecondaryContainer,
-          minimumSize: const Size(0, 38),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          shape: const StadiumBorder(),
-          textStyle: labelStyle,
-        ),
-        child: Text(label),
-      );
-    }
-    return TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(
-        foregroundColor: scheme.onSurfaceVariant,
-        minimumSize: const Size(0, 38),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        shape: const StadiumBorder(),
-        textStyle: labelStyle,
-      ),
-      child: Text(label),
-    );
-  }
-
   Widget _brand(BuildContext context, AppLocalizations l10n, bool compact) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
@@ -190,52 +154,51 @@ class DesktopTopNav extends ConsumerWidget {
     final WindowControls controls = ref.read(windowControlsProvider);
     controls.ensureListener();
 
-    final List<Widget> navItems = <Widget>[
-      _navPill(
-        context,
-        l10n.libraryAlbumsTab,
-        active: libraryRoute && libraryTab == 0,
+    final bool playlistsOn =
+        location == '/playlists' || location.startsWith('/playlists/');
+    final bool statsOn =
+        location == '/stats' || location.startsWith('/stats/');
+    final bool ytmOn = location == '/ytm' || location.startsWith('/ytm/');
+    final List<SlidingPillItem> navItems = <SlidingPillItem>[
+      SlidingPillItem(
+        label: l10n.libraryAlbumsTab,
         onTap: () => _openLibraryTab(context, ref, 0),
       ),
-      const SizedBox(width: 4),
-      _navPill(
-        context,
-        l10n.libraryTracksTab,
-        active: libraryRoute && libraryTab == 2,
+      SlidingPillItem(
+        label: l10n.libraryTracksTab,
         onTap: () => _openLibraryTab(context, ref, 2),
       ),
-      const SizedBox(width: 4),
-      _navPill(
-        context,
-        l10n.libraryArtistsTab,
-        active: libraryRoute && libraryTab == 1,
+      SlidingPillItem(
+        label: l10n.libraryArtistsTab,
         onTap: () => _openLibraryTab(context, ref, 1),
       ),
-      const SizedBox(width: 4),
-      _navPill(
-        context,
-        l10n.navPlaylists,
-        active:
-            location == '/playlists' || location.startsWith('/playlists/'),
+      SlidingPillItem(
+        label: l10n.navPlaylists,
         onTap: () => _navigate(context, ref, '/playlists'),
       ),
-      const SizedBox(width: 4),
-      _navPill(
-        context,
-        l10n.navStats,
-        active: location == '/stats' || location.startsWith('/stats/'),
+      SlidingPillItem(
+        label: l10n.navStats,
         onTap: () => _navigate(context, ref, '/stats'),
       ),
-      if (ytmEnabled) ...<Widget>[
-        const SizedBox(width: 4),
-        _navPill(
-          context,
-          l10n.navYtMusic,
-          active: location == '/ytm' || location.startsWith('/ytm/'),
+      if (ytmEnabled)
+        SlidingPillItem(
+          label: l10n.navYtMusic,
           onTap: () => _navigate(context, ref, '/ytm'),
         ),
-      ],
     ];
+    final int? activeIndex = libraryRoute && libraryTab == 0
+        ? 0
+        : libraryRoute && libraryTab == 2
+        ? 1
+        : libraryRoute && libraryTab == 1
+        ? 2
+        : playlistsOn
+        ? 3
+        : statsOn
+        ? 4
+        : ytmEnabled && ytmOn
+        ? 5
+        : null;
 
     final Widget addMusic = fullButtons
         ? Tooltip(
@@ -343,9 +306,9 @@ class DesktopTopNav extends ConsumerWidget {
                             child: SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               physics: const ClampingScrollPhysics(),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: navItems,
+                              child: SlidingPillBar(
+                                items: navItems,
+                                activeIndex: activeIndex,
                               ),
                             ),
                           ),

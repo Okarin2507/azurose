@@ -18,9 +18,9 @@ enum AzuroseMotionScheme {
 ///
 /// This is a [ThemeExtension], not a component: every value is a
 /// [SpringDescription] from `material_ui`'s `Springs` table, and nothing is
-/// re-derived or tuned here. Use it with `AnimationController.animateWith`,
-/// for example `controller.animateWith(Simulation(...))`, or with
-/// [SpringSimulation].
+/// re-derived or tuned here. Use it with [simulation] and
+/// `AnimationController.animateWith`, for example
+/// `controller.animateWith(Simulation(...))`, or with [SpringSimulation].
 ///
 /// Durations, curves and state layers are not motion physics; a short fade
 /// still uses the component defaults, not a spring.
@@ -80,6 +80,27 @@ class AzuroseMotion extends ThemeExtension<AzuroseMotion> {
 
   /// Slow speed for effects.
   final SpringDescription effectsSlow;
+
+  /// A [SpringSimulation] driven by one of the official spring tokens.
+  ///
+  /// Pass [start] and [end] in the units of the property being animated (for
+  /// example a width, a normalized 0..1 progress, or an opacity).
+  SpringSimulation simulation(
+    SpringDescription spring, {
+    double start = 0,
+    double end = 1,
+    double velocity = 0,
+  }) => SpringSimulation(spring, start, end, velocity);
+
+  /// The official incoming transition curve paired with this motion scheme.
+  Curve get emphasizedDecelerate => scheme == AzuroseMotionScheme.expressive
+      ? Easing.emphasizedDecelerate
+      : Easing.standardDecelerate;
+
+  /// The official outgoing transition curve paired with this motion scheme.
+  Curve get emphasizedAccelerate => scheme == AzuroseMotionScheme.expressive
+      ? Easing.emphasizedAccelerate
+      : Easing.standardAccelerate;
 
   /// The motion tokens of the ambient theme.
   ///

@@ -24,10 +24,19 @@ const List<int> audioPanelCrossfadeChoices = <int>[0, 2, 4, 6, 8, 10, 12];
 /// Opens the O4 audio panel.
 Future<void> showAudioPanel(BuildContext context) {
   final Widget body = const AudioPanel();
+  final bool disabled = MediaQuery.disableAnimationsOf(context);
+  final AnimationStyle? style = disabled
+      ? const AnimationStyle(
+          duration: Duration.zero,
+          reverseDuration: Duration.zero,
+        )
+      : null;
   if (MediaQuery.sizeOf(context).width < 600) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
+      sheetAnimationStyle: style,
       builder: (BuildContext sheetContext) => ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
@@ -38,7 +47,9 @@ Future<void> showAudioPanel(BuildContext context) {
   }
   return showDialog<void>(
     context: context,
+    animationStyle: style,
     builder: (BuildContext dialogContext) => Dialog(
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560, maxHeight: 720),
         child: body,

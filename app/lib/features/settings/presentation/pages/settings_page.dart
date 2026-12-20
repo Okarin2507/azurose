@@ -22,6 +22,7 @@ import 'package:azurose/features/settings/presentation/layouts/settings_wide_lay
 import 'package:azurose/features/settings/presentation/sections/settings_search_results_section.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_group_list.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_group_section.dart';
+import 'package:azurose/features/settings/presentation/widgets/settings_pane_switcher.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_search_field.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -116,14 +117,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
                           settingsGroupTitle(l10n, effective),
-                          style: textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
+                          style: textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -140,7 +141,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     margin: EdgeInsets.zero,
                     color: scheme.surfaceContainerLow,
                     clipBehavior: Clip.antiAlias,
-                    child: sectionBody,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: sectionBody,
+                    ),
                   ),
                 ],
               ),
@@ -170,7 +174,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 onSelect: selectGroup,
               ),
               searchField: searchField,
-              content: searching ? resultsView : wideSectionView,
+              content: SettingsPaneSwitcher(
+                child: KeyedSubtree(
+                  key: searching
+                      ? const ValueKey<String>('settings-search')
+                      : ValueKey<SettingsGroupId?>(effective),
+                  child: searching ? resultsView : wideSectionView,
+                ),
+              ),
             );
           }
 

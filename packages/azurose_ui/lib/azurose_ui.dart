@@ -20,4 +20,5 @@ export 'package:azurose_ui/widgets/album_card.dart';
 export 'package:azurose_ui/widgets/azurose_logo.dart';
 export 'package:azurose_ui/widgets/cover_image.dart';
 export 'package:azurose_ui/widgets/now_playing_surface.dart';
+export 'package:azurose_ui/widgets/sliding_pill_bar.dart';
 export 'package:azurose_ui/widgets/track_row.dart';

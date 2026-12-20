@@ -8,6 +8,7 @@ import 'package:azurose/app/shell/desktop_top_nav.dart';
 import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/app/shortcuts/shortcut_intents.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/playlists/playlists.dart';
@@ -253,22 +254,21 @@ void main() {
   ) async {
     await pumpApp(tester, size: const Size(1000, 800));
 
-    TabController controller() =>
-        tester.widget<TabBarView>(find.byType(TabBarView)).controller!;
+    int activeTab() => containerOf(tester).read(libraryTabProvider).index;
 
     await _press(tester, LogicalKeyboardKey.digit2, alt: true);
-    expect(controller().index, 1, reason: 'Alt+2 selects Artists');
+    expect(activeTab(), 1, reason: 'Alt+2 selects Artists');
 
-    // A local tap moves the controller but never rewrites the URL; Alt+1 must
-    // still reach the tab through the shared request (review round 1).
+    // A local tap moves the tab; Alt+1 must still reach the tab through the
+    // shared request (review round 1).
     await tester.tap(find.text('Tracks'));
     await tester.pumpAndSettle();
-    expect(controller().index, 2);
+    expect(activeTab(), 2);
     await _press(tester, LogicalKeyboardKey.digit1, alt: true);
-    expect(controller().index, 0, reason: 'Alt+1 selects Albums after a tap');
+    expect(activeTab(), 0, reason: 'Alt+1 selects Albums after a tap');
 
     await _press(tester, LogicalKeyboardKey.digit3, alt: true);
-    expect(controller().index, 2, reason: 'Alt+3 selects Tracks');
+    expect(activeTab(), 2, reason: 'Alt+3 selects Tracks');
   });
 
   testWidgets('Alt+1…3 do nothing on a detail route or the player route', (

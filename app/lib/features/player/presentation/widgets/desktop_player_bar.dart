@@ -1,21 +1,13 @@
-/// The desktop player bar (WP5.19b, after the legacy iced bar).
+/// The desktop player bar (WP5.19b/WP-DESK-1, after legacy iced
+/// `player_bar.rs`): a balanced three-column 94 dp bar.
 ///
-/// A balanced three-column layout at 88 dp:
-/// - left: cover (tap opens the full player), the two-line title/artist
-///   block and the like button;
-/// - centre, dead-center in a constrained column: the transport row over
-///   the seek bar, so neither stretches across a wide window;
-/// - right (`MainAxisAlignment.end`): mute and the compact volume slider,
-///   a subtle divider, add-to-playlist, queue, audio (the O4 panel) and
-///   the full-player button, always visible.
-///
-/// There is no output-status pill on the bar any more: the bit-perfect /
-/// shared-output state lives in the audio panel (the `tune` button) and in
-/// the full player, its two proper homes. Below 1000 dp the bar condenses
-/// (UX_SPEC §4.1): shuffle, repeat, lyrics, add-to-playlist and audio move
-/// into the overflow menu, and the volume slider drops below 1150 dp
-/// first. At 840 dp and above every column fits without overflowing; the
-/// `< 760 dp` tier additionally folds the queue button into the menu.
+/// Left: a crisp 52 dp cover (tap opens the full player), the two-line
+/// title/artist block and the like heart tucked beside it. Centre: the
+/// transport row with a 48 dp filled play/pause button over the slim seek
+/// bar. Right: mute + volume (wheel and tooltip), a hairline divider, then
+/// playlist, queue, lyrics, audio and full-player actions. Below 1000 dp
+/// secondary actions condense into the overflow menu; the volume slider
+/// shows from 1050 dp (88 dp in the condensed band, 110 dp when wide).
 library;
 
 import 'dart:async';
@@ -33,6 +25,7 @@ import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/now_playing_surface.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
@@ -54,20 +47,11 @@ class DesktopPlayerBar extends ConsumerWidget {
 
   final PlaybackState playback;
   final AudioState? audio;
-
-  /// Kept for the bar's construction contract with `PlayerBar`; the bar
-  /// itself no longer shows the output chip (WP5.19b), so the platform
-  /// state is read by the audio panel and the full player instead.
   final PlatformState platform;
-
   final String? coverPath;
   final VoidCallback? onCoverTap;
   final VoidCallback? onQueuePressed;
-
-  /// Lyrics toggle (`L`): carried by the medium overflow menu; on wide
-  /// windows the pane's Lyrics tab (Q/L) is the home, as in the legacy bar.
   final VoidCallback? onLyricsPressed;
-
   final bool queueActive;
   final bool lyricsActive;
 
@@ -79,8 +63,6 @@ class DesktopPlayerBar extends ConsumerWidget {
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final bool playing = playback.playing;
     final Track? track = playback.current;
-    // The like button reflects the track's Favorites membership, the same
-    // read the full player's heart uses (WP5.15b).
     final bool liked = track == null
         ? false
         : ref.watch(likedTrackProvider(track.key)).value ?? false;
@@ -107,85 +89,88 @@ class DesktopPlayerBar extends ConsumerWidget {
           canPrevious: false,
         );
 
-    // The bar's own action (playlist picker for the current track), shared
-    // by the wide right cluster and the medium overflow menu.
     void showPlaylistPicker() {
       final Track? current = track;
-      if (current == null) {
-        return;
-      }
-      unawaited(
-        showAddToPlaylist(context, ref, trackKeys: <String>[current.key]),
-      );
+      if (current == null) return;
+      unawaited(showAddToPlaylist(context, ref, trackKeys: <String>[current.key]));
     }
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double width = constraints.maxWidth;
-        // Collapse tiers (priority order, last item drops first): below
-        // 1000 dp the secondary actions condense into the overflow menu;
-        // below 760 dp the queue button folds in too; the volume slider
-        // shows from 1150 dp up. The full-player button and the queue
-        // button (from 760 dp) never hide at wide widths.
         final bool medium = width < 1000;
         final bool narrow = width < 760;
         final bool wide = width >= 1280;
-        final bool showVolumeSlider = width >= 1150;
+        final bool showVolumeSlider = width >= 1050;
         final double padH = medium ? 12 : 20;
         final double columnGap = medium ? 10 : 16;
         final double usable = width - padH * 2 - columnGap * 2;
-        // Dead-center column, as in the legacy bar: about a third of the
-        // usable width when condensed, up to 540 dp when wide, so the
-        // sides split the rest equally and the centre stays centred.
-        final double centerW = medium
-            ? (usable * 0.34).clamp(200.0, 340.0)
-            : (usable * 0.35).clamp(360.0, 540.0);
-        final double rightGap = wide ? 2 : 4;
+        final double centerW = width < 1100
+            ? (usable * 0.32).clamp(220.0, 340.0).toDouble()
+            : (usable * 0.35).clamp(360.0, 540.0).toDouble();
+        final double rightGap = medium ? 2 : 4;
+        final double volumeWidth = wide ? 110 : 88;
+
+        Widget iconButton(
+          IconData icon,
+          String tooltip,
+          VoidCallback? onPressed, {
+          bool selected = false,
+        }) => IconButton(
+          icon: Icon(icon, fill: selected ? 1 : 0),
+          tooltip: tooltip,
+          isSelected: selected,
+          onPressed: onPressed,
+          style: IconButton.styleFrom(
+            minimumSize: const Size(40, 40),
+            maximumSize: const Size(40, 40),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: selected ? scheme.secondaryContainer : null,
+            foregroundColor: selected ? scheme.onSecondaryContainer : null,
+          ),
+        );
 
         final Widget transport = Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: 8,
           children: <Widget>[
             if (!medium)
-              IconButton(
-                icon: const Icon(AzuroseIcons.shuffle),
-                tooltip: l10n.playerShuffle,
-                isSelected: queue.shuffle,
-                onPressed: () => controller.toggleShuffle().ignore(),
+              iconButton(
+                AzuroseIcons.shuffle,
+                l10n.playerShuffle,
+                () => controller.toggleShuffle().ignore(),
+                selected: queue.shuffle,
               ),
-            IconButton(
-              icon: const Icon(AzuroseIcons.skipPrevious, fill: 1),
-              tooltip: l10n.playerPreviousTooltip,
-              onPressed: queue.canPrevious
-                  ? () => controller.previous().ignore()
-                  : null,
+            iconButton(
+              AzuroseIcons.skipPrevious,
+              l10n.playerPreviousTooltip,
+              queue.canPrevious ? () => controller.previous().ignore() : null,
             ),
             IconButton.filled(
-              icon: Icon(
-                playing ? AzuroseIcons.pause : AzuroseIcons.playArrow,
-                fill: 1,
-              ),
-              tooltip: playing
-                  ? l10n.playerPauseTooltip
-                  : l10n.playerPlayTooltip,
+              icon: Icon(playing ? AzuroseIcons.pause : AzuroseIcons.playArrow, fill: 1),
+              tooltip: playing ? l10n.playerPauseTooltip : l10n.playerPlayTooltip,
               onPressed: () => controller.togglePlayPause().ignore(),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                maximumSize: const Size(48, 48),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
-            IconButton(
-              icon: const Icon(AzuroseIcons.skipNext, fill: 1),
-              tooltip: l10n.playerNextTooltip,
-              onPressed: queue.canNext
-                  ? () => controller.next().ignore()
-                  : null,
+            iconButton(
+              AzuroseIcons.skipNext,
+              l10n.playerNextTooltip,
+              queue.canNext ? () => controller.next().ignore() : null,
             ),
             if (!medium)
-              IconButton(
-                icon: Icon(
-                  queue.repeat == RepeatMode.one
-                      ? AzuroseIcons.repeatOne
-                      : AzuroseIcons.repeat,
-                ),
-                tooltip: l10n.playerRepeat,
-                isSelected: queue.repeat != RepeatMode.off,
-                onPressed: () => controller.cycleRepeat().ignore(),
+              iconButton(
+                queue.repeat == RepeatMode.one
+                    ? AzuroseIcons.repeatOne
+                    : AzuroseIcons.repeat,
+                l10n.playerRepeat,
+                () => controller.cycleRepeat().ignore(),
+                selected: queue.repeat != RepeatMode.off,
               ),
           ],
         );
@@ -197,89 +182,115 @@ class DesktopPlayerBar extends ConsumerWidget {
             children: <Widget>[
               transport,
               const SizedBox(height: 2),
-              // The seek slider sizes itself to a bounded height, so the
-              // centre column gets an explicit slim row (the legacy bar's
-              // seek track is 20 dp); without it the slider would claim
-              // the whole bar height and overflow the column.
-              SizedBox(
-                height: 32,
-                child: SeekBar(
-                  controller: controller,
-                  trackKey: track?.key ?? '',
-                  durationS: playback.durationS,
-                  semanticLabel: l10n.playerSeek,
-                ),
+              SeekBar(
+                controller: controller,
+                trackKey: track?.key ?? '',
+                durationS: playback.durationS,
+                semanticLabel: l10n.playerSeek,
+                compact: true,
               ),
             ],
           ),
         );
 
-        // The right cluster as one list, spaced uniformly: mute, the
-        // compact slider (from 1150 dp), the divider, then playlist /
-        // queue (from 760 dp) / audio / fullscreen. Below 1000 dp the
-        // playlist and audio buttons fold into the trailing overflow.
-        final List<Widget> rightItems = <Widget>[
-          IconButton(
-            icon: Icon(
-              audioState.muted || audioState.volume == 0
-                  ? AzuroseIcons.volumeOff
-                  : AzuroseIcons.volumeUp,
-              fill: 1,
-            ),
-            tooltip: audioState.muted ? l10n.playerUnmute : l10n.playerMute,
-            onPressed: () => controller.toggleMute().ignore(),
+        final double volume = audioState.volume.clamp(0.0, 1.0).toDouble();
+        final Widget mute = iconButton(
+          audioState.muted || volume == 0
+              ? AzuroseIcons.volumeOff
+              : AzuroseIcons.volumeUp,
+          audioState.muted ? l10n.playerUnmute : l10n.playerMute,
+          () => controller.toggleMute().ignore(),
+        );
+        final Widget volumeCluster = Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerSignal: (PointerSignalEvent event) {
+            if (event is! PointerScrollEvent) return;
+            final double dy = event.scrollDelta.dy;
+            if (dy == 0) return;
+            GestureBinding.instance.pointerSignalResolver.register(event, (
+              PointerSignalEvent _,
+            ) {
+              final double next = (volume + (dy < 0 ? 0.05 : -0.05))
+                  .clamp(0.0, 1.0)
+                  .toDouble();
+              controller.setVolume(next).ignore();
+            });
+          },
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: rightGap,
+            children: <Widget>[
+              mute,
+              if (showVolumeSlider)
+                SizedBox(
+                  width: volumeWidth,
+                  height: 28,
+                  child: SliderTheme(
+                    data: Theme.of(context).sliderTheme.copyWith(
+                      padding: EdgeInsets.zero,
+                      activeTrackColor: audioState.muted
+                          ? scheme.outline
+                          : scheme.primary,
+                      thumbColor: audioState.muted
+                          ? scheme.outline
+                          : scheme.primary,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                        disabledThumbRadius: 6,
+                        elevation: 0,
+                        pressedElevation: 0,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 12,
+                      ),
+                    ),
+                    child: Tooltip(
+                      message:
+                          '${l10n.playerVolume} ${(volume * 100).round()}%',
+                      child: Slider(
+                        value: volume,
+                        semanticFormatterCallback: (double v) =>
+                            '${l10n.playerVolume} ${(v * 100).round()}%',
+                        onChanged: (double v) =>
+                            controller.setVolume(v).ignore(),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
-          if (showVolumeSlider)
-            SizedBox(
-              width: 72,
-              height: 36,
-              child: Slider(
-                value: audioState.volume.clamp(0, 1).toDouble(),
-                semanticFormatterCallback: (double v) =>
-                    '${l10n.playerVolume} ${(v * 100).round()}%',
-                onChanged: (double v) => controller.setVolume(v).ignore(),
-              ),
+        );
+
+        final List<Widget> rightItems = <Widget>[
+          volumeCluster,
+          Container(width: 1, height: 22, color: scheme.outlineVariant),
+          if (!medium)
+            iconButton(
+              AzuroseIcons.playlistAdd,
+              l10n.actionAddToPlaylist,
+              track == null ? null : showPlaylistPicker,
             ),
-          if (!medium) ...<Widget>[
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Container(
-                width: 1,
-                height: 22,
-                color: scheme.outlineVariant,
-              ),
-            ),
-            IconButton(
-              icon: const Icon(AzuroseIcons.playlistAdd),
-              tooltip: l10n.actionAddToPlaylist,
-              onPressed: track == null ? null : showPlaylistPicker,
-            ),
-          ],
           if (!narrow)
-            IconButton(
-              icon: const Icon(AzuroseIcons.queueMusic),
-              tooltip: l10n.playerQueueTooltip,
-              isSelected: queueActive,
-              onPressed: onQueuePressed,
+            iconButton(
+              AzuroseIcons.queueMusic,
+              l10n.playerQueueTooltip,
+              onQueuePressed,
+              selected: queueActive,
             ),
           if (wide)
-            IconButton(
-              icon: const Icon(AzuroseIcons.lyrics),
-              tooltip: l10n.playerLyricsTooltip,
-              isSelected: lyricsActive,
-              onPressed: onLyricsPressed,
+            iconButton(
+              AzuroseIcons.lyrics,
+              l10n.playerLyricsTooltip,
+              onLyricsPressed,
+              selected: lyricsActive,
             ),
           if (!medium)
-            IconButton(
-              icon: const Icon(AzuroseIcons.tune),
-              tooltip: l10n.playerAudio,
-              onPressed: () => showAudioPanel(context),
+            iconButton(
+              AzuroseIcons.tune,
+              l10n.playerAudio,
+              () => showAudioPanel(context),
             ),
-          IconButton(
-            icon: const Icon(AzuroseIcons.openInFull),
-            tooltip: l10n.playerFull,
-            onPressed: onCoverTap,
-          ),
+          iconButton(AzuroseIcons.openInFull, l10n.playerFull, onCoverTap),
           if (medium)
             PlayerOverflowMenu(
               queue: queue,
@@ -294,16 +305,11 @@ class DesktopPlayerBar extends ConsumerWidget {
               onAudio: () => showAudioPanel(context),
             ),
         ];
-        final List<Widget> rightChildren = <Widget>[];
-        for (final Widget item in rightItems) {
-          if (rightChildren.isNotEmpty) {
-            rightChildren.add(SizedBox(width: rightGap));
-          }
-          rightChildren.add(item);
-        }
+
         final Widget right = Row(
           mainAxisAlignment: MainAxisAlignment.end,
-          children: rightChildren,
+          spacing: rightGap,
+          children: rightItems,
         );
 
         return Material(
@@ -330,8 +336,7 @@ class DesktopPlayerBar extends ConsumerWidget {
                           children: <Widget>[
                             Flexible(
                               child: NowPlayingSurface(
-                                title:
-                                    track?.title ?? l10n.playerNothingPlaying,
+                                title: track?.title ?? l10n.playerNothingPlaying,
                                 artist: track?.artist,
                                 coverPath: coverPath,
                                 coverLetter: track?.album,
@@ -339,7 +344,7 @@ class DesktopPlayerBar extends ConsumerWidget {
                                 onTap: onCoverTap,
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 4),
                             IconButton(
                               icon: Icon(
                                 AzuroseIcons.favorite,
@@ -352,9 +357,15 @@ class DesktopPlayerBar extends ConsumerWidget {
                                   : l10n.actionAddToFavorites,
                               onPressed: track == null
                                   ? null
-                                  : () => commands.toggleLikeTracks(<String>[
-                                      track.key,
-                                    ]).ignore(),
+                                  : () => commands
+                                        .toggleLikeTracks(<String>[track.key])
+                                        .ignore(),
+                              style: IconButton.styleFrom(
+                                minimumSize: const Size(40, 40),
+                                maximumSize: const Size(40, 40),
+                                padding: EdgeInsets.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
                             ),
                           ],
                         ),

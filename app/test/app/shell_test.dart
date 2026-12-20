@@ -18,6 +18,7 @@ import 'package:azurose/features/library/presentation/sections/artist_list_secti
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/azurose_logo.dart';
+import 'package:azurose_ui/widgets/sliding_pill_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -351,13 +352,13 @@ void main() {
         ],
       );
 
-      bool pillActive(String label) => find
-          .ancestor(
-            of: _inTopBar(find.text(label)),
-            matching: find.byType(FilledButton),
-          )
-          .evaluate()
-          .isNotEmpty;
+      bool pillActive(String label) {
+        final SlidingPillBar bar = tester.widget(
+          _inTopBar(find.byType(SlidingPillBar)),
+        );
+        return bar.activeIndex ==
+            bar.items.indexWhere((SlidingPillItem item) => item.label == label);
+      }
 
       expect(pillActive('Albums'), isTrue);
       expect(pillActive('Tracks'), isFalse);
@@ -381,6 +382,197 @@ void main() {
       expect(find.byType(AlbumGridSection), findsOneWidget);
       expect(pillActive('Albums'), isTrue);
       expect(pillActive('Tracks'), isFalse);
+    });
+
+    testWidgets('the sliding pill clears on Settings and Search routes', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+      SlidingPillBar bar() =>
+          tester.widget(_inTopBar(find.byType(SlidingPillBar)));
+
+      expect(bar().activeIndex, 0);
+
+      containerOf(tester).read(routerProvider).go('/stats');
+      await tester.pumpAndSettle();
+      expect(bar().activeIndex, 4);
+
+      containerOf(tester).read(routerProvider).go('/settings');
+      await tester.pumpAndSettle();
+      expect(bar().activeIndex, isNull);
+      expect(
+        find.descendant(
+          of: find.byType(SlidingPillBar),
+          matching: find.byKey(SlidingPillBar.pillKey),
+        ),
+        findsNothing,
+      );
+
+      containerOf(tester).read(routerProvider).go('/search');
+      await tester.pumpAndSettle();
+      expect(bar().activeIndex, isNull);
+    });
+  });
+
+  group('spring pane and layer transitions (WP-DESK-1)', () {
+    AppSnapshot reducedMotion() => testSnapshot(
+      current: testTrack,
+      playing: true,
+      durationS: 240,
+      platform: const PlatformState(
+        power: PowerTier(
+          profile: PowerProfile.powerSaver,
+          tier: RenderTier(
+            enableAnimations: false,
+            pollIntervalMs: 1000,
+            scanThreads: 2,
+          ),
+        ),
+      ),
+    );
+
+    Future<void> sendKey(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(key);
+      await tester.sendKeyUpEvent(key);
+    }
+
+    testWidgets('the inline pane springs open and unmounts once closed', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
+      expect(tester.getSize(find.byType(LibraryPage)).width, 1000);
+
+      await sendKey(tester, LogicalKeyboardKey.keyQ);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(SupportingPane), findsOneWidget);
+      final double midOpen = tester.getSize(find.byType(LibraryPage)).width;
+      expect(midOpen, greaterThan(640));
+      expect(midOpen, lessThan(1000));
+
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(LibraryPage)).width, 640);
+      expect(
+        tester.getSize(find.byType(SupportingPane)).width,
+        supportingPaneWidth,
+      );
+
+      await sendKey(tester, LogicalKeyboardKey.keyQ);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(
+        find.byType(SupportingPane),
+        findsOneWidget,
+        reason: 'the pane stays mounted while its closing spring runs',
+      );
+      final double midClose = tester.getSize(find.byType(LibraryPage)).width;
+      expect(midClose, greaterThan(640));
+      expect(midClose, lessThan(1000));
+
+      await tester.pumpAndSettle();
+      expect(find.byType(SupportingPane), findsNothing);
+      expect(tester.getSize(find.byType(LibraryPage)).width, 1000);
+    });
+
+    testWidgets('disableAnimations snaps the pane open and closed', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: reducedMotion(),
+      );
+      expect(
+        MediaQuery.disableAnimationsOf(
+          tester.element(find.byType(AppShell)),
+        ),
+        isTrue,
+      );
+
+      await sendKey(tester, LogicalKeyboardKey.keyQ);
+      await tester.pump();
+      expect(find.byType(SupportingPane), findsOneWidget);
+      expect(tester.getSize(find.byType(LibraryPage)).width, 640);
+
+      await sendKey(tester, LogicalKeyboardKey.keyQ);
+      await tester.pump();
+      expect(find.byType(SupportingPane), findsNothing);
+      expect(tester.getSize(find.byType(LibraryPage)).width, 1000);
+    });
+
+    testWidgets('the wide layer fades/scales in and out over an excluded page', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+      await sendKey(tester, LogicalKeyboardKey.keyF);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(FullPlayerLayer), findsOneWidget);
+      expect(find.byType(PlayerBar), findsNothing);
+      expect(
+        tester
+            .widgetList<TickerMode>(
+              find.ancestor(
+                of: find.byType(LibraryPage),
+                matching: find.byType(TickerMode),
+              ),
+            )
+            .any((TickerMode mode) => !mode.enabled),
+        isTrue,
+      );
+      expect(
+        tester
+            .widgetList<ExcludeSemantics>(
+              find.ancestor(
+                of: find.byType(LibraryPage),
+                matching: find.byType(ExcludeSemantics),
+              ),
+            )
+            .any((ExcludeSemantics widget) => widget.excluding),
+        isTrue,
+      );
+      expect(
+        tester
+            .widgetList<ExcludeFocus>(
+              find.ancestor(
+                of: find.byType(LibraryPage),
+                matching: find.byType(ExcludeFocus),
+              ),
+            )
+            .any((ExcludeFocus widget) => widget.excluding),
+        isTrue,
+      );
+
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerLayer), findsOneWidget);
+
+      await sendKey(tester, LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(
+        find.byType(FullPlayerLayer),
+        findsOneWidget,
+        reason: 'the layer stays mounted while its closing spring runs',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(FullPlayerLayer), findsNothing);
+      expect(find.byType(PlayerBar), findsOneWidget);
+    });
+
+    testWidgets('disableAnimations snaps the wide layer open and closed', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(1440, 900),
+        snapshot: reducedMotion(),
+      );
+      await sendKey(tester, LogicalKeyboardKey.keyF);
+      await tester.pump();
+      expect(find.byType(FullPlayerLayer), findsOneWidget);
+      await sendKey(tester, LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byType(FullPlayerLayer), findsNothing);
     });
   });
 

@@ -36,7 +36,7 @@ class SettingsWideLayout extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         SizedBox(
-          width: 300,
+          width: 252,
           child: Material(color: scheme.surfaceContainerLow, child: groupList),
         ),
         VerticalDivider(

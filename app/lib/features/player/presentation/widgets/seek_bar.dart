@@ -9,16 +9,17 @@ import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The seek slider and its elapsed / remaining labels, driven by the position notifier so ticks
-/// never rebuild the bar (§7.3 rule 4).
+/// The seek slider and its elapsed / remaining labels, driven by the position
+/// notifier so ticks never rebuild the bar (§7.3 rule 4).
 ///
-/// While the user drags, ticks are ignored and the thumb follows the pointer: the engine emits a
-/// tick up to four times a second, and letting it overwrite the drag made the thumb jump back
-/// (I7). `onChangeEnd` seeks once and hands the value back to the notifier.
+/// While the user drags, ticks are ignored and the thumb follows the pointer:
+/// the engine emits a tick up to four times a second, and letting it overwrite
+/// the drag made the thumb jump back (I7). `onChangeEnd` seeks once and hands
+/// the value back to the notifier.
 ///
-/// WP5.15b: the player bar can get narrow once the like and (+pl) buttons share the row, so the
-/// remaining-time label is the first thing dropped below [_SeekBarState._bothLabelsMinWidth] —
-/// a tight bar never overflows. Both labels stay whenever the row has room (the full player).
+/// The timestamps use tabular figures beside the zero-padding Slider track
+/// (WP-DESK-1), so the row stays aligned without fixed-width boxes that wrap
+/// at large text scales. On narrow rows the remaining label drops first.
 class SeekBar extends ConsumerStatefulWidget {
   const SeekBar({
     required this.controller,
@@ -26,6 +27,7 @@ class SeekBar extends ConsumerStatefulWidget {
     required this.durationS,
     required this.semanticLabel,
     this.labelColor,
+    this.compact = false,
     super.key,
   });
 
@@ -37,10 +39,11 @@ class SeekBar extends ConsumerStatefulWidget {
   final String semanticLabel;
 
   /// Colour for the elapsed/remaining labels; null keeps the theme role.
-  /// The wide full player passes its on-media foreground over the blurred
-  /// backdrop (WP5.19b), where the scheme's on-surface role would be dark
-  /// on dark in the light scheme.
   final Color? labelColor;
+
+  /// Desktop-compact slim seek bar (26 dp, zero-padding slider track). Mobile
+  /// keeps the default 48 dp touch target (§3.6).
+  final bool compact;
 
   @override
   ConsumerState<SeekBar> createState() => _SeekBarState();
@@ -72,8 +75,8 @@ class _SeekBarState extends ConsumerState<SeekBar> {
     final TextTheme text = Theme.of(context).textTheme;
     final double duration = widget.durationS;
     final double max = duration > 0 ? duration : 1;
-    // §7.3 rule 4 (review WP5.1 Nit 6): the boundary keeps each tick's
-    // repaint inside the seek row instead of dirtying the player bar.
+    // §7.3 rule 4: the boundary keeps each tick's repaint inside the seek row
+    // instead of dirtying the player bar.
     return RepaintBoundary(
       child: ValueListenableBuilder<double>(
         valueListenable: position,
@@ -81,8 +84,6 @@ class _SeekBarState extends ConsumerState<SeekBar> {
           final double shown = clampDouble(_dragValue ?? value, 0, max);
           return LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
-              // At larger text scales the remaining label needs more room; drop it
-              // below the scaled threshold so a narrow compact strip never overflows.
               final double labelScale = MediaQuery.textScalerOf(
                 context,
               ).scale(1);
@@ -90,42 +91,77 @@ class _SeekBarState extends ConsumerState<SeekBar> {
                   constraints.maxWidth >= _bothLabelsMinWidth * labelScale;
               final TextStyle? labelStyle = text.labelSmall?.copyWith(
                 color: widget.labelColor,
+                fontFeatures: const <FontFeature>[
+                  FontFeature.tabularFigures(),
+                ],
               );
-              return Row(
-                children: <Widget>[
-                  Text(formatDuration(shown), style: labelStyle),
-                  Expanded(
-                    child: Slider(
-                      value: shown,
-                      max: max,
-                      semanticFormatterCallback: (double v) =>
-                          '${widget.semanticLabel} ${formatDuration(v)}',
-                      onChangeStart: duration <= 0
-                          ? null
-                          : (double v) => setState(
-                              () => _dragValue = clampDouble(v, 0, max),
-                            ),
-                      onChanged: duration <= 0
-                          ? null
-                          : (double v) => setState(
-                              () => _dragValue = clampDouble(v, 0, max),
-                            ),
-                      onChangeEnd: duration <= 0
-                          ? null
-                          : (double v) {
-                              setState(() => _dragValue = null);
-                              widget.controller.seek(
-                                clampDouble(v, 0, duration),
-                              );
-                            },
-                    ),
-                  ),
-                  if (showRemaining)
+              final Widget slider = Slider(
+                value: shown,
+                max: max,
+                semanticFormatterCallback: (double v) =>
+                    '${widget.semanticLabel} ${formatDuration(v)}',
+                onChangeStart: duration <= 0
+                    ? null
+                    : (double v) => setState(
+                        () => _dragValue = clampDouble(v, 0, max),
+                      ),
+                onChanged: duration <= 0
+                    ? null
+                    : (double v) => setState(
+                        () => _dragValue = clampDouble(v, 0, max),
+                      ),
+                onChangeEnd: duration <= 0
+                    ? null
+                    : (double v) {
+                        setState(() => _dragValue = null);
+                        widget.controller.seek(clampDouble(v, 0, duration));
+                      },
+              );
+              final Widget trackControl = widget.compact
+                  ? SizedBox(
+                      height: 26,
+                      child: SliderTheme(
+                        data: Theme.of(context).sliderTheme.copyWith(
+                          padding: EdgeInsets.zero,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 6,
+                            disabledThumbRadius: 6,
+                            elevation: 0,
+                            pressedElevation: 0,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 12,
+                          ),
+                        ),
+                        child: slider,
+                      ),
+                    )
+                  : slider;
+              return ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: widget.compact ? 26 : 48,
+                ),
+                child: Row(
+                  children: <Widget>[
                     Text(
-                      '-${formatDuration(clampDouble(duration - shown, 0, duration))}',
+                      formatDuration(shown),
+                      maxLines: 1,
+                      softWrap: false,
                       style: labelStyle,
                     ),
-                ],
+                    const SizedBox(width: 8),
+                    Expanded(child: trackControl),
+                    if (showRemaining) ...<Widget>[
+                      const SizedBox(width: 8),
+                      Text(
+                        '-${formatDuration(clampDouble(duration - shown, 0, duration))}',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: labelStyle,
+                      ),
+                    ],
+                  ],
+                ),
               );
             },
           );
