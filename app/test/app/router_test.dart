@@ -5,9 +5,11 @@ library;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/playlists/playlists.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/fake_bridge.dart';
 import '../support/pump_app.dart';
 
 /// Keys that break under a second `Uri.decodeComponent` or a missing encode.
@@ -70,4 +72,83 @@ void main() {
       );
     });
   }
+
+  testWidgets('top-level shell routes fade and rise without stalling rapid tabs', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, size: const Size(1000, 800));
+    final router = containerOf(tester).read(routerProvider);
+
+    router.go(PlaylistsRoutes.playlists);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.byType(PlaylistsPage), findsOneWidget);
+    final Iterable<FadeTransition> fades = tester
+        .widgetList<FadeTransition>(
+          find.ancestor(
+            of: find.byType(PlaylistsPage),
+            matching: find.byType(FadeTransition),
+          ),
+        );
+    expect(
+      fades.any(
+        (FadeTransition fade) =>
+            fade.opacity.value > 0.0 && fade.opacity.value < 1.0,
+      ),
+      isTrue,
+      reason: 'the incoming page fades in over the 200 ms transition',
+    );
+
+    // Rapid tab clicks during the transition must settle on the last route.
+    router.go('/stats');
+    await tester.pump(const Duration(milliseconds: 30));
+    router.go(PlaylistsRoutes.playlists);
+    await tester.pump(const Duration(milliseconds: 30));
+    router.go(LibraryRoutes.library);
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LibraryPage), findsOneWidget);
+    expect(find.byType(PlaylistsPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('disableAnimations makes shell route switches instant', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(
+        platform: const PlatformState(
+          power: PowerTier(
+            profile: PowerProfile.powerSaver,
+            tier: RenderTier(
+              enableAnimations: false,
+              pollIntervalMs: 1000,
+              scanThreads: 2,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      MediaQuery.disableAnimationsOf(tester.element(find.byType(LibraryPage))),
+      isTrue,
+    );
+    final router = containerOf(tester).read(routerProvider);
+    router.go(PlaylistsRoutes.playlists);
+    await tester.pump();
+
+    expect(find.byType(PlaylistsPage), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byType(PlaylistsPage),
+        matching: find.byType(FadeTransition),
+      ),
+      findsNothing,
+    );
+    expect(find.byType(LibraryPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

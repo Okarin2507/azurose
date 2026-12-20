@@ -104,8 +104,13 @@ class NowPlayingSurface extends StatelessWidget {
           ? TextAlign.center
           : TextAlign.start,
       style: switch (layout) {
-        NowPlayingLayout.bar => text.titleSmall?.copyWith(height: 1.2),
-        NowPlayingLayout.mini => text.titleSmall,
+        NowPlayingLayout.bar => text.titleSmall?.copyWith(
+          height: 1.2,
+          fontWeight: FontWeight.w600,
+        ),
+        NowPlayingLayout.mini => text.titleSmall?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
         NowPlayingLayout.full => text.headlineSmall,
       },
     );
