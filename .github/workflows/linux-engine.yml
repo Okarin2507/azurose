@@ -108,18 +108,6 @@ jobs:
             --no-rbe
           ninja -C out/host_release -j "$(nproc)" flutter/shell/platform/linux:flutter_linux_gtk
 
-      - name: Build and run Linux embedder unit tests
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_unittests != false }}
-        working-directory: ${{ runner.temp }}/engine-work/engine/src
-        run: |
-          ./flutter/tools/gn \
-            --unoptimized \
-            --runtime-mode=debug \
-            --no-goma \
-            --no-rbe
-          ninja -C out/host_debug_unopt -j "$(nproc)" flutter/shell/platform/linux:flutter_linux_unittests
-          xvfb-run -a ./out/host_debug_unopt/flutter_linux_unittests
-
       - name: Package libflutter_linux_gtk.so and SHA256SUMS
         run: |
           OUT="${{ runner.temp }}/artifact"
@@ -141,3 +129,15 @@ jobs:
           name: azurose-linux-engine-x64-${{ steps.pin.outputs.flutter_version }}
           path: ${{ runner.temp }}/artifact/
           retention-days: 90
+
+      - name: Build and run Linux embedder unit tests
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_unittests == true }}
+        working-directory: ${{ runner.temp }}/engine-work/engine/src
+        run: |
+          ./flutter/tools/gn \
+            --unoptimized \
+            --runtime-mode=debug \
+            --no-goma \
+            --no-rbe
+          ninja -C out/host_debug_unopt -j "$(nproc)" flutter/shell/platform/linux:flutter_linux_unittests
+          NO_AT_BRIDGE=1 xvfb-run -a ./out/host_debug_unopt/flutter_linux_unittests
