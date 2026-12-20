@@ -1505,6 +1505,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryClearFilter => 'Clear filter';
 
   @override
+  String get libraryFiltered => 'Filtered';
+
+  @override
+  String get librarySortAlbums => 'Sort albums';
+
+  @override
   String get libraryFiltersSortTooltip => 'Filters and sorting';
 
   @override
@@ -3197,6 +3203,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ytmSearchClear => 'Clear search';
+
+  @override
+  String get ytmReload => 'Reload';
 
   @override
   String get ytmSectionHome => 'Home';

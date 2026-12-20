@@ -72,7 +72,8 @@ class CompactMiniPlayer extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Material(
         color: scheme.surfaceContainerHigh,
-        elevation: 0,
+        elevation: 2,
+        shadowColor: scheme.shadow,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(
@@ -100,18 +101,18 @@ class CompactMiniPlayer extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
                 child: Row(
                   children: <Widget>[
                     ClipRRect(
                       borderRadius: BorderRadius.circular(10),
                       child: SizedBox.square(
-                        dimension: 44,
+                        dimension: 48,
                         child: CoverImage(
                           path: coverPath,
                           letter: track.album,
                           semanticLabel: track.album,
-                          decodeExtent: 44,
+                          decodeExtent: 48,
                         ),
                       ),
                     ),

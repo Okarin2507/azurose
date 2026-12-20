@@ -70,7 +70,7 @@ class ArtistDetailHeader extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
-          final bool compact = constraints.maxWidth < 480;
+          final bool compact = constraints.maxWidth < 600;
           final Widget actions = Wrap(
             alignment: compact ? WrapAlignment.center : WrapAlignment.start,
             spacing: 8,
@@ -103,28 +103,77 @@ class ArtistDetailHeader extends StatelessWidget {
             ],
           );
           if (compact) {
-            return Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[
+                    scheme.primaryContainer.withValues(alpha: 0.45),
+                    scheme.surface,
+                  ],
+                ),
+              ),
+              child: Stack(
                 children: <Widget>[
-                  _picture(120),
-                  const SizedBox(height: 12),
-                  Text(
-                    name,
-                    style: text.headlineSmall,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    counts,
-                    textAlign: TextAlign.center,
-                    style: text.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        _picture(180),
+                        const SizedBox(height: 16),
+                        Text(
+                          name,
+                          style: text.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          counts,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: playEnabled ? onPlay : null,
+                                icon: const Icon(AzuroseIcons.playArrow),
+                                label: Text(
+                                  l10n.playerPlay,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: FilledButton.tonalIcon(
+                                onPressed: playEnabled ? onShuffle : null,
+                                icon: const Icon(AzuroseIcons.shuffle),
+                                label: Text(
+                                  l10n.playerShuffle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  actions,
+                  if (menu != null) Positioned(top: 0, right: 0, child: menu!),
                 ],
               ),
             );

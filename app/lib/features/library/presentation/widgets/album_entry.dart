@@ -111,12 +111,21 @@ class AlbumEntry extends ConsumerWidget {
       ),
     );
     if (grid) {
+      // Compose 1.0.1 compact cards: 2-line title, artist and "year · N tracks"
+      // (no codec string). Wide iced 1.0.0 cards: 1-line title and "Artist · year".
+      final bool compact = MediaQuery.sizeOf(context).width < 600;
+      final String meta = compact
+          ? (album.year > 0
+                ? '${album.year} · ${l10n.albumTrackCount(album.trackCount)}'
+                : l10n.albumTrackCount(album.trackCount))
+          : '';
       return CatalogueDragSource(
         drag: _drag(l10n),
         child: AlbumCard(
           title: album.name,
-          subtitle: cardSubtitle,
-          quality: album.quality,
+          titleMaxLines: compact ? 2 : 1,
+          subtitle: compact ? album.artist : cardSubtitle,
+          meta: compact ? meta : null,
           coverPath: album.coverThumbPath,
           letter: album.name,
           coverSemanticLabel: album.name,

@@ -168,7 +168,9 @@ class _YtmPageState extends ConsumerState<YtmPage> {
         if (!mounted) {
           return;
         }
-        final YtmSearchState latest = ref.read(ytmFeedControllerProvider).search;
+        final YtmSearchState latest = ref
+            .read(ytmFeedControllerProvider)
+            .search;
         if (!latest.active &&
             _searchController.text.trim().isNotEmpty &&
             _searchController.text != latest.query) {
@@ -183,16 +185,43 @@ class _YtmPageState extends ConsumerState<YtmPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          padding: const EdgeInsets.fromLTRB(16, 8, 4, 4),
           child: Row(
             children: <Widget>[
               Expanded(
-                child: Text(
-                  l10n.ytmTitle,
-                  style: Theme.of(context).textTheme.headlineSmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      l10n.ytmTitle,
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (account.signedIn)
+                      Text(
+                        l10n.settingsYtmAccountSignedInGeneric,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
                 ),
+              ),
+              IconButton(
+                icon: const Icon(AzuroseIcons.refresh),
+                tooltip: l10n.ytmReload,
+                onPressed: () {
+                  if (searchActive) {
+                    _feed.retrySearch();
+                  } else {
+                    unawaited(_feed.reloadSection());
+                  }
+                },
               ),
               IconButton(
                 icon: const Icon(AzuroseIcons.person),

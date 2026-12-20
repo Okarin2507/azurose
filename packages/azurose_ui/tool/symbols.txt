@@ -36,6 +36,7 @@ fullscreen e5d0
 album e019
 folder_open e2c8
 sort e164
+refresh e5d5
 add e145
 more_vert e5d4
 music_note e405
