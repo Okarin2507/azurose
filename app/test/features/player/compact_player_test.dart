@@ -125,7 +125,10 @@ void main() {
           find.descendant(of: mini, matching: find.byType(Material)).first,
         );
         expect(card.color, scheme.surfaceContainerHigh);
-        expect(card.borderRadius, BorderRadius.circular(16));
+        expect(
+          (card.shape! as RoundedRectangleBorder).borderRadius,
+          BorderRadius.circular(16),
+        );
 
         // The progress line lives at the card's bottom edge and listens to the notifier.
         final Finder progress = find.descendant(

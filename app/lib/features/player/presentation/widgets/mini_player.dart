@@ -72,9 +72,13 @@ class CompactMiniPlayer extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Material(
         color: scheme.surfaceContainerHigh,
-        elevation: 2,
-        shadowColor: scheme.shadow,
-        borderRadius: BorderRadius.circular(16),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+        ),
         clipBehavior: Clip.antiAlias,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,

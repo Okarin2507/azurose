@@ -3,6 +3,8 @@
 /// revealed in place and a badge while a chip is active.
 library;
 
+import 'dart:convert';
+
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,7 +75,12 @@ void main() {
           (last.argument! as Map<String, Object>)['filter']! as AlbumFilter;
       expect(filter.favorites, isTrue);
       // Collapsing keeps the chip active: the tune button shows the badge dot.
-      await tester.tap(find.byTooltip('Close'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(LibraryToolbar),
+          matching: find.byTooltip('Close'),
+        ),
+      );
       await tester.pumpAndSettle();
       final Badge badge = tester.widget<Badge>(
         find.descendant(
@@ -118,7 +125,7 @@ void main() {
     await pumpApp(
       tester,
       size: const Size(360, 800),
-      uiState: const <String, String>{'locale': 'vi'},
+      uiState: <String, String>{'ui.locale': jsonEncode('vi')},
       snapshot: testSnapshot(
         libraryGeneration: 1,
         albumCount: 4,
