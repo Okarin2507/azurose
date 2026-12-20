@@ -323,6 +323,7 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
     final AsyncValue<TracksState> tracks = ref.watch(tracksProvider);
     final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
     final double width = MediaQuery.sizeOf(context).width;
+    final bool wideDesktop = caps.isDesktop && width >= 840;
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final String? playingKey = ref.watch(
       projectionProvider.select(
@@ -435,6 +436,9 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
                   child: ListView.builder(
                     controller: _scrollController,
                     scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+                    padding: wideDesktop
+                        ? const EdgeInsets.fromLTRB(8, 8, 8, 24)
+                        : EdgeInsets.zero,
                     itemCount: state.tracks.length,
                     itemBuilder: (BuildContext context, int index) => _row(
                       context,

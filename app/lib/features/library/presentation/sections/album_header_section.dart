@@ -78,19 +78,44 @@ class AlbumHeaderSection extends StatelessWidget {
                 path: coverPath,
                 letter: title,
                 semanticLabel: title,
+                decodeExtent: coverSize,
               ),
             ),
           );
+          final Widget artistLine = onArtistTap != null
+              ? Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: onArtistTap,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: Text(
+                      artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.titleMedium?.copyWith(color: scheme.primary),
+                    ),
+                  ),
+                )
+              : Text(
+                  artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleMedium,
+                );
           final Widget metaLine = Wrap(
-            alignment: compact ? WrapAlignment.center : WrapAlignment.start,
+            alignment: WrapAlignment.start,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 4,
+            spacing: 10,
+            runSpacing: 6,
             children: <Widget>[
-              if (onArtistTap != null)
-                TextButton(onPressed: onArtistTap, child: Text(artist))
-              else
-                Text(artist, style: text.titleMedium),
               if (meta.isNotEmpty)
                 Text(
                   meta,
@@ -102,12 +127,17 @@ class AlbumHeaderSection extends StatelessWidget {
                 Chip(
                   label: Text(quality!),
                   visualDensity: VisualDensity.compact,
+                  backgroundColor: scheme.secondaryContainer,
+                  labelStyle: text.labelMedium?.copyWith(
+                    color: scheme.onSecondaryContainer,
+                  ),
+                  side: BorderSide.none,
                 ),
             ],
           );
           final Widget actions = Wrap(
-            alignment: compact ? WrapAlignment.center : WrapAlignment.start,
-            spacing: 8,
+            alignment: WrapAlignment.start,
+            spacing: 10,
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
@@ -253,27 +283,42 @@ class AlbumHeaderSection extends StatelessWidget {
               ),
             );
           }
-          return Padding(
-            padding: const EdgeInsets.all(24),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                cover,
-                const SizedBox(width: 28),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(title, style: text.headlineMedium),
-                      const SizedBox(height: 6),
-                      metaLine,
-                      const SizedBox(height: 16),
-                      actions,
-                    ],
-                  ),
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    cover,
+                    const SizedBox(width: 28),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          artistLine,
+                          const SizedBox(height: 8),
+                          metaLine,
+                          const SizedBox(height: 18),
+                          actions,
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              Divider(height: 1, thickness: 1, color: scheme.outlineVariant),
+            ],
           );
         },
       ),

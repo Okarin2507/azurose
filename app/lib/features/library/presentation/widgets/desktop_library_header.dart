@@ -8,8 +8,6 @@
 /// change leaves through a callback. Official `material_ui` components only.
 library;
 
-import 'dart:math' as math;
-
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/library/presentation/widgets/desktop_library_filter_panel.dart';
@@ -17,6 +15,10 @@ import 'package:azurose/features/library/presentation/widgets/library_header_fie
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// M3 Expressive emphasized-decelerate easing for the collapsible sub-panel.
+const Curve _panelCurve = Cubic(0.05, 0.7, 0.1, 1.0);
+
 /// The desktop single-row library header with a collapsible filter panel.
 class DesktopLibraryHeader extends StatefulWidget {
   const DesktopLibraryHeader({
@@ -58,12 +60,19 @@ class DesktopLibraryHeader extends StatefulWidget {
   final String shuffleTooltip;
   final VoidCallback? onPlay;
   final VoidCallback? onShuffle;
+
   @override
   State<DesktopLibraryHeader> createState() => _DesktopLibraryHeaderState();
 }
+
 class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
   bool _expanded = false;
+
+  /// Keeps the panel mounted while its collapse animation plays, then drops
+  /// it from the tree so collapsed fields are never focusable or found.
+  bool _panelMounted = false;
   bool _hasFilterText = false;
+
   @override
   void initState() {
     super.initState();
@@ -71,8 +80,10 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
     _expanded =
         _hasFilterText ||
         widget.chipStates.values.any((bool selected) => selected);
+    _panelMounted = _expanded;
     widget.filterController.addListener(_onFilterTextChanged);
   }
+
   @override
   void didUpdateWidget(covariant DesktopLibraryHeader oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -82,17 +93,37 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
       widget.filterController.addListener(_onFilterTextChanged);
     }
   }
+
   @override
   void dispose() {
     widget.filterController.removeListener(_onFilterTextChanged);
     super.dispose();
   }
+
   void _onFilterTextChanged() {
     final bool hasText = widget.filterController.text.trim().isNotEmpty;
     if (mounted && hasText != _hasFilterText) {
       setState(() => _hasFilterText = hasText);
     }
   }
+
+  void _togglePanel() {
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    setState(() {
+      _expanded = !_expanded;
+      if (_expanded || reduceMotion) {
+        _panelMounted = _expanded;
+      }
+    });
+  }
+
+  void _onRevealEnd() {
+    if (!mounted || _expanded || !_panelMounted) {
+      return;
+    }
+    setState(() => _panelMounted = false);
+  }
+
   Widget _sortControl(AppLocalizations l10n) {
     final LibrarySortField field = libraryFieldForSort(widget.sort);
     final bool descending = isLibrarySortDescending(widget.sort);
@@ -123,9 +154,11 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
           ),
     );
   }
-  Widget _directionButton(AppLocalizations l10n) {
+
+  Widget _directionButton(BuildContext context, AppLocalizations l10n) {
     final LibrarySortField field = libraryFieldForSort(widget.sort);
     final bool descending = isLibrarySortDescending(widget.sort);
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Tooltip(
       message: descending
           ? l10n.librarySortDescending
@@ -139,8 +172,12 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
           maximumSize: const Size(40, 40),
           padding: EdgeInsets.zero,
         ),
-        icon: Transform.rotate(
-          angle: descending ? 0 : math.pi,
+        icon: AnimatedRotation(
+          turns: descending ? 0 : 0.5,
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          curve: _panelCurve,
           child: const Icon(AzuroseIcons.keyboardArrowDown),
         ),
       ),
@@ -150,11 +187,40 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final Duration revealDuration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 320);
+    final Curve revealCurve = reduceMotion ? Curves.linear : _panelCurve;
     final bool anyChipActive = widget.chipStates.values.any((bool v) => v);
     final bool hasActiveFilter =
         widget.filterController.text.trim().isNotEmpty || anyChipActive;
+    final Widget panel = _panelMounted
+        ? Align(
+            alignment: Alignment.topCenter,
+            heightFactor: _expanded ? 1 : 0,
+            child: ExcludeFocus(
+              excluding: !_expanded,
+              child: IgnorePointer(
+                ignoring: !_expanded,
+                child: DesktopLibraryFilterPanel(
+                  filterController: widget.filterController,
+                  filterHint: widget.filterHint,
+                  onFilterChanged: widget.onFilterChanged,
+                  onClearFilter: widget.onClearFilter,
+                  showChips: widget.showChips,
+                  chipStates: widget.chipStates,
+                  onChipChanged: widget.onChipChanged,
+                  showViewToggle: widget.showViewToggle,
+                  viewMode: widget.viewMode,
+                  onViewModeChanged: widget.onViewModeChanged,
+                ),
+              ),
+            ),
+          )
+        : const SizedBox(width: double.infinity);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final bool compactHeader = constraints.maxWidth < 720;
@@ -208,7 +274,7 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
                     IconButton(
                       tooltip: l10n.libraryFiltersSortTooltip,
                       isSelected: _expanded,
-                      onPressed: () => setState(() => _expanded = !_expanded),
+                      onPressed: _togglePanel,
                       icon: Badge(
                         isLabelVisible: hasActiveFilter,
                         smallSize: 8,
@@ -231,25 +297,28 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          _directionButton(l10n),
+                          _directionButton(context, l10n),
                         ],
                       ),
                     ),
                   ],
                 ),
               ),
-              if (_expanded)
-                DesktopLibraryFilterPanel(
-                  filterController: widget.filterController,
-                  filterHint: widget.filterHint,
-                  onFilterChanged: widget.onFilterChanged,
-                  onClearFilter: widget.onClearFilter,
-                  showChips: widget.showChips,
-                  chipStates: widget.chipStates,
-                  onChipChanged: widget.onChipChanged,
-                  showViewToggle: widget.showViewToggle,
-                  viewMode: widget.viewMode,
-                  onViewModeChanged: widget.onViewModeChanged,
+              if (reduceMotion)
+                panel
+              else
+                AnimatedSize(
+                  alignment: Alignment.topCenter,
+                  duration: revealDuration,
+                  curve: revealCurve,
+                  clipBehavior: Clip.hardEdge,
+                  child: AnimatedOpacity(
+                    opacity: _expanded ? 1 : 0,
+                    duration: revealDuration,
+                    curve: revealCurve,
+                    onEnd: _onRevealEnd,
+                    child: panel,
+                  ),
                 ),
             ],
           );

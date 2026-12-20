@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/artist_actions.dart';
@@ -21,6 +22,7 @@ import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/artist_detail_section.dart';
+import 'package:azurose/features/library/presentation/widgets/album_grid_metrics.dart';
 import 'package:azurose/features/library/presentation/widgets/desktop_library_header.dart';
 import 'package:azurose/features/library/presentation/widgets/library_empty_state.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
@@ -55,6 +57,11 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
   /// LayoutBuilder below before the rows build).
   bool _isListDetail = false;
 
+  /// The loaded artist order and grid column count, so arrow traversal keeps
+  /// moving through the card grid (and list rows) predictably.
+  List<String> _orderedKeys = const <String>[];
+  int _gridColumns = 1;
+
   @override
   void initState() {
     super.initState();
@@ -67,6 +74,29 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
 
   ActionMenuController _menuControllerFor(String key) =>
       _menuControllers.putIfAbsent(key, ActionMenuController.new);
+
+  /// Moves focus through the artist cards (2D grid columns, 1 column in a
+  /// list) or the flat list, wrapping edge Down/Up to the next/previous row.
+  bool _moveArtistFocus(ArtistSummary artist, LogicalKeyboardKey key) {
+    final int index = _orderedKeys.indexOf(artist.key);
+    if (index < 0) return false;
+    int next = key == LogicalKeyboardKey.arrowUp
+        ? index - _gridColumns
+        : key == LogicalKeyboardKey.arrowDown
+        ? index + _gridColumns
+        : key == LogicalKeyboardKey.arrowRight
+        ? index + 1
+        : index - 1;
+    if (next < 0 && key == LogicalKeyboardKey.arrowUp) next = index - 1;
+    if (next >= _orderedKeys.length && key == LogicalKeyboardKey.arrowDown) {
+      next = index + 1;
+    }
+    next = next.clamp(0, _orderedKeys.length - 1);
+    if (next == index) return false;
+    final FocusNode? target = _focusNodes[_orderedKeys[next]];
+    target?.requestFocus();
+    return target != null;
+  }
 
   /// Opens/selects [artist]: the pane selection on wide windows, else the
   /// pushed route (the same target Alt+Enter and the menu's Open use).
@@ -95,6 +125,16 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
       final AppLocalizations l10n = AppLocalizations.of(this.context);
       final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
       final TrackScope scope = TrackScope.artist(artist.key);
+      if ((key == LogicalKeyboardKey.arrowDown ||
+              key == LogicalKeyboardKey.arrowUp ||
+              key == LogicalKeyboardKey.arrowLeft ||
+              key == LogicalKeyboardKey.arrowRight) &&
+          !keyboard.isControlPressed &&
+          !keyboard.isShiftPressed &&
+          !keyboard.isAltPressed &&
+          _moveArtistFocus(artist, key)) {
+        return KeyEventResult.handled;
+      }
       if (key == LogicalKeyboardKey.contextMenu ||
           (key == LogicalKeyboardKey.f10 && keyboard.isShiftPressed)) {
         _menuControllerFor(artist.key).open();
@@ -187,68 +227,148 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
     BuildContext context,
     ArtistsState state,
     bool listDetail,
+    bool wideDesktop,
     AppLocalizations l10n, {
     String? selectedKey,
   }) {
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
-    return ListView.builder(
-      controller: _scrollController,
-      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
-      itemCount: state.artists.length,
-      itemBuilder: (BuildContext context, int index) {
-        final ArtistSummary artist = state.artists[index];
-        final ActionMenuController menuController = _menuControllerFor(
-          artist.key,
+    _orderedKeys = <String>[
+      for (final ArtistSummary artist in state.artists) artist.key,
+    ];
+    if (!wideDesktop) {
+      _gridColumns = 1;
+      return ListView.builder(
+        controller: _scrollController,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+        itemCount: state.artists.length,
+        itemBuilder: (BuildContext context, int index) => _artistTile(
+          context, state.artists[index], listDetail, l10n, commands,
+          selectedKey: selectedKey,
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final AlbumGridMetrics metrics = AlbumGridMetrics.forWidth(
+          constraints.maxWidth,
+          textScale: MediaQuery.textScalerOf(context).scale(14) / 14,
         );
-        return GestureDetector(
-          onSecondaryTapDown: (TapDownDetails details) =>
-              menuController.open(position: details.globalPosition),
-          child: ListTile(
-            focusNode: _focusNodeFor(context, artist),
-            leading: ClipOval(
-              child: SizedBox(
-                width: 40,
-                height: 40,
-                child: CoverImage(
-                  letter: artist.name,
-                  semanticLabel: artist.name,
-                  placeholderIcon: AzuroseIcons.person,
-                  decodeExtent: 40,
-                ),
-              ),
+        final double gridWidth = math.max(
+          1,
+          constraints.maxWidth - metrics.horizontalPadding * 2,
+        );
+        final int columns = math.min(
+          metrics.columns,
+          math.max(1, (gridWidth / 200).floor()),
+        );
+        _gridColumns = columns;
+        return GridView.builder(
+          controller: _scrollController,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+          padding: EdgeInsets.fromLTRB(
+            metrics.horizontalPadding, 12, metrics.horizontalPadding, 24,
+          ),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: metrics.spacing,
+            crossAxisSpacing: metrics.spacing,
+            mainAxisExtent: math.max(
+              80, MediaQuery.textScalerOf(context).scale(52) + 24,
             ),
-            title: Text(
-              artist.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(l10n.artistAlbumCount(artist.albumCount)),
-            selected: listDetail && artist.key == selectedKey,
-            trailing: ActionMenuButton(
-              controller: menuController,
-              tooltip: l10n.actionMoreOptions,
-              sectionsBuilder: () => ArtistActions.menu(
-                commands,
-                l10n,
-                ArtistTarget(
-                  name: artist.name,
-                  artistKey: artist.key,
-                  trackCount: artist.trackCount,
-                  onOpen: () => _openArtist(context, artist),
-                ),
-              ),
-            ),
-            onTap: () => _openArtist(context, artist),
+          ),
+          itemCount: state.artists.length,
+          itemBuilder: (BuildContext context, int index) => _artistTile(
+            context, state.artists[index], listDetail, l10n, commands,
+            card: true, selectedKey: selectedKey,
           ),
         );
       },
     );
   }
 
+  /// One artist row on compact mobile, or a tonal card of the wide-desktop
+  /// grid (iced `artists_grid`): circular portrait decoded at its laid-out
+  /// size, name, album/track count and the Artist catalogue overflow.
+  Widget _artistTile(
+    BuildContext context,
+    ArtistSummary artist,
+    bool listDetail,
+    AppLocalizations l10n,
+    CatalogueCommands commands, {
+    bool card = false,
+    String? selectedKey,
+  }) {
+    final ActionMenuController menuController = _menuControllerFor(artist.key);
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final double portrait = card ? 48 : 40;
+    final Widget tile = ListTile(
+      focusNode: _focusNodeFor(context, artist),
+      visualDensity: card ? VisualDensity.compact : null,
+      contentPadding: card
+          ? const EdgeInsets.symmetric(horizontal: 12)
+          : null,
+      leading: ClipOval(
+        child: SizedBox(
+          width: portrait,
+          height: portrait,
+          child: CoverImage(
+            letter: artist.name,
+            semanticLabel: artist.name,
+            placeholderIcon: AzuroseIcons.person,
+            decodeExtent: portrait,
+          ),
+        ),
+      ),
+      title: Text(
+        artist.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: card ? text.titleSmall?.copyWith(fontWeight: FontWeight.w600) : null,
+      ),
+      subtitle: Text(
+        l10n.artistAlbumCount(artist.albumCount),
+        maxLines: card ? 1 : null,
+        overflow: card ? TextOverflow.ellipsis : null,
+        style: card ? text.bodySmall?.copyWith(color: scheme.onSurfaceVariant) : null,
+      ),
+      selected: listDetail && artist.key == selectedKey,
+      trailing: ActionMenuButton(
+        controller: menuController,
+        tooltip: l10n.actionMoreOptions,
+        sectionsBuilder: () => ArtistActions.menu(
+          commands,
+          l10n,
+          ArtistTarget(
+            name: artist.name,
+            artistKey: artist.key,
+            trackCount: artist.trackCount,
+            onOpen: () => _openArtist(context, artist),
+          ),
+        ),
+      ),
+      onTap: () => _openArtist(context, artist),
+    );
+    return GestureDetector(
+      onSecondaryTapDown: (TapDownDetails details) =>
+          menuController.open(position: details.globalPosition),
+      child: card
+          ? Card.filled(
+              margin: EdgeInsets.zero,
+              color: scheme.surfaceContainerLow,
+              clipBehavior: Clip.antiAlias,
+              child: tile,
+            )
+          : tile,
+    );
+  }
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<ArtistsState> artists = ref.watch(artistsProvider);
+    final bool wideDesktop =
+        ref.watch(capabilitiesProvider).isDesktop &&
+        MediaQuery.sizeOf(context).width >= 600;
     return artists.when(
       skipLoadingOnReload: true,
       loading: () => const SizedBox.expand(),
@@ -330,6 +450,7 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
                           context,
                           state,
                           listDetail,
+                          wideDesktop,
                           l10n,
                           selectedKey: effectiveKey,
                         ),
@@ -364,13 +485,8 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
 
   ArtistSummary? _selectedSummary(ArtistsState state) {
     final String? key = _selectedKey;
-    if (key == null) {
-      return null;
-    }
     for (final ArtistSummary artist in state.artists) {
-      if (artist.key == key) {
-        return artist;
-      }
+      if (artist.key == key) return artist;
     }
     return null;
   }

@@ -51,6 +51,7 @@ class ArtistDetailHeader extends StatelessWidget {
         letter: name,
         semanticLabel: name,
         placeholderIcon: AzuroseIcons.person,
+        decodeExtent: size,
       ),
     ),
   );
@@ -73,7 +74,7 @@ class ArtistDetailHeader extends StatelessWidget {
           final bool compact = constraints.maxWidth < 600;
           final Widget actions = Wrap(
             alignment: compact ? WrapAlignment.center : WrapAlignment.start,
-            spacing: 8,
+            spacing: 10,
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
@@ -178,32 +179,45 @@ class ArtistDetailHeader extends StatelessWidget {
               ),
             );
           }
-          return Padding(
-            padding: const EdgeInsets.all(24),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                _picture(160),
-                const SizedBox(width: 28),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(name, style: text.headlineMedium),
-                      const SizedBox(height: 4),
-                      Text(
-                        counts,
-                        style: text.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    _picture(200),
+                    const SizedBox(width: 28),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.headlineMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            counts,
+                            style: text.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          actions,
+                        ],
                       ),
-                      const SizedBox(height: 16),
-                      actions,
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              Divider(height: 1, thickness: 1, color: scheme.outlineVariant),
+            ],
           );
         },
       ),

@@ -36,8 +36,18 @@ class SearchGroupSection extends StatelessWidget {
     final bool tightHeading =
         MediaQuery.sizeOf(context).width < 600 &&
         MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final bool wide = MediaQuery.sizeOf(context).width >= 600;
+    final TextStyle? headingStyle = text.titleSmall?.copyWith(
+      fontWeight: FontWeight.w700,
+      color: scheme.onSurfaceVariant,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      padding: EdgeInsets.fromLTRB(
+        wide ? 24 : 16,
+        wide ? 20 : 16,
+        wide ? 24 : 16,
+        wide ? 8 : 4,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -49,7 +59,7 @@ class SearchGroupSection extends StatelessWidget {
                     heading,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.titleSmall,
+                    style: headingStyle,
                   ),
                 ),
                 if (showAllLabel != null && onShowAll != null)
@@ -68,7 +78,7 @@ class SearchGroupSection extends StatelessWidget {
           else
             Row(
               children: <Widget>[
-                Text(heading, style: text.titleSmall),
+                Text(heading, style: headingStyle),
                 const Spacer(),
                 if (showAllLabel != null && onShowAll != null)
                   TextButton(onPressed: onShowAll, child: Text(showAllLabel!)),

@@ -336,7 +336,7 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 16),
                           Text(l10n.artistMostPlayed, style: sectionStyle),
                         ],
                       ),
