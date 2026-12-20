@@ -442,9 +442,19 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (widget.showField)
+        if (widget.showField) ...<Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Text(
+              l10n.navSearch,
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w700),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: SearchField(
               controller: _fieldController,
               focusNode: _fieldFocusNode,
@@ -459,6 +469,7 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
               },
             ),
           ),
+        ],
         Expanded(child: _section(state)),
         if (width >= 600)
           Padding(

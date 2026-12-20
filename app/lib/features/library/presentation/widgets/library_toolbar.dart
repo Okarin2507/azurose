@@ -7,10 +7,10 @@
 /// `DropdownMenu`, `SegmentedButton` — with no restyling beyond theme tokens.
 ///
 /// Wide windows (≥ 600 dp) show every control as before. Compact phones
-/// (WP6.10, D-32) keep a single ~48 dp filter/play row so four or more album
-/// covers appear on the first screen; chips, sort, direction, view and
-/// Shuffle expand in place from the tune button, with a badge dot while any
-/// chip is active.
+/// follow Compose 1.0.1 `LibraryScreen` (WP6.11, D-33): no toolbar consumes
+/// height below the tabs by default, so the album grid starts immediately.
+/// Only when a filter text or chip is already active does a single dismissible
+/// "Filtered" chip row appear to clear it.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -27,23 +27,25 @@ enum LibraryViewMode { grid, list }
 /// The six sort fields; direction is a separate button (UX_SPEC §4.2).
 enum LibrarySortField { dateAdded, name, artist, year, lastPlayed, playCount }
 
-LibrarySort _sortForField(LibrarySortField field, {required bool descending}) =>
-    switch ((field, descending)) {
-      (LibrarySortField.dateAdded, true) => LibrarySort.addedDesc,
-      (LibrarySortField.dateAdded, false) => LibrarySort.addedAsc,
-      (LibrarySortField.name, true) => LibrarySort.nameDesc,
-      (LibrarySortField.name, false) => LibrarySort.nameAsc,
-      (LibrarySortField.artist, true) => LibrarySort.artistDesc,
-      (LibrarySortField.artist, false) => LibrarySort.artistAsc,
-      (LibrarySortField.year, true) => LibrarySort.yearDesc,
-      (LibrarySortField.year, false) => LibrarySort.yearAsc,
-      (LibrarySortField.lastPlayed, true) => LibrarySort.playedDesc,
-      (LibrarySortField.lastPlayed, false) => LibrarySort.playedAsc,
-      (LibrarySortField.playCount, true) => LibrarySort.playsDesc,
-      (LibrarySortField.playCount, false) => LibrarySort.playsAsc,
-    };
+LibrarySort librarySortForField(
+  LibrarySortField field, {
+  required bool descending,
+}) => switch ((field, descending)) {
+  (LibrarySortField.dateAdded, true) => LibrarySort.addedDesc,
+  (LibrarySortField.dateAdded, false) => LibrarySort.addedAsc,
+  (LibrarySortField.name, true) => LibrarySort.nameDesc,
+  (LibrarySortField.name, false) => LibrarySort.nameAsc,
+  (LibrarySortField.artist, true) => LibrarySort.artistDesc,
+  (LibrarySortField.artist, false) => LibrarySort.artistAsc,
+  (LibrarySortField.year, true) => LibrarySort.yearDesc,
+  (LibrarySortField.year, false) => LibrarySort.yearAsc,
+  (LibrarySortField.lastPlayed, true) => LibrarySort.playedDesc,
+  (LibrarySortField.lastPlayed, false) => LibrarySort.playedAsc,
+  (LibrarySortField.playCount, true) => LibrarySort.playsDesc,
+  (LibrarySortField.playCount, false) => LibrarySort.playsAsc,
+};
 
-LibrarySortField _fieldForSort(LibrarySort sort) => switch (sort) {
+LibrarySortField libraryFieldForSort(LibrarySort sort) => switch (sort) {
   LibrarySort.addedDesc || LibrarySort.addedAsc => LibrarySortField.dateAdded,
   LibrarySort.nameAsc || LibrarySort.nameDesc => LibrarySortField.name,
   LibrarySort.artistAsc || LibrarySort.artistDesc => LibrarySortField.artist,
@@ -53,7 +55,7 @@ LibrarySortField _fieldForSort(LibrarySort sort) => switch (sort) {
   LibrarySort.playsDesc || LibrarySort.playsAsc => LibrarySortField.playCount,
 };
 
-bool _isDescending(LibrarySort sort) => switch (sort) {
+bool isLibrarySortDescending(LibrarySort sort) => switch (sort) {
   LibrarySort.addedDesc ||
   LibrarySort.nameDesc ||
   LibrarySort.artistDesc ||
@@ -63,7 +65,7 @@ bool _isDescending(LibrarySort sort) => switch (sort) {
   _ => false,
 };
 
-String _fieldLabel(AppLocalizations l10n, LibrarySortField field) =>
+String librarySortFieldLabel(AppLocalizations l10n, LibrarySortField field) =>
     switch (field) {
       LibrarySortField.dateAdded => l10n.librarySortDateAdded,
       LibrarySortField.name => l10n.librarySortName,
@@ -89,6 +91,7 @@ class LibraryToolbar extends StatefulWidget {
     required this.filterHint,
     required this.onFilterChanged,
     required this.onClearFilter,
+    this.onClearAll,
     required this.sort,
     required this.onSortChanged,
     this.showChips = false,
@@ -110,6 +113,9 @@ class LibraryToolbar extends StatefulWidget {
   final String filterHint;
   final ValueChanged<String> onFilterChanged;
   final VoidCallback onClearFilter;
+
+  /// Clears both filter text and active chips in a single atomic query.
+  final VoidCallback? onClearAll;
   final LibrarySort sort;
   final ValueChanged<LibrarySort> onSortChanged;
 
@@ -134,7 +140,6 @@ class LibraryToolbar extends StatefulWidget {
 }
 
 class _LibraryToolbarState extends State<LibraryToolbar> {
-  bool _expanded = false;
   bool _hasFilterText = false;
 
   @override
@@ -203,8 +208,8 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
     double? dropdownWidth, {
     bool showPlayButton = true,
   }) {
-    final LibrarySortField field = _fieldForSort(widget.sort);
-    final bool descending = _isDescending(widget.sort);
+    final LibrarySortField field = libraryFieldForSort(widget.sort);
+    final bool descending = isLibrarySortDescending(widget.sort);
     return <Widget>[
       DropdownMenu<LibrarySortField>(
         width: dropdownWidth,
@@ -216,13 +221,13 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
           for (final LibrarySortField entry in LibrarySortField.values)
             DropdownMenuEntry<LibrarySortField>(
               value: entry,
-              label: _fieldLabel(l10n, entry),
+              label: librarySortFieldLabel(l10n, entry),
             ),
         ],
         onSelected: (LibrarySortField? selected) {
           if (selected != null) {
             widget.onSortChanged(
-              _sortForField(selected, descending: descending),
+              librarySortForField(selected, descending: descending),
             );
           }
         },
@@ -232,8 +237,9 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
         tooltip: descending
             ? l10n.librarySortDescending
             : l10n.librarySortAscending,
-        onPressed: () =>
-            widget.onSortChanged(_sortForField(field, descending: !descending)),
+        onPressed: () => widget.onSortChanged(
+          librarySortForField(field, descending: !descending),
+        ),
       ),
       if (widget.showViewToggle)
         SegmentedButton<LibraryViewMode>(
@@ -276,101 +282,6 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
     ];
   }
 
-  Widget _chipStrip(
-    BuildContext context,
-    AppLocalizations l10n, {
-    double top = 8,
-  }) => Padding(
-    padding: EdgeInsets.only(top: top),
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: <Widget>[
-          for (final LibraryToolbarChip chipValue in LibraryToolbarChip.values)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: _chip(l10n, chipValue),
-            ),
-        ],
-      ),
-    ),
-  );
-
-  Widget _compact(
-    BuildContext context,
-    AppLocalizations l10n,
-    double maxWidth,
-    double horizontal, {
-    required bool hasFilterText,
-  }) {
-    final bool anyChipActive = widget.chipStates.values.any((bool v) => v);
-    final double contentWidth = (maxWidth - horizontal * 2).clamp(
-      0.0,
-      double.infinity,
-    );
-    // At 200 % text scale the wrapped controls can consume the whole viewport
-    // (360 dp @ 2x, Vietnamese); scroll the expanded controls instead.
-    final bool largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
-    final double scaledSortWidth = (contentWidth * 0.72) < 240.0
-        ? contentWidth * 0.72
-        : 240.0;
-    final List<Widget> controls = _sortControls(
-      context,
-      l10n,
-      largeText ? scaledSortWidth : null,
-      showPlayButton: false,
-    );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(horizontal, 6, horizontal, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(child: _filterField(context, l10n, hasFilterText)),
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: _expanded
-                    ? l10n.commonClose
-                    : l10n.libraryFiltersSortTooltip,
-                isSelected: _expanded,
-                icon: Badge(
-                  isLabelVisible: anyChipActive,
-                  smallSize: 8,
-                  child: const Icon(AzuroseIcons.tune),
-                ),
-                selectedIcon: const Icon(AzuroseIcons.close),
-                onPressed: () => setState(() => _expanded = !_expanded),
-              ),
-              if (widget.showPlayButtons)
-                IconButton.filled(
-                  tooltip: widget.playTooltip,
-                  icon: const Icon(AzuroseIcons.playArrow),
-                  onPressed: widget.playEnabled ? widget.onPlay : null,
-                ),
-            ],
-          ),
-          if (_expanded) ...<Widget>[
-            if (widget.showChips) _chipStrip(context, l10n),
-            const SizedBox(height: 8),
-            if (largeText)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(spacing: 8, children: controls),
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: controls,
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -378,18 +289,48 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compact = constraints.maxWidth < 600;
-        final double horizontal = compact ? 16 : 24;
         if (compact) {
-          return _compact(
-            context,
-            l10n,
-            constraints.maxWidth,
-            horizontal,
-            hasFilterText: hasFilterText,
+          final bool anyChipActive = widget.chipStates.values.any(
+            (bool active) => active,
+          );
+          if (!hasFilterText && !anyChipActive) {
+            return const SizedBox.shrink();
+          }
+          void clearAll() {
+            if (widget.onClearAll != null) {
+              widget.filterController.clear();
+              widget.onClearAll!();
+              return;
+            }
+            if (hasFilterText) {
+              widget.filterController.clear();
+              widget.onClearFilter();
+            }
+            for (final MapEntry<LibraryToolbarChip, bool> entry
+                in widget.chipStates.entries) {
+              if (entry.value) {
+                widget.onChipChanged?.call(entry.key, false);
+              }
+            }
+          }
+
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: InputChip(
+                avatar: const Icon(AzuroseIcons.tune, size: 18),
+                label: Text(l10n.libraryFiltered),
+                onPressed: clearAll,
+                onDeleted: clearAll,
+                deleteButtonTooltipMessage: l10n.libraryClearFilter,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
           );
         }
         return Padding(
-          padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[

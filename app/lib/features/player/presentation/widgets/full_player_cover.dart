@@ -69,8 +69,9 @@ class FullPlayerCover extends ConsumerWidget {
         ),
       ),
     );
-    // The wide block lifts its cover with a soft shadow (a plain
+    // The block lifts its cover with a soft scheme shadow (a plain
     // elevated Material paints a hard dark edge in the goldens).
+    final Color shadowColor = Theme.of(context).colorScheme.shadow;
     final Widget lifted = radius == null
         ? cover
         : DecoratedBox(
@@ -78,7 +79,7 @@ class FullPlayerCover extends ConsumerWidget {
               borderRadius: BorderRadius.circular(radius),
               boxShadow: <BoxShadow>[
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.18),
+                  color: shadowColor.withValues(alpha: 0.18),
                   blurRadius: 24,
                   offset: const Offset(0, 8),
                 ),

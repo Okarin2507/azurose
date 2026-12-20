@@ -1505,6 +1505,12 @@ class AppLocalizationsVi extends AppLocalizations {
   String get libraryClearFilter => 'Xóa bộ lọc';
 
   @override
+  String get libraryFiltered => 'Đã lọc';
+
+  @override
+  String get librarySortAlbums => 'Sắp xếp album';
+
+  @override
   String get libraryFiltersSortTooltip => 'Bộ lọc và sắp xếp';
 
   @override
@@ -3186,6 +3192,9 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get ytmSearchClear => 'Xóa tìm kiếm';
+
+  @override
+  String get ytmReload => 'Tải lại';
 
   @override
   String get ytmSectionHome => 'Trang chủ';

@@ -117,8 +117,8 @@ void main() {
     );
     expect(
       cardSize.height,
-      closeTo(cardSize.width + 74, 1.5),
-      reason: 'square cover plus the fixed text block',
+      closeTo(cardSize.width + 70, 1.5),
+      reason: 'square cover plus the iced 1.0.0 70 dp text block',
     );
   });
 
@@ -139,6 +139,39 @@ void main() {
       closeTo((gridWidth - 16 * 2 - 12) / 2, 1.0),
       reason: '16 dp side padding and two columns on compact',
     );
+  });
+
+  testWidgets('compact album cards show Compose 1.0.1 title, artist and meta', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(390, 800),
+      snapshot: testSnapshot(libraryGeneration: 1, albumCount: 1),
+      albums: _albums(1),
+    );
+    final AlbumCard card = tester.widget<AlbumCard>(find.byType(AlbumCard));
+    expect(card.titleMaxLines, 2);
+    expect(card.subtitle, 'Artist');
+    expect(card.meta, '2020 \u00b7 1 track');
+    expect(card.quality, isNull);
+    expect(find.text('2020 \u00b7 1 track'), findsOneWidget);
+  });
+
+  testWidgets('wide album cards keep the clean 2-line iced 1.0.0 caption', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(
+      tester,
+      size: const Size(1000, 800),
+      snapshot: testSnapshot(libraryGeneration: 1, albumCount: 1),
+      albums: _albums(1),
+    );
+    final AlbumCard card = tester.widget<AlbumCard>(find.byType(AlbumCard));
+    expect(card.titleMaxLines, 1);
+    expect(card.subtitle, 'Artist \u00b7 2020');
+    expect(card.meta, isNull);
+    expect(card.quality, isNull);
   });
 
   testWidgets('an album with no year omits the year separator', (

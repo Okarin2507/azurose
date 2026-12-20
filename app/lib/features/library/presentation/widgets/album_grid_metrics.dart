@@ -23,6 +23,7 @@ class AlbumGridMetrics {
     double availableWidth, {
     double textScale = 1,
   }) {
+    final bool compact = availableWidth < 600;
     final double horizontalPadding = availableWidth >= 600 ? 24 : 16;
     final double gridWidth = math.max(
       1,
@@ -31,6 +32,7 @@ class AlbumGridMetrics {
     return AlbumGridMetrics._fromGrid(
       gridWidth,
       horizontalPadding,
+      compact: compact,
       textScale: textScale,
     );
   }
@@ -40,29 +42,35 @@ class AlbumGridMetrics {
   factory AlbumGridMetrics.forGridWidth(
     double gridWidth, {
     double textScale = 1,
+    bool compact = false,
   }) => AlbumGridMetrics._fromGrid(
     math.max(1, gridWidth),
     0,
+    compact: compact,
     textScale: textScale,
   );
 
   factory AlbumGridMetrics._fromGrid(
     double gridWidth,
     double horizontalPadding, {
+    required bool compact,
     double textScale = 1,
   }) {
     const double spacing = 12;
     final int columns = _columnsFor(gridWidth);
     final double cardWidth = (gridWidth - spacing * (columns - 1)) / columns;
+    // Wide iced 1.0.0: square cover + the 70 dp title/subtitle block.
+    // Compact Compose 1.0.1: 2-line title + artist + meta need 94 dp, and
+    // scale so 200% text never overflows the card.
+    final double baseText = compact ? 94 : 70;
+    final double scaledText = compact ? 74 : 52;
     return AlbumGridMetrics._(
       columns: columns,
       horizontalPadding: horizontalPadding,
       spacing: spacing,
       cardWidth: cardWidth,
-      // AlbumCard: square cover + the 74 dp title/subtitle/quality block at
-      // 100% text; scaled up so 200% text never overflows the card.
       cardHeight:
-          cardWidth + 74 + ((textScale - 1).clamp(0.0, 3.0) * 52),
+          cardWidth + baseText + ((textScale - 1).clamp(0.0, 3.0) * scaledText),
     );
   }
 

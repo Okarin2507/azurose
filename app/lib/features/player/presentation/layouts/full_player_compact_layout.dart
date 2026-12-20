@@ -349,18 +349,19 @@ class _CompactBottomControls extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(
-                icon: Icon(
-                  AzuroseIcons.favorite,
-                  fill: liked ? 1 : 0,
-                  color: liked ? scheme.tertiary : scheme.onSurfaceVariant,
+              if (track.isLocal)
+                IconButton(
+                  icon: Icon(
+                    AzuroseIcons.favorite,
+                    fill: liked ? 1 : 0,
+                    color: liked ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  isSelected: liked,
+                  tooltip: liked
+                      ? l10n.actionRemoveFromFavorites
+                      : l10n.actionAddToFavorites,
+                  onPressed: onLikePressed,
                 ),
-                isSelected: liked,
-                tooltip: liked
-                    ? l10n.actionRemoveFromFavorites
-                    : l10n.actionAddToFavorites,
-                onPressed: onLikePressed,
-              ),
             ],
           ),
         ),
