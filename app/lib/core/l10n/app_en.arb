@@ -4317,5 +4317,20 @@
   "playerVideoUnavailable": "No music video for this track",
   "@playerVideoUnavailable": {"description": "YouTube Music UI (WP10.2c)."},
   "ytmCloseDialog": "Close sign-in dialog",
-  "@ytmCloseDialog": {"description": "Tooltip of the sign-in dialog's close icon."}
+  "@ytmCloseDialog": {"description": "Tooltip of the sign-in dialog's close icon."},
+  "librarySortBy": "Sort: {field}",
+  "@librarySortBy": {
+    "description": "Desktop Library sort button label showing the active sort field.",
+    "placeholders": {
+      "field": {"type": "String"}
+    }
+  },
+  "playlistsCounts": "{custom} custom · {smart} smart",
+  "@playlistsCounts": {
+    "description": "Desktop Playlists header summary of custom and smart playlist counts.",
+    "placeholders": {
+      "custom": {"type": "int"},
+      "smart": {"type": "int"}
+    }
+  }
 }

@@ -1,29 +1,39 @@
-/// Pure field/label mappings shared by the desktop Library header.
+/// Pure field/label mappings shared by the Library headers and toolbar.
 ///
-/// Kept beside `desktop_library_header.dart` so that widget stays under the
-/// D-33 size target; no widgets, no state, no providers (§3.8 rule 2).
+/// Kept beside `desktop_library_header.dart` so widget files stay under the
+/// §3.8 size target; no widgets, no state, no providers (§3.8 rule 2).
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
+
+/// One of the five filter chips (UX-D10, UX_SPEC §5.5).
+enum LibraryToolbarChip { favorites, hiRes, lossless, dsd, recentlyAdded }
+
+/// The Albums tab's view mode (UX_SPEC §4.2).
+enum LibraryViewMode { grid, list }
+
+/// The six sort fields; direction is a separate button (UX_SPEC §4.2).
+enum LibrarySortField { dateAdded, name, artist, year, lastPlayed, playCount }
 
 /// Maps a sort field + direction to the bridge sort enum.
-LibrarySort librarySortForField(LibrarySortField field, {required bool desc}) =>
-    switch (field) {
-      LibrarySortField.dateAdded =>
-        desc ? LibrarySort.addedDesc : LibrarySort.addedAsc,
-      LibrarySortField.name =>
-        desc ? LibrarySort.nameDesc : LibrarySort.nameAsc,
-      LibrarySortField.artist =>
-        desc ? LibrarySort.artistDesc : LibrarySort.artistAsc,
-      LibrarySortField.year =>
-        desc ? LibrarySort.yearDesc : LibrarySort.yearAsc,
-      LibrarySortField.lastPlayed =>
-        desc ? LibrarySort.playedDesc : LibrarySort.playedAsc,
-      LibrarySortField.playCount =>
-        desc ? LibrarySort.playsDesc : LibrarySort.playsAsc,
-    };
+LibrarySort librarySortForField(
+  LibrarySortField field, {
+  required bool descending,
+}) => switch (field) {
+  LibrarySortField.dateAdded =>
+    descending ? LibrarySort.addedDesc : LibrarySort.addedAsc,
+  LibrarySortField.name =>
+    descending ? LibrarySort.nameDesc : LibrarySort.nameAsc,
+  LibrarySortField.artist =>
+    descending ? LibrarySort.artistDesc : LibrarySort.artistAsc,
+  LibrarySortField.year =>
+    descending ? LibrarySort.yearDesc : LibrarySort.yearAsc,
+  LibrarySortField.lastPlayed =>
+    descending ? LibrarySort.playedDesc : LibrarySort.playedAsc,
+  LibrarySortField.playCount =>
+    descending ? LibrarySort.playsDesc : LibrarySort.playsAsc,
+};
 
 /// The field part of a bridge [LibrarySort].
 LibrarySortField libraryFieldForSort(LibrarySort sort) => switch (sort) {
@@ -36,7 +46,7 @@ LibrarySortField libraryFieldForSort(LibrarySort sort) => switch (sort) {
 };
 
 /// Whether [sort] runs descending.
-bool librarySortDescending(LibrarySort sort) => switch (sort) {
+bool isLibrarySortDescending(LibrarySort sort) => switch (sort) {
   LibrarySort.addedDesc ||
   LibrarySort.nameDesc ||
   LibrarySort.artistDesc ||

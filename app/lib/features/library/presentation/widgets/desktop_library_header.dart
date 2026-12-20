@@ -95,7 +95,7 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
   }
   Widget _sortControl(AppLocalizations l10n) {
     final LibrarySortField field = libraryFieldForSort(widget.sort);
-    final bool descending = librarySortDescending(widget.sort);
+    final bool descending = isLibrarySortDescending(widget.sort);
     return MenuAnchor(
       menuChildren: <Widget>[
         for (final LibrarySortField entry in LibrarySortField.values)
@@ -105,7 +105,7 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
               size: 18,
             ),
             onPressed: () => widget.onSortChanged(
-              librarySortForField(entry, desc: descending),
+              librarySortForField(entry, descending: descending),
             ),
             child: Text(librarySortFieldLabel(l10n, entry)),
           ),
@@ -115,7 +115,7 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
             onPressed: () =>
                 controller.isOpen ? controller.close() : controller.open(),
             icon: const Icon(AzuroseIcons.sort, size: 18),
-            label: Text('Sort: ${librarySortFieldLabel(l10n, field)}'),
+            label: Text(l10n.librarySortBy(librarySortFieldLabel(l10n, field))),
             style: FilledButton.styleFrom(
               minimumSize: const Size(0, 40),
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -125,14 +125,14 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
   }
   Widget _directionButton(AppLocalizations l10n) {
     final LibrarySortField field = libraryFieldForSort(widget.sort);
-    final bool descending = librarySortDescending(widget.sort);
+    final bool descending = isLibrarySortDescending(widget.sort);
     return Tooltip(
       message: descending
           ? l10n.librarySortDescending
           : l10n.librarySortAscending,
       child: IconButton(
         onPressed: () => widget.onSortChanged(
-          librarySortForField(field, desc: !descending),
+          librarySortForField(field, descending: !descending),
         ),
         style: IconButton.styleFrom(
           minimumSize: const Size(40, 40),
@@ -161,8 +161,8 @@ class _DesktopLibraryHeaderState extends State<DesktopLibraryHeader> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              SizedBox(
-                height: 40,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
                 child: Row(
                   children: <Widget>[
                     if (widget.showPlayButtons) ...<Widget>[

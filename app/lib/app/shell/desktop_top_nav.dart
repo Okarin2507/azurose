@@ -174,7 +174,9 @@ class DesktopTopNav extends ConsumerWidget {
     final int libraryTab = ref.watch(libraryTabProvider).index;
     final bool libraryRoute =
         location == '/library' || location.startsWith('/library/');
-    final bool fullButtons = width >= 1180;
+    final bool showMini = ref.watch(capabilitiesProvider).supportsMiniPlayerWindow;
+    final bool fullButtons =
+        width >= (ytmEnabled ? (showMini ? 1360 : 1240) : (showMini ? 1240 : 1140));
     final bool compactBrand = width < 820;
     final bool settingsOn =
         location == '/settings' || location.startsWith('/settings/');
@@ -187,7 +189,6 @@ class DesktopTopNav extends ConsumerWidget {
         : 140;
     final WindowControls controls = ref.read(windowControlsProvider);
     controls.ensureListener();
-    final bool showMini = ref.watch(capabilitiesProvider).supportsMiniPlayerWindow;
 
     final List<Widget> navItems = <Widget>[
       _navPill(

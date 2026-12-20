@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/presentation/widgets/desktop_library_header.dart';
@@ -99,52 +100,56 @@ class AlbumToolbarSection extends ConsumerWidget {
         )
         .ignore();
 
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final bool desktop = constraints.maxWidth >= 600;
-        if (desktop) {
-          return DesktopLibraryHeader(
-            filterController: filterController,
-            filterHint: l10n.libraryFilterAlbumsHint,
-            onFilterChanged: onFilterChanged,
-            onClearFilter: onClearFilter,
-            sort: state.sort,
-            onSortChanged: onSortChanged,
-            showChips: true,
-            chipStates: chipStates,
-            onChipChanged: onChipChanged,
-            showViewToggle: true,
-            viewMode: viewMode,
-            onViewModeChanged: onViewModeChanged,
-            showPlayButtons: true,
-            playEnabled: playEnabled,
-            playTooltip: playTooltip,
-            shuffleTooltip: shuffleTooltip,
-            onPlay: onPlay,
-            onShuffle: onShuffle,
-          );
-        }
-        return LibraryToolbar(
-          filterController: filterController,
-          filterHint: l10n.libraryFilterAlbumsHint,
-          onFilterChanged: onFilterChanged,
-          onClearFilter: onClearFilter,
-          sort: state.sort,
-          onSortChanged: onSortChanged,
-          showChips: true,
-          chipStates: chipStates,
-          onChipChanged: onChipChanged,
-          showViewToggle: true,
-          viewMode: viewMode,
-          onViewModeChanged: onViewModeChanged,
-          showPlayButtons: true,
-          playEnabled: playEnabled,
-          playTooltip: playTooltip,
-          shuffleTooltip: shuffleTooltip,
-          onPlay: onPlay,
-          onShuffle: onShuffle,
-        );
+    final bool desktop =
+        ref.watch(capabilitiesProvider).isDesktop &&
+        MediaQuery.sizeOf(context).width >= 600;
+    if (desktop) {
+      return DesktopLibraryHeader(
+        filterController: filterController,
+        filterHint: l10n.libraryFilterAlbumsHint,
+        onFilterChanged: onFilterChanged,
+        onClearFilter: onClearFilter,
+        sort: state.sort,
+        onSortChanged: onSortChanged,
+        showChips: true,
+        chipStates: chipStates,
+        onChipChanged: onChipChanged,
+        showViewToggle: true,
+        viewMode: viewMode,
+        onViewModeChanged: onViewModeChanged,
+        showPlayButtons: true,
+        playEnabled: playEnabled,
+        playTooltip: playTooltip,
+        shuffleTooltip: shuffleTooltip,
+        onPlay: onPlay,
+        onShuffle: onShuffle,
+      );
+    }
+    return LibraryToolbar(
+      filterController: filterController,
+      filterHint: l10n.libraryFilterAlbumsHint,
+      onFilterChanged: onFilterChanged,
+      onClearFilter: onClearFilter,
+      onClearAll: () {
+        onQueryChanged();
+        ref
+            .read(albumsProvider.notifier)
+            .setQuery(filter: state.filter.cleared());
       },
+      sort: state.sort,
+      onSortChanged: onSortChanged,
+      showChips: true,
+      chipStates: chipStates,
+      onChipChanged: onChipChanged,
+      showViewToggle: true,
+      viewMode: viewMode,
+      onViewModeChanged: onViewModeChanged,
+      showPlayButtons: true,
+      playEnabled: playEnabled,
+      playTooltip: playTooltip,
+      shuffleTooltip: shuffleTooltip,
+      onPlay: onPlay,
+      onShuffle: onShuffle,
     );
   }
 }

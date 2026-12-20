@@ -15,74 +15,11 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/features/library/presentation/widgets/library_header_fields.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// One of the five filter chips (UX-D10, UX_SPEC §5.5).
-enum LibraryToolbarChip { favorites, hiRes, lossless, dsd, recentlyAdded }
-
-/// The Albums tab's view mode (UX_SPEC §4.2).
-enum LibraryViewMode { grid, list }
-
-/// The six sort fields; direction is a separate button (UX_SPEC §4.2).
-enum LibrarySortField { dateAdded, name, artist, year, lastPlayed, playCount }
-
-LibrarySort librarySortForField(
-  LibrarySortField field, {
-  required bool descending,
-}) => switch ((field, descending)) {
-  (LibrarySortField.dateAdded, true) => LibrarySort.addedDesc,
-  (LibrarySortField.dateAdded, false) => LibrarySort.addedAsc,
-  (LibrarySortField.name, true) => LibrarySort.nameDesc,
-  (LibrarySortField.name, false) => LibrarySort.nameAsc,
-  (LibrarySortField.artist, true) => LibrarySort.artistDesc,
-  (LibrarySortField.artist, false) => LibrarySort.artistAsc,
-  (LibrarySortField.year, true) => LibrarySort.yearDesc,
-  (LibrarySortField.year, false) => LibrarySort.yearAsc,
-  (LibrarySortField.lastPlayed, true) => LibrarySort.playedDesc,
-  (LibrarySortField.lastPlayed, false) => LibrarySort.playedAsc,
-  (LibrarySortField.playCount, true) => LibrarySort.playsDesc,
-  (LibrarySortField.playCount, false) => LibrarySort.playsAsc,
-};
-
-LibrarySortField libraryFieldForSort(LibrarySort sort) => switch (sort) {
-  LibrarySort.addedDesc || LibrarySort.addedAsc => LibrarySortField.dateAdded,
-  LibrarySort.nameAsc || LibrarySort.nameDesc => LibrarySortField.name,
-  LibrarySort.artistAsc || LibrarySort.artistDesc => LibrarySortField.artist,
-  LibrarySort.yearDesc || LibrarySort.yearAsc => LibrarySortField.year,
-  LibrarySort.playedDesc ||
-  LibrarySort.playedAsc => LibrarySortField.lastPlayed,
-  LibrarySort.playsDesc || LibrarySort.playsAsc => LibrarySortField.playCount,
-};
-
-bool isLibrarySortDescending(LibrarySort sort) => switch (sort) {
-  LibrarySort.addedDesc ||
-  LibrarySort.nameDesc ||
-  LibrarySort.artistDesc ||
-  LibrarySort.yearDesc ||
-  LibrarySort.playedDesc ||
-  LibrarySort.playsDesc => true,
-  _ => false,
-};
-
-String librarySortFieldLabel(AppLocalizations l10n, LibrarySortField field) =>
-    switch (field) {
-      LibrarySortField.dateAdded => l10n.librarySortDateAdded,
-      LibrarySortField.name => l10n.librarySortName,
-      LibrarySortField.artist => l10n.librarySortArtist,
-      LibrarySortField.year => l10n.librarySortYear,
-      LibrarySortField.lastPlayed => l10n.librarySortLastPlayed,
-      LibrarySortField.playCount => l10n.librarySortPlayCount,
-    };
-
-String _chipLabel(AppLocalizations l10n, LibraryToolbarChip chip) =>
-    switch (chip) {
-      LibraryToolbarChip.favorites => l10n.libraryFilterFavorites,
-      LibraryToolbarChip.hiRes => l10n.libraryFilterHiRes,
-      LibraryToolbarChip.lossless => l10n.libraryFilterLossless,
-      LibraryToolbarChip.dsd => l10n.libraryFilterDsd,
-      LibraryToolbarChip.recentlyAdded => l10n.libraryFilterRecentlyAdded,
-    };
+export 'package:azurose/features/library/presentation/widgets/library_header_fields.dart';
 
 /// The filter / chips / sort / view / Play-Shuffle row block of a library tab.
 class LibraryToolbar extends StatefulWidget {
@@ -197,7 +134,7 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
   );
 
   Widget _chip(AppLocalizations l10n, LibraryToolbarChip chip) => FilterChip(
-    label: Text(_chipLabel(l10n, chip)),
+    label: Text(libraryChipLabel(l10n, chip)),
     selected: widget.chipStates[chip] ?? false,
     onSelected: (bool selected) => widget.onChipChanged?.call(chip, selected),
   );

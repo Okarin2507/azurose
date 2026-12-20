@@ -3454,4 +3454,14 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get ytmCloseDialog => 'Đóng hộp thoại đăng nhập';
+
+  @override
+  String librarySortBy(String field) {
+    return 'Sắp xếp: $field';
+  }
+
+  @override
+  String playlistsCounts(int custom, int smart) {
+    return '$custom tùy chỉnh · $smart thông minh';
+  }
 }

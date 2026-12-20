@@ -5947,6 +5947,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Close sign-in dialog'**
   String get ytmCloseDialog;
+
+  /// Desktop Library sort button label showing the active sort field.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort: {field}'**
+  String librarySortBy(String field);
+
+  /// Desktop Playlists header summary of custom and smart playlist counts.
+  ///
+  /// In en, this message translates to:
+  /// **'{custom} custom · {smart} smart'**
+  String playlistsCounts(int custom, int smart);
 }
 
 class _AppLocalizationsDelegate

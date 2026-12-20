@@ -226,7 +226,13 @@ void main() {
       expect(find.text('An artist biography'), findsOneWidget);
       expect(find.text('1.2M subscribers'), findsOneWidget);
       expect(find.text('Top songs'), findsOneWidget);
-      expect(find.text('Albums'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(YtmArtistDetailPage),
+          matching: find.text('Albums'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Singles & EPs'), findsOneWidget);
       expect(find.text('Single One'), findsOneWidget);
       expect(

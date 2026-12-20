@@ -972,5 +972,7 @@
   "playerVideoModeVideo": "Video",
   "playerVideoLoading": "Đang tải video…",
   "playerVideoUnavailable": "Bài này không có video nhạc",
-  "ytmCloseDialog": "Đóng hộp thoại đăng nhập"
+  "ytmCloseDialog": "Đóng hộp thoại đăng nhập",
+  "librarySortBy": "Sắp xếp: {field}",
+  "playlistsCounts": "{custom} tùy chỉnh · {smart} thông minh"
 }

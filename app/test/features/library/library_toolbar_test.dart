@@ -229,7 +229,13 @@ void main() {
       WidgetTester tester,
     ) async {
       await _pumpHeader(tester);
-      expect(find.text('Azurose'), findsOneWidget);
+      expect(
+      find.descendant(
+        of: find.byType(CompactLibraryHeader),
+        matching: find.text('Azurose'),
+      ),
+      findsOneWidget,
+    );
       expect(find.text('4 albums · 8 tracks'), findsOneWidget);
       expect(find.byTooltip('Stats'), findsOneWidget);
       expect(find.byTooltip('Rescan library'), findsOneWidget);
@@ -319,7 +325,13 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = 2.0;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await _pumpHeader(tester, locale: locale);
-        expect(find.text('Azurose'), findsOneWidget);
+        expect(
+      find.descendant(
+        of: find.byType(CompactLibraryHeader),
+        matching: find.text('Azurose'),
+      ),
+      findsOneWidget,
+    );
         expect(find.text(summary), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.tap(
@@ -348,6 +360,14 @@ void main() {
       albums: _albums(4),
     );
     expect(tester.takeException(), isNull);
+    expect(find.byType(CompactLibraryHeader), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(CompactLibraryHeader),
+        matching: find.text('Azurose'),
+      ),
+      findsOneWidget,
+    );
     expect(find.byType(FilterChip), findsNothing);
   });
 }

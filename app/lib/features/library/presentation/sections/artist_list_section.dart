@@ -14,6 +14,7 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/artists_controller.dart';
@@ -159,27 +160,26 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
     void onSortChanged(LibrarySort sort) =>
         ref.read(artistsProvider.notifier).setQuery(sort: sort);
 
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        if (constraints.maxWidth >= 600) {
-          return DesktopLibraryHeader(
-            filterController: _filterController,
-            filterHint: l10n.libraryFilterArtistsHint,
-            onFilterChanged: onFilterChanged,
-            onClearFilter: onClearFilter,
-            sort: state.sort,
-            onSortChanged: onSortChanged,
-          );
-        }
-        return LibraryToolbar(
-          filterController: _filterController,
-          filterHint: l10n.libraryFilterArtistsHint,
-          onFilterChanged: onFilterChanged,
-          onClearFilter: onClearFilter,
-          sort: state.sort,
-          onSortChanged: onSortChanged,
-        );
-      },
+    final bool desktop =
+        ref.watch(capabilitiesProvider).isDesktop &&
+        MediaQuery.sizeOf(context).width >= 600;
+    if (desktop) {
+      return DesktopLibraryHeader(
+        filterController: _filterController,
+        filterHint: l10n.libraryFilterArtistsHint,
+        onFilterChanged: onFilterChanged,
+        onClearFilter: onClearFilter,
+        sort: state.sort,
+        onSortChanged: onSortChanged,
+      );
+    }
+    return LibraryToolbar(
+      filterController: _filterController,
+      filterHint: l10n.libraryFilterArtistsHint,
+      onFilterChanged: onFilterChanged,
+      onClearFilter: onClearFilter,
+      sort: state.sort,
+      onSortChanged: onSortChanged,
     );
   }
 

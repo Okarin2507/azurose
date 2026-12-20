@@ -19,6 +19,7 @@ class PlaylistsHeaderBar extends StatelessWidget {
     required this.onCreateSmart,
     required this.onImport,
     required this.onImportLink,
+    this.onOpenBackup,
     super.key,
   });
 
@@ -28,6 +29,7 @@ class PlaylistsHeaderBar extends StatelessWidget {
   final VoidCallback onCreateSmart;
   final VoidCallback onImport;
   final VoidCallback onImportLink;
+  final VoidCallback? onOpenBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -36,8 +38,8 @@ class PlaylistsHeaderBar extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
-      child: SizedBox(
-        height: 40,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
         child: Row(
           children: <Widget>[
             Expanded(
@@ -81,13 +83,21 @@ class PlaylistsHeaderBar extends StatelessWidget {
                         label: Text(l10n.playlistImportLink),
                       ),
                     ),
+                    if (onOpenBackup != null) ...<Widget>[
+                      const SizedBox(width: 6),
+                      IconButton(
+                        tooltip: l10n.playlistsBackupRestore,
+                        onPressed: onOpenBackup,
+                        icon: const Icon(AzuroseIcons.folderOpen),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
             const SizedBox(width: 12),
             Text(
-              '$customCount custom · $smartCount smart',
+              l10n.playlistsCounts(customCount, smartCount),
               style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ],

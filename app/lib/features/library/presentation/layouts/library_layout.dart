@@ -16,15 +16,12 @@ library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
-import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/presentation/sections/album_grid_section.dart';
 import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
-import 'package:azurose/features/stats/stats.dart';
-import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose/features/library/presentation/widgets/compact_library_header.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Library's header, tab bar and tab views.
@@ -58,7 +55,16 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
       vsync: this,
       initialIndex: initial,
     );
+    _tabController.addListener(_onTabControllerChanged);
     _publishTabToTopBar(initial);
+  }
+
+  void _onTabControllerChanged() {
+    if (!mounted || _tabController.indexIsChanging) {
+      return;
+    }
+    setState(() {});
+    _publishTabToTopBar(_tabController.index);
   }
 
   @override
@@ -76,7 +82,9 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
   /// the frame so the provider write never lands inside build.
   void _publishTabToTopBar(int index) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || ref.read(libraryTabProvider).index == index) {
+      if (!mounted ||
+          _tabController.index != index ||
+          ref.read(libraryTabProvider).index == index) {
         return;
       }
       ref.read(libraryTabProvider.notifier).select(index);
@@ -85,6 +93,7 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabControllerChanged);
     _tabController.dispose();
     super.dispose();
   }
@@ -104,75 +113,42 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
       }
       _tabController.animateTo(next.index);
     });
-    final (int, int)? counts = ref.watch(
-      projectionProvider.select((ProjectionState s) {
-        final meta = s.snapshot?.libraryMeta;
-        return meta == null ? null : (meta.albumCount, meta.trackCount);
-      }),
-    );
-    final String? summary = counts == null || counts.$1 <= 0 || counts.$2 <= 0
-        ? null
-        : '${l10n.artistAlbumCount(counts.$1)} · '
-              '${l10n.albumTrackCount(counts.$2)}';
+    final bool desktopWide =
+        ref.watch(capabilitiesProvider).isDesktop &&
+        MediaQuery.sizeOf(context).width >= 600;
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final bool compact = constraints.maxWidth < 600;
-        final bool desktopWide =
-            constraints.maxWidth >= 600 &&
-            ref.watch(capabilitiesProvider).isDesktop;
+        final bool compact = !desktopWide && constraints.maxWidth < 600;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            // D-33 (WP5.22): wide desktop shows the legacy horizontal topbar
+            // D-33 (WP5.22/WP6.11): wide desktop uses the horizontal topbar
             // with Albums / Tracks / Artists pills and no redundant Library
-            // heading or in-page TabBar. Compact keeps its Compose 1.0.1
-            // header and full-width tab row; touch tablets keep the wide
-            // header + tab row because they have no desktop topbar.
+            // heading or in-page TabBar. Compact uses the Compose 1.0.1
+            // CompactLibraryHeader (Azurose + summary + Stats/Rescan/Sort)
+            // and full-width tab row; wide touch tablets keep the wide header.
             if (!desktopWide) ...<Widget>[
-              Padding(
-                padding: compact
-                    ? const EdgeInsets.fromLTRB(16, 12, 8, 0)
-                    : const EdgeInsets.fromLTRB(24, 16, 24, 0),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            l10n.navLibrary,
-                            style: compact
-                                ? Theme.of(context).textTheme.titleLarge
-                                      ?.copyWith(fontWeight: FontWeight.w700)
-                                : Theme.of(context).textTheme.headlineSmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          if (compact && summary != null)
-                            Text(
-                              summary,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                  ),
-                            ),
-                        ],
+              if (compact)
+                CompactLibraryHeader(
+                  showStatsAction: widget.showStatsAction,
+                  activeTabIndex: _tabController.index,
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          l10n.navLibrary,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    if (widget.showStatsAction && compact)
-                      IconButton(
-                        icon: const Icon(AzuroseIcons.history),
-                        tooltip: l10n.navStats,
-                        onPressed: () => context.go(StatsRoutes.stats),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               TabBar(
                 controller: _tabController,
                 isScrollable: !compact,

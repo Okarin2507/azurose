@@ -287,6 +287,9 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                           unawaited(showSmartPlaylistDialog(context)),
                       onImport: () => unawaited(_importFile()),
                       onImportLink: () => unawaited(_importLink()),
+                      onOpenBackup: () => GoRouter.of(
+                        context,
+                      ).go(SettingsRoutes.group('backup')),
                     ),
                     Expanded(
                       child: PlaylistsWideLayout(

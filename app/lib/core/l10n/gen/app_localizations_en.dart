@@ -3465,4 +3465,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ytmCloseDialog => 'Close sign-in dialog';
+
+  @override
+  String librarySortBy(String field) {
+    return 'Sort: $field';
+  }
+
+  @override
+  String playlistsCounts(int custom, int smart) {
+    return '$custom custom · $smart smart';
+  }
 }
