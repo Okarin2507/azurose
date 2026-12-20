@@ -32,7 +32,15 @@ class PlaylistsPaneSwitcher extends StatelessWidget {
           Stack(
             alignment: Alignment.topCenter,
             fit: expand ? StackFit.expand : StackFit.loose,
-            children: <Widget>[...previousChildren, ?currentChild],
+            children: <Widget>[
+              for (final Widget p in previousChildren)
+                IgnorePointer(
+                  child: ExcludeFocus(
+                    child: TickerMode(enabled: false, child: p),
+                  ),
+                ),
+              ?currentChild,
+            ],
           ),
       transitionBuilder: (Widget child, Animation<double> animation) {
         final Animation<Offset> slide = Tween<Offset>(

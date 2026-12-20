@@ -15,6 +15,7 @@ class SearchRecentsSection extends StatelessWidget {
     required this.onSelect,
     required this.onRemove,
     required this.onClearAll,
+    this.wide,
     super.key,
   });
 
@@ -29,6 +30,9 @@ class SearchRecentsSection extends StatelessWidget {
   /// Removes every recent search.
   final VoidCallback onClearAll;
 
+  /// Optional desktop-wide flag from [SearchResultsSection].
+  final bool? wide;
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -36,8 +40,8 @@ class SearchRecentsSection extends StatelessWidget {
       return StateMessage(icon: AzuroseIcons.search, title: l10n.searchHint);
     }
     final TextTheme text = Theme.of(context).textTheme;
-    final bool wide = MediaQuery.sizeOf(context).width >= 600;
-    final double horizontal = wide ? 24 : 16;
+    final bool isWide = wide ?? MediaQuery.sizeOf(context).width >= 600;
+    final double horizontal = isWide ? 24 : 16;
     return ListView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       padding: EdgeInsets.zero,

@@ -162,7 +162,13 @@ class SearchResultsSection extends ConsumerWidget {
       layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
         fit: StackFit.expand,
         alignment: Alignment.topCenter,
-        children: <Widget>[...previous, ?current],
+        children: <Widget>[
+          for (final Widget p in previous)
+            IgnorePointer(
+              child: ExcludeFocus(child: TickerMode(enabled: false, child: p)),
+            ),
+          ?current,
+        ],
       ),
       transitionBuilder: (Widget child, Animation<double> animation) {
         if (reduceMotion) {
@@ -200,6 +206,7 @@ class SearchResultsSection extends ConsumerWidget {
           onSelect: onRecentSelected,
           onRemove: onRecentRemoved,
           onClearAll: onRecentsCleared,
+          wide: wide,
         ),
       );
     }
@@ -288,7 +295,7 @@ class SearchResultsSection extends ConsumerWidget {
                         children: <Widget>[
                           if (state.failed)
                             _errorBanner(context, l10n, wide),
-                          ..._groups(context, l10n, results, playingKey),
+                          ..._groups(context, l10n, results, playingKey, wide),
                         ],
                       ),
                     ),
@@ -307,6 +314,7 @@ class SearchResultsSection extends ConsumerWidget {
     AppLocalizations l10n,
     SearchResults results,
     String? playingKey,
+    bool wide,
   ) {
     final List<SearchHitRef> hits = visibleSearchHits(state);
     // Precomputed once per build (round-1 nit: indexOf per row was O(n^2)).
@@ -368,6 +376,7 @@ class SearchResultsSection extends ConsumerWidget {
           truncatedLabel: results.truncated.tracks
               ? l10n.searchTruncated(results.tracks.length)
               : null,
+          wide: wide,
           children: tiles(SearchHitKind.track),
         ),
       );
@@ -388,6 +397,7 @@ class SearchResultsSection extends ConsumerWidget {
           truncatedLabel: results.truncated.albums
               ? l10n.searchTruncated(results.albums.length)
               : null,
+          wide: wide,
           children: tiles(SearchHitKind.album),
         ),
       );
@@ -408,6 +418,7 @@ class SearchResultsSection extends ConsumerWidget {
           truncatedLabel: results.truncated.artists
               ? l10n.searchTruncated(results.artists.length)
               : null,
+          wide: wide,
           children: tiles(SearchHitKind.artist),
         ),
       );
@@ -425,6 +436,7 @@ class SearchResultsSection extends ConsumerWidget {
             SearchHitKind.playlist,
           ),
           onShowAll: () => onToggleGroup(SearchHitKind.playlist),
+          wide: wide,
           children: tiles(SearchHitKind.playlist),
         ),
       );

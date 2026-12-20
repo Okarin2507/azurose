@@ -243,22 +243,22 @@ void main() {
     expect(headerField(), findsNothing);
   });
 
-  testWidgets('wide desktop artists render as tonal cards in a grid', (
+  testWidgets('wide desktop artists render as tonal cards in list-detail', (
     WidgetTester tester,
   ) async {
-    await _pumpDesktop(tester);
+    await _pumpDesktop(tester, size: const Size(1000, 800));
     await tester.tap(_inTopBar(find.text('Artists')));
     await tester.pumpAndSettle();
 
     final Finder section = find.byType(ArtistListSection);
-    final Finder grid = find.descendant(
+    final Finder list = find.descendant(
       of: section,
-      matching: find.byType(GridView),
+      matching: find.byType(ListView),
     );
-    expect(grid, findsOneWidget);
+    expect(list, findsOneWidget);
     final List<Card> cards = tester
         .widgetList<Card>(
-          find.descendant(of: grid, matching: find.byType(Card)),
+          find.descendant(of: list, matching: find.byType(Card)),
         )
         .toList();
     expect(cards, hasLength(3));
@@ -268,7 +268,7 @@ void main() {
     expect(cards.first.color, scheme.surfaceContainerLow);
     final List<CoverImage> covers = tester
         .widgetList<CoverImage>(
-          find.descendant(of: grid, matching: find.byType(CoverImage)),
+          find.descendant(of: list, matching: find.byType(CoverImage)),
         )
         .toList();
     expect(covers, isNotEmpty);

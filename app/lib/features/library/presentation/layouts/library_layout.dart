@@ -21,7 +21,7 @@ import 'package:azurose/features/library/presentation/sections/album_grid_sectio
 import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
 import 'package:azurose/features/library/presentation/widgets/compact_library_header.dart';
-import 'package:azurose_ui/theme/motion.dart';
+import 'package:azurose_ui/azurose_ui.dart';
 import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,6 +57,7 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
   /// Tabs built at least once, kept alive (with their scroll/filter state)
   /// while hidden; desktop switches animate the outgoing and incoming tabs.
   final Set<int> _visited = <int>{};
+  final Map<int, GlobalKey> _desktopTabKeys = <int, GlobalKey>{};
 
   @override
   void initState() {
@@ -70,7 +71,7 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
       initialIndex: initial,
     );
     _tabController.addListener(_onTabControllerChanged);
-    _tabTransition = AnimationController(vsync: this, value: 1)
+    _tabTransition = AnimationController.unbounded(vsync: this, value: 1)
       ..addStatusListener((AnimationStatus status) {
         if (status == AnimationStatus.completed &&
             _transitionActive &&
@@ -170,50 +171,66 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
       current,
     ];
     final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion && _transitionActive) {
+      _transitionActive = false;
+      _tabTransition.value = 1;
+    }
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
         for (final int index in ordered)
           Positioned.fill(
             key: ValueKey<int>(index),
-            child: AnimatedBuilder(
-              animation: _tabTransition,
-              child: _tabBody(index),
-              builder: (BuildContext context, Widget? child) {
-                final bool isCurrent = index == current;
-                final bool isOutgoing =
-                    _transitionActive && index == _transitionFrom;
-                final bool animating = _transitionActive && !reduceMotion;
-                final double raw = animating ? _tabTransition.value : 1;
-                final double t = raw.clamp(0.0, 1.0);
-                final double opacity = isCurrent
-                    ? (animating ? t : 1)
-                    : (isOutgoing && animating ? 1 - t : 0);
-                final double dx = !animating
-                    ? 0
-                    : isCurrent
-                    ? _transitionDirection * 24 * (1 - raw)
-                    : -_transitionDirection * 24 * raw;
-                final bool visible = isCurrent || (isOutgoing && opacity > 0);
-                return Offstage(
-                  offstage: !visible,
-                  child: TickerMode(
-                    enabled: isCurrent,
-                    child: IgnorePointer(
-                      ignoring: !isCurrent,
-                      child: ClipRect(
-                        child: Transform.translate(
-                          offset: Offset(dx, 0),
-                          child: Opacity(opacity: opacity, child: child),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
+            child: _buildDesktopTab(index, current, reduceMotion),
           ),
       ],
+    );
+  }
+
+  GlobalKey _desktopTabKey(int index) => _desktopTabKeys.putIfAbsent(
+    index,
+    () => GlobalKey(debugLabel: 'desktopLibraryTab:$index'),
+  );
+
+  Widget _buildDesktopTab(int index, int current, bool reduceMotion) {
+    final bool isCurrent = index == current;
+    final bool isOutgoing = _transitionActive && index == _transitionFrom;
+    final bool animating = _transitionActive && !reduceMotion;
+    final Widget body = ExcludeFocus(
+      key: _desktopTabKey(index),
+      excluding: !isCurrent,
+      child: ExcludeSemantics(
+        excluding: !isCurrent,
+        child: TickerMode(
+          enabled: isCurrent,
+          child: IgnorePointer(ignoring: !isCurrent, child: _tabBody(index)),
+        ),
+      ),
+    );
+    if (!animating || (!isCurrent && !isOutgoing)) {
+      return Offstage(offstage: !isCurrent, child: body);
+    }
+    return AnimatedBuilder(
+      animation: _tabTransition,
+      child: body,
+      builder: (BuildContext context, Widget? child) {
+        final double raw = _tabTransition.value;
+        final double t = raw.clamp(0.0, 1.0);
+        final double opacity = isCurrent ? t : 1 - t;
+        final double dx = isCurrent
+            ? _transitionDirection * 24 * (1 - raw)
+            : -_transitionDirection * 24 * raw;
+        final bool visible = isCurrent || opacity > 0;
+        return Offstage(
+          offstage: !visible,
+          child: ClipRect(
+            child: Transform.translate(
+              offset: Offset(dx, 0),
+              child: Opacity(opacity: opacity, child: child),
+            ),
+          ),
+        );
+      },
     );
   }
 

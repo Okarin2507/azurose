@@ -82,20 +82,27 @@ class AlbumHeaderSection extends StatelessWidget {
               ),
             ),
           );
+          final TargetPlatform platform = theme.platform;
+          final bool isDesktopPlatform =
+              platform == TargetPlatform.linux ||
+              platform == TargetPlatform.macOS ||
+              platform == TargetPlatform.windows;
           final Widget artistLine = onArtistTap != null
               ? Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
                     onPressed: onArtistTap,
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 2,
-                      ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                    ),
+                    style: isDesktopPlatform
+                        ? TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                          )
+                        : null,
                     child: Text(
                       artist,
                       maxLines: 1,

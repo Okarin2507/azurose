@@ -74,39 +74,88 @@ class YtmBodySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        if (feed.search.active)
-          Expanded(
-            child: YtmPaneSwitcher(
-              child: KeyedSubtree(
-                key: const ValueKey<String>('search'),
-                child: SingleChildScrollView(
-                  child: YtmSearchSection(
-                    search: feed.search,
-                    signedIn: signedIn,
-                    playingKey: playingKey,
-                    likedVideoIds: likedVideoIds,
-                    onScopeChanged: onScopeChanged,
-                    onRetry: onRetrySearch,
-                    onLoadMore: onLoadMoreSearch,
-                    onSignIn: onSignIn,
-                    onOpenAlbum: onOpenAlbum,
-                    onOpenArtist: onOpenArtist,
-                    onOpenPlaylist: onOpenPlaylist,
-                    onPlayTracks: onPlayTracks,
-                    onPlayNext: onPlayNext,
-                    onAddToQueue: onAddToQueue,
-                    onStartRadio: onStartRadio,
-                    onToggleLike: onToggleLike,
-                    onOpenInBrowser: onOpenInBrowser,
-                  ),
-                ),
+    final Widget switchedChild = feed.search.active
+        ? KeyedSubtree(
+            key: const ValueKey<String>('search'),
+            child: SingleChildScrollView(
+              child: YtmSearchSection(
+                search: feed.search,
+                signedIn: signedIn,
+                playingKey: playingKey,
+                likedVideoIds: likedVideoIds,
+                onScopeChanged: onScopeChanged,
+                onRetry: onRetrySearch,
+                onLoadMore: onLoadMoreSearch,
+                onSignIn: onSignIn,
+                onOpenAlbum: onOpenAlbum,
+                onOpenArtist: onOpenArtist,
+                onOpenPlaylist: onOpenPlaylist,
+                onPlayTracks: onPlayTracks,
+                onPlayNext: onPlayNext,
+                onAddToQueue: onAddToQueue,
+                onStartRadio: onStartRadio,
+                onToggleLike: onToggleLike,
+                onOpenInBrowser: onOpenInBrowser,
               ),
             ),
           )
-        else ...<Widget>[
+        : KeyedSubtree(
+            key: ValueKey<YtmSection>(feed.section),
+            child: SingleChildScrollView(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1440),
+                  child: switch (feed.section) {
+                    YtmSection.home => YtmFeedSection(
+                      remote: feed.home,
+                      onOpenAlbum: onOpenAlbum,
+                      onOpenArtist: onOpenArtist,
+                      onOpenPlaylist: onOpenPlaylist,
+                      onPlayTracks: onPlayTracks,
+                      onLoadMore: onLoadMoreHome,
+                      onRetry: onRetryHome,
+                      onSignIn: onSignIn,
+                      onOpenSettings: onOpenSettings,
+                    ),
+                    YtmSection.explore => YtmFeedSection(
+                      remote: feed.explore,
+                      onOpenAlbum: onOpenAlbum,
+                      onOpenArtist: onOpenArtist,
+                      onOpenPlaylist: onOpenPlaylist,
+                      onPlayTracks: onPlayTracks,
+                      onLoadMore: onLoadMoreExplore,
+                      onRetry: onRetryExplore,
+                      onSignIn: onSignIn,
+                      onOpenSettings: onOpenSettings,
+                    ),
+                    YtmSection.library => YtmLibrarySection(
+                      remote: feed.library,
+                      signedIn: signedIn,
+                      playingKey: playingKey,
+                      likedVideoIds: likedVideoIds,
+                      onOpenAlbum: onOpenAlbum,
+                      onOpenArtist: onOpenArtist,
+                      onOpenPlaylist: onOpenPlaylist,
+                      onPlayTracks: onPlayTracks,
+                      onPlayNext: onPlayNext,
+                      onAddToQueue: onAddToQueue,
+                      onStartRadio: onStartRadio,
+                      onToggleLike: onToggleLike,
+                      onOpenInBrowser: onOpenInBrowser,
+                      onSignIn: onSignIn,
+                      onRetry: onRetryLibrary,
+                      onOpenSettings: onOpenSettings,
+                    ),
+                  },
+                ),
+              ),
+            ),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (!feed.search.active)
           Padding(
             padding: EdgeInsets.fromLTRB(
               compact ? 16 : 24,
@@ -139,64 +188,7 @@ class YtmBodySection extends StatelessWidget {
               },
             ),
           ),
-          Expanded(
-            child: YtmPaneSwitcher(
-              child: KeyedSubtree(
-                key: ValueKey<YtmSection>(feed.section),
-                child: SingleChildScrollView(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1440),
-                      child: switch (feed.section) {
-                        YtmSection.home => YtmFeedSection(
-                          remote: feed.home,
-                          onOpenAlbum: onOpenAlbum,
-                          onOpenArtist: onOpenArtist,
-                          onOpenPlaylist: onOpenPlaylist,
-                          onPlayTracks: onPlayTracks,
-                          onLoadMore: onLoadMoreHome,
-                          onRetry: onRetryHome,
-                          onSignIn: onSignIn,
-                          onOpenSettings: onOpenSettings,
-                        ),
-                        YtmSection.explore => YtmFeedSection(
-                          remote: feed.explore,
-                          onOpenAlbum: onOpenAlbum,
-                          onOpenArtist: onOpenArtist,
-                          onOpenPlaylist: onOpenPlaylist,
-                          onPlayTracks: onPlayTracks,
-                          onLoadMore: onLoadMoreExplore,
-                          onRetry: onRetryExplore,
-                          onSignIn: onSignIn,
-                          onOpenSettings: onOpenSettings,
-                        ),
-                        YtmSection.library => YtmLibrarySection(
-                          remote: feed.library,
-                          signedIn: signedIn,
-                          playingKey: playingKey,
-                          likedVideoIds: likedVideoIds,
-                          onOpenAlbum: onOpenAlbum,
-                          onOpenArtist: onOpenArtist,
-                          onOpenPlaylist: onOpenPlaylist,
-                          onPlayTracks: onPlayTracks,
-                          onPlayNext: onPlayNext,
-                          onAddToQueue: onAddToQueue,
-                          onStartRadio: onStartRadio,
-                          onToggleLike: onToggleLike,
-                          onOpenInBrowser: onOpenInBrowser,
-                          onSignIn: onSignIn,
-                          onRetry: onRetryLibrary,
-                          onOpenSettings: onOpenSettings,
-                        ),
-                      },
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
+        Expanded(child: YtmPaneSwitcher(child: switchedChild)),
       ],
     );
   }

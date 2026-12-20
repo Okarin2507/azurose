@@ -475,18 +475,17 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1120),
-                child: Text(
-                  // Shortcut labels come from the catalogue definitions
-                  // (§4.5: formatted from the definition, never typed into
-                  // the string); the bare ↓ label is named with the field-key
-                  // classifier in search_focus_controller.dart.
-                  l10n.searchKeyboardHint(
-                    TrackActions.play.shortcut ?? 'Enter',
-                    TrackActions.addToQueue.shortcut ?? 'Shift+Enter',
-                    searchMoveDownShortcut,
-                  ),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Text(
+                    l10n.searchKeyboardHint(
+                      TrackActions.play.shortcut ?? 'Enter',
+                      TrackActions.addToQueue.shortcut ?? 'Shift+Enter',
+                      searchMoveDownShortcut,
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),

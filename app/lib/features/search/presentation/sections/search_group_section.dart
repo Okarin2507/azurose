@@ -13,6 +13,7 @@ class SearchGroupSection extends StatelessWidget {
     this.showAllLabel,
     this.onShowAll,
     this.truncatedLabel,
+    this.wide,
     super.key,
   });
 
@@ -27,6 +28,9 @@ class SearchGroupSection extends StatelessWidget {
   /// "Showing the first {count}. Refine your search." when capped.
   final String? truncatedLabel;
 
+  /// Optional desktop-wide flag from [SearchResultsSection].
+  final bool? wide;
+
   @override
   Widget build(BuildContext context) {
     final TextTheme text = Theme.of(context).textTheme;
@@ -36,17 +40,17 @@ class SearchGroupSection extends StatelessWidget {
     final bool tightHeading =
         MediaQuery.sizeOf(context).width < 600 &&
         MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    final bool wide = MediaQuery.sizeOf(context).width >= 600;
+    final bool isWide = wide ?? MediaQuery.sizeOf(context).width >= 600;
     final TextStyle? headingStyle = text.titleSmall?.copyWith(
       fontWeight: FontWeight.w700,
       color: scheme.onSurfaceVariant,
     );
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        wide ? 24 : 16,
-        wide ? 20 : 16,
-        wide ? 24 : 16,
-        wide ? 8 : 4,
+        isWide ? 24 : 16,
+        isWide ? 20 : 16,
+        isWide ? 24 : 16,
+        isWide ? 8 : 4,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

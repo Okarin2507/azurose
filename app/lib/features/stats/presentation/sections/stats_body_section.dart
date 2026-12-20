@@ -40,7 +40,10 @@ class StatsBodySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => StatsPaneSwitcher(
     child: KeyedSubtree(
-      key: ValueKey<(StatsTab, RecapPeriod)>((state.tab, state.period)),
+      key: ValueKey<(StatsTab, RecapPeriod)>((
+        state.tab,
+        state.summary?.period ?? state.period,
+      )),
       child: _body(context),
     ),
   );
