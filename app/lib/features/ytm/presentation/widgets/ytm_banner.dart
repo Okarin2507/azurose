@@ -30,8 +30,9 @@ class YtmBanner extends StatelessWidget {
     final Color foreground = isError
         ? scheme.onErrorContainer
         : scheme.onSurfaceVariant;
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
     return Card.filled(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      margin: EdgeInsets.symmetric(horizontal: compact ? 16 : 24, vertical: 4),
       color: isError ? scheme.errorContainer : scheme.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),

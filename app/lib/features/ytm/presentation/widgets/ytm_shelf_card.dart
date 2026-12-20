@@ -29,6 +29,7 @@ class YtmShelfCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
     return SizedBox(
       width: width,
       child: Card.filled(
@@ -51,7 +52,7 @@ class YtmShelfCard extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                padding: EdgeInsets.fromLTRB(12, compact ? 8 : 10, 12, 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -60,7 +61,11 @@ class YtmShelfCard extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: text.titleSmall,
+                      style: compact
+                          ? text.titleSmall
+                          : text.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
                     ),
                     if (subtitle.trim().isNotEmpty)
                       Text(

@@ -59,10 +59,12 @@ class PlaylistMasterSection extends ConsumerWidget {
               drag: drag,
             ),
           ),
-          child: PlaylistFavoritesRow(
-            likedCount: data.liked.length,
-            selected: selected == const PlaylistRef.liked(),
-            onSelect: onSelect,
+          child: _pillInset(
+            PlaylistFavoritesRow(
+              likedCount: data.liked.length,
+              selected: selected == const PlaylistRef.liked(),
+              onSelect: onSelect,
+            ),
           ),
         ),
         Divider(height: 1, color: hairline),
@@ -87,11 +89,13 @@ class PlaylistMasterSection extends ConsumerWidget {
                 drag: drag,
               ),
             ),
-            child: PlaylistCustomRow(
-              playlist: playlist,
-              selected: selected == PlaylistRef.custom(playlist.id),
-              onSelect: onSelect,
-              onRename: onRename,
+            child: _pillInset(
+              PlaylistCustomRow(
+                playlist: playlist,
+                selected: selected == PlaylistRef.custom(playlist.id),
+                onSelect: onSelect,
+                onRename: onRename,
+              ),
             ),
           ),
         Align(
@@ -110,11 +114,13 @@ class PlaylistMasterSection extends ConsumerWidget {
             // rules, so it refuses every drop (WP5.14, §5.4).
             accepts: false,
             onAccept: (CatalogueDrag drag) {},
-            child: PlaylistSmartRow(
-              playlist: playlist,
-              selected: selected == PlaylistRef.smart(playlist.id),
-              onSelect: onSelect,
-              onEditSmart: onEditSmart,
+            child: _pillInset(
+              PlaylistSmartRow(
+                playlist: playlist,
+                selected: selected == PlaylistRef.smart(playlist.id),
+                onSelect: onSelect,
+                onEditSmart: onEditSmart,
+              ),
             ),
           ),
         Align(
@@ -128,6 +134,15 @@ class PlaylistMasterSection extends ConsumerWidget {
       ],
     );
   }
+
+  /// Inset the selection pill only in the wide master-detail pane; the compact
+  /// page keeps its original flush ListTile layout.
+  Widget _pillInset(Widget child) => selected == null
+      ? child
+      : Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          child: child,
+        );
 
   Widget _heading(BuildContext context, String text) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),

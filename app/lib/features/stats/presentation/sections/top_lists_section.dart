@@ -30,29 +30,52 @@ class TopListsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        _TopArtistsPanel(
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final Widget artists = _TopArtistsPanel(
           summary: summary,
           coverByTrackId: coverByTrackId,
           onSeeAll: () => onSeeAll(StatsTab.artists),
-        ),
-        const SizedBox(height: 16),
-        _TopTracksPanel(
+        );
+        final Widget tracks = _TopTracksPanel(
           summary: summary,
           coverByTrackId: coverByTrackId,
           onSeeAll: () => onSeeAll(StatsTab.tracks),
           onPlayTrack: onPlayTrack,
-        ),
-        const SizedBox(height: 16),
-        _TopAlbumsPanel(
+        );
+        final Widget albums = _TopAlbumsPanel(
           summary: summary,
           coverByTrackId: coverByTrackId,
           onSeeAll: () => onSeeAll(StatsTab.albums),
-        ),
-      ],
+        );
+        if (constraints.maxWidth < 960) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              artists,
+              const SizedBox(height: 16),
+              tracks,
+              const SizedBox(height: 16),
+              albums,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[artists, const SizedBox(height: 16), albums],
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(child: tracks),
+          ],
+        );
+      },
     );
   }
 }
@@ -141,6 +164,9 @@ class _TopTracksPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool desktop = MediaQuery.sizeOf(context).width >= 600;
+    final Color hairline = Theme.of(context).colorScheme.outlineVariant
+        .withValues(alpha: 0.45);
     final List<RankedTrack> top = summary.topTracks.take(5).toList();
     return StatsPanel(
       title: l10n.statsTopTracks,
@@ -148,13 +174,15 @@ class _TopTracksPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          for (int i = 0; i < top.length; i++)
+          for (int i = 0; i < top.length; i++) ...<Widget>[
+            if (desktop && i > 0) Divider(height: 1, color: hairline),
             RankedTrackRow(
               rank: i,
               track: top[i],
               coverPath: top[i].id == null ? null : coverByTrackId[top[i].id],
               onPlay: top[i].id == null ? null : () => onPlayTrack(top[i].id!),
             ),
+          ],
           _SeeAllRow(onSeeAll: onSeeAll),
         ],
       ),

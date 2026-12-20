@@ -12,6 +12,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_controller.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_row_menu.dart';
+import 'package:azurose/features/playlists/presentation/widgets/playlist_selection_tile.dart';
 import 'package:azurose/features/playlists/presentation/widgets/smart_rule_row.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -60,11 +61,13 @@ class _PlaylistFavoritesRowState extends ConsumerState<PlaylistFavoritesRow> {
         scope,
         confirmation: l10n.snackAddedToQueue(1),
       ),
-      child: ListTile(
+      child: PlaylistSelectionTile(
         selected: widget.selected,
         leading: Icon(
           AzuroseIcons.favorite,
-          color: Theme.of(context).colorScheme.primary,
+          color: widget.selected
+              ? Theme.of(context).colorScheme.onSecondaryContainer
+              : Theme.of(context).colorScheme.primary,
         ),
         title: Text(l10n.playlistsFavorites),
         subtitle: Text(l10n.playlistSongs(widget.likedCount)),
@@ -146,7 +149,7 @@ class _PlaylistCustomRowState extends ConsumerState<PlaylistCustomRow> {
         scope,
         confirmation: l10n.snackAddedToQueue(1),
       ),
-      child: ListTile(
+      child: PlaylistSelectionTile(
         selected: widget.selected,
         leading: SizedBox.square(
           dimension: 40,
@@ -244,7 +247,7 @@ class _PlaylistSmartRowState extends ConsumerState<PlaylistSmartRow> {
         scope,
         confirmation: l10n.snackAddedToQueue(1),
       ),
-      child: ListTile(
+      child: PlaylistSelectionTile(
         selected: widget.selected,
         leading: const Icon(AzuroseIcons.tune),
         title: Text(widget.playlist.name),

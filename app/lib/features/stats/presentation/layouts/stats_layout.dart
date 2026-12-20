@@ -10,18 +10,14 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/skeleton_box.dart';
-import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
-import 'package:azurose/features/stats/presentation/sections/history_section.dart';
-import 'package:azurose/features/stats/presentation/sections/overview_section.dart';
-import 'package:azurose/features/stats/presentation/sections/rankings_section.dart';
+import 'package:azurose/features/stats/presentation/sections/stats_body_section.dart';
+import 'package:azurose/features/stats/presentation/sections/stats_header_section.dart';
 import 'package:azurose/features/stats/presentation/widgets/history_off_banner.dart';
 import 'package:azurose/features/stats/presentation/widgets/recap_due_card.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_period_control.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_dialogs.dart';
 import 'package:azurose/features/stats/stats.dart';
-import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -199,51 +195,12 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            compact ? 16 : 24,
-            16,
-            compact ? 8 : 24,
-            8,
-          ),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  l10n.navStats,
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-              if (state.period.canRecap)
-                FilledButton.tonal(
-                  onPressed: () => _openRecap(state.period, fromDue: false),
-                  child: Text(l10n.statsOpenRecap),
-                ),
-              ActionMenuButton(
-                tooltip: l10n.actionMoreOptions,
-                sections: <UiMenuSection>[UiMenuSection(actions: menuActions)],
-              ),
-            ],
-          ),
+        StatsHeaderSection(
+          state: state,
+          compact: compact,
+          menuActions: menuActions,
+          onOpenRecap: _openRecap,
         ),
-        if (state.importingFile != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                const LinearProgressIndicator(),
-                const SizedBox(height: 4),
-                Text(
-                  l10n.statsImporting(state.importingFile!),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          ),
         Expanded(
           child: SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(
@@ -293,7 +250,17 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
                       ],
                     ),
                     const SizedBox(height: 16),
-                    _body(state),
+                    StatsBodySection(
+                      state: state,
+                      onRetry: () => unawaited(_controller.retry()),
+                      onTurnOnHistory: () => unawaited(_turnOnHistory()),
+                      onImportHistory: () => unawaited(_importHistory()),
+                      onSeeAll: _controller.setTab,
+                      onPlayTrack: (String id) =>
+                          unawaited(_controller.playTrack(id)),
+                      onRemoveSource: (ListenSource source) =>
+                          unawaited(_removeSource(source)),
+                    ),
                   ],
                 ),
               ),
@@ -302,149 +269,5 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
         ),
       ],
     );
-  }
-
-  Widget _body(StatsState state) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final RecapSummary? summary = state.summary;
-    // A summary computed for another period must never pass as this period's
-    // data (review r1 important 7): while it mismatches, a compute is either
-    // pending (progress line above the stale body) or failed (error state).
-    final bool mismatch = summary != null && summary.period != state.period;
-    if (state.failed && (summary == null || mismatch)) {
-      return StateMessage(
-        icon: AzuroseIcons.history,
-        title: l10n.statsErrorTitle,
-        body: l10n.statsErrorBody,
-        actionLabel: l10n.libraryRetry,
-        onAction: () => unawaited(_controller.retry()),
-      );
-    }
-    if (state.listeningStatsOn == false && state.hasNoHistory) {
-      return StateMessage(
-        icon: AzuroseIcons.history,
-        title: l10n.statsHistoryOffTitle,
-        body: l10n.statsHistoryOffBody,
-        actionLabel: l10n.statsTurnOnHistory,
-        onAction: () => unawaited(_turnOnHistory()),
-      );
-    }
-    if (state.hasNoHistory && state.totalListens != null) {
-      return StateMessage(
-        icon: AzuroseIcons.history,
-        title: l10n.statsNoListensTitle,
-        body: l10n.statsNoListensBody,
-        actionLabel: l10n.settingsImportHistory,
-        onAction: () => unawaited(_importHistory()),
-      );
-    }
-    if (summary == null) {
-      // Initial load (WP5.19a): the calculating line stays, with skeleton
-      // tiles/chart below it instead of a blank tab body.
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (state.showProgress) const LinearProgressIndicator(),
-          const SizedBox(height: 12),
-          Text(
-            l10n.statsCalculating,
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 16),
-          const Row(
-            children: <Widget>[
-              Expanded(child: SkeletonBox(height: 96)),
-              SizedBox(width: 16),
-              Expanded(child: SkeletonBox(height: 96)),
-              SizedBox(width: 16),
-              Expanded(child: SkeletonBox(height: 96)),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const SkeletonBox(height: 240),
-        ],
-      );
-    }
-    final Widget content;
-    if (summary.listens == 0 && state.tab != StatsTab.history) {
-      content = Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                l10n.statsNoListensPeriodTitle,
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-              Text(l10n.statsNoListensPeriodBody),
-            ],
-          ),
-        ),
-      );
-    } else {
-      content = switch (state.tab) {
-        StatsTab.overview => OverviewSection(
-          summary: summary,
-          coverByTrackId: state.coverByTrackId,
-          onSeeAll: _controller.setTab,
-          onPlayTrack: (String id) => unawaited(_controller.playTrack(id)),
-        ),
-        StatsTab.tracks ||
-        StatsTab.artists ||
-        StatsTab.albums => RankingsSection(
-          tab: state.tab,
-          summary: summary,
-          coverByTrackId: state.coverByTrackId,
-          onPlayTrack: (String id) => unawaited(_controller.playTrack(id)),
-        ),
-        StatsTab.history => HistorySection(
-          summary: summary,
-          lastImport: state.lastImport,
-          allTimeSources: state.lifetimeSources,
-          onRemoveSource: (ListenSource source) =>
-              unawaited(_removeSource(source)),
-        ),
-      };
-    }
-    if ((state.pending && mismatch) || state.failed) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (state.pending && mismatch) ...<Widget>[
-            const LinearProgressIndicator(),
-            const SizedBox(height: 12),
-          ],
-          if (state.failed)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      l10n.statsErrorTitle,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => unawaited(_controller.retry()),
-                    child: Text(l10n.libraryRetry),
-                  ),
-                ],
-              ),
-            ),
-          content,
-        ],
-      );
-    }
-    return content;
   }
 }

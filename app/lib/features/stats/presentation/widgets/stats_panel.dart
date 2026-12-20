@@ -15,6 +15,7 @@ class StatsPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final TextTheme text = theme.textTheme;
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
     return Card.filled(
       margin: EdgeInsets.zero,
       color: theme.colorScheme.surfaceContainerLow,
@@ -27,12 +28,24 @@ class StatsPanel extends StatelessWidget {
           children: <Widget>[
             Text(
               title,
-              style: text.titleSmall?.copyWith(
-                color: theme.colorScheme.onSurface,
-                fontWeight: FontWeight.w700,
-              ),
+              style: compact
+                  ? text.titleSmall?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                      fontWeight: FontWeight.w700,
+                    )
+                  : text.titleMedium?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                      fontWeight: FontWeight.w600,
+                    ),
             ),
             const SizedBox(height: 12),
+            if (!compact) ...<Widget>[
+              Divider(
+                height: 1,
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.45),
+              ),
+              const SizedBox(height: 12),
+            ],
             child,
           ],
         ),
