@@ -129,6 +129,7 @@ class DesktopPlayerBar extends ConsumerWidget {
         // button (from 760 dp) never hide at wide widths.
         final bool medium = width < 1000;
         final bool narrow = width < 760;
+        final bool wide = width >= 1280;
         final bool showVolumeSlider = width >= 1150;
         final double padH = medium ? 12 : 20;
         final double columnGap = medium ? 10 : 16;
@@ -139,7 +140,7 @@ class DesktopPlayerBar extends ConsumerWidget {
         final double centerW = medium
             ? (usable * 0.34).clamp(200.0, 340.0)
             : (usable * 0.35).clamp(360.0, 540.0);
-        final double rightGap = 4;
+        final double rightGap = wide ? 2 : 4;
 
         final Widget transport = Row(
           mainAxisSize: MainAxisSize.min,
@@ -260,6 +261,13 @@ class DesktopPlayerBar extends ConsumerWidget {
               tooltip: l10n.playerQueueTooltip,
               isSelected: queueActive,
               onPressed: onQueuePressed,
+            ),
+          if (wide)
+            IconButton(
+              icon: const Icon(AzuroseIcons.lyrics),
+              tooltip: l10n.playerLyricsTooltip,
+              isSelected: lyricsActive,
+              onPressed: onLyricsPressed,
             ),
           if (!medium)
             IconButton(

@@ -368,4 +368,75 @@ void main() {
         .dy;
     expect(coverTop - cardTop, lessThanOrEqualTo(6));
   });
+
+  testWidgets('titleMaxLines reserves 2 lines and meta shows below subtitle', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const AlbumCard(
+          title: 'A very long album title that wraps',
+          subtitle: 'The Lanterns',
+          meta: '2026 · 12 tracks',
+          titleMaxLines: 2,
+          letter: 'A',
+        ),
+      ),
+    );
+    expect(find.text('The Lanterns'), findsOneWidget);
+    expect(find.text('2026 · 12 tracks'), findsOneWidget);
+    final Text title = tester.widget<Text>(
+      find.text('A very long album title that wraps'),
+    );
+    expect(title.maxLines, 2);
+    expect(
+      tester.getSize(find.text('A very long album title that wraps')).height,
+      greaterThan(30),
+    );
+  });
+
+  testWidgets('meta replaces the quality line when both caption slots exist', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const AlbumCard(
+          title: 'Afterglow',
+          subtitle: 'Artist',
+          meta: '2024 · 8 tracks',
+          quality: 'FLAC / 24BIT / 96KHZ',
+          letter: 'Afterglow',
+        ),
+      ),
+    );
+    expect(find.text('2024 · 8 tracks'), findsOneWidget);
+    expect(find.text('FLAC / 24BIT / 96KHZ'), findsNothing);
+  });
+
+  testWidgets('selected card takes the primary border and title tint', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        const AlbumCard(
+          title: 'Afterglow',
+          subtitle: 'Artist',
+          meta: '2024 · 8 tracks',
+          titleMaxLines: 2,
+          selectionMode: true,
+          selected: true,
+          letter: 'Afterglow',
+        ),
+      ),
+    );
+    final ColorScheme scheme = Theme.of(tester.element(find.byType(AlbumCard)))
+        .colorScheme;
+    final Card card = tester.widget<Card>(find.byType(Card));
+    final RoundedRectangleBorder shape = card.shape! as RoundedRectangleBorder;
+    expect(shape.side.color, scheme.primary);
+    expect(shape.side.width, 2);
+    final Text title = tester.widget<Text>(find.text('Afterglow'));
+    expect(title.style?.color, scheme.primary);
+    expect(find.byType(Checkbox), findsOneWidget);
+  });
 }

@@ -2715,6 +2715,18 @@ abstract class AppLocalizations {
   /// **'Clear filter'**
   String get libraryClearFilter;
 
+  /// Compact Library strip label when a filter text or chip is active (WP6.11).
+  ///
+  /// In en, this message translates to:
+  /// **'Filtered'**
+  String get libraryFiltered;
+
+  /// Tooltip of the compact Library header's sort menu button (Compose 1.0.1, WP6.11).
+  ///
+  /// In en, this message translates to:
+  /// **'Sort albums'**
+  String get librarySortAlbums;
+
   /// Tooltip of the compact Library toolbar's expand/collapse button (WP6.10).
   ///
   /// In en, this message translates to:
@@ -5450,6 +5462,12 @@ abstract class AppLocalizations {
   /// **'Clear search'**
   String get ytmSearchClear;
 
+  /// YouTube Music header action that reloads the visible feed (Compose 1.0.1, WP6.11).
+  ///
+  /// In en, this message translates to:
+  /// **'Reload'**
+  String get ytmReload;
+
   /// YouTube Music UI (WP10.2c).
   ///
   /// In en, this message translates to:
@@ -5929,6 +5947,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Close sign-in dialog'**
   String get ytmCloseDialog;
+
+  /// Desktop Library sort button label showing the active sort field.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort: {field}'**
+  String librarySortBy(String field);
+
+  /// Desktop Playlists header summary of custom and smart playlist counts.
+  ///
+  /// In en, this message translates to:
+  /// **'{custom} custom · {smart} smart'**
+  String playlistsCounts(int custom, int smart);
 }
 
 class _AppLocalizationsDelegate

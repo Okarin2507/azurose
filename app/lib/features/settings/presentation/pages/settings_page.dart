@@ -116,15 +116,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         Text(
                           settingsGroupTitle(l10n, effective),
-                          style: textTheme.headlineSmall,
+                          style: textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 4),
                         Text(
                           settingsGroupSummary(l10n, effective),
                           style: textTheme.bodyMedium?.copyWith(
@@ -136,6 +138,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ),
                   Card.filled(
                     margin: EdgeInsets.zero,
+                    color: scheme.surfaceContainerLow,
                     clipBehavior: Clip.antiAlias,
                     child: sectionBody,
                   ),

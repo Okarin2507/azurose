@@ -14,18 +14,21 @@ class LenisPointerRegion extends SingleChildRenderObjectWidget {
   const LenisPointerRegion({
     required this.onPointerSignal,
     required this.onPointerDown,
+    required this.onPointerPanZoomStart,
     required super.child,
     super.key,
   });
 
   final PointerSignalEventListener onPointerSignal;
   final PointerDownEventListener onPointerDown;
+  final PointerPanZoomStartEventListener onPointerPanZoomStart;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
       RenderLenisPointerRegion(
         onPointerSignal: onPointerSignal,
         onPointerDown: onPointerDown,
+        onPointerPanZoomStart: onPointerPanZoomStart,
       );
 
   @override
@@ -35,7 +38,8 @@ class LenisPointerRegion extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..onPointerSignal = onPointerSignal
-      ..onPointerDown = onPointerDown;
+      ..onPointerDown = onPointerDown
+      ..onPointerPanZoomStart = onPointerPanZoomStart;
   }
 }
 
@@ -60,6 +64,7 @@ class RenderLenisPointerRegion extends RenderPointerListener {
   RenderLenisPointerRegion({
     required super.onPointerSignal,
     required super.onPointerDown,
+    required super.onPointerPanZoomStart,
   });
 
   RenderObject? _cachedSignalListener;

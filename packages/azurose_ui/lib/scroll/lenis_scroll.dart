@@ -1,78 +1,30 @@
-/// Lenis-style smooth wheel scrolling (legacy iced `smooth_scroll.rs`).
+/// Lenis-style smooth scrolling for desktop lists (legacy iced `smooth_scroll.rs`).
 ///
-/// A mouse-wheel notch moves the target by [lenisStepPx]; every VSync frame
-/// closes a fixed share of the remaining distance ([lenisStep]). Rapid notches
-/// add onto one target. A [Ticker] runs only while gliding (§7.3), and
-/// modified wheels, touchpad pan/zoom, reduced motion and keyboard focus stay
-/// on the native path. [ScrollGlideScope] reports active scrolling/gliding.
+/// Mouse-wheel notches extend a damped glide driven by a continuous
+/// [LenisScrollActivity] through `ScrollActivityDelegate.setPixels`, so one
+/// glide emits a single `ScrollStart`/`ScrollEnd` pair and the scrollbar is
+/// never reset per frame. Trackpad pixel deltas move 1:1 inside a lightweight
+/// [LenisTrackpadActivity] and coast kinetically after the fingers lift. A
+/// [Ticker] exists only while a wheel glide runs; modified wheels, pan/zoom,
+/// reduced motion and non-desktop platforms stay on the native path.
+/// [ScrollGlideScope] reports active scrolling/gliding.
 library;
 
-import 'dart:async';
-import 'dart:math' as math;
-
 import 'package:azurose_ui/scroll/lenis_pointer_region.dart';
+import 'package:azurose_ui/scroll/lenis_scroll_activity.dart';
+import 'package:azurose_ui/scroll/lenis_scroll_driver.dart';
 import 'package:azurose_ui/scroll/scroll_glide_scope.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+export 'package:azurose_ui/scroll/lenis_math.dart';
+export 'package:azurose_ui/scroll/lenis_scroll_activity.dart'
+    show LenisScrollActivity, LenisTrackpadActivity;
 export 'package:azurose_ui/scroll/scroll_glide_scope.dart'
     show ScrollGlideScope;
 
-/// Pixels per mouse-wheel notch on the Lenis path.
-const double lenisStepPx = 100.0;
-
-/// Exponential damping rate for a wheel-notched glide.
-const double lenisLambda = 8.5;
-
-/// Distance at which the glide snaps to the target.
-const double lenisSettlePx = 0.5;
-
-/// Movement beyond this is a user drag or programmatic jump: stop gliding.
-const double lenisTakeoverPx = 2.0;
-
-/// Largest frame delta fed to [lenisStep].
-const double lenisMaxDt = 0.1;
-
-/// How long the hover scope stays active after the glide settles.
-const Duration lenisHoverRelease = Duration(milliseconds: 120);
-
-/// Advances a glide from [current] toward [target] by [dtSeconds].
-double lenisStep(
-  double current,
-  double target,
-  double dtSeconds, {
-  double lambda = lenisLambda,
-  double settlePx = lenisSettlePx,
-  double maxDt = lenisMaxDt,
-}) {
-  final double remaining = target - current;
-  if (remaining.abs() <= settlePx) {
-    return target;
-  }
-  final double dt = dtSeconds.clamp(0.0, maxDt);
-  return current + remaining * (1.0 - math.exp(-lambda * dt));
-}
-
-/// Scales a mouse-wheel delta continuously: typical 40–100 px notches map to a
-/// smooth 100 px step without discontinuities, while larger deltas pass 1:1 up
-/// to the per-event cap.
-double lenisWheelDelta(double dy) {
-  if (dy == 0) {
-    return 0;
-  }
-  final double abs = dy.abs();
-  final double mag = abs <= 40.0
-      ? abs * (lenisStepPx / 40.0)
-      : abs < lenisStepPx
-      ? lenisStepPx
-      : abs;
-  const double cap = lenisStepPx * 6;
-  return (dy.sign * mag).clamp(-cap, cap).toDouble();
-}
-
-/// Smooth wheel scrolling for one vertical scrollable on desktop.
+/// Smooth wheel and touchpad scrolling for one vertical scrollable on desktop.
 class LenisSmoothScroll extends StatefulWidget {
   const LenisSmoothScroll({
     required this.child,
@@ -90,23 +42,40 @@ class LenisSmoothScroll extends StatefulWidget {
 }
 
 class _LenisSmoothScrollState extends State<LenisSmoothScroll>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker;
-  final ValueNotifier<bool> _gliding = ValueNotifier<bool>(false);
-  ScrollPosition? _position;
-  Timer? _releaseTimer;
-  Duration? _lastElapsed;
-  double _current = 0;
-  double _target = 0;
+    with TickerProviderStateMixin {
+  late final LenisScrollDriver _driver;
 
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker(_onTick);
+    _driver = LenisScrollDriver(
+      vsync: this,
+      axisDirection: () => widget.axisDirection,
+      isAnimationsDisabled: () =>
+          !mounted || MediaQuery.disableAnimationsOf(context),
+      isActive: () => mounted,
+    );
   }
 
+  /// Resolves this scrollable's own position.
+  ///
+  /// [AzuroseScrollBehavior.buildScrollbar] runs inside `ScrollableState.build`,
+  /// so this state's context is a descendant of that exact [ScrollableState]
+  /// even when the scroll view has no explicit controller or shares a
+  /// multi-client [PrimaryScrollController]. A standalone [LenisSmoothScroll]
+  /// with no matching ancestor falls back to [widget.controller].
   ScrollPosition? _resolvePosition() {
+    final ScrollableState? own = context
+        .findAncestorStateOfType<ScrollableState>();
     final ScrollController? controller = widget.controller;
+    if (own != null &&
+        axisDirectionToAxis(own.widget.axisDirection) ==
+            axisDirectionToAxis(widget.axisDirection)) {
+      final ScrollPosition position = own.position;
+      if (controller == null || controller.positions.contains(position)) {
+        return position;
+      }
+    }
     if (controller != null &&
         controller.hasClients &&
         controller.positions.length == 1) {
@@ -116,7 +85,14 @@ class _LenisSmoothScrollState extends State<LenisSmoothScroll>
   }
 
   void _handlePointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !mounted) {
+    if (!mounted) {
+      return;
+    }
+    if (event is PointerScrollInertiaCancelEvent) {
+      _driver.cancelAll();
+      return;
+    }
+    if (event is! PointerScrollEvent) {
       return;
     }
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -129,141 +105,24 @@ class _LenisSmoothScrollState extends State<LenisSmoothScroll>
         keyboard.isMetaPressed) {
       return;
     }
-    if (event.kind != PointerDeviceKind.mouse || event.scrollDelta.dy == 0) {
-      return;
-    }
-    final ScrollPosition? position = _resolvePosition();
-    if (position == null ||
-        !position.hasContentDimensions ||
-        !position.physics.shouldAcceptUserOffset(position)) {
-      return;
-    }
-    final double dy = axisDirectionIsReversed(widget.axisDirection)
-        ? -event.scrollDelta.dy
-        : event.scrollDelta.dy;
-    final double delta = lenisWheelDelta(dy);
-    if (delta == 0) {
-      return;
-    }
-    final bool continueGlide =
-        _ticker.isActive &&
-        identical(_position, position) &&
-        (position.pixels - _current).abs() <= lenisTakeoverPx;
-    if (_ticker.isActive && !continueGlide) {
-      _cancelGlide();
-    }
-    final double base = continueGlide ? _target : position.pixels;
-    final double min = position.minScrollExtent;
-    final double max = position.maxScrollExtent;
-    final double target = (base + delta).clamp(min, max).toDouble();
-    if ((target - base).abs() < 0.001) {
-      return;
-    }
-    GestureBinding.instance.pointerSignalResolver.register(event, (
-      PointerSignalEvent resolved,
-    ) {
-      if (!mounted) {
-        return;
-      }
-      resolved.respond(allowPlatformDefault: false);
-      _startGlide(position, target);
-    });
-  }
-
-  void _startGlide(ScrollPosition position, double target) {
-    _releaseTimer?.cancel();
-    _releaseTimer = null;
-    _position = position;
-    _current = position.pixels;
-    _target = target;
-    _gliding.value = true;
-    if (!_ticker.isActive) {
-      _lastElapsed = null;
-      _ticker.start();
-    }
-  }
-
-  void _onTick(Duration elapsed) {
-    final Duration? last = _lastElapsed;
-    _lastElapsed = elapsed;
-    final double dt = last == null
-        ? 1 / 60
-        : (elapsed - last).inMicroseconds / Duration.microsecondsPerSecond;
-    final ScrollPosition? position = _position;
-    if (!mounted ||
-        position == null ||
-        !identical(_resolvePosition(), position) ||
-        !position.hasContentDimensions) {
-      _cancelGlide();
-      return;
-    }
-    if ((position.pixels - _current).abs() > lenisTakeoverPx) {
-      _cancelGlide();
-      return;
-    }
-    final double min = position.minScrollExtent;
-    final double max = position.maxScrollExtent;
-    _target = _target.clamp(min, max).toDouble();
-    _current = _current.clamp(min, max).toDouble();
-    if (MediaQuery.disableAnimationsOf(context) ||
-        (_target - _current).abs() <= lenisSettlePx) {
-      _current = _target;
-      if ((position.pixels - _current).abs() > 0.001) {
-        position.jumpTo(_current);
-      }
-      _settle();
-      return;
-    }
-    _current = lenisStep(_current, _target, dt).clamp(min, max).toDouble();
-    if ((position.pixels - _current).abs() > 0.001) {
-      position.jumpTo(_current);
-    }
-    if (_current == _target) {
-      _settle();
-    }
-  }
-
-  void _settle() {
-    _ticker.stop();
-    _lastElapsed = null;
-    _position = null;
-    _releaseTimer?.cancel();
-    _releaseTimer = Timer(lenisHoverRelease, () {
-      _releaseTimer = null;
-      if (!mounted) {
-        return;
-      }
-      _gliding.value = false;
-    });
-  }
-
-  void _cancelGlide() {
-    _releaseTimer?.cancel();
-    _releaseTimer = null;
-    if (_ticker.isActive) {
-      _ticker.stop();
-    }
-    _lastElapsed = null;
-    _position = null;
-    _gliding.value = false;
+    _driver.handlePointerSignal(event, _resolvePosition());
   }
 
   @override
   void dispose() {
-    _releaseTimer?.cancel();
-    _ticker.stop();
-    _ticker.dispose();
-    _gliding.dispose();
+    _driver.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return ScrollGlideTracker(
-      external: _gliding,
+      external: _driver.gliding,
       child: LenisPointerRegion(
         onPointerSignal: _handlePointerSignal,
-        onPointerDown: (PointerDownEvent _) => _cancelGlide(),
+        onPointerDown: (PointerDownEvent _) => _driver.cancelAll(),
+        onPointerPanZoomStart: (PointerPanZoomStartEvent _) =>
+            _driver.cancelAll(),
         child: widget.child,
       ),
     );

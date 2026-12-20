@@ -111,6 +111,9 @@ flutter build apk --debug --split-per-abi --target-platform android-arm64 --targ
 # APKs (arm64-v8a, x86_64, universal) in build/app/outputs/flutter-apk/; debug builds are
 # debug-signed and install beside release builds as dev.okarin.azurose.dev.
 
+# Side-by-side AOT build for real-device scroll/frame profiling on the same dev.okarin.azurose.dev id:
+flutter build apk --profile --target-platform android-arm64
+
 # Local release signing uses the legacy environment contract (see
 # app/android/app/build.gradle.kts): with all four variables set the release build is signed
 # with that keystore; without them it is unsigned. CI never puts AZUROSE_KEY* in the build:

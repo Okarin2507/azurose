@@ -141,6 +141,11 @@ abstract final class AzuroseIcons {
     fontFamily: _family,
     fontPackage: _package,
   );
+  static const IconData refresh = IconData(
+    0xe5d5,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
   static const IconData add = IconData(
     0xe145,
     fontFamily: _family,
@@ -283,6 +288,7 @@ abstract final class AzuroseIcons {
     'album': album,
     'folder_open': folderOpen,
     'sort': sort,
+    'refresh': refresh,
     'add': add,
     'more_vert': moreVert,
     'music_note': musicNote,

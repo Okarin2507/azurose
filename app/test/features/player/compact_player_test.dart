@@ -114,7 +114,8 @@ void main() {
         await _pump(tester);
         final Finder mini = find.byType(CompactMiniPlayer);
         expect(mini, findsOneWidget);
-        // 48 dp buttons + 8+8 row padding + 3 dp progress + 6+6 outer gap.
+        // 48 dp row (48 dp cover / buttons) + 8+8 row padding + 3 dp
+        // progress + 6+6 outer gap (Compose MiniBar.kt).
         expect(tester.getSize(mini).height, closeTo(79, 0.5));
         expect(
           tester.getRect(mini).bottom,

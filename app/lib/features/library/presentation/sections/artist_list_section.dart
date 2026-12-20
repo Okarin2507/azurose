@@ -14,12 +14,14 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/artist_detail_section.dart';
+import 'package:azurose/features/library/presentation/widgets/desktop_library_header.dart';
 import 'package:azurose/features/library/presentation/widgets/library_empty_state.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -144,22 +146,42 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
 
   /// The Artists toolbar (also kept above the no-matches state, so typing
   /// never loses the filter field's focus).
-  Widget _toolbar(ArtistsState state, AppLocalizations l10n) => LibraryToolbar(
-    filterController: _filterController,
-    filterHint: l10n.libraryFilterArtistsHint,
-    onFilterChanged: (String text) => ref
+  Widget _toolbar(ArtistsState state, AppLocalizations l10n) {
+    void onFilterChanged(String text) => ref
         .read(artistsProvider.notifier)
         .setQuery(
           filter: ArtistFilter(text: text.trim().isEmpty ? null : text),
-        ),
-    onClearFilter: () {
+        );
+    void onClearFilter() {
       _filterController.clear();
       ref.read(artistsProvider.notifier).setQuery(filter: const ArtistFilter());
-    },
-    sort: state.sort,
-    onSortChanged: (LibrarySort sort) =>
-        ref.read(artistsProvider.notifier).setQuery(sort: sort),
-  );
+    }
+
+    void onSortChanged(LibrarySort sort) =>
+        ref.read(artistsProvider.notifier).setQuery(sort: sort);
+
+    final bool desktop =
+        ref.watch(capabilitiesProvider).isDesktop &&
+        MediaQuery.sizeOf(context).width >= 600;
+    if (desktop) {
+      return DesktopLibraryHeader(
+        filterController: _filterController,
+        filterHint: l10n.libraryFilterArtistsHint,
+        onFilterChanged: onFilterChanged,
+        onClearFilter: onClearFilter,
+        sort: state.sort,
+        onSortChanged: onSortChanged,
+      );
+    }
+    return LibraryToolbar(
+      filterController: _filterController,
+      filterHint: l10n.libraryFilterArtistsHint,
+      onFilterChanged: onFilterChanged,
+      onClearFilter: onClearFilter,
+      sort: state.sort,
+      onSortChanged: onSortChanged,
+    );
+  }
 
   Widget _masterList(
     BuildContext context,

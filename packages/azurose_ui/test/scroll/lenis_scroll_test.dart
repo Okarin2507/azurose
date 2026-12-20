@@ -224,7 +224,7 @@ void main() {
       expect(controller.offset, 40);
     });
 
-    testWidgets('trackpad-kind pointer scroll stays on the native path', (
+    testWidgets('trackpad pointer scroll moves 1:1 through an activity', (
       WidgetTester tester,
     ) async {
       final ScrollController controller = ScrollController();
@@ -239,6 +239,13 @@ void main() {
         kind: PointerDeviceKind.trackpad,
       );
       expect(controller.offset, 40);
+      expect(controller.position.isScrollingNotifier.value, isTrue);
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(controller.offset, 40);
+      expect(controller.position.isScrollingNotifier.value, isFalse);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(tester.binding.transientCallbackCount, 0);
     });
 
     testWidgets('an inner scrollable that can scroll wins over the parent', (

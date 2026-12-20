@@ -99,7 +99,7 @@ class CompactPlayerSurface extends StatelessWidget {
                               : l10n.queueNowPlaying,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelMedium
+                          style: Theme.of(context).textTheme.titleSmall
                               ?.copyWith(color: scheme.onSurfaceVariant),
                         ),
                         if (track != null && track.album.isNotEmpty)
@@ -107,8 +107,8 @@ class CompactPlayerSurface extends StatelessWidget {
                             track.album,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w600),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: scheme.onSurface),
                           ),
                       ],
                     ),

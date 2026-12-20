@@ -5,6 +5,7 @@ library;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/app_shell.dart';
+import 'package:azurose/app/shell/desktop_top_nav.dart';
 import 'package:azurose/app/shell/supporting_pane.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/app/shell/title_bar.dart';
@@ -12,6 +13,9 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/library/presentation/sections/album_grid_section.dart';
+import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
+import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/azurose_logo.dart';
 import 'package:flutter/services.dart';
@@ -29,8 +33,10 @@ AppSnapshot _playing() =>
 Finder _inTitleBar(Finder matching) =>
     find.descendant(of: find.byType(TitleBar), matching: matching);
 
-Finder _inRail(Finder matching) =>
-    find.descendant(of: find.byType(NavigationRail), matching: matching);
+Finder _inTopBar(Finder matching) => find.descendant(
+  of: find.byType(DesktopTopNav),
+  matching: matching,
+);
 
 Future<void> _pressKey(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyDownEvent(key);
@@ -57,10 +63,11 @@ void main() {
     ) async {
       await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
 
-      expect(_inTitleBar(find.byType(SearchBar)), findsOneWidget);
-      // WP5.19a: the coloured AzuroseLogo sits next to the app name.
-      expect(_inTitleBar(find.byType(AzuroseLogo)), findsOneWidget);
-      expect(_inTitleBar(find.text('Azurose')), findsOneWidget);
+      expect(_inTopBar(find.byType(SearchBar)), findsOneWidget);
+      // D-33: the legacy horizontal top bar carries the branded button.
+      expect(_inTopBar(find.byType(AzuroseLogo)), findsOneWidget);
+      expect(_inTopBar(find.text('Azurose')), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
     });
 
     testWidgets('tapping the title search field opens Search', (
@@ -68,16 +75,14 @@ void main() {
     ) async {
       await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
 
-      await tester.tap(_inTitleBar(find.byType(SearchBar)));
+      await tester.tap(_inTopBar(find.byType(SearchBar)));
       await tester.pumpAndSettle();
 
       expect(find.byType(SearchPage), findsOneWidget);
-      // WP5.19a: the desktop rail has no Search item, so nothing is
-      // highlighted there; the title-bar pill carries the active state.
-      final NavigationRail rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.destinations, hasLength(4));
-      expect(rail.selectedIndex, isNull);
-      final SearchBar pill = tester.widget(_inTitleBar(find.byType(SearchBar)));
+      // D-33: the desktop top bar replaces the rail; the search pill carries
+      // the active state.
+      expect(find.byType(NavigationRail), findsNothing);
+      final SearchBar pill = tester.widget(_inTopBar(find.byType(SearchBar)));
       expect(pill.backgroundColor, isNotNull);
     });
 
@@ -103,12 +108,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // The runner reported maximised at startup: restore glyph, not maximise.
-      expect(_inTitleBar(find.byIcon(AzuroseIcons.filterNone)), findsOneWidget);
-      expect(_inTitleBar(find.byIcon(AzuroseIcons.maximize)), findsNothing);
+      expect(_inTopBar(find.byIcon(AzuroseIcons.filterNone)), findsOneWidget);
+      expect(_inTopBar(find.byIcon(AzuroseIcons.maximize)), findsNothing);
 
-      await tester.tap(_inTitleBar(find.byIcon(AzuroseIcons.minimize)));
+      await tester.tap(_inTopBar(find.byIcon(AzuroseIcons.minimize)));
       await tester.pumpAndSettle();
-      await tester.tap(_inTitleBar(find.byIcon(AzuroseIcons.filterNone)));
+      await tester.tap(_inTopBar(find.byIcon(AzuroseIcons.filterNone)));
       await tester.pumpAndSettle();
 
       expect(
@@ -122,7 +127,7 @@ void main() {
     ) async {
       await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
       await tester.pumpAndSettle();
-      expect(_inTitleBar(find.byIcon(AzuroseIcons.maximize)), findsOneWidget);
+      expect(_inTopBar(find.byIcon(AzuroseIcons.maximize)), findsOneWidget);
 
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         'azurose/window',
@@ -135,8 +140,77 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(_inTitleBar(find.byIcon(AzuroseIcons.filterNone)), findsOneWidget);
-      expect(_inTitleBar(find.byIcon(AzuroseIcons.maximize)), findsNothing);
+      expect(_inTopBar(find.byIcon(AzuroseIcons.filterNone)), findsOneWidget);
+      expect(_inTopBar(find.byIcon(AzuroseIcons.maximize)), findsNothing);
+    });
+
+    for (final double width in <double>[
+      600,
+      800,
+      1024,
+      1280,
+      1440,
+      1920,
+    ]) {
+      testWidgets('the horizontal top bar fits ${width.toInt()} dp', (
+        WidgetTester tester,
+      ) async {
+        await pumpApp(
+          tester,
+          size: Size(width, 800),
+          snapshot: _playing(),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byType(DesktopTopNav), findsOneWidget);
+        expect(tester.getSize(find.byType(DesktopTopNav)).height, 64);
+        expect(find.byType(NavigationRail), findsNothing);
+        expect(find.byType(NavigationBar), findsNothing);
+      });
+    }
+
+    testWidgets('the top bar fits with YT Music enabled at 600 and 1440 dp', (
+      WidgetTester tester,
+    ) async {
+      for (final double width in <double>[600, 1440]) {
+        await pumpApp(
+          tester,
+          size: Size(width, 800),
+          snapshot: testSnapshot(
+            current: testTrack,
+            playing: true,
+            durationS: 240,
+            ytmCompiled: true,
+          ),
+          settings: AppSettings.defaults().copyWith(ytmEnabled: true),
+        );
+        expect(tester.takeException(), isNull, reason: '$width dp');
+        expect(
+          _inTopBar(find.text('YT Music')),
+          findsOneWidget,
+          reason: '$width dp shows the YT Music pill',
+        );
+      }
+    });
+
+    testWidgets('the top-bar Add music button scans the picked folders', (
+      WidgetTester tester,
+    ) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1440, 900),
+        snapshot: _playing(),
+      );
+      bridge.pickedFolders = const <String>['/music'];
+      await tester.tap(_inTopBar(find.text('Add music')));
+      await tester.pumpAndSettle();
+      expect(
+        bridge.calls.any((BridgeCall call) => call.name == 'pickMusicFolders'),
+        isTrue,
+      );
+      final BridgeCall scan = bridge.calls.singleWhere(
+        (BridgeCall call) => call.name == 'scanFolders',
+      );
+      expect(scan.argument, const <String>['/music']);
     });
   });
 
@@ -179,7 +253,7 @@ void main() {
       expect(find.byType(AppShell), findsOneWidget);
     });
 
-    testWidgets('the pane overlays below 920 dp and the scrim closes it', (
+    testWidgets('the pane is inline from 840 dp without the left rail', (
       WidgetTester tester,
     ) async {
       await pumpApp(tester, size: const Size(900, 800), snapshot: _playing());
@@ -189,9 +263,13 @@ void main() {
       final Rect pane = tester.getRect(find.byType(SupportingPane));
       expect(pane.width, supportingPaneWidth);
       expect(pane.right, 900);
+      expect(
+        tester.getSize(find.byType(LibraryPage)).width,
+        900 - supportingPaneWidth,
+        reason: '900-360 = 540 dp leaves at least 480 dp of content',
+      );
 
-      await tester.tapAt(const Offset(450, 400));
-      await tester.pumpAndSettle();
+      await _pressKey(tester, LogicalKeyboardKey.keyQ);
       expect(find.byType(SupportingPane), findsNothing);
     });
 
@@ -215,34 +293,94 @@ void main() {
     });
   });
 
-  group('fixed compact rail (WP5.19a)', () {
-    testWidgets('the rail stays compact and toggle-free at Large', (
+  group('desktop horizontal top bar (D-33)', () {
+    testWidgets('the legacy top bar replaces the rail at Large', (
       WidgetTester tester,
     ) async {
       await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
 
-      NavigationRail rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.extended, isFalse);
-      expect(_inRail(find.byIcon(AzuroseIcons.menu)), findsNothing);
-      // The compact labelled rail: content-sized (official NavigationRail
-      // widens past its 80 dp minimum for the longest label), but well
-      // under the 256 dp extended width.
-      double width = tester.getSize(find.byType(NavigationRail)).width;
-      expect(width, lessThan(256));
-      expect(width, greaterThanOrEqualTo(80));
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byType(DesktopTopNav), findsOneWidget);
+      expect(tester.getSize(find.byType(DesktopTopNav)).height, 64);
+      for (final String label in <String>[
+        'Albums',
+        'Tracks',
+        'Artists',
+        'Playlists',
+        'Stats',
+      ]) {
+        expect(_inTopBar(find.text(label)), findsOneWidget, reason: label);
+      }
+      expect(_inTopBar(find.byIcon(AzuroseIcons.menu)), findsNothing);
 
-      // Opening the pane changes nothing about the rail: it is already the
-      // fixed compact rail, with or without the pane.
+      // Opening the supporting pane leaves the top bar untouched.
       await _pressKey(tester, LogicalKeyboardKey.keyQ);
-      rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.extended, isFalse);
-      width = tester.getSize(find.byType(NavigationRail)).width;
-      expect(width, lessThan(256));
+      expect(_inTopBar(find.text('Albums')), findsOneWidget);
+      expect(find.byType(DesktopTopNav), findsOneWidget);
 
       await _pressKey(tester, LogicalKeyboardKey.escape);
-      rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.extended, isFalse);
-      expect(_inRail(find.byIcon(AzuroseIcons.menu)), findsNothing);
+      expect(find.byType(DesktopTopNav), findsOneWidget);
+    });
+
+    testWidgets('the brand button opens the keyboard shortcuts sheet', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+
+      await tester.tap(_inTopBar(find.text('Azurose')));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('Keyboard shortcuts'), findsWidgets);
+    });
+
+    testWidgets('tapping Albums/Tracks/Artists switches the library tab', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(1440, 900),
+        snapshot: _playing(),
+        artists: const <ArtistSummary>[
+          ArtistSummary(
+            key: 'artist',
+            name: 'Artist',
+            albumCount: 1,
+            trackCount: 1,
+            newestAddedAt: 0,
+          ),
+        ],
+      );
+
+      bool pillActive(String label) => find
+          .ancestor(
+            of: _inTopBar(find.text(label)),
+            matching: find.byType(FilledButton),
+          )
+          .evaluate()
+          .isNotEmpty;
+
+      expect(pillActive('Albums'), isTrue);
+      expect(pillActive('Tracks'), isFalse);
+      expect(pillActive('Artists'), isFalse);
+
+      await tester.tap(_inTopBar(find.text('Artists')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ArtistListSection), findsOneWidget);
+      expect(find.text('Most played'), findsOneWidget);
+      expect(pillActive('Artists'), isTrue);
+      expect(pillActive('Albums'), isFalse);
+
+      await tester.tap(_inTopBar(find.text('Tracks')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TracksSection), findsOneWidget);
+      expect(pillActive('Tracks'), isTrue);
+      expect(pillActive('Artists'), isFalse);
+
+      await tester.tap(_inTopBar(find.text('Albums')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlbumGridSection), findsOneWidget);
+      expect(pillActive('Albums'), isTrue);
+      expect(pillActive('Tracks'), isFalse);
     });
   });
 
@@ -252,7 +390,7 @@ void main() {
     ) async {
       await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
 
-      final Finder titleSearch = _inTitleBar(find.byType(SearchBar));
+      final Finder titleSearch = _inTopBar(find.byType(SearchBar));
       await tester.tap(titleSearch);
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -326,7 +464,7 @@ void main() {
       expect(find.byType(LibraryPage), findsOneWidget);
     });
 
-    testWidgets('the overlay pane leaves title bar and player bar usable', (
+    testWidgets('the inline pane leaves top bar and player bar usable', (
       WidgetTester tester,
     ) async {
       final FakeBridge bridge = await pumpApp(
@@ -338,14 +476,13 @@ void main() {
       await _pressKey(tester, LogicalKeyboardKey.keyQ);
       expect(find.byType(SupportingPane), findsOneWidget);
 
-      // Title-bar window button stays hit-testable above the scrim (I6): a
-      // tap there must not close the pane via the scrim.
-      await tester.tap(_inTitleBar(find.byIcon(AzuroseIcons.minimize)));
+      // The top bar window button stays hit-testable beside the inline pane.
+      await tester.tap(_inTopBar(find.byIcon(AzuroseIcons.minimize)));
       await tester.pumpAndSettle();
       expect(
         find.byType(SupportingPane),
         findsOneWidget,
-        reason: 'title bar is not covered by the overlay',
+        reason: 'the top bar is never covered by the pane',
       );
 
       // Player-bar transport stays usable too.
@@ -362,9 +499,7 @@ void main() {
       );
       expect(find.byType(SupportingPane), findsOneWidget);
 
-      // Tapping the scrim itself (content area) still closes the pane.
-      await tester.tapAt(const Offset(300, 400));
-      await tester.pumpAndSettle();
+      await _pressKey(tester, LogicalKeyboardKey.escape);
       expect(find.byType(SupportingPane), findsNothing);
     });
   });

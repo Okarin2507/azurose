@@ -4,6 +4,7 @@
 library;
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/desktop_top_nav.dart';
 import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/app/shortcuts/shortcut_intents.dart';
 import 'package:azurose/core/bridge/bridge.dart';
@@ -219,11 +220,10 @@ void main() {
       settings: AppSettings.defaults().copyWith(ytmEnabled: true),
     );
     await tester.pumpAndSettle();
-    final NavigationRail rail = tester.widget(find.byType(NavigationRail));
-    expect(rail.destinations, hasLength(5));
+    expect(find.byType(NavigationRail), findsNothing);
     expect(
       find.descendant(
-        of: find.byType(NavigationRail),
+        of: find.byType(DesktopTopNav),
         matching: find.text('YT Music'),
       ),
       findsOneWidget,
@@ -254,7 +254,7 @@ void main() {
     await pumpApp(tester, size: const Size(1000, 800));
 
     TabController controller() =>
-        tester.widget<TabBar>(find.byType(TabBar)).controller!;
+        tester.widget<TabBarView>(find.byType(TabBarView)).controller!;
 
     await _press(tester, LogicalKeyboardKey.digit2, alt: true);
     expect(controller().index, 1, reason: 'Alt+2 selects Artists');

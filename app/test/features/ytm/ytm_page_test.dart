@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 
+import 'package:azurose/app/shell/desktop_top_nav.dart';
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations_en.dart';
@@ -407,7 +408,7 @@ void main() {
   );
 
   testWidgets(
-    'desktop rail adds YT Music when enabled and toggles via Settings',
+    'desktop top bar adds YT Music when enabled and toggles via Settings',
     (WidgetTester tester) async {
       await pumpApp(
         tester,
@@ -416,11 +417,10 @@ void main() {
         settings: AppSettings.defaults(),
       );
       await tester.pumpAndSettle();
-      NavigationRail rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.destinations, hasLength(4));
+      expect(find.byType(NavigationRail), findsNothing);
       expect(
         find.descendant(
-          of: find.byType(NavigationRail),
+          of: find.byType(DesktopTopNav),
           matching: find.text('YT Music'),
         ),
         findsNothing,
@@ -440,11 +440,9 @@ void main() {
       await tester.tap(enableSwitch);
       await tester.pumpAndSettle();
 
-      rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.destinations, hasLength(5));
       expect(
         find.descendant(
-          of: find.byType(NavigationRail),
+          of: find.byType(DesktopTopNav),
           matching: find.text('YT Music'),
         ),
         findsOneWidget,
@@ -453,7 +451,7 @@ void main() {
 
       await tester.tap(
         find.descendant(
-          of: find.byType(NavigationRail),
+          of: find.byType(DesktopTopNav),
           matching: find.text('YT Music'),
         ),
       );
@@ -467,8 +465,13 @@ void main() {
       await tester.tap(enableSwitch);
       await tester.pumpAndSettle();
       expect(containerOf(tester).read(ytmEnabledProvider), isFalse);
-      rail = tester.widget(find.byType(NavigationRail));
-      expect(rail.destinations, hasLength(4));
+      expect(
+        find.descendant(
+          of: find.byType(DesktopTopNav),
+          matching: find.text('YT Music'),
+        ),
+        findsNothing,
+      );
     },
   );
 

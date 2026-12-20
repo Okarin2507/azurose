@@ -2063,6 +2063,14 @@
   "@libraryClearFilter": {
     "description": "Tooltip of the filter field's clear button."
   },
+  "libraryFiltered": "Filtered",
+  "@libraryFiltered": {
+    "description": "Compact Library strip label when a filter text or chip is active (WP6.11)."
+  },
+  "librarySortAlbums": "Sort albums",
+  "@librarySortAlbums": {
+    "description": "Tooltip of the compact Library header's sort menu button (Compose 1.0.1, WP6.11)."
+  },
   "libraryFiltersSortTooltip": "Filters and sorting",
   "@libraryFiltersSortTooltip": {
     "description": "Tooltip of the compact Library toolbar's expand/collapse button (WP6.10)."
@@ -4148,6 +4156,8 @@
   "@ytmSearchHint": {"description": "YouTube Music UI (WP10.2c)."},
   "ytmSearchClear": "Clear search",
   "@ytmSearchClear": {"description": "YouTube Music UI (WP10.2c)."},
+  "ytmReload": "Reload",
+  "@ytmReload": {"description": "YouTube Music header action that reloads the visible feed (Compose 1.0.1, WP6.11)."},
   "ytmSectionHome": "Home",
   "@ytmSectionHome": {"description": "YouTube Music UI (WP10.2c)."},
   "ytmSectionExplore": "Explore",
@@ -4307,5 +4317,20 @@
   "playerVideoUnavailable": "No music video for this track",
   "@playerVideoUnavailable": {"description": "YouTube Music UI (WP10.2c)."},
   "ytmCloseDialog": "Close sign-in dialog",
-  "@ytmCloseDialog": {"description": "Tooltip of the sign-in dialog's close icon."}
+  "@ytmCloseDialog": {"description": "Tooltip of the sign-in dialog's close icon."},
+  "librarySortBy": "Sort: {field}",
+  "@librarySortBy": {
+    "description": "Desktop Library sort button label showing the active sort field.",
+    "placeholders": {
+      "field": {"type": "String"}
+    }
+  },
+  "playlistsCounts": "{custom} custom · {smart} smart",
+  "@playlistsCounts": {
+    "description": "Desktop Playlists header summary of custom and smart playlist counts.",
+    "placeholders": {
+      "custom": {"type": "int"},
+      "smart": {"type": "int"}
+    }
+  }
 }

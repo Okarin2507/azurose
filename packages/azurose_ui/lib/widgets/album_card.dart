@@ -1,4 +1,5 @@
-/// The album card on the official `Card` (WP5.0, UX_SPEC §4.2 S2a); labels in, scheme roles only.
+/// The album card on the official `Card` (WP5.0, UX_SPEC §4.2 S2a); WP6.11
+/// adds Compose 1.0.1 [titleMaxLines], [meta] and selected-card styling.
 library;
 
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -12,7 +13,9 @@ class AlbumCard extends StatefulWidget {
   const AlbumCard({
     required this.title,
     this.subtitle,
+    this.meta,
     this.quality,
+    this.titleMaxLines = 1,
     this.coverPath,
     this.coverOverride,
     this.letter,
@@ -33,35 +36,19 @@ class AlbumCard extends StatefulWidget {
 
   final String title;
 
-  final String? subtitle;
+  /// [meta] is the Compose 1.0.1 third line ("2026 · 12 tracks"); [quality]
+  /// stays for existing desktop callers and takes the same slot when set.
+  final String? subtitle, meta, quality;
 
-  final String? quality;
-
-  final String? coverPath;
-
-  final Widget? coverOverride;
-
-  final String? letter;
-
-  final String? playTooltip;
-
-  final String? coverSemanticLabel;
-
-  final VoidCallback? onOpen;
-
-  final VoidCallback? onPlay;
-
-  final VoidCallback? onSecondaryTap;
-
-  final Widget? menu;
-
+  /// Title lines reserved so cards in a row stay aligned (1 desktop, 2 mobile).
+  final int titleMaxLines;
+  final String? coverPath, letter, playTooltip, coverSemanticLabel;
+  final Widget? coverOverride, menu;
+  final VoidCallback? onOpen, onPlay, onSecondaryTap;
   final ActionMenuController? menuController;
-
   final double? coverDecodeExtent;
-  final bool selected;
-  final bool selectionMode;
+  final bool selected, selectionMode;
   final ValueChanged<bool>? onSelectionChanged;
-
   final FocusNode? focusNode;
 
   @override
@@ -91,17 +78,15 @@ class _AlbumCardState extends State<AlbumCard> {
 
   void _attach(FocusNode? node) {
     _ownsFocusNode = node == null;
-    _focusNode = node ?? FocusNode(debugLabel: 'AlbumCard');
-    _focusNode.addListener(_onFocusChanged);
-    _focusNode.onKeyEvent = _onKeyEvent;
+    _focusNode = node ?? FocusNode(debugLabel: 'AlbumCard')
+      ..addListener(_onFocusChanged)
+      ..onKeyEvent = _onKeyEvent;
   }
 
   void _detach() {
     _focusNode.removeListener(_onFocusChanged);
     _focusNode.onKeyEvent = null;
-    if (_ownsFocusNode) {
-      _focusNode.dispose();
-    }
+    if (_ownsFocusNode) _focusNode.dispose();
   }
 
   /// Only the card itself, never a focused child button, owns these keys.
@@ -142,9 +127,7 @@ class _AlbumCardState extends State<AlbumCard> {
   }
 
   void _onFocusChanged() {
-    if (mounted) {
-      setState(() => _focused = _focusNode.hasFocus);
-    }
+    if (mounted) setState(() => _focused = _focusNode.hasFocus);
   }
 
   @override
@@ -154,33 +137,55 @@ class _AlbumCardState extends State<AlbumCard> {
   }
 
   bool get _showActions => _hovered || _focused || widget.selected;
-
   void _updateHover(bool value) {
-    if (!mounted) {
+    if (!mounted || (value && ScrollGlideScope.isScrollingOf(context))) {
       return;
     }
-    if (value && ScrollGlideScope.isScrollingOf(context)) {
-      return;
-    }
-    if (_hovered == value) {
-      return;
-    }
+    if (_hovered == value) return;
     setState(() => _hovered = value);
   }
 
-  void _toggleSelection() {
-    widget.onSelectionChanged?.call(!widget.selected);
-  }
+  void _toggleSelection() => widget.onSelectionChanged?.call(!widget.selected);
 
   void _openMenu() => widget.menuController?.open();
+  ShapeBorder? _cardShape(BuildContext context) {
+    if (!widget.selected) return null;
+    final ShapeBorder base =
+        Theme.of(context).cardTheme.shape ?? const RoundedRectangleBorder();
+    if (base is! RoundedRectangleBorder) return base;
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return base.copyWith(side: BorderSide(color: scheme.primary, width: 2));
+  }
 
   @override
   Widget build(BuildContext context) {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool selection = widget.selectionMode || widget.selected;
+    final String? m = widget.meta;
+    final String? q = widget.quality;
+    final String? caption = (m != null && m.isNotEmpty)
+        ? m
+        : (q != null && q.isNotEmpty ? q : null);
+    final TextStyle? titleStyle = text.titleSmall?.copyWith(
+      color: widget.selected ? scheme.primary : null,
+      fontWeight: FontWeight.w600,
+    );
+    Widget muted(String value) => Text(
+      value,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+    );
+    final Widget titleText = Text(
+      widget.title,
+      maxLines: widget.titleMaxLines,
+      overflow: TextOverflow.ellipsis,
+      style: titleStyle,
+    );
     final Widget card = Card.filled(
       color: scheme.surfaceContainerLow,
+      shape: _cardShape(context),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         focusNode: _focusNode,
@@ -258,32 +263,23 @@ class _AlbumCardState extends State<AlbumCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Text(
-                    widget.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (widget.subtitle != null)
-                    Text(
-                      widget.subtitle!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                  if (widget.titleMaxLines <= 1)
+                    titleText
+                  else
+                    SizedBox(
+                      height:
+                          MediaQuery.textScalerOf(context).scale(
+                            titleStyle?.fontSize ?? 14,
+                          ) *
+                          (titleStyle?.height ?? 1.43) *
+                          widget.titleMaxLines,
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: titleText,
                       ),
                     ),
-                  if (widget.quality != null && widget.quality!.isNotEmpty)
-                    Text(
-                      widget.quality!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
+                  if (widget.subtitle != null) muted(widget.subtitle!),
+                  if (caption != null) muted(caption),
                 ],
               ),
             ),

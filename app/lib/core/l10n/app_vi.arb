@@ -436,6 +436,8 @@
   "libraryFilterArtistsHint": "Lọc nghệ sĩ",
   "libraryFilterTracksHint": "Lọc bài hát",
   "libraryClearFilter": "Xóa bộ lọc",
+  "libraryFiltered": "Đã lọc",
+  "librarySortAlbums": "Sắp xếp album",
   "libraryFiltersSortTooltip": "Bộ lọc và sắp xếp",
   "libraryClearFilters": "Xóa các bộ lọc",
   "libraryNoAlbumsMatch": "Không có album nào khớp bộ lọc",
@@ -890,6 +892,7 @@
   "ytmTitle": "YouTube Music",
   "ytmSearchHint": "Tìm bài hát, album, nghệ sĩ",
   "ytmSearchClear": "Xóa tìm kiếm",
+  "ytmReload": "Tải lại",
   "ytmSectionHome": "Trang chủ",
   "ytmSectionExplore": "Khám phá",
   "ytmSectionLibrary": "Thư viện",
@@ -969,5 +972,7 @@
   "playerVideoModeVideo": "Video",
   "playerVideoLoading": "Đang tải video…",
   "playerVideoUnavailable": "Bài này không có video nhạc",
-  "ytmCloseDialog": "Đóng hộp thoại đăng nhập"
+  "ytmCloseDialog": "Đóng hộp thoại đăng nhập",
+  "librarySortBy": "Sắp xếp: {field}",
+  "playlistsCounts": "{custom} tùy chỉnh · {smart} thông minh"
 }

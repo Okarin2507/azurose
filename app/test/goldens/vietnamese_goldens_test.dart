@@ -39,7 +39,7 @@ void main() {
     containerOf(tester).read(routerProvider).go(LibraryRoutes.library);
     await tester.pumpAndSettle();
     // Guard: the golden would silently keep English if the locale never applied.
-    expect(find.text('Thư viện'), findsWidgets);
+    expect(find.text('Danh sách phát'), findsWidgets);
 
     await app.expectGolden(tester, 'vi/library_albums_wide.png');
   });

@@ -1505,6 +1505,12 @@ class AppLocalizationsVi extends AppLocalizations {
   String get libraryClearFilter => 'Xóa bộ lọc';
 
   @override
+  String get libraryFiltered => 'Đã lọc';
+
+  @override
+  String get librarySortAlbums => 'Sắp xếp album';
+
+  @override
   String get libraryFiltersSortTooltip => 'Bộ lọc và sắp xếp';
 
   @override
@@ -3188,6 +3194,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get ytmSearchClear => 'Xóa tìm kiếm';
 
   @override
+  String get ytmReload => 'Tải lại';
+
+  @override
   String get ytmSectionHome => 'Trang chủ';
 
   @override
@@ -3445,4 +3454,14 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get ytmCloseDialog => 'Đóng hộp thoại đăng nhập';
+
+  @override
+  String librarySortBy(String field) {
+    return 'Sắp xếp: $field';
+  }
+
+  @override
+  String playlistsCounts(int custom, int smart) {
+    return '$custom tùy chỉnh · $smart thông minh';
+  }
 }
