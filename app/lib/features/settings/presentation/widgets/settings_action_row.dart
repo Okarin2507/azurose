@@ -27,17 +27,25 @@ class SettingsActionRow extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: <Widget>[
-      ListTile(title: Text(title), subtitle: Text(description)),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: FilledButton.tonal(
-          onPressed: onPressed,
-          child: Text(actionLabel),
+  Widget build(BuildContext context) {
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        ListTile(title: Text(title), subtitle: Text(description)),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            compact ? 0 : 4,
+            16,
+            compact ? 12 : 16,
+          ),
+          child: FilledButton.tonal(
+            onPressed: onPressed,
+            child: Text(actionLabel),
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }

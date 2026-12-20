@@ -6,6 +6,7 @@ library;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
+import 'package:azurose/features/stats/presentation/widgets/stats_panel.dart';
 import 'package:azurose/features/stats/stats.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -88,10 +89,16 @@ void main() {
         ),
         findsOneWidget,
       );
-      // The second "See all" is the Top tracks panel's (artists, tracks, albums).
-      await tester.ensureVisible(find.text('See all').at(1));
+      final Finder topTracksSeeAll = find.descendant(
+        of: find.ancestor(
+          of: find.text('Top tracks'),
+          matching: find.byType(StatsPanel),
+        ),
+        matching: find.text('See all'),
+      );
+      await tester.ensureVisible(topTracksSeeAll);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('See all').at(1));
+      await tester.tap(topTracksSeeAll);
       await tester.pumpAndSettle();
       expect(find.text('Fixture Track 5'), findsOneWidget);
       expect(

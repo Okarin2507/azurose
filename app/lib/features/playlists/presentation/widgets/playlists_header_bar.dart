@@ -37,9 +37,9 @@ class PlaylistsHeaderBar extends StatelessWidget {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 10),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 40),
+        constraints: const BoxConstraints(minHeight: 38),
         child: Row(
           children: <Widget>[
             Expanded(
@@ -96,9 +96,23 @@ class PlaylistsHeaderBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            Text(
-              l10n.playlistsCounts(customCount, smartCount),
-              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            DecoratedBox(
+              decoration: ShapeDecoration(
+                shape: const StadiumBorder(),
+                color: scheme.surfaceContainerHigh,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Text(
+                  l10n.playlistsCounts(customCount, smartCount),
+                  style: text.labelMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ),
           ],
         ),

@@ -47,6 +47,8 @@ class YtmShelfSection extends StatelessWidget {
         tracks.add(track);
       }
     }
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
+    final double gutter = compact ? 16 : 24;
     Widget card(YtmShelfItem item, double width) {
       switch (item.kind) {
         case YtmShelfItemKind.track:
@@ -120,7 +122,7 @@ class YtmShelfSection extends StatelessWidget {
         children: <Widget>[
           if (shelf.title.trim().isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              padding: EdgeInsets.fromLTRB(gutter, 10, gutter, 8),
               child: Text(
                 shelf.title,
                 maxLines: 2,
@@ -152,7 +154,7 @@ class YtmShelfSection extends StatelessWidget {
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     scrollCacheExtent: const ScrollCacheExtent.pixels(640),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: EdgeInsets.symmetric(horizontal: gutter),
                     itemCount: shelf.items.length,
                     separatorBuilder: (BuildContext context, int index) =>
                         const SizedBox(width: _gap),
@@ -162,17 +164,16 @@ class YtmShelfSection extends StatelessWidget {
                 );
               }
               final int columns =
-                  ((width - 32 + _gap) / (_gridCardWidth + _gap)).floor().clamp(
-                    2,
-                    6,
-                  );
+                  (((width - gutter * 2) + _gap) / (_gridCardWidth + _gap))
+                      .floor()
+                      .clamp(2, 6);
               final double cardWidth =
-                  ((width - 32 - _gap * (columns - 1)) / columns).clamp(
+                  ((width - gutter * 2 - _gap * (columns - 1)) / columns).clamp(
                     _gridCardWidth,
                     _maxCardWidth,
                   );
               return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: EdgeInsets.symmetric(horizontal: gutter),
                 child: Wrap(
                   spacing: _gap,
                   runSpacing: _gap,

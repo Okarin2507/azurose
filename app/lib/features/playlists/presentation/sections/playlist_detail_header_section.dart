@@ -99,12 +99,21 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
             const SizedBox(height: 8),
             Text(
               name,
-              style: compact ? text.headlineSmall : text.headlineMedium,
+              style: compact
+                  ? text.headlineSmall
+                  : text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 4),
-            Text(subtitle, style: text.bodyMedium),
+            Text(
+              subtitle,
+              style: compact
+                  ? text.bodyMedium
+                  : text.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+            ),
           ],
         );
         final Widget actions = Wrap(
