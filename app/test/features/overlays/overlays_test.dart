@@ -161,7 +161,7 @@ void main() {
     containerOf(tester).read(routerProvider).go('/playlists');
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('New smart playlist…'));
+    await tester.tap(find.text('New smart playlist…').first);
     await tester.pumpAndSettle();
     expect(find.text('New smart playlist'), findsOneWidget);
 

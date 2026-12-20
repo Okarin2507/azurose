@@ -74,6 +74,7 @@ class AdaptiveScaffold extends StatefulWidget {
     this.showRailToggle = true,
     this.onRailMenuPressed,
     this.railMenuTooltip,
+    this.useRail = true,
     super.key,
   }) : assert(
          railDestinations == null ||
@@ -140,6 +141,13 @@ class AdaptiveScaffold extends StatefulWidget {
   /// Tooltip of the rail menu button; the app localises it.
   final String? railMenuTooltip;
 
+  /// Whether medium/expanded/large widths show a [NavigationRail].
+  ///
+  /// Defaults to true. A desktop shell with its own horizontal top bar
+  /// (D-33, WP5.22) passes false: the rail and its divider disappear above
+  /// the compact class while the compact [NavigationBar] stays unchanged.
+  final bool useRail;
+
   @override
   State<AdaptiveScaffold> createState() => _AdaptiveScaffoldState();
 }
@@ -154,23 +162,28 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
     final WindowSizeClass sizeClass = WindowSizeClass.fromWidth(
       MediaQuery.sizeOf(context).width,
     );
-    final NavigationRail? rail = switch (sizeClass.navigation) {
-      AdaptiveNavigation.bar => null,
-      AdaptiveNavigation.rail => _buildRail(
-        labelType: NavigationRailLabelType.selected,
-      ),
-      AdaptiveNavigation.railWithLabels => _buildRail(
-        labelType: NavigationRailLabelType.all,
-      ),
-      AdaptiveNavigation.extendedRail =>
-        widget.railCollapsed
-            ? _buildRail(labelType: NavigationRailLabelType.all, leading: true)
-            : _buildRail(
-                labelType: NavigationRailLabelType.none,
-                extended: true,
-                leading: true,
-              ),
-    };
+    final NavigationRail? rail = !widget.useRail
+        ? null
+        : switch (sizeClass.navigation) {
+            AdaptiveNavigation.bar => null,
+            AdaptiveNavigation.rail => _buildRail(
+              labelType: NavigationRailLabelType.selected,
+            ),
+            AdaptiveNavigation.railWithLabels => _buildRail(
+              labelType: NavigationRailLabelType.all,
+            ),
+            AdaptiveNavigation.extendedRail =>
+              widget.railCollapsed
+                  ? _buildRail(
+                      labelType: NavigationRailLabelType.all,
+                      leading: true,
+                    )
+                  : _buildRail(
+                      labelType: NavigationRailLabelType.none,
+                      extended: true,
+                      leading: true,
+                    ),
+          };
 
     return Scaffold(
       body: Column(

@@ -238,6 +238,8 @@ void main() {
     WidgetTester tester,
   ) async {
     await _pumpLibrary(tester);
+    await tester.ensureVisible(find.text('Artists'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Artists'));
     await tester.pumpAndSettle();
 

@@ -86,7 +86,7 @@ List<BridgeCall> _calls(FakeBridge bridge, String name) =>
 /// Focuses a row the way a keyboard user reaches it: `Tab` traversal until the
 /// row's focus node is primary.
 Future<void> _focusRow(WidgetTester tester, String name) async {
-  for (int step = 0; step < 12; step++) {
+  for (int step = 0; step < 30; step++) {
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pumpAndSettle();
     final BuildContext context = tester.element(find.text(name));

@@ -191,6 +191,9 @@ void main() {
   ) async {
     final FakeBridge bridge = await _pumpLibrary(tester);
 
+    // D-33: the desktop header's filter field opens from the tune button.
+    await tester.tap(find.byTooltip('Filters and sorting'));
+    await tester.pumpAndSettle();
     final Finder filterField = find.ancestor(
       of: find.text('Filter albums'),
       matching: find.byType(TextField),
@@ -392,6 +395,8 @@ void main() {
     WidgetTester tester,
   ) async {
     await _pumpLibrary(tester);
+    await tester.tap(find.byTooltip('Filters and sorting'));
+    await tester.pumpAndSettle();
     final Finder filterField = find.ancestor(
       of: find.text('Filter albums'),
       matching: find.byType(TextField),

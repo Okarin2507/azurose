@@ -17,9 +17,10 @@ class StatsPanel extends StatelessWidget {
     final TextTheme text = theme.textTheme;
     return Card.filled(
       margin: EdgeInsets.zero,
+      color: theme.colorScheme.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -27,8 +28,8 @@ class StatsPanel extends StatelessWidget {
             Text(
               title,
               style: text.titleSmall?.copyWith(
-                color: theme.colorScheme.primary,
-                fontWeight: FontWeight.w600,
+                color: theme.colorScheme.onSurface,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 12),

@@ -7,8 +7,8 @@ library;
 import 'dart:async';
 
 import 'package:azurose/app/shell/desktop_mini_player_surface.dart';
+import 'package:azurose/app/shell/desktop_top_nav.dart';
 import 'package:azurose/app/shell/mini_player_mode_controller.dart';
-import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/platform/capabilities.dart';
@@ -296,7 +296,7 @@ void main() {
 
       await _pressCtrlM(tester);
       expect(find.byType(DesktopMiniPlayerSurface), findsOneWidget);
-      expect(find.byType(TitleBar), findsNothing);
+      expect(find.byType(DesktopTopNav), findsNothing);
       expect(find.text('One'), findsOneWidget);
       expect(find.text('Artist'), findsOneWidget);
       final MethodCall enter = calls.firstWhere(
@@ -311,7 +311,7 @@ void main() {
 
       await _pressCtrlM(tester);
       expect(find.byType(DesktopMiniPlayerSurface), findsNothing);
-      expect(find.byType(TitleBar), findsOneWidget);
+      expect(find.byType(DesktopTopNav), findsOneWidget);
       expect(
         calls.where((MethodCall call) => call.method == 'exitMiniMode'),
         hasLength(1),

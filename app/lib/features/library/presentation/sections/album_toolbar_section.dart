@@ -8,6 +8,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
+import 'package:azurose/features/library/presentation/widgets/desktop_library_header.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,74 +37,114 @@ class AlbumToolbarSection extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AlbumsController controller = ref.read(albumsProvider.notifier);
     final AlbumFilter filter = state.filter;
-    return LibraryToolbar(
-      filterController: filterController,
-      filterHint: l10n.libraryFilterAlbumsHint,
-      onFilterChanged: (String text) {
-        onQueryChanged();
-        controller.setQuery(
-          filter: filter.copyWith(
-            text: text.trim().isEmpty ? null : text,
-            clearText: text.trim().isEmpty,
+    void onFilterChanged(String text) {
+      onQueryChanged();
+      controller.setQuery(
+        filter: filter.copyWith(
+          text: text.trim().isEmpty ? null : text,
+          clearText: text.trim().isEmpty,
+        ),
+      );
+    }
+
+    void onClearFilter() {
+      filterController.clear();
+      onQueryChanged();
+      controller.setQuery(filter: filter.copyWith(clearText: true));
+    }
+
+    void onSortChanged(LibrarySort sort) {
+      onQueryChanged();
+      controller.setQuery(sort: sort);
+    }
+
+    final Map<LibraryToolbarChip, bool> chipStates = <LibraryToolbarChip, bool>{
+      LibraryToolbarChip.favorites: filter.favorites,
+      LibraryToolbarChip.hiRes: filter.hiRes,
+      LibraryToolbarChip.lossless: filter.lossless,
+      LibraryToolbarChip.dsd: filter.dsd,
+      LibraryToolbarChip.recentlyAdded: filter.recentlyAdded,
+    };
+    void onChipChanged(LibraryToolbarChip chip, bool selected) {
+      onQueryChanged();
+      controller.setQuery(
+        filter: switch (chip) {
+          LibraryToolbarChip.favorites => filter.copyWith(favorites: selected),
+          LibraryToolbarChip.hiRes => filter.copyWith(hiRes: selected),
+          LibraryToolbarChip.lossless => filter.copyWith(lossless: selected),
+          LibraryToolbarChip.dsd => filter.copyWith(dsd: selected),
+          LibraryToolbarChip.recentlyAdded => filter.copyWith(
+            recentlyAdded: selected,
           ),
+        },
+      );
+    }
+
+    final bool playEnabled = state.total > 0;
+    final String playTooltip = state.total == 0
+        ? l10n.libraryNothingToPlay
+        : l10n.libraryPlayAlbumsShown(state.total);
+    final String shuffleTooltip = state.total == 0
+        ? l10n.libraryNothingToPlay
+        : l10n.libraryShuffleAlbumsShown(state.total);
+    void onPlay() => ref
+        .read(libraryPlaybackProvider)
+        .playScope(TrackScope.albums(sort: state.sort, filter: state.filter))
+        .ignore();
+    void onShuffle() => ref
+        .read(libraryPlaybackProvider)
+        .playScope(
+          TrackScope.albums(sort: state.sort, filter: state.filter),
+          shuffle: true,
+        )
+        .ignore();
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool desktop = constraints.maxWidth >= 600;
+        if (desktop) {
+          return DesktopLibraryHeader(
+            filterController: filterController,
+            filterHint: l10n.libraryFilterAlbumsHint,
+            onFilterChanged: onFilterChanged,
+            onClearFilter: onClearFilter,
+            sort: state.sort,
+            onSortChanged: onSortChanged,
+            showChips: true,
+            chipStates: chipStates,
+            onChipChanged: onChipChanged,
+            showViewToggle: true,
+            viewMode: viewMode,
+            onViewModeChanged: onViewModeChanged,
+            showPlayButtons: true,
+            playEnabled: playEnabled,
+            playTooltip: playTooltip,
+            shuffleTooltip: shuffleTooltip,
+            onPlay: onPlay,
+            onShuffle: onShuffle,
+          );
+        }
+        return LibraryToolbar(
+          filterController: filterController,
+          filterHint: l10n.libraryFilterAlbumsHint,
+          onFilterChanged: onFilterChanged,
+          onClearFilter: onClearFilter,
+          sort: state.sort,
+          onSortChanged: onSortChanged,
+          showChips: true,
+          chipStates: chipStates,
+          onChipChanged: onChipChanged,
+          showViewToggle: true,
+          viewMode: viewMode,
+          onViewModeChanged: onViewModeChanged,
+          showPlayButtons: true,
+          playEnabled: playEnabled,
+          playTooltip: playTooltip,
+          shuffleTooltip: shuffleTooltip,
+          onPlay: onPlay,
+          onShuffle: onShuffle,
         );
       },
-      onClearFilter: () {
-        filterController.clear();
-        onQueryChanged();
-        controller.setQuery(filter: filter.copyWith(clearText: true));
-      },
-      sort: state.sort,
-      onSortChanged: (LibrarySort sort) {
-        onQueryChanged();
-        controller.setQuery(sort: sort);
-      },
-      showChips: true,
-      chipStates: <LibraryToolbarChip, bool>{
-        LibraryToolbarChip.favorites: filter.favorites,
-        LibraryToolbarChip.hiRes: filter.hiRes,
-        LibraryToolbarChip.lossless: filter.lossless,
-        LibraryToolbarChip.dsd: filter.dsd,
-        LibraryToolbarChip.recentlyAdded: filter.recentlyAdded,
-      },
-      onChipChanged: (LibraryToolbarChip chip, bool selected) {
-        onQueryChanged();
-        controller.setQuery(
-          filter: switch (chip) {
-            LibraryToolbarChip.favorites => filter.copyWith(
-              favorites: selected,
-            ),
-            LibraryToolbarChip.hiRes => filter.copyWith(hiRes: selected),
-            LibraryToolbarChip.lossless => filter.copyWith(lossless: selected),
-            LibraryToolbarChip.dsd => filter.copyWith(dsd: selected),
-            LibraryToolbarChip.recentlyAdded => filter.copyWith(
-              recentlyAdded: selected,
-            ),
-          },
-        );
-      },
-      showViewToggle: true,
-      viewMode: viewMode,
-      onViewModeChanged: onViewModeChanged,
-      showPlayButtons: true,
-      playEnabled: state.total > 0,
-      playTooltip: state.total == 0
-          ? l10n.libraryNothingToPlay
-          : l10n.libraryPlayAlbumsShown(state.total),
-      shuffleTooltip: state.total == 0
-          ? l10n.libraryNothingToPlay
-          : l10n.libraryShuffleAlbumsShown(state.total),
-      onPlay: () => ref
-          .read(libraryPlaybackProvider)
-          .playScope(TrackScope.albums(sort: state.sort, filter: state.filter))
-          .ignore(),
-      onShuffle: () => ref
-          .read(libraryPlaybackProvider)
-          .playScope(
-            TrackScope.albums(sort: state.sort, filter: state.filter),
-            shuffle: true,
-          )
-          .ignore(),
     );
   }
 }

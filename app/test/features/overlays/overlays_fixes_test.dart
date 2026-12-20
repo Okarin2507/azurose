@@ -172,7 +172,7 @@ void main() {
     );
     containerOf(tester).read(routerProvider).go('/playlists');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('New smart playlist…'));
+    await tester.tap(find.text('New smart playlist…').first);
     await tester.pumpAndSettle();
     await tester.enterText(_field(tester, 'Name').first, 'No plays');
 
@@ -354,7 +354,7 @@ void main() {
     );
     containerOf(tester).read(routerProvider).go('/playlists');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('New smart playlist…'));
+    await tester.tap(find.text('New smart playlist…').first);
     await tester.pumpAndSettle();
     expect(find.byType(SmartPlaylistDialog), findsOneWidget);
 
