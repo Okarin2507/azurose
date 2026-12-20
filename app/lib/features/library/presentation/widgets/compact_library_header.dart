@@ -15,7 +15,9 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
+import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
+import 'package:azurose/features/library/application/tracks_controller.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -25,10 +27,17 @@ import 'package:material_ui/material_ui.dart';
 
 /// The Compose 1.0.1 compact Library header.
 class CompactLibraryHeader extends ConsumerStatefulWidget {
-  const CompactLibraryHeader({this.showStatsAction = false, super.key});
+  const CompactLibraryHeader({
+    this.showStatsAction = false,
+    this.activeTabIndex = 0,
+    super.key,
+  });
 
   /// When YouTube Music takes slot 4 (D-30), compact Library exposes Stats.
   final bool showStatsAction;
+
+  /// Active Library tab (0 = Albums, 1 = Artists, 2 = Tracks) for the sort menu.
+  final int activeTabIndex;
 
   @override
   ConsumerState<CompactLibraryHeader> createState() =>
@@ -40,7 +49,14 @@ class _CompactLibraryHeaderState extends ConsumerState<CompactLibraryHeader> {
 
   void _setSort(LibrarySort sort) {
     _sortMenu.close();
-    ref.read(albumsProvider.notifier).setQuery(sort: sort);
+    switch (widget.activeTabIndex) {
+      case 1:
+        ref.read(artistsProvider.notifier).setQuery(sort: sort);
+      case 2:
+        ref.read(tracksProvider.notifier).setQuery(sort: sort);
+      default:
+        ref.read(albumsProvider.notifier).setQuery(sort: sort);
+    }
   }
 
   List<Widget> _sortMenuChildren(
@@ -108,12 +124,26 @@ class _CompactLibraryHeaderState extends ConsumerState<CompactLibraryHeader> {
     final bool scanning = ref.watch(
       projectionProvider.select((ProjectionState s) => s.scanProgress != null),
     );
-    final LibrarySort sort = ref.watch(
-      albumsProvider.select(
-        (AsyncValue<AlbumsState> state) =>
-            state.value?.sort ?? LibrarySort.addedDesc,
+    final LibrarySort sort = switch (widget.activeTabIndex) {
+      1 => ref.watch(
+        artistsProvider.select(
+          (AsyncValue<ArtistsState> state) =>
+              state.value?.sort ?? LibrarySort.nameAsc,
+        ),
       ),
-    );
+      2 => ref.watch(
+        tracksProvider.select(
+          (AsyncValue<TracksState> state) =>
+              state.value?.sort ?? LibrarySort.addedDesc,
+        ),
+      ),
+      _ => ref.watch(
+        albumsProvider.select(
+          (AsyncValue<AlbumsState> state) =>
+              state.value?.sort ?? LibrarySort.addedDesc,
+        ),
+      ),
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
       child: Row(

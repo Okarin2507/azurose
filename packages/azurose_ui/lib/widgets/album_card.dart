@@ -162,9 +162,11 @@ class _AlbumCardState extends State<AlbumCard> {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool selection = widget.selectionMode || widget.selected;
+    final String? m = widget.meta;
     final String? q = widget.quality;
-    final String? caption =
-        widget.meta ?? (q != null && q.isNotEmpty ? q : null);
+    final String? caption = (m != null && m.isNotEmpty)
+        ? m
+        : (q != null && q.isNotEmpty ? q : null);
     final TextStyle? titleStyle = text.titleSmall?.copyWith(
       color: widget.selected ? scheme.primary : null,
       fontWeight: FontWeight.w600,
@@ -267,9 +269,9 @@ class _AlbumCardState extends State<AlbumCard> {
                     SizedBox(
                       height:
                           MediaQuery.textScalerOf(context).scale(
-                            (titleStyle?.fontSize ?? 14) *
-                                (titleStyle?.height ?? 1.43),
+                            titleStyle?.fontSize ?? 14,
                           ) *
+                          (titleStyle?.height ?? 1.43) *
                           widget.titleMaxLines,
                       child: Align(
                         alignment: Alignment.topLeft,

@@ -91,6 +91,7 @@ class LibraryToolbar extends StatefulWidget {
     required this.filterHint,
     required this.onFilterChanged,
     required this.onClearFilter,
+    this.onClearAll,
     required this.sort,
     required this.onSortChanged,
     this.showChips = false,
@@ -112,6 +113,9 @@ class LibraryToolbar extends StatefulWidget {
   final String filterHint;
   final ValueChanged<String> onFilterChanged;
   final VoidCallback onClearFilter;
+
+  /// Clears both filter text and active chips in a single atomic query.
+  final VoidCallback? onClearAll;
   final LibrarySort sort;
   final ValueChanged<LibrarySort> onSortChanged;
 
@@ -293,6 +297,11 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
             return const SizedBox.shrink();
           }
           void clearAll() {
+            if (widget.onClearAll != null) {
+              widget.filterController.clear();
+              widget.onClearAll!();
+              return;
+            }
             if (hasFilterText) {
               widget.filterController.clear();
               widget.onClearFilter();

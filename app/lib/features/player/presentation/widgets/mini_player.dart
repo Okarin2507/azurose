@@ -72,8 +72,7 @@ class CompactMiniPlayer extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Material(
         color: scheme.surfaceContainerHigh,
-        elevation: 2,
-        shadowColor: scheme.shadow,
+        elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(

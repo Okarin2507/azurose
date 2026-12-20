@@ -217,7 +217,11 @@ class _YtmPageState extends ConsumerState<YtmPage> {
                 tooltip: l10n.ytmReload,
                 onPressed: () {
                   if (searchActive) {
-                    _feed.retrySearch();
+                    if (feed.search.submitted.isEmpty) {
+                      _feed.submitSearch();
+                    } else {
+                      _feed.retrySearch();
+                    }
                   } else {
                     unawaited(_feed.reloadSection());
                   }
