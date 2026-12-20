@@ -69,9 +69,10 @@ double lenisStep(
   return current + remaining * (1.0 - math.exp(-lambda * dt));
 }
 
-/// Scales a mouse-wheel delta continuously: typical 40–100 px notches map to a
-/// smooth 100 px step without discontinuities, while larger deltas pass 1:1 up
-/// to the per-event cap.
+/// Scales a mouse-wheel delta continuously: typical 40–80 px single notches
+/// (Windows 40, Linux X11 53, Linux Wayland 79.5) map to one 100 px step,
+/// fractional ticks scale linearly up to 40 px, and multi-notch coalesced
+/// events (> 80 px) scale linearly at `lenisStepPx / 80` up to the cap.
 double lenisWheelDelta(double dy) {
   if (dy == 0) {
     return 0;
@@ -79,9 +80,9 @@ double lenisWheelDelta(double dy) {
   final double abs = dy.abs();
   final double mag = abs <= 40.0
       ? abs * (lenisStepPx / 40.0)
-      : abs < lenisStepPx
+      : abs <= 80.0
       ? lenisStepPx
-      : abs;
+      : abs * (lenisStepPx / 80.0);
   const double cap = lenisStepPx * 6;
   return (dy.sign * mag).clamp(-cap, cap).toDouble();
 }

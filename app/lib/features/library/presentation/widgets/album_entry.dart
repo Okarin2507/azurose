@@ -39,6 +39,8 @@ class AlbumEntry extends ConsumerWidget {
     this.dragCount,
     this.menuController,
     this.coverDecodeExtent,
+    this.compact,
+    this.isDesktop,
     super.key,
   });
 
@@ -81,6 +83,11 @@ class AlbumEntry extends ConsumerWidget {
   /// Known grid-tile edge; lets CoverImage skip its LayoutBuilder decode path.
   final double? coverDecodeExtent;
 
+  /// Pre-resolved compact width / desktop flags hoisted by the parent section
+  /// so scrolling cards skip per-card `MediaQuery` and capability subscriptions.
+  final bool? compact;
+  final bool? isDesktop;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -113,19 +120,20 @@ class AlbumEntry extends ConsumerWidget {
     if (grid) {
       // Compose 1.0.1 compact cards: 2-line title, artist and "year · N tracks"
       // (no codec string). Wide iced 1.0.0 cards: 1-line title and "Artist · year".
-      final bool compact = MediaQuery.sizeOf(context).width < 600;
-      final String meta = compact
+      final bool isCompact = compact ?? MediaQuery.sizeOf(context).width < 600;
+      final String meta = isCompact
           ? (album.year > 0
                 ? '${album.year} · ${l10n.albumTrackCount(album.trackCount)}'
                 : l10n.albumTrackCount(album.trackCount))
           : '';
       return CatalogueDragSource(
         drag: _drag(l10n),
+        isDesktop: isDesktop,
         child: AlbumCard(
           title: album.name,
-          titleMaxLines: compact ? 2 : 1,
-          subtitle: compact ? album.artist : cardSubtitle,
-          meta: compact ? meta : null,
+          titleMaxLines: isCompact ? 2 : 1,
+          subtitle: isCompact ? album.artist : cardSubtitle,
+          meta: isCompact ? meta : null,
           coverPath: album.coverThumbPath,
           letter: album.name,
           coverSemanticLabel: album.name,
@@ -143,6 +151,7 @@ class AlbumEntry extends ConsumerWidget {
     }
     return CatalogueDragSource(
       drag: _drag(l10n),
+      isDesktop: isDesktop,
       child: ui.TrackRow(
         title: album.name,
         subtitle: listSubtitle,

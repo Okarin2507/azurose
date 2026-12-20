@@ -35,10 +35,15 @@ void main() {
           letter: 'Afterglow',
           playTooltip: 'Play',
           onPlay: () {},
+          menu: ActionMenuButton(
+            tooltip: 'More options',
+            sections: _menuSections(),
+          ),
         ),
       ),
     );
     expect(find.byIcon(AzuroseIcons.playArrow), findsNothing);
+    expect(find.byIcon(AzuroseIcons.moreVert), findsNothing);
 
     final TestGesture mouse = await tester.createGesture(
       kind: PointerDeviceKind.mouse,
@@ -48,10 +53,12 @@ void main() {
     await mouse.moveTo(tester.getCenter(find.byType(AlbumCard)));
     await tester.pump();
     expect(find.byIcon(AzuroseIcons.playArrow), findsOneWidget);
+    expect(find.byIcon(AzuroseIcons.moreVert), findsOneWidget);
 
     await mouse.moveTo(const Offset(1, 1));
     await tester.pump();
     expect(find.byIcon(AzuroseIcons.playArrow), findsNothing);
+    expect(find.byIcon(AzuroseIcons.moreVert), findsNothing);
   });
 
   testWidgets('uses surfaceContainerLow and forwards coverDecodeExtent', (

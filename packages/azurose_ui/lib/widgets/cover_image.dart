@@ -59,8 +59,10 @@ class CoverImage extends StatelessWidget {
     1024,
   ];
 
+  /// Allows a 5% snap margin so a 257 px 7-column tile stays in the 256 bucket
+  /// instead of jumping to 384 (2.25× RAM and GPU upload cost).
   int _cacheWidthFor(double target) => _decodeBuckets.firstWhere(
-    (int bucket) => bucket >= target,
+    (int bucket) => bucket * 1.05 >= target,
     orElse: () => _decodeBuckets.last,
   );
 

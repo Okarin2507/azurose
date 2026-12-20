@@ -22,6 +22,7 @@ class CatalogueDragSource extends ConsumerWidget {
     required this.drag,
     required this.child,
     this.enabled = true,
+    this.isDesktop,
     super.key,
   });
 
@@ -31,9 +32,14 @@ class CatalogueDragSource extends ConsumerWidget {
   /// A row the page cannot drag (a header, an empty placeholder).
   final bool enabled;
 
+  /// Pre-resolved desktop flag; skips per-card `capabilitiesProvider` watches
+  /// inside large scrolling grids/lists when provided by the parent section.
+  final bool? isDesktop;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!enabled || !ref.watch(capabilitiesProvider).isDesktop) {
+    final bool desktop = isDesktop ?? ref.watch(capabilitiesProvider).isDesktop;
+    if (!enabled || !desktop) {
       return child;
     }
     return Draggable<CatalogueDrag>(

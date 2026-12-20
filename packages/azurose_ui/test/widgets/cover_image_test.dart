@@ -101,6 +101,29 @@ void main() {
     expect(image.gaplessPlayback, isTrue);
   });
 
+  testWidgets('snap margin keeps 257 px desktop tiles in the 256 bucket', (
+    WidgetTester tester,
+  ) async {
+    final File missing = File(
+      '${Directory.systemTemp.path}/azurose-wp50-missing-4.png',
+    );
+    await tester.pumpWidget(
+      _host(
+        SizedBox(
+          width: 258,
+          height: 258,
+          child: CoverImage(path: missing.path, decodeExtent: 257.14),
+        ),
+        dpr: 1,
+      ),
+    );
+    await tester.pump();
+
+    final Image image = tester.widget<Image>(find.byType(Image));
+    final ResizeImage provider = image.image as ResizeImage;
+    expect(provider.width, 256);
+  });
+
   testWidgets('a semantic label turns the cover into one image node', (
     WidgetTester tester,
   ) async {

@@ -109,7 +109,7 @@ jobs:
           ninja -C out/host_release -j "$(nproc)" flutter/shell/platform/linux:flutter_linux_gtk
 
       - name: Build and run Linux embedder unit tests
-        if: ${{ inputs.run_unittests != false }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.run_unittests != false }}
         working-directory: ${{ runner.temp }}/engine-work/engine/src
         run: |
           ./flutter/tools/gn \

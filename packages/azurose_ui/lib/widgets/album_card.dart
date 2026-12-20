@@ -60,6 +60,7 @@ class _AlbumCardState extends State<AlbumCard> {
   bool _ownsFocusNode = false;
   bool _hovered = false;
   bool _focused = false;
+  bool _menuMounted = false;
 
   @override
   void initState() {
@@ -135,26 +136,34 @@ class _AlbumCardState extends State<AlbumCard> {
     _detach();
     super.dispose();
   }
-
   bool get _showActions => _hovered || _focused || widget.selected;
   void _updateHover(bool value) {
-    if (!mounted || (value && ScrollGlideScope.isScrollingOf(context))) {
-      return;
-    }
-    if (_hovered == value) return;
-    setState(() => _hovered = value);
+    if (!mounted || (value && ScrollGlideScope.isScrollingOf(context))) return;
+    if (_hovered != value) setState(() => _hovered = value);
   }
-
   void _toggleSelection() => widget.onSelectionChanged?.call(!widget.selected);
 
-  void _openMenu() => widget.menuController?.open();
+  void _openMenu({Offset? position}) {
+    final ActionMenuController? ctrl = widget.menuController;
+    if (ctrl == null) return;
+    if (ctrl.isAttached) return ctrl.open(position: position);
+    if (!_menuMounted) setState(() => _menuMounted = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.menuController?.open(position: position);
+    });
+  }
   ShapeBorder? _cardShape(BuildContext context) {
     if (!widget.selected) return null;
     final ShapeBorder base =
         Theme.of(context).cardTheme.shape ?? const RoundedRectangleBorder();
-    if (base is! RoundedRectangleBorder) return base;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return base.copyWith(side: BorderSide(color: scheme.primary, width: 2));
+    return base is RoundedRectangleBorder
+        ? base.copyWith(
+            side: BorderSide(
+              color: Theme.of(context).colorScheme.primary,
+              width: 2,
+            ),
+          )
+        : base;
   }
 
   @override
@@ -192,7 +201,7 @@ class _AlbumCardState extends State<AlbumCard> {
         onTap: widget.onOpen,
         onSecondaryTap: widget.onSecondaryTap,
         onSecondaryTapDown: (TapDownDetails details) =>
-            widget.menuController?.open(position: details.globalPosition),
+            _openMenu(position: details.globalPosition),
         onLongPress: widget.onSelectionChanged != null
             ? _toggleSelection
             : (widget.menuController == null ? null : _openMenu),
@@ -216,18 +225,12 @@ class _AlbumCardState extends State<AlbumCard> {
                             semanticLabel: widget.coverSemanticLabel,
                             decodeExtent: widget.coverDecodeExtent,
                           ),
-                      if (widget.menu != null)
+                      if (widget.menu != null && (_showActions || _menuMounted))
                         Positioned(
                           key: const ValueKey<String>('album-card-menu'),
                           right: 4,
                           top: 4,
-                          child: Visibility(
-                            visible: _showActions,
-                            maintainSize: true,
-                            maintainAnimation: true,
-                            maintainState: true,
-                            child: widget.menu!,
-                          ),
+                          child: widget.menu!,
                         ),
                       if (selection)
                         Positioned(

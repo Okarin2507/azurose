@@ -16,6 +16,7 @@ import 'package:azurose/core/actions/confirm_dialog.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/state/transient_back_controller.dart';
 import 'package:azurose/core/util/format.dart';
@@ -169,6 +170,8 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
     int index, {
     required AppLocalizations l10n,
     required CatalogueCommands commands,
+    required bool compact,
+    required bool isDesktop,
     double? coverDecodeExtent,
   }) {
     final AlbumSummary album = state.albums[index];
@@ -221,6 +224,8 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
         listSubtitle: listSubtitle,
         durationLabel: formatDuration(album.durationS),
         coverDecodeExtent: coverDecodeExtent,
+        compact: compact,
+        isDesktop: isDesktop,
         selected: _selection.contains(index),
         selectionMode: _selection.isNotEmpty,
         dragAlbumKeys: dragAlbumKeys,
@@ -253,6 +258,8 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
     _syncBackLayer();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
+    final bool isDesktop = ref.watch(capabilitiesProvider).isDesktop;
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
     final AsyncValue<AlbumsState> albums = ref.watch(albumsProvider);
 
     // A library change can shrink the list: drop stale selection indices.
@@ -371,6 +378,8 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                         index,
                         l10n: l10n,
                         commands: commands,
+                        compact: compact,
+                        isDesktop: isDesktop,
                         coverDecodeExtent: metrics.cardWidth,
                       ),
                     );
@@ -387,6 +396,8 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                     index,
                     l10n: l10n,
                     commands: commands,
+                    compact: compact,
+                    isDesktop: isDesktop,
                   ),
                 );
           return Column(

@@ -90,8 +90,11 @@ class LenisScrollActivity extends ScrollActivity {
     }
     final Duration? last = _lastElapsed;
     _lastElapsed = elapsed;
+    // Match legacy iced smooth_scroll.rs: Frame 1 takes a crisp 1/60 s step so
+    // the scroll responds immediately even on 144/360 Hz displays, then every
+    // subsequent frame uses the exact VSync delta.
     final double dt = last == null
-        ? _initialFrameDt()
+        ? 1 / 60
         : (elapsed - last).inMicroseconds / Duration.microsecondsPerSecond;
     final double min = position.minScrollExtent;
     final double max = position.maxScrollExtent;
@@ -128,20 +131,6 @@ class LenisScrollActivity extends ScrollActivity {
     if (_current == _target) {
       _settleAndIdle();
     }
-  }
-
-  double _initialFrameDt() {
-    final Iterable<dynamic> views =
-        WidgetsBinding.instance.platformDispatcher.views;
-    if (views.isEmpty) {
-      return 1 / 60;
-    }
-    final double rr =
-        WidgetsBinding.instance.platformDispatcher.views.first.display.refreshRate;
-    if (rr.isFinite && rr >= 30.0 && rr <= 480.0) {
-      return 1.0 / rr;
-    }
-    return 1 / 60;
   }
 
   void _settleAndIdle() {

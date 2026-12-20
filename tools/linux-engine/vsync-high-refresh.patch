@@ -1,14 +1,11 @@
 diff --git a/engine/src/flutter/shell/platform/linux/fl_engine.cc b/engine/src/flutter/shell/platform/linux/fl_engine.cc
-index 0ed14d3..026b610 100644
+index 0ed14d3..e4f9a12 100644
 --- a/engine/src/flutter/shell/platform/linux/fl_engine.cc
 +++ b/engine/src/flutter/shell/platform/linux/fl_engine.cc
-@@ -6,8 +6,15 @@
+@@ -6,8 +6,12 @@
  
  #include <epoxy/egl.h>
  #include <gmodule.h>
-+#include <poll.h>
-+#include <sys/eventfd.h>
-+#include <unistd.h>
 +#include <wayland-client.h>
  
 +#include <algorithm>
@@ -18,7 +15,7 @@ index 0ed14d3..026b610 100644
  
  #include "flutter/common/constants.h"
  #include "flutter/shell/platform/common/engine_switches.h"
-@@ -35,6 +42,12 @@ static constexpr size_t kPlatformTaskRunnerIdentifier = 1;
+@@ -35,6 +39,13 @@
  static constexpr int32_t kMousePointerDeviceId = 0;
  static constexpr int32_t kPointerPanZoomDeviceId = 1;
  
@@ -26,68 +23,54 @@ index 0ed14d3..026b610 100644
 +static constexpr uint64_t kDefaultFrameIntervalNs = 16666667ULL;
 +static constexpr uint64_t kMinFrameIntervalNs = 2000000ULL;
 +static constexpr uint64_t kMaxFrameIntervalNs = 33333333ULL;
++static constexpr uint64_t kMinCommitWatchdogNs = 16000000ULL;
 +static constexpr uint64_t kMinWaylandWatchdogNs = 50000000ULL;
 +
  struct _FlEngine {
    GObject parent_instance;
  
-@@ -107,6 +120,29 @@ struct _FlEngine {
+@@ -107,6 +118,26 @@
    FlEnginePlatformMessageHandler platform_message_handler;
    gpointer platform_message_handler_data;
    GDestroyNotify platform_message_handler_destroy_notify;
 +
-+  // High-refresh-rate VSync scheduler (Wayland wl_surface_frame + ppoll).
++  // High-refresh-rate VSync scheduler (main-thread GSource + Wayland wl_surface_frame).
 +  GMutex vsync_mutex;
-+  GCond vsync_wl_cleared_cond;
-+  GThread* vsync_thread;
-+  int vsync_event_fd;
++  GSource* vsync_source;
 +  gboolean vsync_shutdown;
-+  gboolean vsync_thread_exited;
-+  gboolean vsync_delivery_scheduled;
 +  gboolean vsync_cleaned_up;
 +  std::vector<intptr_t>* vsync_pending_batons;
-+  std::vector<intptr_t>* vsync_ready_batons;
 +  uint64_t vsync_frame_interval_ns;
 +  uint64_t vsync_last_fire_ns;
 +  uint64_t vsync_last_wl_done_ns;
++  uint64_t vsync_commit_deadline_ns;
++  uint64_t vsync_wl_deadline_ns;
 +  GHashTable* display_interval_by_id;
 +  struct wl_display* vsync_wl_display;
 +  struct wl_surface* vsync_wl_surface;
 +  struct wl_surface* vsync_wl_surface_wrapper;
 +  struct wl_event_queue* vsync_wl_queue;
 +  struct wl_callback* vsync_wl_callback;
++  gboolean vsync_awaiting_commit;
 +  gboolean vsync_wl_cb_in_flight;
-+  gboolean vsync_wl_clear_requested;
  };
  
  G_DEFINE_QUARK(fl_engine_error_quark, fl_engine_error)
-@@ -589,10 +625,400 @@ static void fl_engine_set_property(GObject* object,
+@@ -589,10 +620,324 @@
    }
  }
  
++struct FlVsyncSource {
++  GSource base;
++  FlEngine* engine;
++};
++
 +static uint64_t clamp_frame_interval_ns(double refresh_rate_hz) {
 +  if (!std::isfinite(refresh_rate_hz) || refresh_rate_hz <= 0.0) {
 +    return kDefaultFrameIntervalNs;
 +  }
 +  uint64_t ns = static_cast<uint64_t>(std::llround(1e9 / refresh_rate_hz));
 +  return std::clamp(ns, kMinFrameIntervalNs, kMaxFrameIntervalNs);
-+}
-+
-+static void vsync_wake(FlEngine* self) {
-+  if (self->vsync_event_fd >= 0) {
-+    uint64_t one = 1;
-+    ssize_t ignored = write(self->vsync_event_fd, &one, sizeof(one));
-+    (void)ignored;
-+  }
-+}
-+
-+static void vsync_drain_eventfd(int fd) {
-+  if (fd < 0) {
-+    return;
-+  }
-+  uint64_t val = 0;
-+  while (read(fd, &val, sizeof(val)) > 0) {
-+  }
 +}
 +
 +static void vsync_destroy_wayland_locked(FlEngine* self) {
@@ -105,241 +88,182 @@ index 0ed14d3..026b610 100644
 +  }
 +  self->vsync_wl_display = nullptr;
 +  self->vsync_wl_surface = nullptr;
++  self->vsync_awaiting_commit = FALSE;
 +  self->vsync_wl_cb_in_flight = FALSE;
++  self->vsync_commit_deadline_ns = 0;
++  self->vsync_wl_deadline_ns = 0;
 +  self->vsync_last_wl_done_ns = 0;
-+}
-+
-+static void vsync_request_wayland_clear_locked(FlEngine* self) {
-+  if (self->vsync_wl_queue == nullptr && self->vsync_wl_callback == nullptr &&
-+      self->vsync_wl_surface_wrapper == nullptr) {
-+    return;
-+  }
-+  if (self->vsync_thread != nullptr && !self->vsync_thread_exited) {
-+    self->vsync_wl_clear_requested = TRUE;
-+    vsync_wake(self);
-+    while (self->vsync_wl_clear_requested && !self->vsync_thread_exited) {
-+      g_cond_wait(&self->vsync_wl_cleared_cond, &self->vsync_mutex);
-+    }
-+  } else {
-+    vsync_destroy_wayland_locked(self);
-+  }
 +}
 +
 +static void vsync_wl_callback_done(void* data,
 +                                   struct wl_callback* cb,
 +                                   uint32_t callback_data) {
++  (void)callback_data;
 +  FlEngine* self = FL_ENGINE(data);
 +  wl_callback_destroy(cb);
-+
-+  uint64_t now = self->embedder_api.GetCurrentTime != nullptr
-+                     ? self->embedder_api.GetCurrentTime()
-+                     : 0;
-+  g_mutex_lock(&self->vsync_mutex);
++  // Invoked only from wl_display_dispatch_queue_pending while vsync_mutex is held.
 +  if (self->vsync_wl_callback == cb) {
 +    self->vsync_wl_callback = nullptr;
 +  }
 +  self->vsync_wl_cb_in_flight = FALSE;
-+  if (now > 0) {
-+    if (self->vsync_last_wl_done_ns > 0 && now > self->vsync_last_wl_done_ns) {
-+      uint64_t observed = now - self->vsync_last_wl_done_ns;
-+      if (observed >= kMinFrameIntervalNs && observed <= kMaxFrameIntervalNs) {
-+        self->vsync_frame_interval_ns =
-+            (self->vsync_frame_interval_ns * 3 + observed) / 4;
-+      }
-+    }
-+    self->vsync_last_wl_done_ns = now;
++  self->vsync_wl_deadline_ns = 0;
++  if (self->embedder_api.GetCurrentTime != nullptr) {
++    self->vsync_last_wl_done_ns = self->embedder_api.GetCurrentTime();
 +  }
-+  g_mutex_unlock(&self->vsync_mutex);
 +}
 +
 +static const struct wl_callback_listener kVsyncWlCallbackListener = {
 +    .done = vsync_wl_callback_done,
 +};
 +
-+// Delivers ready batons on the platform (GTK main) thread as required by
-+// embedder.h (`FlutterEngineOnVsync` must run on the Initialize/Run thread).
-+static gboolean fl_engine_deliver_vsync_on_main(gpointer user_data) {
-+  FlEngine* self = FL_ENGINE(user_data);
-+  if (self->vsync_cleaned_up) {
++static gboolean vsync_evaluate_locked(FlEngine* self, uint64_t* wait_ns_out) {
++  *wait_ns_out = 0;
++  if (self->vsync_wl_display != nullptr && self->vsync_wl_queue != nullptr) {
++    wl_display_dispatch_queue_pending(self->vsync_wl_display,
++                                      self->vsync_wl_queue);
++  }
++  if (self->vsync_shutdown || self->vsync_pending_batons == nullptr ||
++      self->vsync_pending_batons->empty() ||
++      self->embedder_api.GetCurrentTime == nullptr) {
++    return FALSE;
++  }
++
++  uint64_t now = self->embedder_api.GetCurrentTime();
++  gboolean has_wl =
++      self->vsync_wl_display != nullptr && self->vsync_wl_queue != nullptr;
++
++  if (has_wl && self->vsync_wl_cb_in_flight) {
++    if (now < self->vsync_wl_deadline_ns) {
++      *wait_ns_out = self->vsync_wl_deadline_ns - now;
++      return FALSE;
++    }
++    self->vsync_wl_cb_in_flight = FALSE;
++    self->vsync_wl_deadline_ns = 0;
++  }
++
++  if (has_wl && self->vsync_awaiting_commit) {
++    if (now < self->vsync_commit_deadline_ns) {
++      *wait_ns_out = self->vsync_commit_deadline_ns - now;
++      return FALSE;
++    }
++    self->vsync_awaiting_commit = FALSE;
++    self->vsync_commit_deadline_ns = 0;
++  }
++
++  gboolean fresh_wl_done =
++      has_wl && self->vsync_last_wl_done_ns > self->vsync_last_fire_ns;
++  if (!fresh_wl_done && self->vsync_last_fire_ns > 0) {
++    uint64_t next_ns = self->vsync_last_fire_ns + self->vsync_frame_interval_ns;
++    if (now < next_ns) {
++      *wait_ns_out = next_ns - now;
++      return FALSE;
++    }
++  }
++
++  return TRUE;
++}
++
++static void vsync_arm_source(GSource* source, uint64_t wait_ns) {
++  if (wait_ns > 0) {
++    gint64 wait_us = static_cast<gint64>((wait_ns + 999ULL) / 1000ULL);
++    g_source_set_ready_time(source, g_get_monotonic_time() + wait_us);
++  } else {
++    g_source_set_ready_time(source, -1);
++  }
++}
++
++static gboolean fl_vsync_source_prepare(GSource* source, gint* timeout) {
++  *timeout = -1;
++  FlEngine* self = reinterpret_cast<FlVsyncSource*>(source)->engine;
++  if (self == nullptr || self->vsync_cleaned_up) {
++    g_source_set_ready_time(source, -1);
++    return FALSE;
++  }
++  uint64_t wait_ns = 0;
++  g_mutex_lock(&self->vsync_mutex);
++  gboolean ready = vsync_evaluate_locked(self, &wait_ns);
++  g_mutex_unlock(&self->vsync_mutex);
++  if (ready) {
++    g_source_set_ready_time(source, -1);
++    return TRUE;
++  }
++  vsync_arm_source(source, wait_ns);
++  return FALSE;
++}
++
++static gboolean fl_vsync_source_check(GSource* source) {
++  FlEngine* self = reinterpret_cast<FlVsyncSource*>(source)->engine;
++  if (self == nullptr || self->vsync_cleaned_up) {
++    return FALSE;
++  }
++  uint64_t wait_ns = 0;
++  g_mutex_lock(&self->vsync_mutex);
++  gboolean ready = vsync_evaluate_locked(self, &wait_ns);
++  g_mutex_unlock(&self->vsync_mutex);
++  if (ready) {
++    g_source_set_ready_time(source, -1);
++    return TRUE;
++  }
++  return FALSE;
++}
++
++static gboolean fl_vsync_source_dispatch(GSource* source,
++                                         GSourceFunc callback,
++                                         gpointer user_data) {
++  (void)callback;
++  (void)user_data;
++  g_source_set_ready_time(source, -1);
++  FlEngine* self = reinterpret_cast<FlVsyncSource*>(source)->engine;
++  if (self == nullptr || self->vsync_cleaned_up) {
 +    return G_SOURCE_REMOVE;
 +  }
 +
 +  std::vector<intptr_t> batons;
 +  uint64_t interval_ns = kDefaultFrameIntervalNs;
++  uint64_t now = 0;
++  uint64_t wait_ns = 0;
++
 +  g_mutex_lock(&self->vsync_mutex);
-+  self->vsync_delivery_scheduled = FALSE;
-+  if (self->vsync_ready_batons != nullptr && !self->vsync_ready_batons->empty()) {
-+    batons.swap(*self->vsync_ready_batons);
++  if (self->vsync_shutdown) {
++    g_mutex_unlock(&self->vsync_mutex);
++    return G_SOURCE_REMOVE;
 +  }
++  if (!vsync_evaluate_locked(self, &wait_ns)) {
++    g_mutex_unlock(&self->vsync_mutex);
++    vsync_arm_source(source, wait_ns);
++    return G_SOURCE_CONTINUE;
++  }
++  batons.swap(*self->vsync_pending_batons);
 +  interval_ns = self->vsync_frame_interval_ns;
++  now = self->embedder_api.GetCurrentTime();
++  self->vsync_last_fire_ns = now;
++  if (self->vsync_wl_display != nullptr && self->vsync_wl_queue != nullptr) {
++    self->vsync_awaiting_commit = TRUE;
++    uint64_t commit_watchdog =
++        std::max<uint64_t>(interval_ns * 2, kMinCommitWatchdogNs);
++    self->vsync_commit_deadline_ns = now + commit_watchdog;
++  }
 +  g_mutex_unlock(&self->vsync_mutex);
 +
 +  if (self->engine != nullptr && !batons.empty() &&
-+      self->embedder_api.OnVsync != nullptr &&
-+      self->embedder_api.GetCurrentTime != nullptr) {
-+    uint64_t start_ns = self->embedder_api.GetCurrentTime();
-+    uint64_t target_ns = start_ns + interval_ns;
++      self->embedder_api.OnVsync != nullptr) {
++    uint64_t target_ns = now + interval_ns;
 +    for (intptr_t baton : batons) {
-+      self->embedder_api.OnVsync(self->engine, baton, start_ns, target_ns);
++      self->embedder_api.OnVsync(self->engine, baton, now, target_ns);
 +    }
 +  }
 +
-+  return G_SOURCE_REMOVE;
++  return G_SOURCE_CONTINUE;
 +}
 +
-+static void vsync_enqueue_delivery_locked(FlEngine* self) {
-+  if (self->vsync_pending_batons == nullptr ||
-+      self->vsync_pending_batons->empty()) {
-+    return;
-+  }
-+  self->vsync_ready_batons->insert(self->vsync_ready_batons->end(),
-+                                   self->vsync_pending_batons->begin(),
-+                                   self->vsync_pending_batons->end());
-+  self->vsync_pending_batons->clear();
-+  if (!self->vsync_delivery_scheduled) {
-+    self->vsync_delivery_scheduled = TRUE;
-+    g_main_context_invoke_full(nullptr, G_PRIORITY_HIGH,
-+                               fl_engine_deliver_vsync_on_main,
-+                               g_object_ref(self), g_object_unref);
-+  }
-+}
-+
-+static gpointer fl_engine_vsync_thread_main(gpointer user_data) {
-+  FlEngine* self = FL_ENGINE(user_data);
-+
-+  while (true) {
-+    g_mutex_lock(&self->vsync_mutex);
-+    if (self->vsync_wl_clear_requested) {
-+      vsync_destroy_wayland_locked(self);
-+      self->vsync_wl_clear_requested = FALSE;
-+      g_cond_broadcast(&self->vsync_wl_cleared_cond);
-+    }
-+    if (self->vsync_shutdown) {
-+      vsync_destroy_wayland_locked(self);
-+      self->vsync_thread_exited = TRUE;
-+      g_cond_broadcast(&self->vsync_wl_cleared_cond);
-+      g_mutex_unlock(&self->vsync_mutex);
-+      break;
-+    }
-+
-+    if (self->vsync_pending_batons == nullptr ||
-+        self->vsync_pending_batons->empty()) {
-+      int efd = self->vsync_event_fd;
-+      g_mutex_unlock(&self->vsync_mutex);
-+      struct pollfd pfd = {.fd = efd, .events = POLLIN, .revents = 0};
-+      ppoll(&pfd, 1, nullptr, nullptr);
-+      vsync_drain_eventfd(efd);
-+      continue;
-+    }
-+
-+    gboolean in_flight = self->vsync_wl_cb_in_flight;
-+    struct wl_display* wl_dpy = self->vsync_wl_display;
-+    struct wl_event_queue* wl_q = self->vsync_wl_queue;
-+    uint64_t interval_ns = self->vsync_frame_interval_ns;
-+    uint64_t last_fire_ns = self->vsync_last_fire_ns;
-+    int efd = self->vsync_event_fd;
-+
-+    if (in_flight && wl_dpy != nullptr && wl_q != nullptr) {
-+      g_mutex_unlock(&self->vsync_mutex);
-+
-+      uint64_t watchdog_ns =
-+          std::max<uint64_t>(interval_ns * 4, kMinWaylandWatchdogNs);
-+      uint64_t deadline_ns =
-+          self->embedder_api.GetCurrentTime() + watchdog_ns;
-+      int wl_fd = wl_display_get_fd(wl_dpy);
-+
-+      while (true) {
-+        g_mutex_lock(&self->vsync_mutex);
-+        gboolean done = !self->vsync_wl_cb_in_flight || self->vsync_shutdown ||
-+                        self->vsync_wl_clear_requested;
-+        g_mutex_unlock(&self->vsync_mutex);
-+        if (done) {
-+          break;
-+        }
-+
-+        uint64_t now = self->embedder_api.GetCurrentTime();
-+        if (now >= deadline_ns) {
-+          g_mutex_lock(&self->vsync_mutex);
-+          self->vsync_wl_cb_in_flight = FALSE;
-+          g_mutex_unlock(&self->vsync_mutex);
-+          break;
-+        }
-+
-+        while (wl_display_prepare_read_queue(wl_dpy, wl_q) != 0) {
-+          wl_display_dispatch_queue_pending(wl_dpy, wl_q);
-+        }
-+        wl_display_flush(wl_dpy);
-+
-+        g_mutex_lock(&self->vsync_mutex);
-+        done = !self->vsync_wl_cb_in_flight || self->vsync_shutdown ||
-+               self->vsync_wl_clear_requested;
-+        g_mutex_unlock(&self->vsync_mutex);
-+        if (done) {
-+          wl_display_cancel_read(wl_dpy);
-+          break;
-+        }
-+
-+        uint64_t rem_ns = deadline_ns - now;
-+        struct timespec ts = {
-+            .tv_sec = static_cast<time_t>(rem_ns / 1000000000ULL),
-+            .tv_nsec = static_cast<long>(rem_ns % 1000000000ULL),
-+        };
-+        struct pollfd pfds[2] = {
-+            {.fd = efd, .events = POLLIN, .revents = 0},
-+            {.fd = wl_fd, .events = POLLIN, .revents = 0},
-+        };
-+        int ret = ppoll(pfds, 2, &ts, nullptr);
-+        if (ret > 0 && (pfds[1].revents & POLLIN) != 0) {
-+          wl_display_read_events(wl_dpy);
-+          wl_display_dispatch_queue_pending(wl_dpy, wl_q);
-+        } else {
-+          wl_display_cancel_read(wl_dpy);
-+        }
-+        if (ret > 0 && (pfds[0].revents & POLLIN) != 0) {
-+          vsync_drain_eventfd(efd);
-+        }
-+      }
-+
-+      g_mutex_lock(&self->vsync_mutex);
-+      if (self->vsync_wl_clear_requested) {
-+        vsync_destroy_wayland_locked(self);
-+        self->vsync_wl_clear_requested = FALSE;
-+        g_cond_broadcast(&self->vsync_wl_cleared_cond);
-+      }
-+      if (!self->vsync_shutdown) {
-+        self->vsync_last_fire_ns = self->embedder_api.GetCurrentTime();
-+        vsync_enqueue_delivery_locked(self);
-+      }
-+      g_mutex_unlock(&self->vsync_mutex);
-+      continue;
-+    }
-+
-+    // Idle wakeup (first frame) or non-Wayland (X11 / headless) pacing.
-+    uint64_t now = self->embedder_api.GetCurrentTime();
-+    uint64_t next_ns =
-+        (last_fire_ns > 0) ? (last_fire_ns + interval_ns) : now;
-+    if (now < next_ns) {
-+      uint64_t wait_ns = next_ns - now;
-+      g_mutex_unlock(&self->vsync_mutex);
-+      struct timespec ts = {
-+          .tv_sec = static_cast<time_t>(wait_ns / 1000000000ULL),
-+          .tv_nsec = static_cast<long>(wait_ns % 1000000000ULL),
-+      };
-+      struct pollfd pfd = {.fd = efd, .events = POLLIN, .revents = 0};
-+      int ret = ppoll(&pfd, 1, &ts, nullptr);
-+      if (ret > 0) {
-+        vsync_drain_eventfd(efd);
-+      }
-+      continue;
-+    }
-+
-+    self->vsync_last_fire_ns = now;
-+    vsync_enqueue_delivery_locked(self);
-+    g_mutex_unlock(&self->vsync_mutex);
-+  }
-+
-+  return nullptr;
-+}
++static GSourceFuncs kFlVsyncSourceFuncs = {
++    fl_vsync_source_prepare,
++    fl_vsync_source_check,
++    fl_vsync_source_dispatch,
++    nullptr,
++    nullptr,
++    nullptr,
++};
 +
 +static void fl_engine_vsync_cb(void* user_data, intptr_t baton) {
 +  FlEngine* self = FL_ENGINE(user_data);
@@ -351,7 +275,7 @@ index 0ed14d3..026b610 100644
 +  }
 +  self->vsync_pending_batons->push_back(baton);
 +  g_mutex_unlock(&self->vsync_mutex);
-+  vsync_wake(self);
++  g_main_context_wakeup(nullptr);
 +}
 +
 +void fl_engine_notify_wayland_frame_commit(FlEngine* self,
@@ -363,17 +287,13 @@ index 0ed14d3..026b610 100644
 +  }
 +
 +  g_mutex_lock(&self->vsync_mutex);
-+  if (self->vsync_shutdown || self->vsync_thread == nullptr) {
++  if (self->vsync_shutdown || self->vsync_source == nullptr) {
 +    g_mutex_unlock(&self->vsync_mutex);
 +    return;
 +  }
 +  if (self->vsync_wl_display != wl_display ||
 +      self->vsync_wl_surface != wl_surface) {
-+    vsync_request_wayland_clear_locked(self);
-+    if (self->vsync_shutdown) {
-+      g_mutex_unlock(&self->vsync_mutex);
-+      return;
-+    }
++    vsync_destroy_wayland_locked(self);
 +    self->vsync_wl_queue = wl_display_create_queue(wl_display);
 +    if (self->vsync_wl_queue != nullptr) {
 +      self->vsync_wl_surface_wrapper = reinterpret_cast<struct wl_surface*>(
@@ -400,10 +320,18 @@ index 0ed14d3..026b610 100644
 +      wl_callback_add_listener(self->vsync_wl_callback,
 +                               &kVsyncWlCallbackListener, self);
 +      self->vsync_wl_cb_in_flight = TRUE;
++      uint64_t now = self->embedder_api.GetCurrentTime != nullptr
++                         ? self->embedder_api.GetCurrentTime()
++                         : 0;
++      uint64_t watchdog =
++          std::max<uint64_t>(self->vsync_frame_interval_ns * 4,
++                             kMinWaylandWatchdogNs);
++      self->vsync_wl_deadline_ns = now + watchdog;
 +    }
++    self->vsync_awaiting_commit = FALSE;
++    self->vsync_commit_deadline_ns = 0;
 +  }
 +  g_mutex_unlock(&self->vsync_mutex);
-+  vsync_wake(self);
 +}
 +
 +void fl_engine_clear_wayland_vsync(FlEngine* self) {
@@ -413,40 +341,32 @@ index 0ed14d3..026b610 100644
 +  }
 +
 +  g_mutex_lock(&self->vsync_mutex);
-+  vsync_request_wayland_clear_locked(self);
++  vsync_destroy_wayland_locked(self);
 +  g_mutex_unlock(&self->vsync_mutex);
++  g_main_context_wakeup(nullptr);
 +}
-+
  static void fl_engine_dispose(GObject* object) {
    FlEngine* self = FL_ENGINE(object);
  
-+  // Stop the VSync thread and flush any pending batons on the main thread
++  // Detach the VSync GSource and flush any pending batons on the main thread
 +  // before shutting down the Flutter engine (required by embedder.h).
 +  if (!self->vsync_cleaned_up) {
 +    g_mutex_lock(&self->vsync_mutex);
 +    self->vsync_shutdown = TRUE;
 +    g_mutex_unlock(&self->vsync_mutex);
-+    vsync_wake(self);
-+    if (self->vsync_thread != nullptr) {
-+      g_thread_join(self->vsync_thread);
-+      self->vsync_thread = nullptr;
++    if (self->vsync_source != nullptr) {
++      g_source_destroy(self->vsync_source);
++      g_source_unref(self->vsync_source);
++      self->vsync_source = nullptr;
 +    }
 +  }
-+
    if (self->engine != nullptr) {
 +    if (!self->vsync_cleaned_up) {
 +      std::vector<intptr_t> remaining;
 +      uint64_t interval_ns = kDefaultFrameIntervalNs;
 +      g_mutex_lock(&self->vsync_mutex);
-+      if (self->vsync_ready_batons != nullptr) {
-+        remaining.insert(remaining.end(), self->vsync_ready_batons->begin(),
-+                         self->vsync_ready_batons->end());
-+        self->vsync_ready_batons->clear();
-+      }
 +      if (self->vsync_pending_batons != nullptr) {
-+        remaining.insert(remaining.end(), self->vsync_pending_batons->begin(),
-+                         self->vsync_pending_batons->end());
-+        self->vsync_pending_batons->clear();
++        remaining.swap(*self->vsync_pending_batons);
 +      }
 +      interval_ns = self->vsync_frame_interval_ns;
 +      g_mutex_unlock(&self->vsync_mutex);
@@ -458,11 +378,10 @@ index 0ed14d3..026b610 100644
 +        }
 +      }
 +    }
-+
      if (self->embedder_api.Shutdown(self->engine) != kSuccess) {
        g_warning("Failed to shutdown Flutter engine");
      }
-@@ -629,6 +1055,24 @@ static void fl_engine_dispose(GObject* object) {
+@@ -629,6 +974,17 @@
    }
    g_mutex_clear(&self->renderables_mutex);
  
@@ -472,52 +391,46 @@ index 0ed14d3..026b610 100644
 +    vsync_destroy_wayland_locked(self);
 +    delete self->vsync_pending_batons;
 +    self->vsync_pending_batons = nullptr;
-+    delete self->vsync_ready_batons;
-+    self->vsync_ready_batons = nullptr;
 +    g_clear_pointer(&self->display_interval_by_id, g_hash_table_unref);
-+    if (self->vsync_event_fd >= 0) {
-+      close(self->vsync_event_fd);
-+      self->vsync_event_fd = -1;
-+    }
 +    g_mutex_unlock(&self->vsync_mutex);
-+    g_cond_clear(&self->vsync_wl_cleared_cond);
 +    g_mutex_clear(&self->vsync_mutex);
 +  }
 +
    if (self->platform_message_handler_destroy_notify) {
      self->platform_message_handler_destroy_notify(
          self->platform_message_handler_data);
-@@ -684,6 +1128,14 @@ static void fl_engine_init(FlEngine* self) {
+@@ -684,6 +1040,11 @@
        });
  
    self->texture_registrar = fl_texture_registrar_new(self);
 +
 +  g_mutex_init(&self->vsync_mutex);
-+  g_cond_init(&self->vsync_wl_cleared_cond);
-+  self->vsync_event_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
 +  self->vsync_frame_interval_ns = kDefaultFrameIntervalNs;
 +  self->vsync_pending_batons = new std::vector<intptr_t>();
-+  self->vsync_ready_batons = new std::vector<intptr_t>();
 +  self->display_interval_by_id = g_hash_table_new(g_direct_hash, g_direct_equal);
  }
  
  static FlEngine* fl_engine_new_full(FlDartProject* project,
-@@ -880,6 +1332,14 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+@@ -880,6 +1241,18 @@
    args.dart_entrypoint_argv =
        reinterpret_cast<const char* const*>(dart_entrypoint_args);
    args.engine_id = reinterpret_cast<int64_t>(self);
 +  if (self->embedder_api.OnVsync != nullptr &&
 +      self->embedder_api.GetCurrentTime != nullptr &&
-+      self->vsync_event_fd >= 0 &&
 +      g_getenv("AZUROSE_DISABLE_HIGH_HZ_VSYNC") == nullptr) {
-+    self->vsync_thread = g_thread_new(
-+        "fl-vsync", fl_engine_vsync_thread_main, self);
++    GSource* source =
++        g_source_new(&kFlVsyncSourceFuncs, sizeof(FlVsyncSource));
++    reinterpret_cast<FlVsyncSource*>(source)->engine = self;
++    g_source_set_name(source, "fl-vsync");
++    g_source_set_priority(source, G_PRIORITY_DEFAULT);
++    g_source_attach(source, nullptr);
++    self->vsync_source = source;
 +    args.vsync_callback = fl_engine_vsync_cb;
 +  }
  
    FlutterCompositor compositor = {};
    compositor.struct_size = sizeof(FlutterCompositor);
-@@ -948,6 +1408,26 @@ void fl_engine_notify_display_update(FlEngine* self,
+@@ -948,6 +1321,25 @@
                                       size_t displays_length) {
    g_return_if_fail(FL_IS_ENGINE(self));
  
@@ -540,11 +453,10 @@ index 0ed14d3..026b610 100644
 +    }
 +  }
 +  g_mutex_unlock(&self->vsync_mutex);
-+
    FlutterEngineResult result = self->embedder_api.NotifyDisplayUpdate(
        self->engine, kFlutterEngineDisplaysUpdateTypeStartup, displays,
        displays_length);
-@@ -1208,6 +1688,18 @@ void fl_engine_send_window_metrics_event(FlEngine* self,
+@@ -1208,6 +1600,17 @@
      return;
    }
  
@@ -559,7 +471,6 @@ index 0ed14d3..026b610 100644
 +    }
 +  }
 +  g_mutex_unlock(&self->vsync_mutex);
-+
    FlutterWindowMetricsEvent event = {};
    event.struct_size = sizeof(FlutterWindowMetricsEvent);
    event.width = min_width;

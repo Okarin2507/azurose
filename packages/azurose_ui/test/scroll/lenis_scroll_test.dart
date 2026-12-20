@@ -96,15 +96,16 @@ void main() {
       expect(lenisStep(0, 1000, 0), 0);
     });
 
-    test('scales small mouse-wheel notches smoothly without discontinuity', () {
+    test('scales mouse-wheel notches smoothly without discontinuity', () {
       expect(lenisWheelDelta(0), 0);
       expect(lenisWheelDelta(20), 50);
       expect(lenisWheelDelta(40), 100);
       expect(lenisWheelDelta(-40), -100);
-      expect(lenisWheelDelta(59.9), 100);
-      expect(lenisWheelDelta(60), 100);
+      expect(lenisWheelDelta(53), 100);
+      expect(lenisWheelDelta(79.5), 100);
       expect(lenisWheelDelta(80), 100);
-      expect(lenisWheelDelta(120), 120);
+      expect(lenisWheelDelta(120), 150);
+      expect(lenisWheelDelta(160), 200);
       expect(lenisWheelDelta(5000), 600);
       expect(lenisWheelDelta(-5000), -600);
     });

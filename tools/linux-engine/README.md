@@ -5,9 +5,9 @@ Stock Flutter Linux (`libflutter_linux_gtk.so`, 3.50.3) renders onto a desynchro
 This directory keeps the fix as **one small, removable patch** instead of a custom embedder:
 
 - `engine.env` — exact pinned Flutter SDK & engine revision (`3.50.3` / `95122026668d749d712dbdb069255e7385e5029f`), matching the Dart AOT snapshot hash of stock `flutter build linux --release`.
-- `vsync-high-refresh.patch` — wires `FlutterProjectArgs.vsync_callback` in `fl_engine.cc` to:
-  - **Wayland:** attaches a `wl_surface_frame` callback on a private `wl_event_queue` (via `wl_proxy_create_wrapper`) right before `eglSwapBuffers` on the subsurface, delivering `FlutterEngineOnVsync` on the GTK main thread at the compositor's exact hardware refresh rate (144 Hz / 360 Hz / VRR, including across multi-monitor drags), with a 50 ms occlusion watchdog and zero idle CPU (`ppoll`).
-  - **X11 / headless fallback:** paces `ppoll` at `gdk_monitor_get_refresh_rate` (`fl_engine_notify_display_update`).
+- `vsync-high-refresh.patch` — wires `FlutterProjectArgs.vsync_callback` in `fl_engine.cc` to a main-thread GLib `GSource`:
+  - **Wayland:** attaches a `wl_surface_frame` callback on a private `wl_event_queue` (via `wl_proxy_create_wrapper`) right before `eglSwapBuffers` on the subsurface, dispatching it directly on the GTK main thread right after GDK reads the Wayland socket (zero thread hop, zero `wl_display_read_events` contention) at the compositor's exact hardware refresh rate (144 Hz / 360 Hz / VRR, including across multi-monitor drags), with commit/occlusion watchdogs and zero idle CPU.
+  - **X11 / headless fallback:** paces the `GSource` ready time at `gdk_monitor_get_refresh_rate` (`fl_engine_notify_display_update`).
   - **Kill switch:** setting `AZUROSE_DISABLE_HIGH_HZ_VSYNC=1` disables the custom VSync callback and reverts to stock 60 Hz for A/B comparison.
 - `install-patched-engine.sh` — drops the CI-built `libflutter_linux_gtk.so` into a release bundle (default `~/.local/opt/azurose-dev`), verifying SHA-256 and backing up the stock `.so` for `--restore`.
 
