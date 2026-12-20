@@ -243,7 +243,7 @@ index 0ed14d3..026b610 100644
 +      g_mutex_unlock(&self->vsync_mutex);
 +
 +      uint64_t watchdog_ns =
-+          std::max(interval_ns * 4ULL, kMinWaylandWatchdogNs);
++          std::max<uint64_t>(interval_ns * 4, kMinWaylandWatchdogNs);
 +      uint64_t deadline_ns =
 +          self->embedder_api.GetCurrentTime() + watchdog_ns;
 +      int wl_fd = wl_display_get_fd(wl_dpy);
