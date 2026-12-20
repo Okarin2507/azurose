@@ -187,6 +187,7 @@ class DesktopPlayerBar extends ConsumerWidget {
                 trackKey: track?.key ?? '',
                 durationS: playback.durationS,
                 semanticLabel: l10n.playerSeek,
+                compact: true,
               ),
             ],
           ),
@@ -206,10 +207,14 @@ class DesktopPlayerBar extends ConsumerWidget {
             if (event is! PointerScrollEvent) return;
             final double dy = event.scrollDelta.dy;
             if (dy == 0) return;
-            final double next = (volume + (dy < 0 ? 0.05 : -0.05))
-                .clamp(0.0, 1.0)
-                .toDouble();
-            controller.setVolume(next).ignore();
+            GestureBinding.instance.pointerSignalResolver.register(event, (
+              PointerSignalEvent _,
+            ) {
+              final double next = (volume + (dy < 0 ? 0.05 : -0.05))
+                  .clamp(0.0, 1.0)
+                  .toDouble();
+              controller.setVolume(next).ignore();
+            });
           },
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -220,13 +225,35 @@ class DesktopPlayerBar extends ConsumerWidget {
                 SizedBox(
                   width: volumeWidth,
                   height: 28,
-                  child: Tooltip(
-                    message: '${l10n.playerVolume} ${(volume * 100).round()}%',
-                    child: Slider(
-                      value: volume,
-                      semanticFormatterCallback: (double v) =>
-                          '${l10n.playerVolume} ${(v * 100).round()}%',
-                      onChanged: (double v) => controller.setVolume(v).ignore(),
+                  child: SliderTheme(
+                    data: Theme.of(context).sliderTheme.copyWith(
+                      padding: EdgeInsets.zero,
+                      activeTrackColor: audioState.muted
+                          ? scheme.outline
+                          : scheme.primary,
+                      thumbColor: audioState.muted
+                          ? scheme.outline
+                          : scheme.primary,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                        disabledThumbRadius: 6,
+                        elevation: 0,
+                        pressedElevation: 0,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 12,
+                      ),
+                    ),
+                    child: Tooltip(
+                      message:
+                          '${l10n.playerVolume} ${(volume * 100).round()}%',
+                      child: Slider(
+                        value: volume,
+                        semanticFormatterCallback: (double v) =>
+                            '${l10n.playerVolume} ${(v * 100).round()}%',
+                        onChanged: (double v) =>
+                            controller.setVolume(v).ignore(),
+                      ),
                     ),
                   ),
                 ),

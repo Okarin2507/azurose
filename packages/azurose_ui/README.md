@@ -87,6 +87,7 @@ logic. They compose official components and scheme roles only.
 | `TrackRow` | A `ListTile` row: number or 40 dp cover, title, muted subtitle/duration, equalizer for the playing row, `ListTile.selected`, hover-suppressed action slots and the catalogue's menu; Enter / Ctrl+Enter / Shift+Enter / Space. |
 | `NowPlayingSurface` | The cover + title/artist block for the bar, mini player and full player; a position tick rebuilds only its `LinearProgressIndicator`. |
 | `ActionMenuButton` | The one lazy action-menu presenter: a light trigger `IconButton` until opened, then `MenuAnchor` on wide windows or a modal bottom sheet on compact, from `UiMenuSection`/`UiMenuAction` (or a deferred `sectionsBuilder`). |
+| `SlidingPillBar` | A horizontal pill navigation bar with an expressive `SpringSimulation` sliding indicator (`AzuroseMotion.spatialDefault`), scale/fade-out on null active index, and zero-ticker snap when animations are disabled. |
 
 ### Smooth scrolling
 

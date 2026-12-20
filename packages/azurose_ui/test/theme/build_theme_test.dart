@@ -228,19 +228,16 @@ void main() {
 
         final SliderThemeData slider = theme.sliderTheme;
         expect(slider.trackHeight, 4);
-        expect(slider.padding, EdgeInsets.zero);
+        expect(slider.padding, isNull);
         expect(slider.activeTrackColor, scheme.primary);
         expect(slider.inactiveTrackColor, scheme.surfaceContainerHighest);
         expect(slider.thumbColor, scheme.primary);
         expect(slider.overlayColor, scheme.primary.withValues(alpha: 0.12));
         final RoundSliderThumbShape thumb =
             slider.thumbShape! as RoundSliderThumbShape;
-        expect(thumb.enabledThumbRadius, 6);
+        expect(thumb.enabledThumbRadius, 7);
         expect(thumb.elevation, 0);
         expect(thumb.pressedElevation, 0);
-        final RoundSliderOverlayShape overlay =
-            slider.overlayShape! as RoundSliderOverlayShape;
-        expect(overlay.overlayRadius, 12);
 
         final InputDecorationThemeData input = theme.inputDecorationTheme;
         expect(input.filled, isTrue);

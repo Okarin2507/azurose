@@ -40,20 +40,8 @@ class SupportingPane extends ConsumerStatefulWidget {
 
 class _SupportingPaneState extends ConsumerState<SupportingPane>
     with TickerProviderStateMixin {
-  late TabController _tabs;
-  Duration _tabDuration = _paneTabDuration;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabs = TabController(
-      length: 2,
-      vsync: this,
-      initialIndex: ref.read(supportingPaneProvider).tab.index,
-      animationDuration: _tabDuration,
-    );
-    _tabs.addListener(_onTabChanged);
-  }
+  TabController? _tabs;
+  Duration? _tabDuration;
 
   @override
   void didChangeDependencies() {
@@ -61,31 +49,33 @@ class _SupportingPaneState extends ConsumerState<SupportingPane>
     final Duration next = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : _paneTabDuration;
-    if (next == _tabDuration) return;
+    if (_tabs != null && next == _tabDuration) return;
     _tabDuration = next;
-    final int index = _tabs.index;
-    _tabs.removeListener(_onTabChanged);
-    _tabs.dispose();
+    final int index =
+        _tabs?.index ?? ref.read(supportingPaneProvider).tab.index;
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     _tabs = TabController(
       length: 2,
       vsync: this,
       initialIndex: index,
-      animationDuration: _tabDuration,
-    );
-    _tabs.addListener(_onTabChanged);
+      animationDuration: next,
+    )..addListener(_onTabChanged);
   }
 
   @override
   void dispose() {
-    _tabs.removeListener(_onTabChanged);
-    _tabs.dispose();
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     super.dispose();
   }
 
   void _onTabChanged() {
     // Sync on taps and TabBarView swipes alike; the provider round-trip is
     // guarded by inequality, so this cannot loop with the build-time listener.
-    final SupportingPaneTab tab = SupportingPaneTabIndex.fromIndex(_tabs.index);
+    final TabController? tabs = _tabs;
+    if (tabs == null) return;
+    final SupportingPaneTab tab = SupportingPaneTabIndex.fromIndex(tabs.index);
     if (tab != ref.read(supportingPaneProvider).tab) {
       ref.read(supportingPaneProvider.notifier).select(tab);
     }
@@ -100,8 +90,9 @@ class _SupportingPaneState extends ConsumerState<SupportingPane>
       SupportingPaneState? previous,
       SupportingPaneState next,
     ) {
-      if (_tabs.index != next.tab.index) {
-        _tabs.animateTo(next.tab.index);
+      final TabController? tabs = _tabs;
+      if (tabs != null && tabs.index != next.tab.index) {
+        tabs.animateTo(next.tab.index);
       }
     });
     final ColorScheme scheme = Theme.of(context).colorScheme;

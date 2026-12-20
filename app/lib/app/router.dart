@@ -1,9 +1,8 @@
 /// Every route in one place (O-16, UX_SPEC §2.3).
 ///
-/// Top-level destinations are siblings inside the shell and use
-/// `NoTransitionPage` (WP5.19a): switching tabs swaps the page with zero
-/// overlap, instead of the default Material transition briefly stacking the
-/// outgoing and incoming pages. Detail sub-routes keep the default
+/// Top-level destinations are siblings inside the shell and switch with an
+/// expressive fade + subtle rise (`_shellPage`), snapping instantly when
+/// `MediaQuery.disableAnimations` is true. Detail sub-routes keep the default
 /// transition. Album and
 /// artist keys contain U+001F, so `LibraryRoutes` percent-encodes them exactly once when it builds
 /// a location; go_router 18 decodes each path parameter exactly once while matching, so the page
@@ -60,29 +59,81 @@ Page<void> _shellPage(
           if (disabled || MediaQuery.disableAnimationsOf(context)) {
             return child;
           }
-          final AzuroseMotion motion =
-              Theme.of(context).extension<AzuroseMotion>() ??
-              AzuroseMotion.expressive;
-          final Animation<double> curved = CurvedAnimation(
-            parent: animation,
-            curve: motion.emphasizedDecelerate,
-            reverseCurve: motion.emphasizedAccelerate,
-          );
-          return FadeTransition(
-            opacity: curved,
-            child: AnimatedBuilder(
-              animation: curved,
-              child: child,
-              builder: (BuildContext context, Widget? child) =>
-                  Transform.translate(
-                    offset: Offset(0, 8 * (1 - curved.value)),
-                    child: child,
-                  ),
-            ),
-          );
+          return _ShellPageTransition(animation: animation, child: child);
         },
     child: child,
   );
+}
+
+/// Manages a disposed [CurvedAnimation] for [_shellPage] so repeated calls to
+/// `transitionsBuilder` never leak status listeners on the route's animation.
+class _ShellPageTransition extends StatefulWidget {
+  const _ShellPageTransition({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<_ShellPageTransition> createState() => _ShellPageTransitionState();
+}
+
+class _ShellPageTransitionState extends State<_ShellPageTransition> {
+  CurvedAnimation? _curved;
+
+  void _rebuildCurve(BuildContext context) {
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final CurvedAnimation? existing = _curved;
+    if (existing != null &&
+        identical(existing.parent, widget.animation) &&
+        existing.curve == motion.emphasizedDecelerate &&
+        existing.reverseCurve == motion.emphasizedAccelerate) {
+      return;
+    }
+    existing?.dispose();
+    _curved = CurvedAnimation(
+      parent: widget.animation,
+      curve: motion.emphasizedDecelerate,
+      reverseCurve: motion.emphasizedAccelerate,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rebuildCurve(context);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ShellPageTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.animation, widget.animation)) {
+      _rebuildCurve(context);
+    }
+  }
+
+  @override
+  void dispose() {
+    _curved?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final CurvedAnimation curved = _curved!;
+    return FadeTransition(
+      opacity: curved,
+      child: AnimatedBuilder(
+        animation: curved,
+        child: widget.child,
+        builder: (BuildContext context, Widget? child) => Transform.translate(
+          offset: Offset(0, 8 * (1 - curved.value)),
+          child: child,
+        ),
+      ),
+    );
+  }
 }
 
 /// The root navigator key. The shutdown observer (which lives above `MaterialApp`)

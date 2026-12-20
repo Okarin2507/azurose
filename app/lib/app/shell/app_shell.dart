@@ -126,6 +126,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
             _SpringPresence(
               visible: paneInline,
+              snapClosed: paneOverlay,
               builder: (BuildContext context, double t, Widget child) =>
                   ClipRect(
                     child: Align(
@@ -276,9 +277,14 @@ class _SpringPresence extends StatefulWidget {
     required this.visible,
     required this.builder,
     required this.child,
+    this.snapClosed = false,
   });
 
   final bool visible;
+
+  /// When true and [visible] is false, unmounts immediately without a closing
+  /// spring (e.g. inline SupportingPane handing off to overlay SupportingPane).
+  final bool snapClosed;
   final Widget Function(BuildContext context, double t, Widget child) builder;
   final Widget child;
 
@@ -326,7 +332,7 @@ class _SpringPresenceState extends State<_SpringPresence>
       _c.value = target;
       return;
     }
-    if (_disabled) {
+    if (_disabled || (widget.snapClosed && !widget.visible)) {
       _gen++;
       _c.stop();
       _target = widget.visible;
@@ -358,7 +364,12 @@ class _SpringPresenceState extends State<_SpringPresence>
           return const SizedBox.shrink();
         }
         final double t = _c.value.clamp(0.0, 1.0).toDouble();
-        return widget.builder(context, t, child!);
+        final Widget gated = widget.visible
+            ? child!
+            : IgnorePointer(
+                child: ExcludeFocus(child: ExcludeSemantics(child: child!)),
+              );
+        return widget.builder(context, t, gated);
       },
     );
   }

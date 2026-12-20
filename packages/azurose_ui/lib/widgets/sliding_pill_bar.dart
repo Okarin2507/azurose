@@ -84,18 +84,23 @@ class _SlidingPillBarState extends State<SlidingPillBar>
         !Iterable<int>.generate(
           widget.items.length,
         ).any((int i) => oldWidget.items[i].label != widget.items[i].label);
+    final bool layoutChanged =
+        oldWidget.spacing != widget.spacing ||
+        oldWidget.height != widget.height;
     if (!same) {
       _resetKeys();
-      _rects = const <Rect>[];
-      _hasRect = false;
+      _slideGen++;
+      _slide.stop();
       _scheduleSync();
-    } else if (oldWidget.activeIndex != widget.activeIndex) {
+    } else if (layoutChanged || oldWidget.activeIndex != widget.activeIndex) {
       _scheduleSync();
     }
   }
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Subscribe to text scale changes so tab pills re-measure automatically.
+    MediaQuery.textScalerOf(context);
     final AzuroseMotion motion =
         Theme.of(context).extension<AzuroseMotion>() ?? AzuroseMotion.expressive;
     _spring = motion.spatialDefault;
@@ -237,60 +242,69 @@ class _SlidingPillBarState extends State<SlidingPillBar>
   Widget build(BuildContext context) {
     final Color pillColor =
         widget.pillColor ?? Theme.of(context).colorScheme.secondaryContainer;
-    return SizedBox(
-      height: widget.height,
-      child: ListenableBuilder(
-        listenable: _motion,
-        builder: (BuildContext context, Widget? _) {
-          final int? active = widget.activeIndex;
-          final bool hasActive =
-              active != null && active >= 0 && active < _rects.length;
-          final double presence = _disabled
-              ? (hasActive ? 1.0 : 0.0)
-              : _presence.value.clamp(0.0, 1.0).toDouble();
-          final Rect? rect = _disabled
-              ? (hasActive ? _rects[active] : null)
-              : (_hasRect && presence > 0.001 ? _currentRect() : null);
-          final Widget? pill =
-              rect != null && presence > 0.001 && rect.width > 0.5
-                  ? Positioned(
-                      left: rect.left,
-                      top: rect.top,
-                      width: rect.width,
-                      height: rect.height,
-                      child: IgnorePointer(
-                        key: SlidingPillBar.pillKey,
-                        child: Opacity(
-                          opacity: presence,
-                          child: Transform.scale(
-                            scale: 0.92 + 0.08 * presence,
-                            child: DecoratedBox(
-                              decoration: ShapeDecoration(
-                                color: pillColor,
-                                shape: const StadiumBorder(),
-                              ),
+    final Widget row = NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (SizeChangedLayoutNotification _) {
+        _scheduleSync();
+        return false;
+      },
+      child: SizeChangedLayoutNotifier(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: widget.spacing,
+          children: <Widget>[
+            for (int i = 0; i < widget.items.length; i++)
+              KeyedSubtree(key: _keys[i], child: _tab(context, i)),
+          ],
+        ),
+      ),
+    );
+    return RepaintBoundary(
+      child: SizedBox(
+        height: widget.height,
+        child: ListenableBuilder(
+          listenable: _motion,
+          child: row,
+          builder: (BuildContext context, Widget? tabsRow) {
+            final int? active = widget.activeIndex;
+            final bool hasActive =
+                active != null && active >= 0 && active < _rects.length;
+            final double presence = _disabled
+                ? (hasActive ? 1.0 : 0.0)
+                : _presence.value.clamp(0.0, 1.0).toDouble();
+            final Rect? rect = _disabled
+                ? (hasActive ? _rects[active] : null)
+                : (_hasRect && presence > 0.001 ? _currentRect() : null);
+            final Widget? pill =
+                rect != null && presence > 0.001 && rect.width > 0.5
+                ? Positioned(
+                    left: rect.left,
+                    top: rect.top,
+                    width: rect.width,
+                    height: rect.height,
+                    child: IgnorePointer(
+                      key: SlidingPillBar.pillKey,
+                      child: Opacity(
+                        opacity: presence,
+                        child: Transform.scale(
+                          scale: 0.92 + 0.08 * presence,
+                          child: DecoratedBox(
+                            decoration: ShapeDecoration(
+                              color: pillColor,
+                              shape: const StadiumBorder(),
                             ),
                           ),
                         ),
                       ),
-                    )
-                  : null;
-          return Stack(
-            key: _stackKey,
-            clipBehavior: Clip.none,
-            children: <Widget>[
-              ?pill,
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: widget.spacing,
-                children: <Widget>[
-                  for (int i = 0; i < widget.items.length; i++)
-                    KeyedSubtree(key: _keys[i], child: _tab(context, i)),
-                ],
-              ),
-            ],
-          );
-        },
+                    ),
+                  )
+                : null;
+            return Stack(
+              key: _stackKey,
+              clipBehavior: Clip.none,
+              children: <Widget>[?pill, tabsRow!],
+            );
+          },
+        ),
       ),
     );
   }

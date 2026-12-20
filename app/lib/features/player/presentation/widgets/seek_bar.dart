@@ -27,6 +27,7 @@ class SeekBar extends ConsumerStatefulWidget {
     required this.durationS,
     required this.semanticLabel,
     this.labelColor,
+    this.compact = false,
     super.key,
   });
 
@@ -39,6 +40,10 @@ class SeekBar extends ConsumerStatefulWidget {
 
   /// Colour for the elapsed/remaining labels; null keeps the theme role.
   final Color? labelColor;
+
+  /// Desktop-compact slim seek bar (26 dp, zero-padding slider track). Mobile
+  /// keeps the default 48 dp touch target (§3.6).
+  final bool compact;
 
   @override
   ConsumerState<SeekBar> createState() => _SeekBarState();
@@ -90,8 +95,52 @@ class _SeekBarState extends ConsumerState<SeekBar> {
                   FontFeature.tabularFigures(),
                 ],
               );
+              final Widget slider = Slider(
+                value: shown,
+                max: max,
+                semanticFormatterCallback: (double v) =>
+                    '${widget.semanticLabel} ${formatDuration(v)}',
+                onChangeStart: duration <= 0
+                    ? null
+                    : (double v) => setState(
+                        () => _dragValue = clampDouble(v, 0, max),
+                      ),
+                onChanged: duration <= 0
+                    ? null
+                    : (double v) => setState(
+                        () => _dragValue = clampDouble(v, 0, max),
+                      ),
+                onChangeEnd: duration <= 0
+                    ? null
+                    : (double v) {
+                        setState(() => _dragValue = null);
+                        widget.controller.seek(clampDouble(v, 0, duration));
+                      },
+              );
+              final Widget trackControl = widget.compact
+                  ? SizedBox(
+                      height: 26,
+                      child: SliderTheme(
+                        data: Theme.of(context).sliderTheme.copyWith(
+                          padding: EdgeInsets.zero,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 6,
+                            disabledThumbRadius: 6,
+                            elevation: 0,
+                            pressedElevation: 0,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 12,
+                          ),
+                        ),
+                        child: slider,
+                      ),
+                    )
+                  : slider;
               return ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 26),
+                constraints: BoxConstraints(
+                  minHeight: widget.compact ? 26 : 48,
+                ),
                 child: Row(
                   children: <Widget>[
                     Text(
@@ -101,35 +150,7 @@ class _SeekBarState extends ConsumerState<SeekBar> {
                       style: labelStyle,
                     ),
                     const SizedBox(width: 8),
-                    Expanded(
-                      child: SizedBox(
-                        height: 26,
-                        child: Slider(
-                          value: shown,
-                          max: max,
-                          semanticFormatterCallback: (double v) =>
-                              '${widget.semanticLabel} ${formatDuration(v)}',
-                          onChangeStart: duration <= 0
-                              ? null
-                              : (double v) => setState(
-                                  () => _dragValue = clampDouble(v, 0, max),
-                                ),
-                          onChanged: duration <= 0
-                              ? null
-                              : (double v) => setState(
-                                  () => _dragValue = clampDouble(v, 0, max),
-                                ),
-                          onChangeEnd: duration <= 0
-                              ? null
-                              : (double v) {
-                                  setState(() => _dragValue = null);
-                                  widget.controller.seek(
-                                    clampDouble(v, 0, duration),
-                                  );
-                                },
-                        ),
-                      ),
-                    ),
+                    Expanded(child: trackControl),
                     if (showRemaining) ...<Widget>[
                       const SizedBox(width: 8),
                       Text(
