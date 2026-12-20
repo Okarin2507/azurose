@@ -7,6 +7,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
@@ -88,10 +89,11 @@ class SearchResultsSection extends ConsumerWidget {
         SearchTypeFilter.playlists => l10n.navPlaylists,
       };
 
-  Widget _chips(AppLocalizations l10n) {
-    return SingleChildScrollView(
+  Widget _chips(AppLocalizations l10n, bool wide) {
+    final double horizontal = wide ? 24 : 16;
+    final Widget row = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 4),
       child: Row(
         children: <Widget>[
           for (final SearchTypeFilter filter in SearchTypeFilter.values)
@@ -110,13 +112,24 @@ class SearchResultsSection extends ConsumerWidget {
         ],
       ),
     );
+    if (!wide) {
+      return row;
+    }
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1168),
+        child: SizedBox(width: double.infinity, child: row),
+      ),
+    );
   }
 
-  Widget _errorBanner(BuildContext context, AppLocalizations l10n) {
+  Widget _errorBanner(BuildContext context, AppLocalizations l10n, bool wide) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
+    final double horizontal = wide ? 24 : 16;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 0),
       child: Row(
         children: <Widget>[
           Icon(AzuroseIcons.close, color: scheme.error),
@@ -138,13 +151,56 @@ class SearchResultsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool wide =
+        ref.watch(capabilitiesProvider).isDesktop &&
+        MediaQuery.sizeOf(context).width >= 600;
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedSwitcher(
+      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
+        fit: StackFit.expand,
+        alignment: Alignment.topCenter,
+        children: <Widget>[...previous, ?current],
+      ),
+      transitionBuilder: (Widget child, Animation<double> animation) {
+        if (reduceMotion) {
+          return child;
+        }
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.012),
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
+          ),
+        );
+      },
+      child: _stateBody(context, ref, l10n, wide),
+    );
+  }
+
+  /// One of the empty / recents / loading / error / results states, keyed so
+  /// the [AnimatedSwitcher] crossfades only on a state change.
+  Widget _stateBody(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+    bool wide,
+  ) {
     final SearchState state = this.state;
     if (state.isIdle) {
-      return SearchRecentsSection(
-        recents: state.recents,
-        onSelect: onRecentSelected,
-        onRemove: onRecentRemoved,
-        onClearAll: onRecentsCleared,
+      return KeyedSubtree(
+        key: const ValueKey<String>('search-idle'),
+        child: SearchRecentsSection(
+          recents: state.recents,
+          onSelect: onRecentSelected,
+          onRemove: onRecentRemoved,
+          onClearAll: onRecentsCleared,
+        ),
       );
     }
     final SearchResults? results = state.results;
@@ -153,46 +209,55 @@ class SearchResultsSection extends ConsumerWidget {
         : const SizedBox.shrink();
     // Error with nothing to show: the full error state (§8.1 S8).
     if (state.failed && (results == null || results.isEmpty)) {
-      return Column(
-        children: <Widget>[
-          _chips(l10n),
-          progress,
-          Expanded(
-            child: StateMessage(
-              icon: AzuroseIcons.close,
-              title: l10n.searchFailed,
-              secondaryLabel: l10n.libraryRetry,
-              onSecondary: onRetry,
+      return KeyedSubtree(
+        key: const ValueKey<String>('search-error'),
+        child: Column(
+          children: <Widget>[
+            _chips(l10n, wide),
+            progress,
+            Expanded(
+              child: StateMessage(
+                icon: AzuroseIcons.close,
+                title: l10n.searchFailed,
+                secondaryLabel: l10n.libraryRetry,
+                onSecondary: onRetry,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
     // No hits for the completed query (a pending query keeps showing the
     // previous state until its page arrives, §8.1).
     if (results != null && results.isEmpty && !state.pending) {
-      return Column(
-        children: <Widget>[
-          _chips(l10n),
-          progress,
-          Expanded(
-            child: StateMessage(
-              icon: AzuroseIcons.search,
-              title: l10n.searchNothingMatches(state.trimmedQuery),
-              body: l10n.searchTryFewerWords,
+      return KeyedSubtree(
+        key: const ValueKey<String>('search-empty'),
+        child: Column(
+          children: <Widget>[
+            _chips(l10n, wide),
+            progress,
+            Expanded(
+              child: StateMessage(
+                icon: AzuroseIcons.search,
+                title: l10n.searchNothingMatches(state.trimmedQuery),
+                body: l10n.searchTryFewerWords,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
     // First query still in flight: no spinner, only the delayed progress.
     if (results == null || results.isEmpty) {
-      return Column(
-        children: <Widget>[
-          _chips(l10n),
-          progress,
-          const Expanded(child: SizedBox.expand()),
-        ],
+      return KeyedSubtree(
+        key: const ValueKey<String>('search-loading'),
+        child: Column(
+          children: <Widget>[
+            _chips(l10n, wide),
+            progress,
+            const Expanded(child: SizedBox.expand()),
+          ],
+        ),
       );
     }
     final String? playingKey = ref.watch(
@@ -200,22 +265,40 @@ class SearchResultsSection extends ConsumerWidget {
         (ProjectionState s) => s.snapshot?.playback.current?.key,
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _chips(l10n),
-        progress,
-        Expanded(
-          child: ListView(
-            scrollCacheExtent: const ScrollCacheExtent.pixels(640),
-            padding: const EdgeInsets.only(bottom: 16),
-            children: <Widget>[
-              if (state.failed) _errorBanner(context, l10n),
-              ..._groups(context, l10n, results, playingKey),
-            ],
+    return KeyedSubtree(
+      key: const ValueKey<String>('search-results'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _chips(l10n, wide),
+          progress,
+          Expanded(
+            child: ListView(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+              padding: const EdgeInsets.only(bottom: 16),
+              children: <Widget>[
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1168),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          if (state.failed)
+                            _errorBanner(context, l10n, wide),
+                          ..._groups(context, l10n, results, playingKey),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

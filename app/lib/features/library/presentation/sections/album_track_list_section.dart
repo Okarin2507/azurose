@@ -74,6 +74,7 @@ class AlbumTrackListSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final ThemeData theme = Theme.of(context);
     final bool selecting = selection.ordered.any(
       (int i) => i < state.tracks.length,
     );
@@ -133,33 +134,51 @@ class AlbumTrackListSection extends ConsumerWidget {
                   ),
                 ),
                 _DiscEntry(:final int disc) => Padding(
-                  padding: const EdgeInsets.only(top: 16, bottom: 4),
-                  child: Text(
-                    l10n.albumDisc(disc),
-                    style: Theme.of(context).textTheme.titleSmall,
+                  padding: const EdgeInsets.only(top: 20, bottom: 8),
+                  child: Row(
+                    children: <Widget>[
+                      Text(
+                        l10n.albumDisc(disc),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: theme.colorScheme.outlineVariant,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                _TrackEntry(index: final int trackIndex) => AlbumTrackRow(
-                  track: state.tracks[trackIndex],
-                  index: trackIndex,
-                  albumKey: albumKey,
-                  albumArtist: first.artist,
-                  mixedQuality: mixedQuality,
-                  isPlaying: playingKey == state.tracks[trackIndex].key,
-                  isSelected: selection.contains(trackIndex),
-                  onTap: () => onTapRow(trackIndex),
-                  onToggleSelected: () => onToggleRow(trackIndex),
-                  // A selected row drags the whole selection (WP5.14); an
-                  // unselected one drags only itself.
-                  dragTrackKeys: selection.contains(trackIndex)
-                      ? <String>[
-                          for (final int index in selection.ordered)
-                            if (index < state.tracks.length)
-                              state.tracks[index].key,
-                        ]
-                      : null,
-                  menuController: menuControllerFor(
-                    state.tracks[trackIndex].key,
+                _TrackEntry(index: final int trackIndex) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 1),
+                  child: AlbumTrackRow(
+                    track: state.tracks[trackIndex],
+                    index: trackIndex,
+                    albumKey: albumKey,
+                    albumArtist: first.artist,
+                    mixedQuality: mixedQuality,
+                    isPlaying: playingKey == state.tracks[trackIndex].key,
+                    isSelected: selection.contains(trackIndex),
+                    onTap: () => onTapRow(trackIndex),
+                    onToggleSelected: () => onToggleRow(trackIndex),
+                    // A selected row drags the whole selection (WP5.14); an
+                    // unselected one drags only itself.
+                    dragTrackKeys: selection.contains(trackIndex)
+                        ? <String>[
+                            for (final int index in selection.ordered)
+                              if (index < state.tracks.length)
+                                state.tracks[index].key,
+                          ]
+                        : null,
+                    menuController: menuControllerFor(
+                      state.tracks[trackIndex].key,
+                    ),
                   ),
                 ),
               };

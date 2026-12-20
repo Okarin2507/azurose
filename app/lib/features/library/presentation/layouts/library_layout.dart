@@ -21,6 +21,8 @@ import 'package:azurose/features/library/presentation/sections/album_grid_sectio
 import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
 import 'package:azurose/features/library/presentation/widgets/compact_library_header.dart';
+import 'package:azurose_ui/theme/motion.dart';
+import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -43,19 +45,39 @@ class LibraryLayout extends ConsumerStatefulWidget {
 }
 
 class _LibraryLayoutState extends ConsumerState<LibraryLayout>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late TabController _tabController;
+  late AnimationController _tabTransition;
+  int _shownIndex = 0;
+  int _transitionFrom = 0;
+  int _transitionDirection = 1;
+  bool _transitionActive = false;
+  bool _desktopWide = false;
+
+  /// Tabs built at least once, kept alive (with their scroll/filter state)
+  /// while hidden; desktop switches animate the outgoing and incoming tabs.
+  final Set<int> _visited = <int>{};
 
   @override
   void initState() {
     super.initState();
     final int initial = widget.initialTabIndex.clamp(0, 2);
+    _shownIndex = initial;
+    _visited.add(initial);
     _tabController = TabController(
       length: 3,
       vsync: this,
       initialIndex: initial,
     );
     _tabController.addListener(_onTabControllerChanged);
+    _tabTransition = AnimationController(vsync: this, value: 1)
+      ..addStatusListener((AnimationStatus status) {
+        if (status == AnimationStatus.completed &&
+            _transitionActive &&
+            mounted) {
+          setState(() => _transitionActive = false);
+        }
+      });
     _publishTabToTopBar(initial);
   }
 
@@ -63,8 +85,39 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
     if (!mounted || _tabController.indexIsChanging) {
       return;
     }
+    final int next = _tabController.index;
+    if (next == _shownIndex) {
+      return;
+    }
+    final int previous = _shownIndex;
+    _shownIndex = next;
+    _visited.add(next);
     setState(() {});
-    _publishTabToTopBar(_tabController.index);
+    _publishTabToTopBar(next);
+    if (_desktopWide) {
+      _animateDesktopTab(previous, next);
+    }
+  }
+
+  /// Desktop tab switch: an expressive fade + subtle horizontal slide driven
+  /// by the official spatial spring; an instant swap when animations are off.
+  void _animateDesktopTab(int from, int to) {
+    if (!mounted) {
+      return;
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _transitionActive = false;
+      _tabTransition.value = 1;
+      return;
+    }
+    final AzuroseMotion motion = AzuroseMotion.of(context);
+    _transitionFrom = from;
+    _transitionDirection = to > from ? 1 : -1;
+    _transitionActive = true;
+    _tabTransition.value = 0;
+    _tabTransition.animateWith(
+      SpringSimulation(motion.spatialDefault, 0, 1, 0),
+    );
   }
 
   @override
@@ -95,7 +148,73 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
   void dispose() {
     _tabController.removeListener(_onTabControllerChanged);
     _tabController.dispose();
+    _tabTransition.dispose();
     super.dispose();
+  }
+
+  Widget _tabBody(int index) => switch (index) {
+    0 => const AlbumGridSection(),
+    1 => const ArtistListSection(),
+    _ => const TracksSection(),
+  };
+
+  /// Wide-desktop tab stage: only visited tabs are built, and all stay in the
+  /// tree (keyed, offstage when hidden) so scroll/filter state survives every
+  /// switch, while the outgoing and incoming tabs cross-fade and slide.
+  Widget _desktopTabStage() {
+    final int current = _tabController.index;
+    final List<int> indices = _visited.toList()..sort();
+    final List<int> ordered = <int>[
+      for (final int i in indices)
+        if (i != current) i,
+      current,
+    ];
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        for (final int index in ordered)
+          Positioned.fill(
+            key: ValueKey<int>(index),
+            child: AnimatedBuilder(
+              animation: _tabTransition,
+              child: _tabBody(index),
+              builder: (BuildContext context, Widget? child) {
+                final bool isCurrent = index == current;
+                final bool isOutgoing =
+                    _transitionActive && index == _transitionFrom;
+                final bool animating = _transitionActive && !reduceMotion;
+                final double raw = animating ? _tabTransition.value : 1;
+                final double t = raw.clamp(0.0, 1.0);
+                final double opacity = isCurrent
+                    ? (animating ? t : 1)
+                    : (isOutgoing && animating ? 1 - t : 0);
+                final double dx = !animating
+                    ? 0
+                    : isCurrent
+                    ? _transitionDirection * 24 * (1 - raw)
+                    : -_transitionDirection * 24 * raw;
+                final bool visible = isCurrent || (isOutgoing && opacity > 0);
+                return Offstage(
+                  offstage: !visible,
+                  child: TickerMode(
+                    enabled: isCurrent,
+                    child: IgnorePointer(
+                      ignoring: !isCurrent,
+                      child: ClipRect(
+                        child: Transform.translate(
+                          offset: Offset(dx, 0),
+                          child: Opacity(opacity: opacity, child: child),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
   }
 
   @override
@@ -111,11 +230,18 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
           _tabController.index == next.index) {
         return;
       }
-      _tabController.animateTo(next.index);
+      if (_desktopWide) {
+        // Desktop tabs animate themselves (the official spring below), so the
+        // controller jumps to the new index immediately for a responsive edge.
+        _tabController.index = next.index;
+      } else {
+        _tabController.animateTo(next.index);
+      }
     });
     final bool desktopWide =
         ref.watch(capabilitiesProvider).isDesktop &&
         MediaQuery.sizeOf(context).width >= 600;
+    _desktopWide = desktopWide;
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compact = !desktopWide && constraints.maxWidth < 600;
@@ -173,19 +299,19 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
             ],
             // The scan banner is a shell-level global state (§8.4, WP5.13).
             Expanded(
-              child: TabBarView(
-                controller: _tabController,
-                physics: desktopWide
-                    ? const NeverScrollableScrollPhysics()
-                    : compact
-                    ? const PageScrollPhysics()
-                    : null,
-                children: const <Widget>[
-                  AlbumGridSection(),
-                  ArtistListSection(),
-                  TracksSection(),
-                ],
-              ),
+              child: desktopWide
+                  ? _desktopTabStage()
+                  : TabBarView(
+                      controller: _tabController,
+                      physics: compact
+                          ? const PageScrollPhysics()
+                          : null,
+                      children: const <Widget>[
+                        AlbumGridSection(),
+                        ArtistListSection(),
+                        TracksSection(),
+                      ],
+                    ),
             ),
           ],
         );
