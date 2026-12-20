@@ -76,7 +76,9 @@ extension _LenisTouchpadDriver on LenisScrollDriver {
     gliding.value = true;
     _trackpadLiftTimer = Timer(lenisTrackpadLiftDelay, () {
       _trackpadLiftTimer = null;
-      if (!isActive() || _touch.isEmpty) {
+      if (!isActive() ||
+          _touch.isEmpty ||
+          !identical(_trackpad?.position, position)) {
         return;
       }
       _liftTrackpad(position, _touch.last.at, explicitStop: false);

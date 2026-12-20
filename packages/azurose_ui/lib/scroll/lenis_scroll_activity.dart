@@ -91,7 +91,7 @@ class LenisScrollActivity extends ScrollActivity {
     final Duration? last = _lastElapsed;
     _lastElapsed = elapsed;
     final double dt = last == null
-        ? 1 / 60
+        ? _initialFrameDt()
         : (elapsed - last).inMicroseconds / Duration.microsecondsPerSecond;
     final double min = position.minScrollExtent;
     final double max = position.maxScrollExtent;
@@ -128,6 +128,20 @@ class LenisScrollActivity extends ScrollActivity {
     if (_current == _target) {
       _settleAndIdle();
     }
+  }
+
+  double _initialFrameDt() {
+    final Iterable<dynamic> views =
+        WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isEmpty) {
+      return 1 / 60;
+    }
+    final double rr =
+        WidgetsBinding.instance.platformDispatcher.views.first.display.refreshRate;
+    if (rr.isFinite && rr >= 30.0 && rr <= 480.0) {
+      return 1.0 / rr;
+    }
+    return 1 / 60;
   }
 
   void _settleAndIdle() {

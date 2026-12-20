@@ -15,12 +15,19 @@ const VULKAN_ICD_DIRS: &[&str] = &[
     "/usr/share/vulkan/icd.d",
 ];
 
+const EGL_VENDOR_DIRS: &[&str] = &[
+    "/etc/glvnd/egl_vendor.d",
+    "/usr/local/share/glvnd/egl_vendor.d",
+    "/usr/share/glvnd/egl_vendor.d",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphicsPolicyReport {
     pub gpu_preference: GpuPreference,
     pub display_backend: DisplayBackend,
     pub detected_vendors: Vec<u32>,
     pub vk_driver_files: Option<String>,
+    pub egl_vendor_files: Option<String>,
     pub wgpu_backend: Option<String>,
     pub wgpu_power_pref: Option<String>,
     pub effective_display: String,
@@ -34,23 +41,31 @@ pub struct GraphicsEnvPlan {
     pub report: GraphicsPolicyReport,
 }
 
-/// Inspects `/sys/class/drm/card*/device/vendor`, scans standard Vulkan ICD directories,
-/// and applies non-destructive startup graphics & display backend policy before Iced initializes.
+/// Inspects `/sys/class/drm/card*/device/vendor`, scans standard Vulkan ICD and GLVND EGL
+/// vendor directories, and applies non-destructive startup graphics & display backend policy
+/// before GTK/Flutter or wgpu initializes.
 ///
 /// Any variable already defined and non-empty in the caller's environment (`VK_DRIVER_FILES`,
-/// `VK_ICD_FILENAMES`, `WGPU_BACKEND`, `WGPU_POWER_PREF`) is respected. Rendering is always on
-/// the GPU (wgpu); the app is built without iced's CPU renderer.
+/// `VK_ICD_FILENAMES`, `__EGL_VENDOR_LIBRARY_FILENAMES`, `__EGL_VENDOR_LIBRARY_DIRS`,
+/// `__GLX_VENDOR_LIBRARY_NAME`, `WGPU_BACKEND`, `WGPU_POWER_PREF`) is respected.
 ///
 /// # Safety
 /// Must be called from the main thread at process startup **before** spawning any worker threads
-/// or starting the Tokio/Iced runtime, because mutating process environment variables is unsynchronized
-/// across concurrent threads on Unix.
+/// or starting the Tokio/GTK/Flutter runtime, because mutating process environment variables is
+/// unsynchronized across concurrent threads on Unix.
 pub unsafe fn apply_startup_graphics_policy(settings: &AppSettings) -> GraphicsPolicyReport {
     let drm_vendors = detect_drm_vendors(Path::new("/sys/class/drm"));
     let icd_paths = find_vulkan_icd_files(VULKAN_ICD_DIRS);
+    let egl_vendor_paths = find_egl_vendor_files(EGL_VENDOR_DIRS);
     let existing_env: HashMap<String, String> = std::env::vars().collect();
 
-    let plan = resolve_graphics_env(settings, &drm_vendors, &icd_paths, &existing_env);
+    let plan = resolve_graphics_env_with_egl(
+        settings,
+        &drm_vendors,
+        &icd_paths,
+        &egl_vendor_paths,
+        &existing_env,
+    );
     for (key, value) in &plan.set_vars {
         // SAFETY: caller guarantees single-threaded startup before threads/runtime are spawned.
         unsafe {
@@ -83,6 +98,18 @@ pub fn resolve_graphics_env(
     icd_paths: &[PathBuf],
     existing_env: &HashMap<String, String>,
 ) -> GraphicsEnvPlan {
+    resolve_graphics_env_with_egl(settings, drm_vendors, icd_paths, &[], existing_env)
+}
+
+/// Pure policy resolver covering Vulkan ICDs as well as GLVND EGL/GLX vendor selection for
+/// Flutter's OpenGL/EGL renderer on hybrid Intel/AMD + NVIDIA laptops.
+pub fn resolve_graphics_env_with_egl(
+    settings: &AppSettings,
+    drm_vendors: &[u32],
+    icd_paths: &[PathBuf],
+    egl_vendor_paths: &[PathBuf],
+    existing_env: &HashMap<String, String>,
+) -> GraphicsEnvPlan {
     let mut set_vars: Vec<(&'static str, String)> = Vec::new();
     let mut unset_vars: Vec<&'static str> = Vec::new();
     let has_nvidia = drm_vendors.contains(&PCI_VENDOR_NVIDIA);
@@ -92,6 +119,11 @@ pub fn resolve_graphics_env(
 
     let has_user_vk_override = non_empty_env(existing_env, "VK_DRIVER_FILES").is_some()
         || non_empty_env(existing_env, "VK_ICD_FILENAMES").is_some();
+    let has_user_egl_override =
+        non_empty_env(existing_env, "__EGL_VENDOR_LIBRARY_FILENAMES").is_some()
+            || non_empty_env(existing_env, "__EGL_VENDOR_LIBRARY_DIRS").is_some();
+    let has_user_glx_override =
+        non_empty_env(existing_env, "__GLX_VENDOR_LIBRARY_NAME").is_some();
 
     match settings.gpu_preference {
         GpuPreference::Igpu => {
@@ -107,6 +139,25 @@ pub fn resolve_graphics_env(
                     // compatibility with both newer Vulkan loaders and older distro LTS loaders.
                     set_vars.push(("VK_DRIVER_FILES", joined.clone()));
                     set_vars.push(("VK_ICD_FILENAMES", joined));
+                }
+            }
+            if is_hybrid_nvidia {
+                let selected_egl: Vec<String> = egl_vendor_paths
+                    .iter()
+                    .filter(|p| is_mesa_egl_vendor(p))
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                if !selected_egl.is_empty() {
+                    if !has_user_egl_override {
+                        // Keep GLVND EGL (Flutter Skia/Impeller on Wayland & X11) on Mesa
+                        // Intel/AMD instead of loading `10_nvidia.json`, waking the dGPU and
+                        // stalling on PRIME copies. When no enabled iGPU exists,
+                        // `is_hybrid_nvidia` is false so NVIDIA stays active.
+                        set_vars.push(("__EGL_VENDOR_LIBRARY_FILENAMES", selected_egl.join(":")));
+                    }
+                    if !has_user_glx_override {
+                        set_vars.push(("__GLX_VENDOR_LIBRARY_NAME", "mesa".to_owned()));
+                    }
                 }
             }
             if non_empty_env(existing_env, "WGPU_BACKEND").is_none() {
@@ -179,12 +230,13 @@ pub fn resolve_graphics_env(
 
     let vk_driver_files = get_effective("VK_DRIVER_FILES")
         .or_else(|| non_empty_env(existing_env, "VK_ICD_FILENAMES").map(str::to_owned));
+    let egl_vendor_files = get_effective("__EGL_VENDOR_LIBRARY_FILENAMES");
     let wgpu_backend = get_effective("WGPU_BACKEND");
     let wgpu_power_pref = get_effective("WGPU_POWER_PREF");
 
     let gpu_label = match settings.gpu_preference {
         GpuPreference::Igpu => {
-            if is_hybrid_nvidia && vk_driver_files.is_some() {
+            if is_hybrid_nvidia && (vk_driver_files.is_some() || egl_vendor_files.is_some()) {
                 if has_intel {
                     "iGPU locked (Intel, hybrid dGPU dormant)"
                 } else {
@@ -205,6 +257,7 @@ pub fn resolve_graphics_env(
         display_backend: settings.display_backend,
         detected_vendors: drm_vendors.to_vec(),
         vk_driver_files,
+        egl_vendor_files,
         wgpu_backend,
         wgpu_power_pref,
         effective_display,
@@ -236,6 +289,14 @@ fn is_matching_igpu_icd(path: &Path, has_intel: bool, has_amd: bool) -> bool {
         || (has_amd && (lower.contains("radeon") || lower.contains("amd")))
 }
 
+fn is_mesa_egl_vendor(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".json") && lower.contains("mesa") && !lower.contains("nvidia")
+}
+
 pub fn detect_drm_vendors(drm_root: &Path) -> Vec<u32> {
     let Ok(entries) = fs::read_dir(drm_root) else {
         return Vec::new();
@@ -247,6 +308,14 @@ pub fn detect_drm_vendors(drm_root: &Path) -> Vec<u32> {
             continue;
         };
         if !name_str.starts_with("card") || name_str.contains('-') {
+            continue;
+        }
+        // Skip GPUs explicitly disabled in sysfs/BIOS (`device/enable == "0"`), so a
+        // MUX-switched or disabled iGPU falls back cleanly to the remaining dGPU.
+        let enable_path = entry.path().join("device/enable");
+        if let Ok(raw_enable) = fs::read_to_string(enable_path)
+            && raw_enable.trim() == "0"
+        {
             continue;
         }
         let vendor_path = entry.path().join("device/vendor");
@@ -261,6 +330,14 @@ pub fn detect_drm_vendors(drm_root: &Path) -> Vec<u32> {
 }
 
 pub fn find_vulkan_icd_files(dirs: &[&str]) -> Vec<PathBuf> {
+    find_json_files(dirs)
+}
+
+pub fn find_egl_vendor_files(dirs: &[&str]) -> Vec<PathBuf> {
+    find_json_files(dirs)
+}
+
+fn find_json_files(dirs: &[&str]) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for dir in dirs {
         let Ok(entries) = fs::read_dir(dir) else {
@@ -386,5 +463,111 @@ mod tests {
         assert_eq!(dgpu.report.effective_display, "X11");
         assert!(dgpu.report.summary.starts_with("dGPU"));
         assert_eq!(VULKAN_ICD_DIRS[0], "/etc/vulkan/icd.d");
+    }
+
+    #[test]
+    fn hybrid_igpu_locks_egl_and_glx_to_mesa_and_skips_when_igpu_absent_or_disabled() {
+        let egl_vendors = vec![
+            PathBuf::from("/usr/share/glvnd/egl_vendor.d/10_nvidia.json"),
+            PathBuf::from("/usr/share/glvnd/egl_vendor.d/50_mesa.json"),
+        ];
+
+        // Hybrid Intel + NVIDIA with iGPU preference locks EGL & GLX to Mesa.
+        let hybrid = resolve_graphics_env_with_egl(
+            &AppSettings {
+                gpu_preference: GpuPreference::Igpu,
+                ..AppSettings::default()
+            },
+            &[PCI_VENDOR_INTEL, PCI_VENDOR_NVIDIA],
+            &sample_icds(),
+            &egl_vendors,
+            &HashMap::new(),
+        );
+        assert_eq!(
+            hybrid.report.egl_vendor_files.as_deref(),
+            Some("/usr/share/glvnd/egl_vendor.d/50_mesa.json")
+        );
+        assert!(hybrid.set_vars.contains(&(
+            "__EGL_VENDOR_LIBRARY_FILENAMES",
+            "/usr/share/glvnd/egl_vendor.d/50_mesa.json".to_owned()
+        )));
+        assert!(
+            hybrid
+                .set_vars
+                .contains(&("__GLX_VENDOR_LIBRARY_NAME", "mesa".to_owned()))
+        );
+
+        // User EGL/GLX overrides are preserved untouched.
+        let mut overrides = HashMap::new();
+        overrides.insert(
+            "__EGL_VENDOR_LIBRARY_FILENAMES".to_owned(),
+            "/custom/egl.json".to_owned(),
+        );
+        overrides.insert("__GLX_VENDOR_LIBRARY_NAME".to_owned(), "nvidia".to_owned());
+        let respected = resolve_graphics_env_with_egl(
+            &AppSettings {
+                gpu_preference: GpuPreference::Igpu,
+                ..AppSettings::default()
+            },
+            &[PCI_VENDOR_INTEL, PCI_VENDOR_NVIDIA],
+            &sample_icds(),
+            &egl_vendors,
+            &overrides,
+        );
+        assert!(
+            !respected
+                .set_vars
+                .iter()
+                .any(|(k, _)| *k == "__EGL_VENDOR_LIBRARY_FILENAMES"
+                    || *k == "__GLX_VENDOR_LIBRARY_NAME")
+        );
+
+        // Single NVIDIA GPU (no iGPU or iGPU disabled): never force Mesa EGL/GLX.
+        let dgpu_only = resolve_graphics_env_with_egl(
+            &AppSettings {
+                gpu_preference: GpuPreference::Igpu,
+                ..AppSettings::default()
+            },
+            &[PCI_VENDOR_NVIDIA],
+            &sample_icds(),
+            &egl_vendors,
+            &HashMap::new(),
+        );
+        assert!(dgpu_only.report.egl_vendor_files.is_none());
+        assert!(
+            !dgpu_only
+                .set_vars
+                .iter()
+                .any(|(k, _)| *k == "__EGL_VENDOR_LIBRARY_FILENAMES"
+                    || *k == "__GLX_VENDOR_LIBRARY_NAME")
+        );
+
+        // Explicit dGPU preference leaves EGL/GLX unlocked even on hybrid laptops.
+        let pref_dgpu = resolve_graphics_env_with_egl(
+            &AppSettings {
+                gpu_preference: GpuPreference::Dgpu,
+                ..AppSettings::default()
+            },
+            &[PCI_VENDOR_INTEL, PCI_VENDOR_NVIDIA],
+            &sample_icds(),
+            &egl_vendors,
+            &HashMap::new(),
+        );
+        assert!(pref_dgpu.report.egl_vendor_files.is_none());
+
+        // detect_drm_vendors ignores a card with device/enable == "0" (disabled iGPU).
+        let dir = std::env::temp_dir().join(format!(
+            "azurose-drm-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("card0/device")).unwrap();
+        fs::create_dir_all(dir.join("card1/device")).unwrap();
+        fs::write(dir.join("card0/device/vendor"), "0x10de\n").unwrap();
+        fs::write(dir.join("card0/device/enable"), "1\n").unwrap();
+        fs::write(dir.join("card1/device/vendor"), "0x8086\n").unwrap();
+        fs::write(dir.join("card1/device/enable"), "0\n").unwrap();
+        assert_eq!(detect_drm_vendors(&dir), vec![PCI_VENDOR_NVIDIA]);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

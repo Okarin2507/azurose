@@ -533,4 +533,129 @@ void main() {
       },
     );
   });
+
+  group('LenisDesktopScrollPhysics & LenisBallisticSimulation', () {
+    test('exponential coast matches v / FLING_LAMBDA and stops at stopSpeed', () {
+      final LenisBallisticSimulation sim = LenisBallisticSimulation(
+        position: 100.0,
+        velocity: 1600.0,
+        minExtent: 0.0,
+        maxExtent: 5000.0,
+      );
+      expect(sim.x(0), 100.0);
+      expect(sim.dx(0), 1600.0);
+      expect(sim.isDone(0), isFalse);
+      // Halfway through coast: monotonic progress, decaying velocity.
+      expect(sim.x(0.25), greaterThan(350.0));
+      expect(sim.dx(0.25), lessThan(800.0));
+      // Full coast approaches 100 + 1600 / 3.2 = 600 px and finishes once speed < 24 px/s.
+      expect(sim.x(2.0), closeTo(600.0, 2.0));
+      expect(sim.isDone(2.0), isTrue);
+    });
+
+    test('clamps extreme velocity to lenisFlingMaxSpeed and clamps to extents', () {
+      final LenisBallisticSimulation high = LenisBallisticSimulation(
+        position: 0.0,
+        velocity: 20000.0,
+        minExtent: 0.0,
+        maxExtent: 10000.0,
+      );
+      expect(high.dx(0), lenisFlingMaxSpeed);
+      expect(high.x(3.0), closeTo(lenisFlingMaxSpeed / lenisFlingLambda, 5.0));
+
+      final LenisBallisticSimulation bounded = LenisBallisticSimulation(
+        position: 400.0,
+        velocity: 3200.0,
+        minExtent: 0.0,
+        maxExtent: 500.0,
+      );
+      expect(bounded.x(1.0), 500.0);
+      expect(bounded.dx(1.0), 0.0);
+      expect(bounded.isDone(1.0), isTrue);
+    });
+
+    test('respects minFlingVelocity, boundaries, and disableAnimations', () {
+      final FixedScrollMetrics metrics = FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 2000,
+        pixels: 500,
+        viewportDimension: 300,
+        axisDirection: AxisDirection.down,
+        devicePixelRatio: 1.0,
+      );
+      const LenisDesktopScrollPhysics physics = LenisDesktopScrollPhysics();
+      expect(physics.createBallisticSimulation(metrics, 80.0), isNull);
+      expect(
+        physics.createBallisticSimulation(metrics, 1200.0),
+        isA<LenisBallisticSimulation>(),
+      );
+
+      const LenisDesktopScrollPhysics reduced = LenisDesktopScrollPhysics(
+        disableAnimations: true,
+      );
+      expect(reduced.createBallisticSimulation(metrics, 1200.0), isNull);
+
+      final ScrollMetrics atTop = metrics.copyWith(pixels: 0);
+      expect(physics.createBallisticSimulation(atTop, -500.0), isNull);
+    });
+
+    testWidgets('AzuroseScrollBehavior applies LenisDesktopScrollPhysics on desktop only', (
+      WidgetTester tester,
+    ) async {
+      late ScrollPhysics linuxPhysics;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.linux),
+          scrollBehavior: const AzuroseScrollBehavior(),
+          home: Builder(
+            builder: (BuildContext context) {
+              linuxPhysics = ScrollConfiguration.of(
+                context,
+              ).getScrollPhysics(context);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      expect(linuxPhysics, isA<LenisDesktopScrollPhysics>());
+
+      late ScrollPhysics androidPhysics;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey<String>('android-behavior'),
+          theme: ThemeData(platform: TargetPlatform.android),
+          scrollBehavior: const AzuroseScrollBehavior(),
+          home: Builder(
+            builder: (BuildContext context) {
+              androidPhysics = ScrollConfiguration.of(
+                context,
+              ).getScrollPhysics(context);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      expect(androidPhysics, isNot(isA<LenisDesktopScrollPhysics>()));
+    });
+
+    testWidgets('Wayland PointerPanZoom trackpad flick coasts with Lenis physics', (
+      WidgetTester tester,
+    ) async {
+      final ScrollController controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_host(_list(controller)));
+      await tester.pumpAndSettle();
+
+      await tester.trackpadFling(
+        find.byType(ListView),
+        const Offset(0, -240),
+        1600,
+      );
+      final double afterLift = controller.offset;
+      expect(afterLift, greaterThan(0));
+      await tester.pumpAndSettle();
+      expect(controller.offset, greaterThan(afterLift + 100));
+      expect(tester.binding.transientCallbackCount, 0);
+    });
+  });
 }

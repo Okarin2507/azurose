@@ -13,6 +13,7 @@ library;
 import 'package:azurose_ui/scroll/lenis_pointer_region.dart';
 import 'package:azurose_ui/scroll/lenis_scroll_activity.dart';
 import 'package:azurose_ui/scroll/lenis_scroll_driver.dart';
+import 'package:azurose_ui/scroll/lenis_scroll_physics.dart';
 import 'package:azurose_ui/scroll/scroll_glide_scope.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +22,8 @@ import 'package:material_ui/material_ui.dart';
 export 'package:azurose_ui/scroll/lenis_math.dart';
 export 'package:azurose_ui/scroll/lenis_scroll_activity.dart'
     show LenisScrollActivity, LenisTrackpadActivity;
+export 'package:azurose_ui/scroll/lenis_scroll_physics.dart'
+    show LenisBallisticSimulation, LenisDesktopScrollPhysics;
 export 'package:azurose_ui/scroll/scroll_glide_scope.dart'
     show ScrollGlideScope;
 
@@ -138,6 +141,15 @@ class AzuroseScrollBehavior extends MaterialScrollBehavior {
       platform == TargetPlatform.linux ||
       platform == TargetPlatform.windows ||
       platform == TargetPlatform.macOS;
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    final ScrollPhysics base = super.getScrollPhysics(context);
+    if (!_isDesktop(Theme.of(context).platform)) {
+      return base;
+    }
+    return LenisDesktopScrollPhysics(parent: base);
+  }
 
   @override
   Widget buildScrollbar(

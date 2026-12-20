@@ -18,7 +18,8 @@ pub mod tray;
 pub use azurose_core::platform::{TrayAction, TrayToggles};
 pub use gpu_policy::{
     GraphicsEnvPlan, GraphicsPolicyReport, PCI_VENDOR_AMD, PCI_VENDOR_INTEL, PCI_VENDOR_NVIDIA,
-    apply_startup_graphics_policy, detect_drm_vendors, find_vulkan_icd_files, resolve_graphics_env,
+    apply_startup_graphics_policy, detect_drm_vendors, find_egl_vendor_files,
+    find_vulkan_icd_files, resolve_graphics_env, resolve_graphics_env_with_egl,
 };
 pub use linux_platform::LinuxPlatform;
 pub use malloc_tuning::limit_malloc_arenas;
