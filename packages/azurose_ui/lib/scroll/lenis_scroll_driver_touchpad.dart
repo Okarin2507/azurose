@@ -39,7 +39,11 @@ extension _LenisTouchpadDriver on LenisScrollDriver {
     _releaseTimer = null;
     _trackpadLiftTimer?.cancel();
     _trackpadLiftTimer = null;
+    final LenisScrollActivity? oldGlide = _glide;
     _glide = null;
+    if (oldGlide != null && !identical(oldGlide.position, position)) {
+      _stopPosition(oldGlide.position);
+    }
     final LenisTrackpadActivity? existing = _trackpad;
     if (existing != null && !identical(existing.position, position)) {
       _trackpad = null;
@@ -95,7 +99,8 @@ extension _LenisTouchpadDriver on LenisScrollDriver {
     );
     final double min = position.minScrollExtent;
     final double max = position.maxScrollExtent;
-    if (position.hasContentDimensions &&
+    if (!isAnimationsDisabled() &&
+        position.hasContentDimensions &&
         max > min &&
         velocity.abs() >= lenisFlingMinSpeed) {
       final double distance = velocity / lenisFlingLambda;

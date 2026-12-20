@@ -96,7 +96,7 @@ class LenisScrollActivity extends ScrollActivity {
     final double min = position.minScrollExtent;
     final double max = position.maxScrollExtent;
     _target = _target.clamp(min, max).toDouble();
-    _current = _current.clamp(min, max).toDouble();
+    _current = position.pixels.clamp(min, max).toDouble();
     if (_isAnimationsDisabled() ||
         (_target - _current).abs() <= lenisSettlePx) {
       _current = _target;

@@ -415,5 +415,122 @@ void main() {
       expect(controller.offset, moved);
       expect(tester.binding.transientCallbackCount, 0);
     });
+
+    test('lenisReleaseVelocity handles empty, stale, clamp, and negative', () {
+      expect(
+        lenisReleaseVelocity(const <LenisTouchSample>[], Duration.zero),
+        0,
+      );
+      expect(
+        lenisReleaseVelocity(<LenisTouchSample>[
+          const LenisTouchSample(at: Duration(milliseconds: 10), dy: 30),
+        ], const Duration(milliseconds: 90)),
+        0,
+        reason: 'rest exceeding 50 ms does not fling',
+      );
+      expect(
+        lenisReleaseVelocity(
+          <LenisTouchSample>[
+            const LenisTouchSample(at: Duration(milliseconds: 10), dy: 300),
+            const LenisTouchSample(at: Duration(milliseconds: 20), dy: 300),
+          ],
+          const Duration(milliseconds: 25),
+          requireRecent: false,
+        ),
+        lenisFlingMaxSpeed,
+      );
+      expect(
+        lenisReleaseVelocity(<LenisTouchSample>[
+          const LenisTouchSample(at: Duration(milliseconds: 10), dy: -30),
+          const LenisTouchSample(at: Duration(milliseconds: 26), dy: -30),
+        ], const Duration(milliseconds: 30)),
+        lessThan(-lenisFlingMinSpeed),
+      );
+    });
+
+    testWidgets(
+      'vertical ListView inside horizontal PageView resolves its own vertical position',
+      (WidgetTester tester) async {
+        final ScrollController inner = ScrollController();
+        addTearDown(inner.dispose);
+        await tester.pumpWidget(
+          _host(PageView(children: <Widget>[_list(inner), const SizedBox()])),
+        );
+        await tester.pumpAndSettle();
+        await _scroll(
+          tester,
+          tester.getCenter(find.byType(ListView)),
+          const Offset(0, 40),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(inner.offset, greaterThan(0));
+        expect(inner.offset, lessThan(100));
+        await _pumpUntil(tester, () => (inner.offset - 100).abs() < 0.01);
+        expect(inner.offset, closeTo(100, 0.01));
+        await tester.pumpAndSettle();
+        expect(tester.binding.transientCallbackCount, 0);
+      },
+    );
+
+    testWidgets(
+      'disableAnimations flipping true mid-trackpad-swipe prevents kinetic fling',
+      (WidgetTester tester) async {
+        final ScrollController controller = ScrollController();
+        final ValueNotifier<bool> disable = ValueNotifier<bool>(false);
+        addTearDown(controller.dispose);
+        addTearDown(disable.dispose);
+        await tester.pumpWidget(
+          ValueListenableBuilder<bool>(
+            valueListenable: disable,
+            builder: (BuildContext context, bool disabled, Widget? _) =>
+                MaterialApp(
+                  theme: ThemeData(platform: TargetPlatform.linux),
+                  scrollBehavior: const AzuroseScrollBehavior(),
+                  builder: (BuildContext context, Widget? child) => MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(disableAnimations: disabled),
+                    child: child!,
+                  ),
+                  home: Scaffold(
+                    body: Center(
+                      child: SizedBox(
+                        width: 400,
+                        height: 300,
+                        child: _list(controller),
+                      ),
+                    ),
+                  ),
+                ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final Offset center = tester.getCenter(find.byType(ListView));
+
+        await _scroll(
+          tester,
+          center,
+          const Offset(0, 30),
+          kind: PointerDeviceKind.trackpad,
+          timeStamp: const Duration(milliseconds: 0),
+        );
+        await _scroll(
+          tester,
+          center,
+          const Offset(0, 30),
+          kind: PointerDeviceKind.trackpad,
+          timeStamp: const Duration(milliseconds: 16),
+        );
+        expect(controller.offset, 60);
+
+        disable.value = true;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(controller.offset, 60);
+        await tester.pumpAndSettle();
+        expect(tester.binding.transientCallbackCount, 0);
+      },
+    );
   });
 }
