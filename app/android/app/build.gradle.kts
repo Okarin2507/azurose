@@ -101,7 +101,7 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
         }
-        profile {
+        getByName("profile") {
             // Side-by-side AOT build for real-device scroll/frame profiling without touching release.
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
