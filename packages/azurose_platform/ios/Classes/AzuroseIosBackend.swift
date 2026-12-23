@@ -790,7 +790,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         let spareTarget = spareTargetFormat ?? hardware
         connectNodeLocked(inactiveNode, bus: inactiveNodeBus, format: spareTarget, force: force)
         activeFileFormat = activeFormat
-        IosPeqMapper.configure(eq: eqNode, chain: lockedDspChainValue())
+        IosPeqMapper.configure(eq: eqNode, chain: lockedDspChainValue()?.peq)
     }
 
     private func ensureEngineStartedLocked() -> Bool {
