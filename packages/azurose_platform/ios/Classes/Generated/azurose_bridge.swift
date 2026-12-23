@@ -8461,8 +8461,10 @@ public func snapshot()throws  -> SnapshotU  {
 })
 }
 /**
- * One track by id (the tag editor's read and browse `onGetItem` for a track node), or
- * `None` when the id is not in the library.
+ * One track by id (the tag editor's read, mobile MediaSession metadata enrichment, and
+ * browse `onGetItem` for a track node), or `None` when the id is unknown. Falls back to the
+ * engine's active playback `TrackRef` so non-library streams (such as `ytm:<video_id>`) still
+ * carry title/artist/album/duration/cover metadata for the system media notification.
  */
 public func trackById(trackId: String)throws  -> TrackDetailU?  {
     return try  FfiConverterOptionTypeTrackDetailU.lift(try rustCallWithError(FfiConverterTypeEngineErrorU_lift) {
@@ -8615,7 +8617,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_azurose_bridge_checksum_func_snapshot() != 8844) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_azurose_bridge_checksum_func_track_by_id() != 19331) {
+    if (uniffi_azurose_bridge_checksum_func_track_by_id() != 16671) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_azurose_bridge_checksum_func_tracks_page() != 64910) {
