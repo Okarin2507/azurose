@@ -85,6 +85,7 @@ class AzuroseMediaService : MediaLibraryService() {
         val player = AzurosePlayer(backend.currentPlayer(), backend)
         sessionPlayer = player
         backend.onPlayerSwapped = { sessionPlayer?.swapPlayer(it) }
+        backend.onMediaServiceAttached(true)
 
         val launch = packageManager.getLaunchIntentForPackage(packageName)
             ?: Intent().setClassName(
@@ -95,10 +96,16 @@ class AzuroseMediaService : MediaLibraryService() {
             this, 0, launch,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaLibrarySession.Builder(this, player, LibraryCallback())
+        val mediaSession = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setId("azurose")
             .setSessionActivity(openApp)
             .build()
+        session = mediaSession
+        // Flutter drives the Rust engine directly over FRB rather than binding a
+        // MediaController to this service. Register the session explicitly so
+        // MediaSessionService attaches MediaNotificationManager (foreground service,
+        // MediaStyle notification, lockscreen/Dynamic Island) and its session listener.
+        addSession(mediaSession)
 
         // The service starts the engine itself when the UI never did (notification/boot/
         // headset start). On the IO thread: engine_init builds the Rust runtime, then the
@@ -142,8 +149,16 @@ class AzuroseMediaService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        // Detach backend callbacks first so a destroyed service/player is never retained
+        // and the backend knows to restart the service on the next playback start.
+        if (::backend.isInitialized) {
+            backend.onMediaServiceAttached(false)
+            backend.onPlayerSwapped = null
+            backend.onStateChanged = null
+        }
         // The session goes first: no controller may reach the player while it is released.
         session?.run {
+            if (isSessionAdded(this)) removeSession(this)
             release()
             session = null
         }

@@ -476,18 +476,36 @@ pub fn album_detail(album_key: String) -> Result<Option<AlbumDetailU>, EngineErr
     Ok(Some(AlbumDetailU::from_tracks(album_key, details)))
 }
 
-/// One track by id (the tag editor's read and browse `onGetItem` for a track node), or
-/// `None` when the id is not in the library.
+/// One track by id (the tag editor's read, mobile MediaSession metadata enrichment, and
+/// browse `onGetItem` for a track node), or `None` when the id is unknown. Falls back to the
+/// engine's active playback `TrackRef` so non-library streams (such as `ytm:<video_id>`) still
+/// carry title/artist/album/duration/cover metadata for the system media notification.
 #[uniffi::export]
 pub fn track_by_id(track_id: String) -> Result<Option<TrackDetailU>, EngineErrorU> {
     let engine = crate::api::engine::engine().map_err(EngineErrorU::from)?;
+    let query_engine = Arc::clone(&engine);
+    let lookup_id = track_id.clone();
     let tracks = block_on_engine(async move {
-        engine
-            .tracks_by_keys(std::slice::from_ref(&track_id))
+        query_engine
+            .tracks_by_keys(std::slice::from_ref(&lookup_id))
             .await
             .map_err(crate::api::engine::BridgeError::from)
     })?;
-    Ok(tracks.first().map(TrackDetailU::from_playable))
+    if let Some(track) = tracks.first() {
+        return Ok(Some(TrackDetailU::from_playable(track)));
+    }
+    let snapshot = block_on_engine(async move {
+        engine
+            .snapshot()
+            .await
+            .map_err(|_| crate::api::engine::BridgeError::engine_closed())
+    })?;
+    Ok(snapshot
+        .playback
+        .current
+        .as_ref()
+        .filter(|current| current.key == track_id)
+        .map(TrackDetailU::from_track_ref))
 }
 
 /// The coordinator's live settings, typed for the service (see [`SettingsU`]).

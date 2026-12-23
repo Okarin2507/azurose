@@ -35,15 +35,24 @@ class CoverProvider : ContentProvider() {
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    /** `content://<authority>/<file name>` -> the file, or null if it is not a plain cover file. */
+    /**
+     * `content://<authority>/<file name>` -> `filesDir/covers/<file name>`, and
+     * `content://<authority>/ytm-art/<file name>` -> `filesDir/ytm-art/<file name>`.
+     * Rejects traversal, subpaths and symlinks escaping the cache directory.
+     */
     private fun resolve(uri: Uri): File? {
         val ctx = context ?: return null
-        val name = uri.pathSegments.singleOrNull() ?: return null
+        val segments = uri.pathSegments ?: return null
+        val (dirName, name) = when (segments.size) {
+            1 -> COVERS_DIR to segments[0]
+            2 -> if (segments[0] == YTM_ART_DIR) YTM_ART_DIR to segments[1] else return null
+            else -> return null
+        }
         if (name.isEmpty() || name.contains('/') || name.contains('\\') || name.contains('\u0000') || name.startsWith(".")) {
             return null
         }
         return try {
-            val dir = File(ctx.filesDir, COVERS_DIR).canonicalFile
+            val dir = File(ctx.filesDir, dirName).canonicalFile
             val file = File(dir, name).canonicalFile
             // Canonical paths also defeat symlinks that point out of the cache.
             file.takeIf { it.parentFile == dir && it.isFile }
@@ -59,6 +68,7 @@ class CoverProvider : ContentProvider() {
 
     companion object {
         const val COVERS_DIR = "covers"
+        const val YTM_ART_DIR = "ytm-art"
         const val MAX_PICKED_COVER_BYTES = 20L * 1024 * 1024
         fun authority(packageName: String) = "$packageName.covers"
 

@@ -1,8 +1,12 @@
 package dev.okarin.azurose.playback
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.azurose_bridge.SnapshotU
 
 /**
  * Pure helpers behind the WP6.2 review fixes: browse paging (album children must slice in
@@ -60,5 +64,67 @@ class MediaHelpersTest {
     fun scaledVolumeClampsEngineVolume() {
         assertEquals(1f, AzuroseMobileBackend.scaledVolume(1.7f, null, muted = false), 1e-6f)
         assertEquals(0f, AzuroseMobileBackend.scaledVolume(-0.5f, null, muted = false), 1e-6f)
+    }
+
+    private fun testSnapshot(
+        currentKey: String? = "ytm:dQw4w9WgXcQ",
+        currentTitle: String = "Stream Song",
+        playing: Boolean = false,
+        durationS: Double = 213.5,
+    ): SnapshotU = SnapshotU(
+        seq = 1u,
+        currentKey = currentKey,
+        currentTitle = currentTitle,
+        playing = playing,
+        positionS = 0.0,
+        durationS = durationS,
+        buffering = false,
+        shuffle = false,
+        repeatMode = "off",
+        canNext = true,
+        canPrevious = true,
+        queueRevision = 1u,
+        playNextLen = 0u,
+        playNextPos = 0u,
+        volume = 1.0,
+        muted = false,
+        isDirect = false,
+        bitPerfectKind = "unknown",
+        libraryGeneration = 1u,
+        albumCount = 0u,
+        trackCount = 0u,
+    )
+
+    @Test
+    fun mediaServiceRestartGuardStartsOnlyWhenAliveFalseAndNotReleased() {
+        assertTrue(AzuroseMobileBackend.shouldStartMediaServiceForPlayback(released = false, mediaServiceAlive = false))
+        assertFalse(AzuroseMobileBackend.shouldStartMediaServiceForPlayback(released = false, mediaServiceAlive = true))
+        assertFalse(AzuroseMobileBackend.shouldStartMediaServiceForPlayback(released = true, mediaServiceAlive = false))
+    }
+
+    @Test
+    fun resumeEngineOnPlayOnlyTriggersForEmptyTimelineWithPausedRestoredTrack() {
+        val paused = testSnapshot(playing = false)
+        val playing = testSnapshot(playing = true)
+        val empty = testSnapshot(currentKey = null, playing = false)
+
+        assertTrue(AzurosePlayer.shouldResumeEngineOnPlay(playWhenReady = true, mediaItemCount = 0, snapshot = paused))
+        assertFalse(AzurosePlayer.shouldResumeEngineOnPlay(playWhenReady = false, mediaItemCount = 0, snapshot = paused))
+        assertFalse(AzurosePlayer.shouldResumeEngineOnPlay(playWhenReady = true, mediaItemCount = 1, snapshot = paused))
+        assertFalse(AzurosePlayer.shouldResumeEngineOnPlay(playWhenReady = true, mediaItemCount = 0, snapshot = playing))
+        assertFalse(AzurosePlayer.shouldResumeEngineOnPlay(playWhenReady = true, mediaItemCount = 0, snapshot = empty))
+        assertFalse(AzurosePlayer.shouldResumeEngineOnPlay(playWhenReady = true, mediaItemCount = 0, snapshot = null))
+    }
+
+    @Test
+    fun fallbackMediaMetadataPopulatesTitleAndDurationWhenSnapshotMatchesKey() {
+        val snap = testSnapshot(currentKey = "ytm:abc12345678", currentTitle = "Night Call", durationS = 195.0)
+        val meta = AzuroseMobileBackend.fallbackMediaMetadata("ytm:abc12345678", snap)
+        assertNotNull(meta)
+        assertEquals("Night Call", meta!!.title.toString())
+        assertEquals(195_000L, meta.durationMs)
+
+        assertNull(AzuroseMobileBackend.fallbackMediaMetadata("ytm:other000000", snap))
+        assertNull(AzuroseMobileBackend.fallbackMediaMetadata("ytm:abc12345678", testSnapshot(currentKey = "ytm:abc12345678", currentTitle = "   ")))
     }
 }

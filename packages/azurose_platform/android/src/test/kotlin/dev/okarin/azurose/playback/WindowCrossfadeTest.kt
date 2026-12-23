@@ -6,6 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.azurose_bridge.BitPerfectKindU
+import uniffi.azurose_bridge.ReplayGainTagsU
+import uniffi.azurose_bridge.TrackDetailU
 
 /**
  * WP6.3 pure helpers: the equal-power fade curve (must match the Rust core curve the engine
@@ -172,5 +174,87 @@ class WindowCrossfadeTest {
         assertEquals(0, windowAround(listOf(0), 0).second)
         assertEquals(emptyList<Int>() to 0, windowAround(emptyList<Int>(), 0))
         assertEquals(items to 0, windowAround(items, 9))
+    }
+
+    @Test
+    fun peakLimitedGainDbPreventsClippingAndSelectsMode() {
+        // Negative gain passes through unchanged.
+        assertEquals(-5.5, AzuroseMobileBackend.peakLimitedGainDb(-5.5, 0.95)!!, 1e-6)
+        // Positive boost within headroom passes through unchanged.
+        assertEquals(3.0, AzuroseMobileBackend.peakLimitedGainDb(3.0, 0.5)!!, 1e-6)
+        // Positive boost exceeding peak headroom is clamped to 0 dBFS.
+        val clamped = AzuroseMobileBackend.peakLimitedGainDb(6.0, 0.8)!!
+        assertEquals(-20.0 * kotlin.math.log10(0.8), clamped, 1e-5)
+        // Missing or non-positive peak leaves finite gain untouched.
+        assertEquals(4.0, AzuroseMobileBackend.peakLimitedGainDb(4.0, null)!!, 1e-6)
+        assertEquals(4.0, AzuroseMobileBackend.peakLimitedGainDb(4.0, 0.0)!!, 1e-6)
+        // Non-finite or null gain yields null.
+        assertNull(AzuroseMobileBackend.peakLimitedGainDb(null, 0.8))
+        assertNull(AzuroseMobileBackend.peakLimitedGainDb(Double.NaN, 0.8))
+
+        val tags = ReplayGainTagsU(
+            trackGainDb = 6.0,
+            trackPeak = 0.8,
+            albumGainDb = -3.5,
+            albumPeak = 0.9,
+        )
+        assertNull(AzuroseMobileBackend.gainDbForMode("no", tags, null))
+        assertEquals(
+            -20.0 * kotlin.math.log10(0.8),
+            AzuroseMobileBackend.gainDbForMode("track", tags, null)!!,
+            1e-5,
+        )
+        assertEquals(-3.5, AzuroseMobileBackend.gainDbForMode("album", tags, null)!!, 1e-6)
+    }
+
+    @Test
+    fun gainDbForModeMatchesRustFallbackClampingAndPairing() {
+        // Corrupt tags are clamped to [-40, 24] dB (matching Rust ReplayGain::factor).
+        assertEquals(-40.0, AzuroseMobileBackend.peakLimitedGainDb(-99.0, 0.9)!!, 1e-6)
+        assertEquals(24.0, AzuroseMobileBackend.peakLimitedGainDb(99.0, 0.05)!!, 1e-6)
+
+        // Album mode falls back to track gain/peak when album gain is null.
+        val trackOnly = ReplayGainTagsU(
+            trackGainDb = -4.0,
+            trackPeak = 0.95,
+            albumGainDb = null,
+            albumPeak = 0.5,
+        )
+        assertEquals(-4.0, AzuroseMobileBackend.gainDbForMode("album", trackOnly, null)!!, 1e-6)
+
+        // (gain, peak) are chosen as a pair from itemGain first, never mixing
+        // itemGain's gain with detail's peak.
+        val itemNoPeak = ReplayGainTagsU(
+            trackGainDb = 6.0,
+            trackPeak = null,
+            albumGainDb = null,
+            albumPeak = null,
+        )
+        val detailWithPeak = TrackDetailU(
+            key = "/t.flac",
+            title = "T",
+            artist = "A",
+            album = "Al",
+            durationS = 100.0,
+            filePath = "/t.flac",
+            playUri = "file:///t.flac",
+            trackNumber = 1,
+            discNumber = 1,
+            codec = "FLAC",
+            quality = "FLAC",
+            sampleRate = 44_100,
+            bitsPerSample = 16,
+            channels = 2,
+            thumbPath = null,
+            fullPath = null,
+            replayGainTrackDb = 1.0,
+            replayGainTrackPeak = 0.8,
+            replayGainAlbumDb = -2.5,
+            replayGainAlbumPeak = 0.9,
+        )
+        // itemNoPeak supplies (6.0, null), so detail's 0.8 peak must NOT clamp it.
+        assertEquals(6.0, AzuroseMobileBackend.gainDbForMode("track", itemNoPeak, detailWithPeak)!!, 1e-6)
+        // Album gain is missing on itemGain, so detail's album pair (-2.5, 0.9) is used.
+        assertEquals(-2.5, AzuroseMobileBackend.gainDbForMode("album", itemNoPeak, detailWithPeak)!!, 1e-6)
     }
 }

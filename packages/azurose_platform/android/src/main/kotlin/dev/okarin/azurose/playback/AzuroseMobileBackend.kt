@@ -1,6 +1,7 @@
 package dev.okarin.azurose.playback
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -11,6 +12,7 @@ import android.view.Surface
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem as Media3MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.google.common.util.concurrent.Futures
@@ -47,6 +49,7 @@ import uniffi.azurose_bridge.OutputInfoU
 import uniffi.azurose_bridge.OutputRequestU
 import uniffi.azurose_bridge.OutputStatusU
 import uniffi.azurose_bridge.PeqStageU
+import uniffi.azurose_bridge.ReplayGainTagsU
 import uniffi.azurose_bridge.SettingsU
 import uniffi.azurose_bridge.SnapshotU
 import uniffi.azurose_bridge.StreamInfoU
@@ -309,11 +312,33 @@ class AzuroseMobileBackend private constructor(context: Context) :
     @Volatile
     var onPlayerSwapped: ((Player) -> Unit)? = null
 
+    /** True while [AzuroseMediaService] is alive with an attached session. */
+    @Volatile
+    var mediaServiceAlive: Boolean = false
+        private set
+
+    internal var startMediaService: () -> Unit = {
+        runCatching {
+            appContext.startService(Intent(appContext, AzuroseMediaService::class.java))
+        }.onFailure { Log.w(TAG, "startMediaService failed: ${it.message}") }
+    }
+
+    fun onMediaServiceAttached(attached: Boolean) {
+        mediaServiceAlive = attached
+    }
+
+    private fun ensureMediaServiceForPlayback() {
+        if (shouldStartMediaServiceForPlayback(released, mediaServiceAlive)) {
+            startMediaService()
+        }
+    }
+
     override var onStateChanged: (() -> Unit)? = null
 
     // Main-thread playback bookkeeping (only touched inside main.post blocks).
     private var currentItemKey: String? = null
     private var fileLoadedKey: String? = null
+    private var currentItemGain: ReplayGainTagsU? = null
     private var currentGainDb: Double? = null
 
     /** Written on `main`, read on wrapper threads (`beginCrossfade`'s DSD check). */
@@ -389,7 +414,11 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (!playWhenReady && fadeActiveMain && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+            if (playWhenReady) {
+                // If Android stopped the idle media service before playback began, bring it
+                // back so Media3 attaches its MediaSession/notification/Dynamic Island.
+                ensureMediaServiceForPlayback()
+            } else if (fadeActiveMain && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                 // Paused (or stopped) mid-fade by any path that bypasses the engine's
                 // toggle (session player, audio focus): give up the fade, the outgoing
                 // track keeps its place and volume (legacy `onIsPlayingChanged`).
@@ -410,11 +439,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
             val wasWindowNext = key == windowNextKey
             if (wasWindowNext) {
                 currentDetail = pendingNextDetail
+                currentItemGain = pendingNextItem?.gain
                 currentGainDb = pendingNextGainDb
                 currentBits = pendingNextItem?.bitsPerSample ?: currentBits
                 currentIsDsd = pendingNextDetail?.let { Dsd.isDsdRate(it.sampleRate) } ?: false
             } else {
                 currentDetail = null
+                currentItemGain = null
                 currentGainDb = null
                 currentIsDsd = false
             }
@@ -732,6 +763,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (fadeActiveMain) cancelFadeOnMain()
         currentItemKey = item.key
         currentDetail = detail
+        currentItemGain = item.gain
         currentIsDsd = detail?.let { Dsd.isDsdRate(it.sampleRate) } ?: false
         fileLoadedKey = null
         lastPolledPositionMs = -1L
@@ -746,7 +778,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             val channels = detail.channels.takeIf { it > 0 } ?: 2
             // Update the per-track gain before a fallback swap so the shared player gets the
             // new track's stage, and skip carrying/preparing the old window only to replace it.
-            currentGainDb = gainDbFor(item, detail)
+            currentGainDb = gainDbFor(item.gain, detail)
             if (!directUsbAllowsTrack(handle.usbDirect, rate) { usbController.supportsTrack(rate, channels) }) {
                 Log.w(TAG, "USB DAC cannot play ${rate}Hz/${channels}ch; falling back to shared output")
                 rejectedUsbFormat = UsbFormatKey.of(rate, channels)
@@ -786,6 +818,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (!handle.usbDirect) exo.volume = effectiveVolume()
         exo.prepare()
         exo.playWhenReady = effectiveAutoplay
+        if (effectiveAutoplay) ensureMediaServiceForPlayback()
         applyVolumeToCurrentPlayer()
         // A previous track may have fallen back to shared because the DAC rejected its format:
         // try Direct USB again for this new track (never retrying a format still cached rejected).
@@ -818,7 +851,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         pendingNextItem = item
         pendingNextSeq = seqAtCall
         pendingNextDetail = null
-        pendingNextGainDb = item?.let { gainDbFor(it, null) }
+        pendingNextGainDb = item?.let { gainDbFor(it.gain, null) }
         if (item == null) {
             removeWindowNextOnMain()
             return
@@ -834,7 +867,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             main.post {
                 if (released || pendingNextItem?.key != item.key || pendingNextSeq != seqAtCall) return@post
                 pendingNextDetail = detail
-                pendingNextGainDb = gainDbFor(item, detail)
+                pendingNextGainDb = gainDbFor(item.gain, detail)
                 if (appliedLoadSeq == seqAtCall && !fadeActiveMain) {
                     installWindowNextOnMain(item, detail)
                 }
@@ -1031,7 +1064,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         fadeKey = next.key
         fadeNextItem = next
         fadeNextDetail = null
-        fadeNextGainDb = gainDbFor(next, null)
+        fadeNextGainDb = gainDbFor(next.gain, null)
         fadeDurationMs = durMs
         fadeBeginAtMs = SystemClock.elapsedRealtime()
         awaitingSpareReady = true
@@ -1044,7 +1077,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             main.post {
                 if (!fadeActiveMain || fadeKey != next.key || fadeAborted) return@post
                 fadeNextDetail = detail
-                fadeNextGainDb = gainDbFor(next, detail)
+                fadeNextGainDb = gainDbFor(next.gain, detail)
                 setSpareItemOnMain(next, detail)
             }
         }
@@ -1162,6 +1195,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         spareItemSet = false
         currentItemKey = key
         currentDetail = fadeNextDetail
+        currentItemGain = nextItem?.gain
         currentBits = nextItem?.bitsPerSample ?: currentBits
         currentGainDb = fadeNextGainDb
         currentIsDsd = fadeNextDetail?.let { Dsd.isDsdRate(it.sampleRate) } ?: false
@@ -1176,7 +1210,6 @@ class AzuroseMobileBackend private constructor(context: Context) :
         clearPendingNext()
         windowNextKey = null
         applyDsp(lastDspChain)
-        applyReplayGainForCurrent()
         fadeKey = null
         fadeNextItem = null
         fadeNextDetail = null
@@ -1342,6 +1375,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
     override fun skipPrevious() = sendSafely(EngineCommandU.PREVIOUS)
 
     override fun stepPrevious() = sendSafely(EngineCommandU.PREVIOUS)
+
+    override fun resumeEngine() = sendSafely(EngineCommandU.TOGGLE_PLAY_PAUSE)
 
     override fun onUserSeek() {
         // A session-player seek bypasses the engine's SeekSeconds (which cancels fades
@@ -1917,7 +1952,28 @@ class AzuroseMobileBackend private constructor(context: Context) :
         return runCatching { latch.await(3, TimeUnit.SECONDS) }.getOrDefault(false)
     }
 
-    private fun applyDsp(chain: DspChainU?) = applyDspTo(handle, chain)
+    private fun applyDsp(chain: DspChainU?) {
+        if (released) return
+        applyDspTo(handle, chain)
+        // Recompute ReplayGain immediately when the DSP chain arrives or changes live
+        // (fixes mode toggles taking no effect until the next track, and the startup race
+        // where `load` ran before `setDsp`). Use the passed `chain` rather than reading
+        // `lastDspChain` again so queued updates never race each other.
+        val mode = chain?.replayGainMode ?: "no"
+        currentGainDb = gainDbFor(currentItemGain, currentDetail, mode)
+        pendingNextGainDb = pendingNextItem?.let { gainDbFor(it.gain, pendingNextDetail, mode) }
+        if (fadeActiveMain) {
+            fadeNextGainDb = fadeNextItem?.let { gainDbFor(it.gain, fadeNextDetail, mode) }
+            spareHandle?.let { spare ->
+                spare.replayGain.gain = replayGainStage(
+                    direct = spare.usbDirect,
+                    hardwareVolume = false,
+                    gainDb = fadeNextGainDb,
+                ).processorBoost
+            }
+        }
+        applyReplayGainForCurrent()
+    }
 
     private fun applyDspTo(target: PlayerHandle, chain: DspChainU?) {
         // Direct USB bit-perfect: the sink has no processors attached; keep its handles
@@ -1934,23 +1990,25 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 bands = peq?.bands ?: emptyList(),
             ),
         )
-        // ReplayGain mode takes effect per-track in applyReplayGain; mode "no" beyond that
-        // is handled there via currentGainDb == null.
     }
 
     /** Recomputes the per-track gain from the last DSP chain + current item tags (main). */
     private fun applyReplayGain(item: MediaItemU, detail: uniffi.azurose_bridge.TrackDetailU?) {
-        currentGainDb = gainDbFor(item, detail)
+        currentItemGain = item.gain
+        currentGainDb = gainDbFor(item.gain, detail)
         applyReplayGainForCurrent()
     }
 
-    /** The ReplayGain offset for [item] under the last DSP chain's mode (null = untagged/off). */
-    private fun gainDbFor(item: MediaItemU, detail: uniffi.azurose_bridge.TrackDetailU?): Double? =
-        when (lastDspChain?.replayGainMode ?: "no") {
-            "track" -> item.gain?.trackGainDb ?: detail?.replayGainTrackDb
-            "album" -> item.gain?.albumGainDb ?: detail?.replayGainAlbumDb
-            else -> null
-        }
+    /** The peak-limited ReplayGain offset under [mode] (null = untagged/off). */
+    private fun gainDbFor(
+        itemGain: ReplayGainTagsU?,
+        detail: uniffi.azurose_bridge.TrackDetailU?,
+        mode: String = lastDspChain?.replayGainMode ?: "no",
+    ): Double? = gainDbForMode(
+        mode = mode,
+        itemGain = itemGain,
+        detail = detail,
+    )
 
     private fun applyReplayGainForCurrent() {
         // Legacy split (see ReplayGainAudioProcessor): boosts go through the processor,
@@ -2059,7 +2117,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
             is MediaSourceU.StreamWithVideo -> Uri.parse(source.audioUrl)
             is MediaSourceU.Uri -> Uri.parse(source.uri)
         }
-        return Media3MediaItem.Builder().setMediaId(item.key).setUri(uri).build()
+        val builder = Media3MediaItem.Builder().setMediaId(item.key).setUri(uri)
+        fallbackMediaMetadata(item.key, cachedSnapshot)?.let(builder::setMediaMetadata)
+        return builder.build()
     }
 
     private fun currentOutputStatus(): OutputStatusU {
@@ -2342,6 +2402,52 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 else -> UsbStreamFailureKind.BackendFailed
             }
 
+        /**
+         * Peak-limited ReplayGain gain in dB (matching Rust `ReplayGain::factor`):
+         * clamps corrupt tags to [-40, 24] dB and prevents positive boosts from
+         * clipping past 1.0 linear sample peak. Pure.
+         */
+        internal fun peakLimitedGainDb(gainDb: Double?, peak: Double?): Double? {
+            if (gainDb == null || !gainDb.isFinite()) return null
+            val clamped = gainDb.coerceIn(-40.0, 24.0)
+            val p = peak ?: 0.0
+            if (p <= 0.0 || !p.isFinite()) return clamped
+            val factor = Math.pow(10.0, clamped / 20.0)
+            return if (factor * p > 1.0) -20.0 * kotlin.math.log10(p) else clamped
+        }
+
+        /**
+         * Selects and peak-limits the ReplayGain tag for [mode] (matching Rust
+         * `ReplayGain::factor`): `(gain, peak)` are selected as a pair from
+         * [itemGain] first (falling back to [detail]), and `"album"` falls back
+         * to the track pair when album gain is absent. Pure.
+         */
+        internal fun gainDbForMode(
+            mode: String,
+            itemGain: ReplayGainTagsU?,
+            detail: uniffi.azurose_bridge.TrackDetailU?,
+        ): Double? {
+            val trackPair: Pair<Double?, Double?> = when {
+                itemGain?.trackGainDb?.isFinite() == true ->
+                    itemGain.trackGainDb to itemGain.trackPeak
+                else -> detail?.replayGainTrackDb to detail?.replayGainTrackPeak
+            }
+            return when (mode) {
+                "track" -> peakLimitedGainDb(trackPair.first, trackPair.second)
+                "album" -> {
+                    val albumPair: Pair<Double?, Double?> = when {
+                        itemGain?.albumGainDb?.isFinite() == true ->
+                            itemGain.albumGainDb to itemGain.albumPeak
+                        detail?.replayGainAlbumDb?.isFinite() == true ->
+                            detail.replayGainAlbumDb to detail.replayGainAlbumPeak
+                        else -> trackPair
+                    }
+                    peakLimitedGainDb(albumPair.first, albumPair.second)
+                }
+                else -> null
+            }
+        }
+
         internal fun replayGainStage(
             direct: Boolean,
             hardwareVolume: Boolean,
@@ -2488,6 +2594,27 @@ class AzuroseMobileBackend private constructor(context: Context) :
             val db = gainDb ?: 0.0
             val attenuation = if (db < 0) Math.pow(10.0, db / 20.0).toFloat() else 1f
             return (engineVolume.coerceIn(0f, 1f) * attenuation).coerceIn(0f, 1f)
+        }
+
+        internal fun shouldStartMediaServiceForPlayback(
+            released: Boolean,
+            mediaServiceAlive: Boolean,
+        ): Boolean = !released && !mediaServiceAlive
+
+        internal fun fallbackMediaMetadata(
+            itemKey: String,
+            snapshot: SnapshotU?,
+        ): MediaMetadata? {
+            if (snapshot == null || snapshot.currentKey != itemKey) return null
+            val title = snapshot.currentTitle.takeIf { it.isNotBlank() } ?: return null
+            val builder = MediaMetadata.Builder()
+                .setTitle(title)
+                .setIsPlayable(true)
+                .setIsBrowsable(false)
+            if (snapshot.durationS > 0.0 && snapshot.durationS.isFinite()) {
+                builder.setDurationMs((snapshot.durationS * 1000.0).toLong())
+            }
+            return builder.build()
         }
 
         private fun nextRepeat(current: String): String = when (current) {

@@ -338,4 +338,37 @@ class AzurosePlatformPluginTest {
         assertFalse(YtmSignInActivity.isHttpsNavigable("intent"))
         assertFalse(YtmSignInActivity.isHttpsNavigable(null))
     }
+
+    @Test
+    fun attachActivityRestartsMediaServiceWhenEngineIsRunningAndServiceDied() {
+        val plugin = plugin()
+        var starts = 0
+        var backendReady = true
+        var serviceAlive = false
+        var engineRunning = true
+        plugin.hasBackend = { backendReady }
+        plugin.isMediaServiceAlive = { serviceAlive }
+        plugin.isEngineRunning = { engineRunning }
+        plugin.startMediaService = { starts++ }
+
+        plugin.onAttachedToActivity(FakeBinding(Activity()))
+        assertEquals(1, starts)
+
+        // Already alive: no redundant startService call.
+        serviceAlive = true
+        plugin.onReattachedToActivityForConfigChanges(FakeBinding(Activity()))
+        assertEquals(1, starts)
+
+        // Engine not running yet: wait for ensureEngine.
+        serviceAlive = false
+        engineRunning = false
+        plugin.onAttachedToActivity(FakeBinding(Activity()))
+        assertEquals(1, starts)
+
+        // No backend attached yet: skip safely.
+        engineRunning = true
+        backendReady = false
+        plugin.onAttachedToActivity(FakeBinding(Activity()))
+        assertEquals(1, starts)
+    }
 }

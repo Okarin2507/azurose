@@ -20,11 +20,15 @@ object ArtworkUris {
     private var coversDir: File? = null
 
     @Volatile
+    private var ytmArtDir: File? = null
+
+    @Volatile
     private var authority: String? = null
 
     fun init(app: Context) {
         val appContext = app.applicationContext
         coversDir = runCatching { File(appContext.filesDir, CoverProvider.COVERS_DIR).canonicalFile }.getOrNull()
+        ytmArtDir = runCatching { File(appContext.filesDir, CoverProvider.YTM_ART_DIR).canonicalFile }.getOrNull()
         authority = CoverProvider.authority(appContext.packageName)
     }
 
@@ -32,14 +36,20 @@ object ArtworkUris {
         if (path == null) return null
         val file = File(path)
         val covers = coversDir
+        val ytmArt = ytmArtDir
         val authority = authority
-        if (covers == null || authority == null) return Uri.fromFile(file)
-        // Only plain files directly in the cover cache are served; anything else stays a file URI.
+        if (authority == null || (covers == null && ytmArt == null)) return Uri.fromFile(file)
+        // Only plain files directly in the cover / YTM-art caches are served; anything else stays a file URI.
         val parent = file.parentFile?.let { runCatching { it.canonicalFile }.getOrNull() }
-        return if (parent == covers) {
-            Uri.Builder().scheme("content").authority(authority).appendPath(file.name).build()
-        } else {
-            Uri.fromFile(file)
+        return when {
+            covers != null && parent == covers ->
+                Uri.Builder().scheme("content").authority(authority).appendPath(file.name).build()
+            ytmArt != null && parent == ytmArt ->
+                Uri.Builder().scheme("content").authority(authority)
+                    .appendPath(CoverProvider.YTM_ART_DIR)
+                    .appendPath(file.name)
+                    .build()
+            else -> Uri.fromFile(file)
         }
     }
 }

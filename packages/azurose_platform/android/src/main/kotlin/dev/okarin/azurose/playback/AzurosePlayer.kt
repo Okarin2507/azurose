@@ -32,6 +32,7 @@ interface AzurosePlayerHooks {
     fun skipNext()
     fun skipPrevious()
     fun stepPrevious()
+    fun resumeEngine()
     fun onUserSeek()
     fun setRepeat(mode: Int)
     fun setShuffle(enabled: Boolean)
@@ -85,6 +86,8 @@ class AzurosePlayer(
                 .addIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, s.canNext)
                 .removeIf(Player.COMMAND_SEEK_TO_NEXT, !s.canNext)
                 .removeIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, !s.canNext)
+                // Always allow Previous (matches legacy AzurosePlayer): past 3 s it restarts the track.
+                .add(Player.COMMAND_SEEK_TO_PREVIOUS)
                 .addIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, s.canPrevious)
                 .removeIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, !s.canPrevious)
         }
@@ -115,6 +118,17 @@ class AzurosePlayer(
                 .setIsDeviceMuted(step == 0)
         }
         return builder.build()
+    }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        // Hardware/Bluetooth Play while the engine restored a paused session that has not
+        // yet been loaded into ExoPlayer: ask the engine to start it rather than flipping
+        // playWhenReady on an empty timeline.
+        if (shouldResumeEngineOnPlay(playWhenReady, player.mediaItemCount, hooks.snapshot())) {
+            hooks.resumeEngine()
+            return Futures.immediateVoidFuture()
+        }
+        return super.handleSetPlayWhenReady(playWhenReady)
     }
 
     override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> {
@@ -188,11 +202,21 @@ class AzurosePlayer(
         return Futures.immediateVoidFuture()
     }
 
-    private companion object {
+    internal companion object {
         const val USB_VOLUME_STEPS = 32
         val REMOTE_USB_DEVICE_INFO: DeviceInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE)
             .setMinVolume(0)
             .setMaxVolume(USB_VOLUME_STEPS)
             .build()
+
+        internal fun shouldResumeEngineOnPlay(
+            playWhenReady: Boolean,
+            mediaItemCount: Int,
+            snapshot: SnapshotU?,
+        ): Boolean = playWhenReady &&
+            mediaItemCount == 0 &&
+            snapshot != null &&
+            !snapshot.currentKey.isNullOrEmpty() &&
+            !snapshot.playing
     }
 }

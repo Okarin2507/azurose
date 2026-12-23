@@ -194,6 +194,43 @@ impl TrackDetailU {
             replay_gain_album_peak: None,
         }
     }
+
+    /// Fallback detail from a playback `TrackRef` (for streams such as `ytm:<video_id>` that
+    /// are not indexed in the local library feed). Uses the cached YTM thumbnail on disk when
+    /// present so Android's MediaSession notification / Dynamic Island / AVRCP get full info.
+    pub(crate) fn from_track_ref(track: &azurose_engine::protocol::types::TrackRef) -> Self {
+        let ytm_video_id = track.key.strip_prefix("ytm:");
+        let ytm_cover = ytm_video_id
+            .map(CoverPaths::ytm_art_path)
+            .filter(|path| path.is_file())
+            .map(|path| path.to_string_lossy().into_owned());
+        let play_uri = match ytm_video_id {
+            Some(vid) => format!("ytm://{vid}"),
+            None => CoverPaths::to_file_url(std::path::Path::new(&track.key)),
+        };
+        Self {
+            key: track.key.clone(),
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            duration_s: track.duration_s,
+            file_path: track.key.clone(),
+            play_uri,
+            track_number: 0,
+            disc_number: 0,
+            codec: track.codec.clone(),
+            quality: String::new(),
+            sample_rate: track.sample_rate,
+            bits_per_sample: track.bits_per_sample,
+            channels: 0,
+            thumb_path: ytm_cover.clone(),
+            full_path: ytm_cover,
+            replay_gain_track_db: None,
+            replay_gain_track_peak: None,
+            replay_gain_album_db: None,
+            replay_gain_album_peak: None,
+        }
+    }
 }
 
 /// One page of track details (enriched summaries; see [`TrackDetailU`]).
@@ -250,5 +287,44 @@ mod tests {
         let bare = AlbumDetailU::from_tracks("NoSeparator".to_owned(), Vec::new());
         assert_eq!(bare.name, "NoSeparator");
         assert_eq!(bare.artist, "");
+    }
+
+    #[test]
+    fn track_detail_from_track_ref_preserves_ytm_metadata_and_cached_art() {
+        let video_id = "dQw4w9WgXcQ";
+        let art_path = CoverPaths::ytm_art_path(video_id);
+        let parent = art_path.parent().expect("ytm art dir");
+        std::fs::create_dir_all(parent).expect("create ytm art dir");
+        std::fs::write(&art_path, b"\xff\xd8\xff\xe0").expect("write fake jpeg");
+
+        let track_ref = azurose_engine::protocol::types::TrackRef {
+            key: format!("ytm:{video_id}"),
+            title: "Never Gonna Give You Up".to_owned(),
+            artist: "Rick Astley".to_owned(),
+            album: "Whenever You Need Somebody".to_owned(),
+            duration_s: 213.0,
+            is_local: false,
+            codec: String::new(),
+            sample_rate: 0,
+            bits_per_sample: 0,
+            bitrate_kbps: 0,
+            album_key: None,
+            artist_key: None,
+        };
+        let detail = TrackDetailU::from_track_ref(&track_ref);
+        assert_eq!(detail.key, format!("ytm:{video_id}"));
+        assert_eq!(detail.title, "Never Gonna Give You Up");
+        assert_eq!(detail.artist, "Rick Astley");
+        assert_eq!(detail.album, "Whenever You Need Somebody");
+        assert_eq!(detail.duration_s, 213.0);
+        assert_eq!(detail.play_uri, format!("ytm://{video_id}"));
+        assert_eq!(
+            detail.thumb_path.as_deref(),
+            Some(art_path.to_string_lossy().as_ref())
+        );
+
+        let _ = std::fs::remove_file(&art_path);
+        let without_art = TrackDetailU::from_track_ref(&track_ref);
+        assert_eq!(without_art.thumb_path, None);
     }
 }

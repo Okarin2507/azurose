@@ -89,6 +89,22 @@ class AzurosePlatformPlugin :
     internal var launchYtmSignIn: (Activity, Int) -> Unit = { activity, requestCode ->
         activity.startActivityForResult(YtmSignInActivity.intent(activity), requestCode)
     }
+    internal var hasBackend: () -> Boolean = { ::backend.isInitialized }
+    internal var isEngineRunning: () -> Boolean = { engineIsRunning() }
+    internal var isMediaServiceAlive: () -> Boolean = {
+        ::backend.isInitialized && backend.mediaServiceAlive
+    }
+    internal var startMediaService: () -> Unit = {
+        // Use startService (not startForegroundService): ensureEngine/attachActivity run
+        // while the Activity is foreground, and Media3's MediaNotificationManager only calls
+        // startForeground() once playback starts — calling startForegroundService() while
+        // idle triggers ForegroundServiceDidNotStartInTimeException after ~10 s.
+        runCatching {
+            appContext.startService(
+                Intent(appContext, AzuroseMediaService::class.java),
+            )
+        }.onFailure { Log.w(TAG, "startService failed: ${it.message}") }
+    }
 
     // ActivityAware: only a live reference while attached; removed on detach/config changes.
     private var activityBinding: ActivityPluginBinding? = null
@@ -144,6 +160,19 @@ class AzurosePlatformPlugin :
         activity = binding.activity
         binding.addRequestPermissionsResultListener(this)
         binding.addActivityResultListener(this)
+        ensureMediaServiceIfEngineRunning()
+    }
+
+    /**
+     * Re-starts [AzuroseMediaService] when the Activity returns to foreground after the OS
+     * stopped the idle background service, so headset controls and notifications work before
+     * the user even taps Play in the UI.
+     */
+    internal fun ensureMediaServiceIfEngineRunning() {
+        if (!hasBackend() || isMediaServiceAlive()) return
+        if (runCatching { isEngineRunning() }.getOrDefault(false)) {
+            startMediaService()
+        }
     }
 
     private fun detachActivity(completePending: Boolean) {
@@ -361,15 +390,7 @@ class AzurosePlatformPlugin :
         }
 
         private fun startService() {
-            // Use startService (not startForegroundService): ensureEngine runs while the
-            // Activity is foreground, and Media3's MediaLibraryService only calls
-            // startForeground() once playback starts — calling startForegroundService()
-            // while idle triggers ForegroundServiceDidNotStartInTimeException after ~10 s.
-            runCatching {
-                appContext.startService(
-                    Intent(appContext, AzuroseMediaService::class.java),
-                )
-            }.onFailure { Log.w(TAG, "startService failed: ${it.message}") }
+            startMediaService()
         }
     }
 

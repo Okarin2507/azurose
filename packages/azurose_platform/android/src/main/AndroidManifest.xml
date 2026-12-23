@@ -54,6 +54,16 @@
             </intent-filter>
         </service>
 
+        <!-- Routes hardware/Bluetooth ACTION_MEDIA_BUTTON broadcasts into AzuroseMediaService
+             even when the service was stopped while idle. -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <!-- In-app Google sign-in for YouTube Music (WP10.2c). Not exported: started by
              AzurosePlatformPlugin on behalf of the app and returns the cookie header via
              an Activity result only. The session is wiped on exit. -->
