@@ -41,10 +41,13 @@ class SearchField extends StatelessWidget {
           listenable: controller,
           builder: (BuildContext context, Widget? _) => controller.text.isEmpty
               ? const SizedBox.shrink()
-              : IconButton(
-                  icon: const Icon(AzuroseIcons.close),
-                  tooltip: closeTooltip,
-                  onPressed: onClear,
+              // Part of the field: clearing keeps the focus and the keyboard.
+              : TextFieldTapRegion(
+                  child: IconButton(
+                    icon: const Icon(AzuroseIcons.close),
+                    tooltip: closeTooltip,
+                    onPressed: onClear,
+                  ),
                 ),
         ),
       ],
