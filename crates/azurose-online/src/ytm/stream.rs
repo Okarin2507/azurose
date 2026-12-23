@@ -123,6 +123,20 @@ pub trait StreamResolver: Send + Sync {
     ) -> Result<ResolvedStream, YtmError> {
         self.resolve(video_id, quality, auth, cancel)
     }
+
+    /// Like [`Self::resolve`], used after a previously resolved stream failed during playback
+    /// (for example HTTP 403/410 from `googlevideo.com`). When signed in, prefers the
+    /// authenticated `WEB_REMIX` client ahead of anonymous `VISIONOS` at any quality so a
+    /// retry does not repeat the rejected anonymous client URL.
+    fn resolve_fallback(
+        &self,
+        video_id: &str,
+        quality: YtmQuality,
+        auth: Option<&YtmAuthContext>,
+        cancel: &AtomicBool,
+    ) -> Result<ResolvedStream, YtmError> {
+        self.resolve(video_id, quality, auth, cancel)
+    }
 }
 
 pub const fn format_selector_for_quality(quality: YtmQuality) -> &'static str {
@@ -685,6 +699,16 @@ fn build_resolved_stream(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResolvePreference {
+    /// Background/pre-resolve: signed-in High tries WEB_REMIX first for Premium.
+    Standard,
+    /// Interactive resolve: try fast anonymous VISIONOS first.
+    Fast,
+    /// Playback-failure retry: when signed in, try authenticated WEB_REMIX first at any quality.
+    PreferSignedIn,
+}
+
 #[derive(Clone)]
 pub struct PureRustResolver {
     transport: Arc<dyn PlayerTransport>,
@@ -721,7 +745,7 @@ impl PureRustResolver {
         quality: YtmQuality,
         auth: Option<&YtmAuthContext>,
         cancel: &AtomicBool,
-        fast: bool,
+        pref: ResolvePreference,
     ) -> Result<ResolvedStream, YtmError> {
         if !is_valid_video_id(video_id) {
             return Err(YtmError::InvalidVideoId);
@@ -730,7 +754,11 @@ impl PureRustResolver {
             return Err(YtmError::Cancelled);
         }
         let signed_in = auth.is_some();
-        let remix_first = signed_in && quality == YtmQuality::High && !fast;
+        let remix_first = match pref {
+            ResolvePreference::Standard => signed_in && quality == YtmQuality::High,
+            ResolvePreference::Fast => false,
+            ResolvePreference::PreferSignedIn => signed_in,
+        };
         let use_remix = signed_in;
         let order: &[bool] = match (remix_first, use_remix) {
             (true, _) => &[true, false], // true = Remix path
@@ -889,7 +917,7 @@ impl StreamResolver for PureRustResolver {
         auth: Option<&YtmAuthContext>,
         cancel: &AtomicBool,
     ) -> Result<ResolvedStream, YtmError> {
-        self.resolve_with(video_id, quality, auth, cancel, false)
+        self.resolve_with(video_id, quality, auth, cancel, ResolvePreference::Standard)
     }
 
     fn resolve_now(
@@ -899,7 +927,23 @@ impl StreamResolver for PureRustResolver {
         auth: Option<&YtmAuthContext>,
         cancel: &AtomicBool,
     ) -> Result<ResolvedStream, YtmError> {
-        self.resolve_with(video_id, quality, auth, cancel, true)
+        self.resolve_with(video_id, quality, auth, cancel, ResolvePreference::Fast)
+    }
+
+    fn resolve_fallback(
+        &self,
+        video_id: &str,
+        quality: YtmQuality,
+        auth: Option<&YtmAuthContext>,
+        cancel: &AtomicBool,
+    ) -> Result<ResolvedStream, YtmError> {
+        self.resolve_with(
+            video_id,
+            quality,
+            auth,
+            cancel,
+            ResolvePreference::PreferSignedIn,
+        )
     }
 }
 
@@ -2495,6 +2539,54 @@ mod tests {
             .resolve("dQw4w9WgXcQ", YtmQuality::High, None, &cancel)
             .unwrap_err();
         assert!(err.is_permanent());
+    }
+
+    #[test]
+    fn resolve_fallback_prefers_signed_in_web_remix_at_any_quality() {
+        let cipher_url = "https%3A%2F%2Frr1.googlevideo.com%2Fvideoplayback%3Fitag%3D251%26n%3Dabc%26expire%3D4102444800";
+        let remix_raw = player_response(serde_json::json!([{
+            "itag": 251,
+            "mimeType": "audio/webm; codecs=\"opus\"",
+            "averageBitrate": 134000,
+            "audioSampleRate": "48000",
+            "signatureCipher": format!("s=SIG&sp=sig&url={cipher_url}")
+        }]));
+        let auth = test_auth_context(9);
+        let cancel = AtomicBool::new(false);
+
+        // Normal quality: resolve_now picks anonymous VISIONOS first, while resolve_fallback
+        // switches to signed-in WEB_REMIX first so a playback 403 retry does not repeat VISIONOS.
+        let mock = mock_with_solver(MockTransport {
+            visionos: Ok(player_response(plain_audio_formats())),
+            remix: Ok(remix_raw),
+            watch: Err(YtmError::Permanent("unused".to_owned())),
+            js: Err(YtmError::Permanent("unused".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let resolver = PureRustResolver::with_transport(mock.clone());
+        let stream = resolver
+            .resolve_fallback("dQw4w9WgXcQ", YtmQuality::Normal, Some(&auth), &cancel)
+            .unwrap();
+        assert_eq!(stream.auth_epoch, 9);
+        assert!(mock.calls().contains(&"remix".to_owned()));
+        assert!(!mock.calls().contains(&"visionos".to_owned()));
+
+        // Signed-out fallback still uses anonymous VISIONOS cleanly.
+        let guest_mock = mock_with_solver(MockTransport {
+            visionos: Ok(player_response(plain_audio_formats())),
+            remix: Err(YtmError::Permanent("unused".to_owned())),
+            watch: Err(YtmError::Permanent("unused".to_owned())),
+            js: Err(YtmError::Permanent("unused".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let guest_resolver = PureRustResolver::with_transport(guest_mock.clone());
+        let guest = guest_resolver
+            .resolve_fallback("dQw4w9WgXcQ", YtmQuality::Normal, None, &cancel)
+            .unwrap();
+        assert_eq!(guest.format_id, "251");
+        assert_eq!(guest_mock.calls(), vec!["visionos"]);
     }
 
     #[test]

@@ -208,12 +208,20 @@ impl Coordinator {
         self.sync_mpris();
 
         let resolver = Arc::clone(&self.ytm.resolver);
+        let use_fallback = self.ytm.fail_retried_key.as_deref() == Some(ytm.key.as_ref())
+            || self.ytm.eof_retried_key.as_deref() == Some(ytm.key.as_ref());
         let video_id = ytm.video_id;
         let quality = self.settings.ytm_quality;
         let auth = self.ytm.auth_context.clone();
         tokio::task::spawn_blocking(move || {
-            // The user is waiting: fast path first; pre-resolves probe for Premium.
-            let result = resolver.resolve_now(&video_id, quality, auth.as_ref(), &cancel);
+            // Playback-failure and premature-EOF retries prefer the signed-in client so a
+            // rejected or truncated anonymous URL is not simply re-issued; normal interactive
+            // starts stay on the fast path.
+            let result = if use_fallback {
+                resolver.resolve_fallback(&video_id, quality, auth.as_ref(), &cancel)
+            } else {
+                resolver.resolve_now(&video_id, quality, auth.as_ref(), &cancel)
+            };
             let _ = tx.send(super::state::YtmMsg::Resolve(YtmResolveDone {
                 generation,
                 result,

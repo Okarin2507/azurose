@@ -44,7 +44,7 @@ class PlayerHandle(
 @UnstableApi
 class PlaybackMediaSources(context: Context) {
     private val factory = DefaultMediaSourceFactory(
-        DefaultDataSource.Factory(context),
+        DefaultDataSource.Factory(context, GooglevideoDataSource.Factory()),
         DsdExtractorsFactory(),
     )
 
@@ -117,11 +117,11 @@ class PlayerFactory(private val context: Context) {
             }
         }
         val player = ExoPlayer.Builder(context, renderers)
-            // Local files and content:// only. The legacy `YtmDataSource` https path is
-            // parked with YTM for P10 (WP6.2): no network source is wired until then.
+            // Handles local files, content://, and chunked HTTPS googlevideo.com YTM streams
+            // with client-matching browser headers.
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(
-                    DefaultDataSource.Factory(context),
+                    DefaultDataSource.Factory(context, GooglevideoDataSource.Factory()),
                     DsdExtractorsFactory(),
                 ),
             )
