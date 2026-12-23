@@ -6,12 +6,17 @@
 /// save, so the fields the engine owns stay authoritative.
 library;
 
+import 'dart:async';
+
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/audio_panel_controller.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/volume_controls.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -73,16 +78,19 @@ class AudioPanel extends ConsumerWidget {
         .value
         ?.name
         .trim();
+    final AppSnapshot? snapshot = ref.watch(snapshotProvider);
+    final Track? track = snapshot?.playback.current;
     final PlatformState platform =
-        ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty();
+        snapshot?.platform ?? const PlatformState.empty();
     final AudioState audio =
-        ref.watch(snapshotProvider)?.audio ??
+        snapshot?.audio ??
         const AudioState(
           volume: 0,
           muted: false,
           isDirect: false,
           bitPerfectKind: BitPerfect.unknown,
         );
+    final String? spec = specChipLabel(l10n, track, platform.streamInfo);
     final List<DeviceOption> devices = platform.devices;
     final String selectedDevice = settings?.audioDevice ?? 'auto';
     final bool direct = platform.directStatus?.directActive ?? audio.isDirect;
@@ -127,6 +135,22 @@ class AudioPanel extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
+                    Text(l10n.playerVolume, style: theme.textTheme.titleSmall),
+                    const SizedBox(height: 4),
+                    VolumeControls(
+                      volume: audio.volume,
+                      muted: audio.muted,
+                      expandSlider: true,
+                      onMutePressed: () => ref
+                          .read(playerControllerProvider)
+                          .toggleMute()
+                          .ignore(),
+                      onVolumeChanged: (double v) => ref
+                          .read(playerControllerProvider)
+                          .setVolume(v)
+                          .ignore(),
+                    ),
+                    const Divider(),
                     Text(
                       l10n.settingsOutputDevice,
                       style: theme.textTheme.titleSmall,
@@ -216,13 +240,14 @@ class AudioPanel extends ConsumerWidget {
                             );
                           },
                     ),
-                    if (bitPerfectReasons.isNotEmpty)
+                    if (spec != null || bitPerfectReasons.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Wrap(
                           spacing: 6,
                           runSpacing: 6,
                           children: <Widget>[
+                            if (spec != null) StreamSpecChip(label: spec),
                             for (final BitPerfectReason reason
                                 in bitPerfectReasons)
                               Chip(
@@ -383,7 +408,9 @@ class AudioPanel extends ConsumerWidget {
 
 /// Opens a one-line failure message from the panel via the app snackbar host.
 void showAudioPanelFailure(WidgetRef ref, AppLocalizations l10n) {
-  ref.read(actionSnackBarProvider).show(SnackMessage(text: l10n.commonSaveFailed));
+  ref
+      .read(actionSnackBarProvider)
+      .show(SnackMessage(text: l10n.commonSaveFailed));
 }
 
 /// One localized not-bit-perfect reason (GAP-E8).

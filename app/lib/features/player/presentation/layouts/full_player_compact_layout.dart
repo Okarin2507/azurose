@@ -7,10 +7,12 @@
 ///   selected programmatically.
 /// - A centred 3-segment M3 `SegmentedButton` (`Playing | Up next | Lyrics`)
 ///   directly below the center stage in easy thumb reach.
-/// - Persistent bottom controls — left-aligned bold title + artist + favourite
-///   heart, horizontal output/spec badge strip (output chip opens `AudioPanel`
-///   directly in 1 tap, T5), seek bar and expressive transport buttons — kept
-///   visible across every tab so playback never collapses to a tiny strip.
+/// - Persistent, fixed-height bottom controls — left-aligned bold title +
+///   artist + favourite heart, seek bar and expressive transport buttons —
+///   kept identical in height across every tab so the center stage and tab bar
+///   never shift size when switching tabs. Volume, output status and stream
+///   specs live together in the O4 `AudioPanel` opened from the top-right
+///   volume button.
 library;
 
 import 'dart:async';
@@ -25,11 +27,10 @@ import 'package:azurose/features/player/application/full_player_controller.dart'
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_audio_section.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
+import 'package:azurose/features/player/presentation/widgets/expressive_icon_morph.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
 import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
-import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -105,6 +106,7 @@ class FullPlayerCompactLayout extends ConsumerWidget {
                   audio: audio,
                   platform: platform,
                   coverPath: coverPath,
+                  playing: playback.playing,
                   showVideoSurface: showVideoSurface,
                   onClose: onClose,
                   onAudioPressed: onAudioPressed,
@@ -131,6 +133,14 @@ class FullPlayerCompactLayout extends ConsumerWidget {
                         emptySelectionAllowed: tab == FullPlayerTab.audio,
                         style: SegmentedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
+                          side: BorderSide(
+                            color: Theme.of(context).colorScheme.outlineVariant
+                                .withValues(alpha: 0.35),
+                          ),
+                          backgroundColor: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHigh
+                              .withValues(alpha: 0.55),
                         ),
                         segments: <ButtonSegment<FullPlayerTab>>[
                           ButtonSegment<FullPlayerTab>(
@@ -178,12 +188,9 @@ class FullPlayerCompactLayout extends ConsumerWidget {
                 playback: playback,
                 queue: queue,
                 audio: audio,
-                platform: platform,
                 liked: liked,
-                compact: compact || tab != FullPlayerTab.playing,
-                showBadges: tab == FullPlayerTab.playing,
+                compact: compact,
                 onLikePressed: onLikePressed,
-                onAudioPressed: onAudioPressed,
               ),
             ],
           );
@@ -201,6 +208,7 @@ class _CenterStage extends StatelessWidget {
     required this.audio,
     required this.platform,
     required this.coverPath,
+    required this.playing,
     required this.showVideoSurface,
     required this.onClose,
     required this.onAudioPressed,
@@ -213,6 +221,7 @@ class _CenterStage extends StatelessWidget {
   final AudioState audio;
   final PlatformState platform;
   final String? coverPath;
+  final bool playing;
   final bool showVideoSurface;
   final VoidCallback onClose;
   final VoidCallback onAudioPressed;
@@ -222,8 +231,10 @@ class _CenterStage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Widget stageChild;
     if (tab == FullPlayerTab.playing) {
-      return LayoutBuilder(
+      stageChild = LayoutBuilder(
+        key: const ValueKey<FullPlayerTab>(FullPlayerTab.playing),
         builder: (BuildContext context, BoxConstraints constraints) {
           final double maxSide = math.min(
             constraints.maxWidth - 40,
@@ -248,6 +259,7 @@ class _CenterStage extends StatelessWidget {
                     coverSemanticLabel: track.title,
                     extent: extent,
                     cornerRadius: 20,
+                    playing: playing,
                     onSwipePrevious: onSwipePrevious,
                     onSwipeNext: onSwipeNext,
                     onSwipeDown: onClose,
@@ -255,66 +267,82 @@ class _CenterStage extends StatelessWidget {
           );
         },
       );
-    }
-    final Widget body = switch (tab) {
-      FullPlayerTab.playing => const SizedBox.shrink(),
-      FullPlayerTab.upNext => const UpNextTab(swipeToDismiss: true),
-      FullPlayerTab.lyrics => const LyricsTab(),
-      FullPlayerTab.audio => FullPlayerAudioSection(
-        audio: audio,
-        platform: platform,
-        track: track,
-        onOutputPressed: onAudioPressed,
-      ),
-    };
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-      child: Material(
-        color: scheme.surfaceContainerHigh.withValues(alpha: 0.84),
-        shape: RoundedRectangleBorder(
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
-          borderRadius: BorderRadius.circular(18),
+    } else {
+      final Widget body = switch (tab) {
+        FullPlayerTab.playing => const SizedBox.shrink(),
+        FullPlayerTab.upNext => const UpNextTab(swipeToDismiss: true),
+        FullPlayerTab.lyrics => const LyricsTab(),
+        FullPlayerTab.audio => FullPlayerAudioSection(
+          audio: audio,
+          platform: platform,
+          track: track,
+          onOutputPressed: onAudioPressed,
         ),
-        clipBehavior: Clip.antiAlias,
-        child: body,
-      ),
+      };
+      stageChild = Padding(
+        key: ValueKey<FullPlayerTab>(tab),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        child: Material(
+          color: scheme.surfaceContainerHigh.withValues(alpha: 0.84),
+          shape: RoundedRectangleBorder(
+            side: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: body,
+        ),
+      );
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return stageChild;
+    }
+    return AnimatedSwitcher(
+      duration: Durations.short4,
+      reverseDuration: Durations.short4,
+      switchInCurve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
+      switchOutCurve: const Interval(0.0, 0.35, curve: Curves.easeIn),
+      transitionBuilder: (Widget child, Animation<double> animation) =>
+          FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.97, end: 1).animate(animation),
+              child: child,
+            ),
+          ),
+      child: stageChild,
     );
   }
 }
 
-/// Persistent Compose-style bottom block: title/artist/heart, badges, seek,
-/// and expressive transport buttons.
+/// Persistent Compose-style bottom block: title/artist/heart, seek, and
+/// expressive transport buttons. Keeps a fixed height across tabs so switching
+/// between Playing, Up next and Lyrics never resizes the center stage or tabs.
 class _CompactBottomControls extends StatelessWidget {
   const _CompactBottomControls({
     required this.track,
     required this.playback,
     required this.queue,
     required this.audio,
-    required this.platform,
     required this.liked,
     required this.compact,
-    required this.showBadges,
     required this.onLikePressed,
-    required this.onAudioPressed,
   });
 
   final Track track;
   final PlaybackState playback;
   final QueueState queue;
   final AudioState audio;
-  final PlatformState platform;
   final bool liked;
   final bool compact;
-  final bool showBadges;
   final VoidCallback onLikePressed;
-  final VoidCallback onAudioPressed;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final String? spec = specChipLabel(l10n, track, platform.streamInfo);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -351,9 +379,8 @@ class _CompactBottomControls extends StatelessWidget {
               ),
               if (track.isLocal)
                 IconButton(
-                  icon: Icon(
-                    AzuroseIcons.favorite,
-                    fill: liked ? 1 : 0,
+                  icon: ExpressiveHeartIcon(
+                    liked: liked,
                     color: liked ? scheme.primary : scheme.onSurfaceVariant,
                   ),
                   isSelected: liked,
@@ -365,27 +392,6 @@ class _CompactBottomControls extends StatelessWidget {
             ],
           ),
         ),
-        if (showBadges)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: <Widget>[
-                  OutputChip(
-                    status: platform.directStatus,
-                    audioKind: audio.bitPerfectKind,
-                    streamInfo: platform.streamInfo,
-                    onPressed: onAudioPressed,
-                  ),
-                  if (spec != null) ...<Widget>[
-                    const SizedBox(width: 8),
-                    StreamSpecChip(label: spec),
-                  ],
-                ],
-              ),
-            ),
-          ),
         FullPlayerTransportSection(
           playback: playback,
           queue: queue,

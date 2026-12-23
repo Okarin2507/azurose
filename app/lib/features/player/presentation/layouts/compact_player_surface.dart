@@ -1,7 +1,7 @@
 /// The compact (< 600 dp) full-player surface (WP6.5, Compose
 /// `NowPlayingScreen.kt`): a tonal, cover-seeded backdrop with no blur
-/// (§3.6/§7.3), a transparent AppBar with the back arrow and the shared
-/// favourite / add-to-playlist / overflow actions, and the four-tab body.
+/// (§3.6/§7.3), a transparent AppBar with the back arrow, volume/audio sheet
+/// trigger and track overflow menu, and the tabbed body.
 ///
 /// Swiping down anywhere outside a scrollable (the cover has its own swipe
 /// handler) or pressing the back arrow closes the route; system/predictive
@@ -114,12 +114,16 @@ class CompactPlayerSurface extends StatelessWidget {
                     ),
                     actions: <Widget>[
                       IconButton(
-                        icon: const Icon(AzuroseIcons.tune),
+                        icon: Icon(
+                          audio.muted || audio.volume <= 0
+                              ? AzuroseIcons.volumeOff
+                              : AzuroseIcons.volumeUp,
+                        ),
                         tooltip: l10n.playerAudio,
                         onPressed: onAudioPressed,
                       ),
                       if (track != null)
-                        FullPlayerActions(track: track, showFavorite: false),
+                        FullPlayerActions(track: track, primaryActions: false),
                     ],
                   ),
                   Expanded(

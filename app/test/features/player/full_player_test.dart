@@ -109,7 +109,7 @@ void _resolveCover(FakeBridge bridge, String trackKey) {
 }
 
 void main() {
-  testWidgets('wide: F opens the layer, rail/title stay, bar hides', (
+  testWidgets('wide: F opens true fullscreen, hiding top bar and player bar', (
     WidgetTester tester,
   ) async {
     final FakeBridge bridge = await pumpApp(
@@ -121,7 +121,7 @@ void main() {
 
     expect(find.byType(FullPlayerLayer), findsOneWidget);
     expect(find.byType(PlayerBar), findsNothing);
-    expect(find.byType(DesktopTopNav), findsOneWidget);
+    expect(find.byType(DesktopTopNav), findsNothing);
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byType(FullPlayerPage), findsNothing);
     expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isTrue);
@@ -1168,6 +1168,7 @@ void main() {
     await pumpApp(tester, size: const Size(400, 800), snapshot: _playing());
     await tester.tap(find.text('One').first);
     await tester.pumpAndSettle();
+    // Volume moved into the AudioPanel sheet, leaving only the seek slider on Playing.
     expect(find.byType(Slider), findsOneWidget);
     await tester.tap(find.text('Lyrics'));
     await tester.pumpAndSettle();
@@ -1348,7 +1349,7 @@ void main() {
     expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isTrue);
   });
 
-  testWidgets('fix4: title-bar search on /search uncovers results', (
+  testWidgets('fix4: Ctrl+F search on /search uncovers results', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
@@ -1356,34 +1357,27 @@ void main() {
     await tester.pumpAndSettle();
     containerOf(tester).read(fullPlayerProvider.notifier).openLayer();
     await tester.pumpAndSettle();
+    expect(find.byType(DesktopTopNav), findsNothing);
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(DesktopTopNav),
-        matching: find.byType(SearchBar),
-      ),
-    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
     expect(find.byType(FullPlayerLayer), findsNothing);
   });
 
-  testWidgets('fix4 gap: rail selection closes the layer', (
+  testWidgets('fix4 gap: Ctrl+2 destination shortcut closes the layer', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
     await _pressKey(tester, LogicalKeyboardKey.keyF);
     expect(find.byType(FullPlayerLayer), findsOneWidget);
+    expect(find.byType(DesktopTopNav), findsNothing);
 
-    final Finder playlistsPill = find
-        .descendant(
-          of: find.byType(DesktopTopNav),
-          matching: find.text('Playlists'),
-        )
-        .first;
-    await tester.ensureVisible(playlistsPill);
-    await tester.pumpAndSettle();
-    await tester.tap(playlistsPill);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(containerOf(tester).read(fullPlayerProvider).layerOpen, isFalse);
     expect(find.byType(PlaylistsPage), findsOneWidget);
@@ -1414,12 +1408,10 @@ void main() {
     await _pressKey(tester, LogicalKeyboardKey.keyF);
     // WP5.6 adds a header overflow; target the queue pane's own menu.
     await tester.tap(
-      find
-          .descendant(
-            of: find.byType(UpNextTab),
-            matching: find.byIcon(AzuroseIcons.moreVert),
-          )
-          .first,
+      find.descendant(
+        of: find.byType(UpNextTab),
+        matching: find.byTooltip('Queue options'),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('Go to current track'), findsOneWidget);
@@ -1547,6 +1539,9 @@ void main() {
       ),
     );
     await tester.tap(find.text('One').first);
+    await tester.pumpAndSettle();
+    // On compact, track audio specs live in the AudioPanel sheet opened from the header.
+    await tester.tap(find.byTooltip('Audio'));
     await tester.pumpAndSettle();
     expect(find.text('MP3 · 44.1 kHz · 320 kbps'), findsOneWidget);
   });

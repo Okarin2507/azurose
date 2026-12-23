@@ -24,6 +24,7 @@ class FullPlayerCover extends ConsumerWidget {
     required this.coverSemanticLabel,
     this.extent,
     this.cornerRadius,
+    this.playing = true,
     this.onSwipePrevious,
     this.onSwipeNext,
     this.onSwipeDown,
@@ -41,6 +42,9 @@ class FullPlayerCover extends ConsumerWidget {
   /// Corner radius in dp; null keeps the `MaterialShapes.square` clip.
   final double? cornerRadius;
 
+  /// Drives the subtle M3 Expressive breathing scale (1.0 playing, 0.94 paused).
+  final bool playing;
+
   final VoidCallback? onSwipePrevious;
   final VoidCallback? onSwipeNext;
   final VoidCallback? onSwipeDown;
@@ -49,9 +53,32 @@ class FullPlayerCover extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PlayerController controller = ref.read(playerControllerProvider);
+    final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
     final bool swipable =
         onSwipeNext != null || onSwipePrevious != null || onSwipeDown != null;
     final double? radius = cornerRadius;
+    final Widget image = CoverImage(
+      key: ValueKey<String>('${coverPath ?? ''}|${coverLetter ?? ''}'),
+      path: coverPath,
+      letter: coverLetter,
+      semanticLabel: coverSemanticLabel,
+    );
+    final Widget animatedImage = disableAnimations
+        ? image
+        : AnimatedSwitcher(
+            duration: Durations.medium2,
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeIn,
+            transitionBuilder: (Widget child, Animation<double> animation) =>
+                FadeTransition(
+                  opacity: animation,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.96, end: 1).animate(animation),
+                    child: child,
+                  ),
+                ),
+            child: image,
+          );
     final Widget cover = Semantics(
       label: coverSemanticLabel,
       hint: swipable ? l10n.playerCoverSwipeHint : null,
@@ -62,34 +89,26 @@ class FullPlayerCover extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(radius),
               ),
         clipBehavior: Clip.antiAlias,
-        child: CoverImage(
-          path: coverPath,
-          letter: coverLetter,
-          semanticLabel: coverSemanticLabel,
-        ),
+        child: animatedImage,
       ),
     );
-    // The block lifts its cover with a soft scheme shadow (a plain
-    // elevated Material paints a hard dark edge in the goldens).
-    final Color shadowColor = Theme.of(context).colorScheme.shadow;
     final Widget lifted = radius == null
         ? cover
-        : DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: shadowColor.withValues(alpha: 0.18),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(radius),
             child: cover,
           );
-    final Widget sized = extent == null
+    final Widget scaled = disableAnimations
         ? lifted
-        : SizedBox.square(dimension: extent, child: lifted);
+        : AnimatedScale(
+            scale: playing ? 1.0 : 0.94,
+            duration: const Duration(milliseconds: 420),
+            curve: Curves.easeOutBack,
+            child: lifted,
+          );
+    final Widget sized = extent == null
+        ? scaled
+        : SizedBox.square(dimension: extent, child: scaled);
     if (onSwipePrevious == null && onSwipeNext == null && onSwipeDown == null) {
       return sized;
     }

@@ -17,7 +17,6 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/library/presentation/widgets/selection_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/mini_player.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
@@ -216,14 +215,22 @@ final class CompactSteps {
     _log.add('type "$text"');
   }
 
-  Future<void> swipe(Finder finder, Offset offset, {required String label}) async {
+  Future<void> swipe(
+    Finder finder,
+    Offset offset, {
+    required String label,
+  }) async {
     await _tester.drag(finder, offset);
     await _tester.pumpAndSettle();
     value++;
     _log.add('$value. $label');
   }
 
-  Future<void> drag(Finder finder, Offset offset, {required String label}) async {
+  Future<void> drag(
+    Finder finder,
+    Offset offset, {
+    required String label,
+  }) async {
     final TestGesture gesture = await _tester.startGesture(
       _tester.getCenter(finder),
     );
@@ -255,10 +262,8 @@ final class CompactSteps {
   }
 }
 
-Finder _navItem(String label) => find.descendant(
-  of: find.byType(NavigationBar),
-  matching: find.text(label),
-);
+Finder _navItem(String label) =>
+    find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
 
 Finder _inPlayer(Finder finder) =>
     find.descendant(of: find.byType(FullPlayerPage), matching: finder);
@@ -312,60 +317,60 @@ void main() {
       steps.expectAtMost(2);
     });
 
-    testWidgets('T3a add the current track: mini player, header (+pl), pick = 3', (
-      WidgetTester tester,
-    ) async {
-      final FakeBridge bridge = await _pumpAcceptance(tester);
-      final CompactSteps steps = CompactSteps(tester, 'T3a');
-      final AppLocalizations l10n = AppLocalizations.of(
-        tester.element(find.byType(Navigator).first),
-      );
+    testWidgets(
+      'T3a add the current track: mini player, ⋮ menu, Add to playlist, pick = 4',
+      (WidgetTester tester) async {
+        final FakeBridge bridge = await _pumpAcceptance(tester);
+        final CompactSteps steps = CompactSteps(tester, 'T3a');
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(Navigator).first),
+        );
 
-      await steps.tap(
-        find.byType(CompactMiniPlayer),
-        label: 'tap the mini player',
-      );
-      await steps.tap(
-        _inPlayer(find.byTooltip(l10n.actionAddToPlaylist)),
-        label: 'tap (+pl) in the full-player header',
-      );
-      await steps.pick(find.text('Mix').last, label: 'pick playlist "Mix"');
+        await steps.tap(
+          find.byType(CompactMiniPlayer),
+          label: 'tap the mini player',
+        );
+        await steps.tap(
+          _inPlayer(find.byTooltip(l10n.actionMoreOptions)),
+          label: 'open the full-player header ⋮ menu',
+        );
+        await steps.pick(
+          find.text(l10n.actionAddToPlaylist).last,
+          label: 'tap Add to playlist',
+        );
+        await steps.pick(find.text('Mix').last, label: 'pick playlist "Mix"');
 
-      expect(
-        _calls(bridge, 'togglePlaylistTracks').single.argument,
-        '<7:1>',
-      );
-      steps.expectAtMost(3);
-    });
+        expect(_calls(bridge, 'togglePlaylistTracks').single.argument, '<7:1>');
+        steps.expectAtMost(4);
+      },
+    );
 
-    testWidgets('T3b add a selected track: row menu, Add to playlist, pick = 3', (
-      WidgetTester tester,
-    ) async {
-      final FakeBridge bridge = await _pumpAcceptance(tester);
-      final CompactSteps steps = CompactSteps(tester, 'T3b');
-      final AppLocalizations l10n = AppLocalizations.of(
-        tester.element(find.byType(Navigator).first),
-      );
+    testWidgets(
+      'T3b add a selected track: row menu, Add to playlist, pick = 3',
+      (WidgetTester tester) async {
+        final FakeBridge bridge = await _pumpAcceptance(tester);
+        final CompactSteps steps = CompactSteps(tester, 'T3b');
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(Navigator).first),
+        );
 
-      // Precondition: the Tracks tab (the journey starts on a track row).
-      await tester.tap(find.text('Tracks').first);
-      await tester.pumpAndSettle();
-      await steps.tap(
-        find.byTooltip(l10n.actionMoreOptions).first,
-        label: 'open the first track row ⋮ menu',
-      );
-      await steps.pick(
-        find.text(l10n.actionAddToPlaylist).last,
-        label: 'tap Add to playlist',
-      );
-      await steps.pick(find.text('Mix').last, label: 'pick playlist "Mix"');
+        // Precondition: the Tracks tab (the journey starts on a track row).
+        await tester.tap(find.text('Tracks').first);
+        await tester.pumpAndSettle();
+        await steps.tap(
+          find.byTooltip(l10n.actionMoreOptions).first,
+          label: 'open the first track row ⋮ menu',
+        );
+        await steps.pick(
+          find.text(l10n.actionAddToPlaylist).last,
+          label: 'tap Add to playlist',
+        );
+        await steps.pick(find.text('Mix').last, label: 'pick playlist "Mix"');
 
-      expect(
-        _calls(bridge, 'togglePlaylistTracks').single.argument,
-        '<7:1>',
-      );
-      steps.expectAtMost(3);
-    });
+        expect(_calls(bridge, 'togglePlaylistTracks').single.argument, '<7:1>');
+        steps.expectAtMost(3);
+      },
+    );
 
     testWidgets('T3c add several tracks from a selection: bar, pick = 2', (
       WidgetTester tester,
@@ -394,10 +399,7 @@ void main() {
       );
       await steps.pick(find.text('Mix').last, label: 'pick playlist "Mix"');
 
-      expect(
-        _calls(bridge, 'addTracksToPlaylist').single.argument,
-        '<7:2>',
-      );
+      expect(_calls(bridge, 'addTracksToPlaylist').single.argument, '<7:2>');
       steps.expectAtMost(2);
     });
 
@@ -411,10 +413,7 @@ void main() {
         find.byType(CompactMiniPlayer),
         label: 'tap the mini player',
       );
-      await steps.tap(
-        _inPlayer(find.text('Up next')),
-        label: 'tap Up next',
-      );
+      await steps.tap(_inPlayer(find.text('Up next')), label: 'tap Up next');
       expect(find.text('User One'), findsOneWidget);
       await steps.swipe(
         find.text('User One'),
@@ -440,10 +439,7 @@ void main() {
         find.byType(CompactMiniPlayer),
         label: 'tap the mini player',
       );
-      await steps.tap(
-        _inPlayer(find.text('Up next')),
-        label: 'tap Up next',
-      );
+      await steps.tap(_inPlayer(find.text('Up next')), label: 'tap Up next');
       const QueueRef first = QueueRef(section: QueueSection.source, index: 1);
       const QueueRef second = QueueRef(section: QueueSection.source, index: 2);
       final Finder handle = find.descendant(
@@ -454,9 +450,7 @@ void main() {
           tester
               .getCenter(find.byKey(const ValueKey<QueueRef>(second)).last)
               .dy -
-          tester
-              .getCenter(find.byKey(const ValueKey<QueueRef>(first)).last)
-              .dy;
+          tester.getCenter(find.byKey(const ValueKey<QueueRef>(first)).last).dy;
       await steps.drag(
         handle,
         Offset(0, rowHeight * 0.6),
@@ -475,11 +469,43 @@ void main() {
       steps.expectAtMost(3);
     });
 
-    testWidgets('T4c clear the queue: expand, Up next, menu, Clear = 4 + Undo', (
+    testWidgets(
+      'T4c clear the queue: expand, Up next, menu, Clear = 4 + Undo',
+      (WidgetTester tester) async {
+        final FakeBridge bridge = await _pumpAcceptance(tester);
+        final CompactSteps steps = CompactSteps(tester, 'T4c');
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(Navigator).first),
+        );
+
+        await steps.tap(
+          find.byType(CompactMiniPlayer),
+          label: 'tap the mini player',
+        );
+        await steps.tap(_inPlayer(find.text('Up next')), label: 'tap Up next');
+        await steps.tap(
+          _inPlayer(find.byTooltip(l10n.queueOpenMenu)),
+          label: 'open the queue ⋮ menu',
+        );
+        await steps.pick(
+          find.text(l10n.actionClearQueue).last,
+          label: 'pick "Clear queue"',
+        );
+
+        expect(
+          _calls(bridge, 'clearQueue').single.argument,
+          QueueClearScope.upcoming.name,
+        );
+        await _verifyUndo(tester, bridge, UndoKind.clearQueue, 13);
+        steps.expectAtMost(4);
+      },
+    );
+
+    testWidgets('T5 switch output device: expand, audio button, pick = 3', (
       WidgetTester tester,
     ) async {
       final FakeBridge bridge = await _pumpAcceptance(tester);
-      final CompactSteps steps = CompactSteps(tester, 'T4c');
+      final CompactSteps steps = CompactSteps(tester, 'T5');
       final AppLocalizations l10n = AppLocalizations.of(
         tester.element(find.byType(Navigator).first),
       );
@@ -489,39 +515,8 @@ void main() {
         label: 'tap the mini player',
       );
       await steps.tap(
-        _inPlayer(find.text('Up next')),
-        label: 'tap Up next',
-      );
-      await steps.tap(
-        _inPlayer(find.byTooltip(l10n.queueOpenMenu)),
-        label: 'open the queue ⋮ menu',
-      );
-      await steps.pick(
-        find.text(l10n.actionClearQueue).last,
-        label: 'pick "Clear queue"',
-      );
-
-      expect(
-        _calls(bridge, 'clearQueue').single.argument,
-        QueueClearScope.upcoming.name,
-      );
-      await _verifyUndo(tester, bridge, UndoKind.clearQueue, 13);
-      steps.expectAtMost(4);
-    });
-
-    testWidgets('T5 switch output device: expand, chip, pick = 3', (
-      WidgetTester tester,
-    ) async {
-      final FakeBridge bridge = await _pumpAcceptance(tester);
-      final CompactSteps steps = CompactSteps(tester, 'T5');
-
-      await steps.tap(
-        find.byType(CompactMiniPlayer),
-        label: 'tap the mini player',
-      );
-      await steps.tap(
-        _inPlayer(find.byType(OutputChip)),
-        label: 'tap the output chip on Playing',
+        _inPlayer(find.byTooltip(l10n.playerAudio)),
+        label: 'tap the top-right volume/audio button',
       );
       expect(find.text('Output device'), findsWidgets);
       await steps.pickFromDropdown(
@@ -574,10 +569,7 @@ void main() {
         label: 'pick Crossfade "4 s"',
       );
 
-      expect(
-        _calls(bridge, 'setCrossfadeSeconds').single.argument,
-        4,
-      );
+      expect(_calls(bridge, 'setCrossfadeSeconds').single.argument, 4);
       steps.expectAtMost(3);
     });
   });

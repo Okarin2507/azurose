@@ -227,7 +227,17 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
                         : l10n.queueNowPlaying,
                   ),
                   actions: <Widget>[
-                    if (track != null) FullPlayerActions(track: track),
+                    IconButton(
+                      icon: Icon(
+                        selected.audio.muted || selected.audio.volume <= 0
+                            ? AzuroseIcons.volumeOff
+                            : AzuroseIcons.volumeUp,
+                      ),
+                      tooltip: l10n.playerAudio,
+                      onPressed: _openAudioSettings,
+                    ),
+                    if (track != null)
+                      FullPlayerActions(track: track, primaryActions: false),
                   ],
                 ),
                 body: FullPlayerCompactLayout(

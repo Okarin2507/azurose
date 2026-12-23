@@ -16,7 +16,8 @@ import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_backdrop.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/mini_player.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/volume_controls.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
@@ -295,16 +296,53 @@ void main() {
       for (final String tab in <String>['Playing', 'Up next', 'Lyrics']) {
         expect(find.text(tab), findsOneWidget, reason: tab);
       }
-      expect(find.byTooltip('Audio'), findsOneWidget);
-      expect(find.byTooltip('Add to playlist…'), findsOneWidget);
+      final Finder audioButton = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('Audio'),
+      );
+      expect(audioButton, findsOneWidget);
+      expect(
+        find.descendant(
+          of: audioButton,
+          matching: find.byIcon(AzuroseIcons.volumeUp),
+        ),
+        findsOneWidget,
+      );
+      // Redundant Add-to-playlist button is removed from the header (lives in ⋮).
+      expect(find.byTooltip('Add to playlist…'), findsNothing);
       expect(find.byTooltip('More options'), findsOneWidget);
       expect(find.byTooltip('Add to favorites'), findsOneWidget);
+      // Volume, output badge and stream spec moved into the AudioPanel sheet.
+      expect(find.byType(VolumeControls), findsNothing);
+      expect(find.text('Shared output'), findsNothing);
+      expect(find.byType(StreamSpecChip), findsNothing);
       expect(find.text('One'), findsWidgets);
       expect(find.text('Artist'), findsOneWidget);
       expect(find.text('Album'), findsOneWidget);
-      expect(find.textContaining('FLAC'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      'switching Playing, Up next and Lyrics keeps stage and tab sizes fixed',
+      (WidgetTester tester) async {
+        await _pump(tester);
+        containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
+        await tester.pumpAndSettle();
+
+        final Finder tabs = find.byType(SegmentedButton<FullPlayerTab>);
+        final Rect tabsPlaying = tester.getRect(tabs);
+
+        await tester.tap(find.text('Up next'));
+        await tester.pumpAndSettle();
+        final Rect tabsUpNext = tester.getRect(tabs);
+        expect(tabsUpNext, equals(tabsPlaying));
+
+        await tester.tap(find.text('Lyrics'));
+        await tester.pumpAndSettle();
+        final Rect tabsLyrics = tester.getRect(tabs);
+        expect(tabsLyrics, equals(tabsPlaying));
+      },
+    );
 
     testWidgets('chevron down and cover swipe-down close the route', (
       WidgetTester tester,
@@ -332,32 +370,43 @@ void main() {
       expect(find.byType(FullPlayerPage), findsNothing);
     });
 
-    testWidgets('Playing chip opens the O4 audio sheet directly (T5)', (
-      WidgetTester tester,
-    ) async {
-      final FakeBridge bridge = await _pump(tester);
-      containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
-      await tester.pumpAndSettle();
+    testWidgets(
+      'header volume button opens the O4 audio sheet with volume, output and track spec (T5)',
+      (WidgetTester tester) async {
+        final FakeBridge bridge = await _pump(tester);
+        containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
+        await tester.pumpAndSettle();
 
-      expect(find.text('Shared output'), findsOneWidget);
-      await tester.tap(find.text('Shared output'));
-      await tester.pumpAndSettle();
-      expect(find.byType(AudioPanel), findsOneWidget);
-      expect(find.text('Bit-perfect status'), findsOneWidget);
-      expect(find.text('Equalizer'), findsOneWidget);
-      expect(find.text('ReplayGain'), findsOneWidget);
-      expect(find.text('Crossfade'), findsOneWidget);
-      expect(find.text('Audio settings'), findsOneWidget);
+        expect(find.text('Shared output'), findsNothing);
+        await tester.tap(find.byTooltip('Audio'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AudioPanel), findsOneWidget);
+        expect(find.text('Volume'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(AudioPanel),
+            matching: find.byType(VolumeControls),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Shared output'), findsOneWidget);
+        expect(find.textContaining('FLAC'), findsOneWidget);
+        expect(find.text('Bit-perfect status'), findsOneWidget);
+        expect(find.text('Equalizer'), findsOneWidget);
+        expect(find.text('ReplayGain'), findsOneWidget);
+        expect(find.text('Crossfade'), findsOneWidget);
+        expect(find.text('Audio settings'), findsOneWidget);
 
-      final Finder eqSwitch = find.byType(SwitchListTile).first;
-      expect(tester.widget<SwitchListTile>(eqSwitch).title, isA<Text>());
-      expect(find.text('Profile: FLAT'), findsOneWidget);
-      await tester.ensureVisible(eqSwitch);
-      await tester.pumpAndSettle();
-      await tester.tap(eqSwitch);
-      await tester.pumpAndSettle();
-      expect(_calls(bridge, 'setEqEnabled'), isNotEmpty);
-    });
+        final Finder eqSwitch = find.byType(SwitchListTile).first;
+        expect(tester.widget<SwitchListTile>(eqSwitch).title, isA<Text>());
+        expect(find.text('Profile: FLAT'), findsOneWidget);
+        await tester.ensureVisible(eqSwitch);
+        await tester.pumpAndSettle();
+        await tester.tap(eqSwitch);
+        await tester.pumpAndSettle();
+        expect(_calls(bridge, 'setEqEnabled'), isNotEmpty);
+      },
+    );
 
     testWidgets('direct output disables the panel equalizer switch (D-28)', (
       WidgetTester tester,
@@ -378,7 +427,7 @@ void main() {
       );
       containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(OutputChip));
+      await tester.tap(find.byTooltip('Audio'));
       await tester.pumpAndSettle();
 
       expect(find.byType(AudioPanel), findsOneWidget);
