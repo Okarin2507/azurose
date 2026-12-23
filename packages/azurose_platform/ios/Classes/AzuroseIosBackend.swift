@@ -570,7 +570,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         withLock { self.lockedMuted }
     }
 
-    private func lockedDspChain() -> DspChainU? {
+    private func lockedDspChainValue() -> DspChainU? {
         withLock { self.lockedDspChain }
     }
 
@@ -790,7 +790,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         let spareTarget = spareTargetFormat ?? hardware
         connectNodeLocked(inactiveNode, bus: inactiveNodeBus, format: spareTarget, force: force)
         activeFileFormat = activeFormat
-        IosPeqMapper.configure(eq: eqNode, chain: lockedDspChain())
+        IosPeqMapper.configure(eq: eqNode, chain: lockedDspChainValue())
     }
 
     private func ensureEngineStartedLocked() -> Bool {
@@ -863,7 +863,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         let processingFormat = file.processingFormat
         let durationS = Double(file.length) / processingFormat.sampleRate
         let formatInfo = makeFormatInfo(url: url, format: processingFormat)
-        let gainDb = replayGainDb(for: item, chain: lockedDspChain())
+        let gainDb = replayGainDb(for: item, chain: lockedDspChainValue())
 
         session.prepareForPlayback(sampleRate: processingFormat.sampleRate)
         rebuildGraphConnectionsLocked(
@@ -1027,7 +1027,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         }
         let durationS = Double(file.length) / format.sampleRate
         let formatInfo = makeFormatInfo(url: url, format: format)
-        let gainDb = replayGainDb(for: item, chain: lockedDspChain())
+        let gainDb = replayGainDb(for: item, chain: lockedDspChainValue())
         let epoch = loadEpoch
         let entryId = allocateEntryId()
         let entry = PlaybackEntry(
@@ -1488,7 +1488,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         incomingNode.stop()
         connectNodeLocked(incomingNode, bus: incomingBus, format: format, force: false)
         let formatInfo = makeFormatInfo(url: url, format: format)
-        let gainDb = replayGainDb(for: next, chain: lockedDspChain())
+        let gainDb = replayGainDb(for: next, chain: lockedDspChainValue())
         let epoch = loadEpoch
         let entryId = allocateEntryId()
         let entry = PlaybackEntry(
@@ -1815,7 +1815,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         let format = reopenFile.processingFormat
         let durationS = Double(reopenFile.length) / format.sampleRate
         let formatInfo = makeFormatInfo(url: reopenURL, format: format)
-        let gainDb = replayGainDb(for: item, chain: lockedDspChain())
+        let gainDb = replayGainDb(for: item, chain: lockedDspChainValue())
         rebuildGraphConnectionsLocked(
             activeFormat: format,
             spareTargetFormat: nil,
