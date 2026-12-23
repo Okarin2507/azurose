@@ -9,16 +9,33 @@ This directory keeps the fix as **one small, removable patch** instead of a cust
   - **Wayland:** attaches a `wl_surface_frame` callback on a private `wl_event_queue` (via `wl_proxy_create_wrapper`) right before `eglSwapBuffers` on the subsurface, dispatching it directly on the GTK main thread right after GDK reads the Wayland socket (zero thread hop, zero `wl_display_read_events` contention) at the compositor's exact hardware refresh rate (144 Hz / 360 Hz / VRR, including across multi-monitor drags), with commit/occlusion watchdogs and zero idle CPU.
   - **X11 / headless fallback:** paces the `GSource` ready time at `gdk_monitor_get_refresh_rate` (`fl_engine_notify_display_update`).
   - **Kill switch:** setting `AZUROSE_DISABLE_HIGH_HZ_VSYNC=1` disables the custom VSync callback and reverts to stock 60 Hz for A/B comparison.
-- `install-patched-engine.sh` — drops the CI-built `libflutter_linux_gtk.so` into a release bundle (default `~/.local/opt/azurose-dev`), verifying SHA-256 and backing up the stock `.so` for `--restore`.
+- `install-patched-engine.sh` — drops the CI-built `libflutter_linux_gtk.so` into a release bundle (default `~/.local/opt/azurose-dev`), verifying SHA-256 and the Dart snapshot hash, caching it under `${XDG_CACHE_HOME:-~/.cache}/azurose/linux-engine/<engine-sha>/`, and backing up the stock `.so` for `--restore`.
 
-## Building via GitHub Actions
+## Installing and Re-applying Automatically
 
-Run the **Linux Engine (High-Hz VSync)** workflow (`.github/workflows/linux-engine.yml`) via `workflow_dispatch`, download the `azurose-linux-engine-x64` artifact (`libflutter_linux_gtk.so` + `SHA256SUMS`), and install it:
+Download from the latest successful **Linux Engine (High-Hz VSync)** CI run (`.github/workflows/linux-engine.yml`), cache it, and install into `~/.local/opt/azurose-dev` in one command:
+
+```sh
+bash tools/linux-engine/install-patched-engine.sh --from-ci
+```
+
+After a local rebuild overwrites `~/.local/opt/azurose-dev`, re-apply offline from the local cache:
+
+```sh
+bash tools/linux-engine/install-patched-engine.sh --cached
+```
+
+To install a specific downloaded file manually:
 
 ```sh
 bash tools/linux-engine/install-patched-engine.sh /path/to/libflutter_linux_gtk.so \
   --sha256 /path/to/SHA256SUMS
 ```
+
+When run from a git checkout on `x86_64`:
+- `packaging/linux/install.sh` automatically applies the cached patched engine (or `AZUROSE_PATCHED_ENGINE=/path/to/libflutter_linux_gtk.so`).
+- `packaging/linux/install-from-ci.sh` automatically runs `install-patched-engine.sh --from-ci` on `~/.local/opt/azurose`.
+- Set `AZUROSE_SKIP_HIGH_HZ_VSYNC=1` to skip applying the patch during installation.
 
 Restore stock 60 Hz anytime:
 

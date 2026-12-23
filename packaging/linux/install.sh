@@ -67,6 +67,41 @@ rm -rf "$OPT/lib" "$OPT/data"
 mv "$OPT/lib.new" "$OPT/lib"
 mv "$OPT/data.new" "$OPT/data"
 mv -f "$OPT/azurose.new" "$OPT/azurose"
+
+apply_high_hz_engine() {
+  [ "${AZUROSE_SKIP_HIGH_HZ_VSYNC:-0}" = "1" ] && return 0
+  [ "$(uname -m)" = "x86_64" ] || return 0
+  [ -f "$OPT/lib/libflutter_linux_gtk.so" ] || return 0
+  if grep -a -q 'AZUROSE_DISABLE_HIGH_HZ_VSYNC' "$OPT/lib/libflutter_linux_gtk.so" 2>/dev/null; then
+    return 0
+  fi
+  ENGINE_SCRIPT="$HERE/../../tools/linux-engine/install-patched-engine.sh"
+  if [ -n "${AZUROSE_PATCHED_ENGINE:-}" ]; then
+    if [ -f "$ENGINE_SCRIPT" ] && command -v bash >/dev/null 2>&1; then
+      bash "$ENGINE_SCRIPT" "$AZUROSE_PATCHED_ENGINE" --bundle "$OPT"
+    elif [ -f "$AZUROSE_PATCHED_ENGINE" ]; then
+      cp -a "$OPT/lib/libflutter_linux_gtk.so" "$OPT/lib/libflutter_linux_gtk.so.stock"
+      cp -a "$AZUROSE_PATCHED_ENGINE" "$OPT/lib/libflutter_linux_gtk.so.tmp"
+      chmod 0755 "$OPT/lib/libflutter_linux_gtk.so.tmp"
+      mv -f "$OPT/lib/libflutter_linux_gtk.so.tmp" "$OPT/lib/libflutter_linux_gtk.so"
+    else
+      echo "warning: AZUROSE_PATCHED_ENGINE not found: $AZUROSE_PATCHED_ENGINE" >&2
+    fi
+    return 0
+  fi
+  # From a git checkout, automatically re-apply the cached high-Hz engine (if present).
+  if [ -f "$ENGINE_SCRIPT" ] && command -v bash >/dev/null 2>&1; then
+    rc=0
+    bash "$ENGINE_SCRIPT" --cached --bundle "$OPT" || rc=$?
+    if [ "$rc" -eq 3 ]; then
+      echo "tip: run tools/linux-engine/install-patched-engine.sh --from-ci --bundle \"$OPT\" for high-Hz VSync" >&2
+    elif [ "$rc" -ne 0 ]; then
+      echo "warning: kept stock 60 Hz Flutter engine (high-Hz patch install exited with $rc)" >&2
+    fi
+  fi
+}
+apply_high_hz_engine
+
 for f in $ICON_FILES; do
   install -D -m 644 "$HERE/icons/hicolor/$f" "$HICOLOR/$f"
 done

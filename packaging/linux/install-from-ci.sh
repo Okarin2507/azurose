@@ -98,4 +98,11 @@ install -m 644 "$ROOT/LICENSE" "$TMP/release/LICENSE"
 install -m 644 "$ROOT/NOTICE.md" "$TMP/release/NOTICE.md"
 install -m 644 "$ROOT/assets/fonts/Roboto-OFL.txt" "$TMP/release/Roboto-OFL.txt"
 "$TMP/release/install.sh"
+if [ "${AZUROSE_SKIP_HIGH_HZ_VSYNC:-0}" != "1" ] && [ "$(uname -m)" = "x86_64" ]; then
+  if [ -f "$ROOT/tools/linux-engine/install-patched-engine.sh" ] && command -v bash >/dev/null 2>&1; then
+    if ! bash "$ROOT/tools/linux-engine/install-patched-engine.sh" --from-ci --repo "$REPO" --bundle "$HOME/.local/opt/azurose"; then
+      echo "warning: could not apply high-Hz VSync engine; kept stock 60 Hz engine" >&2
+    fi
+  fi
+fi
 echo "Installed the CI bundle from run $RUN."
