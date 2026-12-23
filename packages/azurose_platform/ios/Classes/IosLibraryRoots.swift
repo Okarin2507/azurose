@@ -24,6 +24,10 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-library
 enum IosPickerError: Error {
     case busy
     case noPresenter(String)
+    /// Folders were picked, but iOS granted access to none of them.
+    case accessDenied
+    /// Files were picked, but none could be stored in `Documents/`.
+    case importFailed
 
     var code: String {
         switch self {
@@ -31,24 +35,45 @@ enum IosPickerError: Error {
             return "picker_busy"
         case .noPresenter:
             return "no_presenter"
+        case .accessDenied:
+            return "access_denied"
+        case .importFailed:
+            return "import_failed"
         }
     }
 
     var message: String {
         switch self {
         case .busy:
-            return "A folder picker is already open."
+            return "A document picker is already open."
         case .noPresenter(let detail):
             return detail
+        case .accessDenied:
+            return "iOS did not grant access to the picked folders."
+        case .importFailed:
+            return "The picked files could not be copied into the app's Documents folder."
         }
     }
 }
 
-final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Sendable {
+final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate,
+    UIAdaptivePresentationControllerDelegate, @unchecked Sendable
+{
     static let shared = IosLibraryRoots()
 
     /// `UserDefaults` key holding `[rootId: bookmarkData]`.
     static let bookmarksKey = "dev.okarin.azurose.ios.bookmarks"
+
+    private enum PickerKind {
+        case folders
+        case files
+    }
+
+    /// Lossless and lossy formats the iOS backend decodes; `UTType.audio` already covers most
+    /// of them, the explicit list keeps them selectable when a provider reports a bare type.
+    private static let audioFileExtensions = [
+        "flac", "alac", "m4a", "aac", "mp3", "wav", "aif", "aiff",
+    ]
 
     private struct ActiveScope {
         let url: URL
@@ -66,6 +91,7 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
     private var activeScopes: [String: ActiveScope] = [:]
     // Main-thread only: one document picker at a time.
     private var pendingPickerCompletion: ((Result<[String], IosPickerError>) -> Void)?
+    private var pendingPickerKind: PickerKind = .folders
 
     private override init() {
         super.init()
@@ -188,7 +214,7 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
         }
     }
 
-    // MARK: - Folder picker
+    // MARK: - Folder and file pickers
 
     /// Presents the multi-select folder picker from `presenter` (must be called on the main
     /// thread). `completion` receives `.success(paths)` (empty when cancelled) or
@@ -197,14 +223,32 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
         from presenter: UIViewController,
         completion: @escaping (Result<[String], IosPickerError>) -> Void
     ) {
+        present(.folders, from: presenter, completion: completion)
+    }
+
+    /// Presents the multi-select audio file picker. iOS hands over temporary copies, which are
+    /// moved into the Files-visible `Documents/` folder; `completion` receives their new paths
+    /// (empty when cancelled).
+    func pickFiles(
+        from presenter: UIViewController,
+        completion: @escaping (Result<[String], IosPickerError>) -> Void
+    ) {
+        present(.files, from: presenter, completion: completion)
+    }
+
+    private func present(
+        _ kind: PickerKind,
+        from presenter: UIViewController,
+        completion: @escaping (Result<[String], IosPickerError>) -> Void
+    ) {
         if !Thread.isMainThread {
             DispatchQueue.main.async { [weak self] in
-                self?.pickFolders(from: presenter, completion: completion)
+                self?.present(kind, from: presenter, completion: completion)
             }
             return
         }
         if pendingPickerCompletion != nil {
-            log.info("folder picker already presented; reporting picker_busy")
+            log.info("document picker already presented; reporting picker_busy")
             completion(.failure(.busy))
             return
         }
@@ -212,30 +256,43 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
             || presenter.presentedViewController != nil
             || presenter.viewIfLoaded?.window == nil
         {
-            log.error("folder picker presenter cannot present right now")
-            completion(.failure(.noPresenter("Active view controller cannot present the folder picker right now.")))
+            log.error("document picker presenter cannot present right now")
+            completion(.failure(.noPresenter("Active view controller cannot present the document picker right now.")))
             return
         }
-        let picker = UIDocumentPickerViewController(
-            forOpeningContentTypes: [UTType.folder],
-            asCopy: false
-        )
+        let picker: UIDocumentPickerViewController
+        switch kind {
+        case .folders:
+            picker = UIDocumentPickerViewController(
+                forOpeningContentTypes: [UTType.folder],
+                asCopy: false
+            )
+        case .files:
+            let types = [UTType.audio] + Self.audioFileExtensions.compactMap {
+                UTType(filenameExtension: $0)
+            }
+            picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        }
         picker.allowsMultipleSelection = true
         picker.delegate = self
         pendingPickerCompletion = completion
+        pendingPickerKind = kind
+        // A swipe-down dismissal must also end the pick, or the UI keeps waiting for it.
+        picker.presentationController?.delegate = self
         presenter.present(picker, animated: true, completion: nil)
         if presenter.presentedViewController !== picker && picker.presentingViewController == nil {
             let failed = pendingPickerCompletion
             pendingPickerCompletion = nil
-            log.error("UIKit refused to present iOS folder picker")
-            failed?(.failure(.noPresenter("Unable to present the folder picker.")))
+            log.error("UIKit refused to present the iOS document picker")
+            failed?(.failure(.noPresenter("Unable to present the document picker.")))
             return
         }
-        log.info("presented iOS folder picker")
+        log.info("presented iOS document picker")
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         let completion = pendingPickerCompletion
+        let kind = pendingPickerKind
         pendingPickerCompletion = nil
         guard let completion = completion else { return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -243,18 +300,80 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate, @unchecked Send
                 DispatchQueue.main.async { completion(.success([])) }
                 return
             }
-            let paths = self.withLock { self.registerPickedFoldersLocked(urls) }
+            let paths: [String]
+            let failure: IosPickerError
+            switch kind {
+            case .folders:
+                paths = self.withLock { self.registerPickedFoldersLocked(urls) }
+                failure = .accessDenied
+            case .files:
+                paths = self.importPickedFiles(urls)
+                failure = .importFailed
+            }
+            // An empty success means "cancelled" to Dart; a pick that yielded nothing is an error.
+            let outcome: Result<[String], IosPickerError> =
+                paths.isEmpty && !urls.isEmpty ? .failure(failure) : .success(paths)
             DispatchQueue.main.async {
-                completion(.success(paths))
+                completion(outcome)
             }
         }
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        let completion = pendingPickerCompletion
+        finishCancelledPick()
+    }
+
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finishCancelledPick()
+    }
+
+    private func finishCancelledPick() {
+        guard let completion = pendingPickerCompletion else { return }
         pendingPickerCompletion = nil
-        log.info("iOS folder picker cancelled")
-        completion?(.success([]))
+        log.info("iOS document picker cancelled")
+        completion(.success([]))
+    }
+
+    // MARK: - File import
+
+    /// Moves the picker's temporary copies into `Documents/`. A file that is already there with
+    /// the same content is reused; a different file under the same name gets a numbered name.
+    private func importPickedFiles(_ urls: [URL]) -> [String] {
+        let fileManager = FileManager.default
+        let documents = documentsURL()
+        var imported: [String] = []
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+            let stem = url.deletingPathExtension().lastPathComponent
+            let ext = url.pathExtension
+            var target = documents.appendingPathComponent(url.lastPathComponent)
+            var number = 2
+            var alreadyStored = false
+            while fileManager.fileExists(atPath: target.path) {
+                if fileManager.contentsEqual(atPath: url.path, andPath: target.path) {
+                    alreadyStored = true
+                    break
+                }
+                let name = ext.isEmpty ? "\(stem) \(number)" : "\(stem) \(number).\(ext)"
+                target = documents.appendingPathComponent(name)
+                number += 1
+            }
+            do {
+                if alreadyStored {
+                    try? fileManager.removeItem(at: url)
+                } else {
+                    try fileManager.moveItem(at: url, to: target)
+                }
+                imported.append(target.path)
+            } catch {
+                log.error("importing a picked file failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        log.info("imported \(imported.count) of \(urls.count) picked file(s)")
+        return imported
     }
 
     // MARK: - Bookmark storage

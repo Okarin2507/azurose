@@ -393,6 +393,12 @@ impl Coordinator {
     }
 
     pub(crate) async fn sync_folder_watcher(&mut self) {
+        // iOS never watches folders: `notify` uses kqueue there, which holds one descriptor per
+        // file and directory, so a normal library exhausts the app's descriptor limit, and the
+        // blocking registration walk would delay the scan that follows. Rescans cover changes.
+        if cfg!(target_os = "ios") {
+            return;
+        }
         if !self.settings.watch_folders || self.settings.library_folders.is_empty() {
             self.library.watcher = None;
             self.library.watch_rx = None;

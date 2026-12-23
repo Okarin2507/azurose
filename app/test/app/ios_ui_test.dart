@@ -138,6 +138,9 @@ final class _IosPlatformCalls {
   Map<String, Object?> responses = <String, Object?>{
     'ensureEngine': true,
     'pickIosMusicFolders': <String>['root:bookmarked-music'],
+    'pickIosMusicFiles': <String>[
+      '/var/mobile/Containers/Data/Application/Azurose/Documents/song.flac',
+    ],
     'iosDocumentsPath':
         '/var/mobile/Containers/Data/Application/Azurose/Documents',
     'iosAccessibleRoots': <String>['root:bookmarked-music', 'root:documents'],
@@ -1040,6 +1043,8 @@ void main() {
 
       await tester.tap(find.text('Add music'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose folder…'));
+      await tester.pumpAndSettle();
 
       expect(platform.methods, contains('pickIosMusicFolders'));
       expect(
@@ -1051,6 +1056,106 @@ void main() {
           .toList(growable: false);
       expect(scans, hasLength(1));
       expect(scans.single.argument, <String>['root:bookmarked-music']);
+    });
+
+    testWidgets('empty iOS Library Add files scans the Documents folder', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 1, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      Iterable<BridgeCall> scans() =>
+          bridge.calls.where((BridgeCall c) => c.name == 'scanFolders');
+
+      // Dismissing the source sheet opens no picker.
+      await tester.tap(find.text('Add music'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(195, 40));
+      await tester.pumpAndSettle();
+      expect(platform.methods, isNot(contains('pickIosMusicFiles')));
+
+      // Files that could not be stored are reported, not swallowed.
+      platform.errors['pickIosMusicFiles'] = PlatformException(
+        code: 'import_failed',
+      );
+      await tester.tap(find.text('Add music'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add files…'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Azurose couldn't add those files. Try again."),
+        findsOneWidget,
+      );
+      expect(scans(), isEmpty);
+
+      platform.errors.clear();
+      await tester.tap(find.text('Add music'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add files…'));
+      await tester.pumpAndSettle();
+      expect(scans().single.argument, <String>[
+        '/var/mobile/Containers/Data/Application/Azurose/Documents',
+      ]);
+    });
+
+    testWidgets('iOS rescan registers the Documents folder once', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      _IosPlatformCalls().install(tester);
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 1, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      int count(String name) =>
+          bridge.calls.where((BridgeCall c) => c.name == name).length;
+
+      await tester.tap(find.text('Rescan library'));
+      await tester.pumpAndSettle();
+      expect(count('scanFolders'), 1);
+      expect(count('rescanLibrary'), 0);
+
+      await tester.tap(find.text('Rescan library'));
+      await tester.pumpAndSettle();
+      expect(count('scanFolders'), 1);
+      expect(count('rescanLibrary'), 1);
+    });
+
+    testWidgets('a tap outside the search field hides the iOS keyboard', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      _IosPlatformCalls().install(tester);
+      await pumpApp(tester, size: const Size(390, 844), capabilities: _ios);
+      await _go(tester, '/search');
+      final Finder field = find.byType(EditableText);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      // The clear button belongs to the field: it keeps the keyboard.
+      await tester.enterText(field, 'zzz');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SearchBar),
+          matching: find.byType(IconButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.tapAt(const Offset(195, 420));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
     });
 
     testWidgets('iOS Settings → Library adds picked folders and guides Files', (
@@ -1067,7 +1172,14 @@ void main() {
       await _go(tester, SettingsRoutes.group('library'));
       expect(find.text('Library folders'), findsOneWidget);
       expect(find.textContaining('On My iPhone'), findsOneWidget);
-      expect(find.text('Add files…'), findsNothing);
+
+      await tester.tap(find.text('Add files…'));
+      await tester.pumpAndSettle();
+      expect(platform.methods, contains('pickIosMusicFiles'));
+      expect(
+        find.text('/var/mobile/Containers/Data/Application/Azurose/Documents'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Choose folder…'));
       await tester.pumpAndSettle();

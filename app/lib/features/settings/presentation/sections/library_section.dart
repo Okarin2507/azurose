@@ -79,16 +79,23 @@ class LibrarySection extends ConsumerWidget {
     );
   }
 
-  /// iOS "Choose folder…": the Swift document picker returns security-scoped
-  /// roots; they are added through `scanFolders` and the settings re-read so
-  /// the folder list updates at once (WP9.6/WP9.7).
-  Future<void> _chooseIosFolder(BuildContext context, WidgetRef ref) async {
+  /// iOS "Choose folder…" / "Add files…": the Swift document picker returns
+  /// security-scoped roots, or copies the files into the Documents folder; the
+  /// folders are added through `scanFolders` and the settings re-read so the
+  /// folder list updates at once (WP9.6/WP9.7).
+  Future<void> _addFromIos(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool folders,
+  }) async {
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
-    final List<String> roots;
+    final List<String> paths;
     try {
-      roots = await actions.pickIosFolders();
+      paths = folders
+          ? await actions.pickIosFolders()
+          : await actions.pickIosFiles();
     } on PickerUnavailable {
       if (!context.mounted) {
         return;
@@ -103,15 +110,18 @@ class LibrarySection extends ConsumerWidget {
       if (context.mounted) {
         showSettingsPickerFailure(
           context,
-          () => _chooseIosFolder(context, ref),
+          () => _addFromIos(context, ref, folders: folders),
         );
       }
       return;
     }
-    if (roots.isEmpty || !context.mounted) {
+    if (paths.isEmpty || !context.mounted) {
       return;
     }
-    await runSettingsSave(context, () => actions.addFolders(roots));
+    await runSettingsSave(
+      context,
+      () => folders ? actions.addFolders(paths) : actions.addIosDocuments(),
+    );
   }
 
   Future<void> _requestAndroidAccess(
@@ -189,26 +199,26 @@ class LibrarySection extends ConsumerWidget {
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: ios
-                ? FilledButton.tonal(
-                    onPressed: () => _chooseIosFolder(context, ref),
-                    child: Text(l10n.settingsIosChooseFolder),
-                  )
-                : Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: <Widget>[
-                      FilledButton.tonal(
-                        onPressed: () => _addPaths(context, ref, folders: true),
-                        child: Text(l10n.settingsAddFolders),
-                      ),
-                      FilledButton.tonal(
-                        onPressed: () =>
-                            _addPaths(context, ref, folders: false),
-                        child: Text(l10n.settingsAddFiles),
-                      ),
-                    ],
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                FilledButton.tonal(
+                  onPressed: () => ios
+                      ? _addFromIos(context, ref, folders: true)
+                      : _addPaths(context, ref, folders: true),
+                  child: Text(
+                    ios ? l10n.settingsIosChooseFolder : l10n.settingsAddFolders,
                   ),
+                ),
+                FilledButton.tonal(
+                  onPressed: () => ios
+                      ? _addFromIos(context, ref, folders: false)
+                      : _addPaths(context, ref, folders: false),
+                  child: Text(l10n.settingsAddFiles),
+                ),
+              ],
+            ),
           ),
         ],
         if (show('watchFolders'))

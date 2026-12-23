@@ -12,6 +12,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_documents.dart';
 import 'package:azurose/core/platform/ios_platform.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,7 +81,8 @@ final class LibraryPlaybackController {
 
   /// Starts a library rescan (the empty states' secondary action). Android
   /// re-gathers the MediaStore/SAF feed through the platform plugin first
-  /// (WP6.4); desktop keeps the bridge command unchanged.
+  /// (WP6.4); iOS makes sure the app's Documents folder is a library folder;
+  /// desktop keeps the bridge command unchanged.
   Future<void> rescanLibrary() async {
     if (_ref.read(capabilitiesProvider).isAndroid) {
       final bool? refreshed = await AndroidPlatform.refreshLibraryFeed();
@@ -88,13 +90,18 @@ final class LibraryPlaybackController {
         return;
       }
     }
-    await _guard(() => _bridge.rescanLibrary(), 'rescanLibrary');
+    await _guard(
+      () => _ref.read(capabilitiesProvider).isIos
+          ? rescanIosLibrary(_bridge)
+          : _bridge.rescanLibrary(),
+      'rescanLibrary',
+    );
   }
 
   /// Cancels the running scan (the scan banner's action, UX_SPEC §8.4).
   Future<void> cancelScan() => _guard(() => _bridge.cancelScan(), 'cancelScan');
 
-  bool _pickingMusicFolders = false;
+  bool _pickingMusic = false;
 
   /// "Add music": opens the folder picker and, when folders were chosen,
   /// sends them as `Library::ScanFolders` (WP5.13; onboarding does the same
@@ -110,49 +117,66 @@ final class LibraryPlaybackController {
   Future<AddMusicOutcome> pickAndScanMusicFolders({
     required String failureText,
     required String unavailableText,
+  }) => _pickAndScan(
+    pick: () => _ref.read(capabilitiesProvider).isIos
+        ? IosPlatform.pickIosMusicFolders()
+        : _bridge.pickMusicFolders(),
+    scan: _bridge.scanFolders,
+    failureText: failureText,
+    unavailableText: unavailableText,
+  );
+
+  /// iOS "Add files": the picked files are copied into the app's Documents
+  /// folder, which is then scanned as a library folder.
+  Future<AddMusicOutcome> pickAndImportIosFiles({
+    required String failureText,
+    required String unavailableText,
+  }) => _pickAndScan(
+    pick: IosPlatform.pickIosMusicFiles,
+    scan: (List<String> files) => scanIosDocuments(_bridge),
+    failureText: failureText,
+    unavailableText: unavailableText,
+  );
+
+  /// The shared pick flow. [pick] returns null when no picker exists and an
+  /// empty list when the user cancelled.
+  Future<AddMusicOutcome> _pickAndScan({
+    required Future<List<String>?> Function() pick,
+    required Future<void> Function(List<String> paths) scan,
+    required String failureText,
+    required String unavailableText,
   }) async {
-    if (_pickingMusicFolders) {
+    if (_pickingMusic) {
       return AddMusicOutcome.busy;
     }
-    _pickingMusicFolders = true;
+    _pickingMusic = true;
     try {
-      final List<String> folders;
-      if (_ref.read(capabilitiesProvider).isIos) {
-        final List<String>? roots = await IosPlatform.pickIosMusicFolders();
-        if (roots == null) {
-          _ref
-              .read(actionSnackBarProvider)
-              .show(SnackMessage(text: unavailableText, isError: true));
-          return AddMusicOutcome.unavailable;
-        }
-        folders = roots;
-      } else {
-        folders = await _bridge.pickMusicFolders();
+      final List<String>? paths = await pick();
+      if (paths == null) {
+        _showError(unavailableText);
+        return AddMusicOutcome.unavailable;
       }
-      if (folders.isEmpty) {
+      if (paths.isEmpty) {
         return AddMusicOutcome.cancelled;
       }
-      await _bridge.scanFolders(folders);
+      await scan(paths);
       return AddMusicOutcome.started;
     } on Object catch (error) {
       debugPrint(
-        'LibraryPlaybackController.pickAndScanMusicFolders failed: '
+        'LibraryPlaybackController add music failed: '
         '${formatBridgeError(error)}',
       );
       final bool unavailable = isFolderPickerUnavailable(error);
-      _ref
-          .read(actionSnackBarProvider)
-          .show(
-            SnackMessage(
-              text: unavailable ? unavailableText : failureText,
-              isError: true,
-            ),
-          );
+      _showError(unavailable ? unavailableText : failureText);
       return unavailable ? AddMusicOutcome.unavailable : AddMusicOutcome.failed;
     } finally {
-      _pickingMusicFolders = false;
+      _pickingMusic = false;
     }
   }
+
+  void _showError(String text) => _ref
+      .read(actionSnackBarProvider)
+      .show(SnackMessage(text: text, isError: true));
 
   Future<void> _guard(Future<void> Function() action, String name) async {
     try {

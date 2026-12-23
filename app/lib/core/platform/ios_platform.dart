@@ -29,6 +29,12 @@ abstract final class IosPlatform {
   static Future<List<String>?> pickIosMusicFolders() =>
       _callList('pickIosMusicFolders');
 
+  /// Opens the iOS audio file picker, copies the picked files into the app's
+  /// Documents folder and returns their paths there; null when the plugin is
+  /// absent, empty when cancelled.
+  static Future<List<String>?> pickIosMusicFiles() =>
+      _callList('pickIosMusicFiles');
+
   /// The app's Documents folder (exposed in Files with `UIFileSharingEnabled`),
   /// or null when the plugin is absent.
   static Future<String?> iosDocumentsPath() =>

@@ -15,9 +15,9 @@ import 'package:azurose/app/shell/window_close.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
-import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/library/presentation/widgets/add_music.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -68,16 +68,8 @@ class DesktopTopNav extends ConsumerWidget {
     context.go(LibraryRoutes.libraryTab(tab));
   }
 
-  void _addMusic(WidgetRef ref, AppLocalizations l10n) {
-    unawaited(
-      ref
-          .read(libraryPlaybackProvider)
-          .pickAndScanMusicFolders(
-            failureText: l10n.libraryAddMusicFailed,
-            unavailableText: l10n.libraryAddMusicUnavailable,
-          ),
-    );
-  }
+  void _addMusic(BuildContext context, WidgetRef ref) =>
+      unawaited(addMusic(context, ref));
 
   Widget _iconButton({
     required IconData icon,
@@ -204,7 +196,7 @@ class DesktopTopNav extends ConsumerWidget {
         ? Tooltip(
             message: l10n.libraryAddMusic,
             child: FilledButton.tonalIcon(
-              onPressed: () => _addMusic(ref, l10n),
+              onPressed: () => _addMusic(context, ref),
               icon: const Icon(AzuroseIcons.folderOpen, size: 18),
               label: Text(l10n.libraryAddMusic),
             ),
@@ -212,7 +204,7 @@ class DesktopTopNav extends ConsumerWidget {
         : _iconButton(
             icon: AzuroseIcons.folderOpen,
             tooltip: l10n.libraryAddMusic,
-            onPressed: () => _addMusic(ref, l10n),
+            onPressed: () => _addMusic(context, ref),
           );
     final Widget settings = fullButtons
         ? Tooltip(

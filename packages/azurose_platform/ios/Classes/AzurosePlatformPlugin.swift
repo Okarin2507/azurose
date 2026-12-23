@@ -19,7 +19,7 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-plugin"
 ///    cloud/file providers never stall launch; `ensureEngine` waits for initial restore off
 ///    main before returning to Dart, and `nowPlaying` subscribes to engine events.
 /// 3. The `dev.okarin.azurose/platform` channel serves `ensureEngine`, `engineInstanceId`,
-///    `pickIosMusicFolders`, `iosDocumentsPath` and `iosAccessibleRoots`.
+///    `pickIosMusicFolders`, `pickIosMusicFiles`, `iosDocumentsPath` and `iosAccessibleRoots`.
 ///
 /// The Swift side stays thin: all queue/shuffle/repeat/crossfade policy is in the Rust
 /// engine. Remote commands call the engine directly through uniffi, never Dart.
@@ -137,7 +137,15 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
             result(Int64(bitPattern: engineInstanceId()))
         case "pickIosMusicFolders":
             DispatchQueue.main.async { [weak self] in
-                self?.pickMusicFolders(result: result)
+                self?.pickMusic(call.method, result: result) { roots, presenter, completion in
+                    roots.pickFolders(from: presenter, completion: completion)
+                }
+            }
+        case "pickIosMusicFiles":
+            DispatchQueue.main.async { [weak self] in
+                self?.pickMusic(call.method, result: result) { roots, presenter, completion in
+                    roots.pickFiles(from: presenter, completion: completion)
+                }
             }
         case "iosDocumentsPath":
             result(libraryRoots.documentsPath())
@@ -163,28 +171,34 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
 
     // MARK: - UIDocumentPicker presentation
 
-    private func pickMusicFolders(result: @escaping FlutterResult) {
+    private typealias PickCompletion = (Result<[String], IosPickerError>) -> Void
+
+    private func pickMusic(
+        _ method: String,
+        result: @escaping FlutterResult,
+        present: (IosLibraryRoots, UIViewController, @escaping PickCompletion) -> Void
+    ) {
         guard let presenter = Self.topViewController(),
               !presenter.isBeingDismissed,
               presenter.presentedViewController == nil
         else {
-            log.error("pickIosMusicFolders: no view controller available to present from")
+            log.error("\(method, privacy: .public): no view controller available to present from")
             result(
                 FlutterError(
                     code: "no_presenter",
-                    message: "No active view controller is available to present the folder picker.",
+                    message: "No active view controller is available to present the document picker.",
                     details: nil
                 )
             )
             return
         }
-        libraryRoots.pickFolders(from: presenter) { outcome in
+        present(libraryRoots, presenter) { outcome in
             switch outcome {
             case .success(let paths):
-                log.info("picked \(paths.count) iOS library folder(s)")
+                log.info("\(method, privacy: .public) returned \(paths.count) path(s)")
                 result(paths)
             case .failure(let error):
-                log.error("pickIosMusicFolders failed (\(error.code, privacy: .public)): \(error.message, privacy: .public)")
+                log.error("\(method, privacy: .public) failed (\(error.code, privacy: .public)): \(error.message, privacy: .public)")
                 result(
                     FlutterError(
                         code: error.code,

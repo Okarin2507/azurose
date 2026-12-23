@@ -91,6 +91,12 @@ class AzurosePlatform {
   static Future<List<String>?> pickIosMusicFolders() =>
       _strings('pickIosMusicFolders');
 
+  /// Presents the audio file picker (multi-select), moves the picked copies into the app's
+  /// `Documents/` folder and returns their paths there. Empty when cancelled, null when the
+  /// plugin is absent; propagates `PlatformException` (e.g. `import_failed`).
+  static Future<List<String>?> pickIosMusicFiles() =>
+      _strings('pickIosMusicFiles');
+
   /// The app's Files-visible `Documents/` path. iOS exposes this folder in Files when the
   /// app declares `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`.
   /// Returns null when the plugin is absent and propagates `PlatformException`.
