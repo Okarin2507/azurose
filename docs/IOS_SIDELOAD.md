@@ -299,13 +299,18 @@ The available caps must show the sample-rate-matched wording, not a bit-perfect 
 - [ ] Open the iOS **Files** app → **On My iPhone/iPad → Azurose**: the app's Documents
       folder is visible and writable (`UIFileSharingEnabled` +
       `LSSupportsOpeningDocumentsInPlace`). Copy synthetic FLAC/ALAC/AAC/MP3/WAV test
-      files into it (or open a file in place from Files).
+      files into it, then rescan the library: the tracks appear.
+- [ ] Add files with the file picker (Library → Add music → Add files…, or Settings →
+      Library): they are copied into Documents and scanned. Swipe the picker down instead
+      of choosing: the app stays usable and the picker opens again.
 - [ ] In Azurose, choose a folder via the document picker (`UIDocumentPicker`). The folder
       is kept as a security-scoped bookmark: scan finds the files, track IDs use the
       `root:<rootId>/<relPath>` scheme (O-02), and the library appears after a relaunch
       without re-picking the folder.
 - [ ] Relaunch the app and rescan; bookmarks still resolve, missing files are handled
       without crashing, and a file added inside the chosen folder is discovered on rescan.
+- [ ] Choose a folder with a few hundred files: the scan starts at once and the app stays
+      responsive (folders are never watched on iOS).
 - [ ] Remove access/revoke a folder (or delete a file) and confirm the UI reports missing
       tracks gracefully instead of showing stale entries as playable.
 

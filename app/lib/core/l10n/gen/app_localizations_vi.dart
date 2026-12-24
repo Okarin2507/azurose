@@ -1784,6 +1784,10 @@ class AppLocalizationsVi extends AppLocalizations {
       'Azurose không mở được hộp chọn thư mục. Hãy thử lại.';
 
   @override
+  String get libraryAddFilesFailed =>
+      'Azurose không thêm được các tệp đó. Hãy thử lại.';
+
+  @override
   String get libraryAddMusicUnavailable =>
       'Hộp chọn thư mục của hệ thống không khả dụng ở đây.';
 

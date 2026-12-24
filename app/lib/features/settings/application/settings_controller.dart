@@ -18,6 +18,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_documents.dart';
 import 'package:azurose/core/platform/ios_platform.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
@@ -136,13 +137,21 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
 
   /// Rescans every library folder (also F5). On Android every user rescan
   /// re-gathers the MediaStore/SAF feed first (`refreshLibraryFeed`, WP6.4);
-  /// Linux keeps the bare engine command.
+  /// iOS makes sure the Documents folder is a library folder; Linux keeps the
+  /// bare engine command.
   Future<bool> rescanLibrary() async {
     if (ref.read(capabilitiesProvider).isAndroid) {
       final bool? refreshed = await AndroidPlatform.refreshLibraryFeed();
       if (refreshed != null) {
         return refreshed;
       }
+    }
+    if (ref.read(capabilitiesProvider).isIos) {
+      if (!await _fire(() => rescanIosLibrary(_bridge))) {
+        return false;
+      }
+      await _reload();
+      return true;
     }
     return _fire(_bridge.rescanLibrary);
   }
@@ -214,6 +223,24 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       throw const PickerUnavailable();
     }
     return roots;
+  }
+
+  /// iOS: picks audio files; the plugin copies them into the Documents folder.
+  Future<List<String>> pickIosFiles() async {
+    final List<String>? files = await IosPlatform.pickIosMusicFiles();
+    if (files == null) {
+      throw const PickerUnavailable();
+    }
+    return files;
+  }
+
+  /// iOS: registers the Documents folder (where picked files land) and scans it.
+  Future<bool> addIosDocuments() async {
+    if (!await _fire(() => scanIosDocuments(_bridge))) {
+      return false;
+    }
+    await _reload();
+    return true;
   }
 
   /// Picks music files to add (multi-select).

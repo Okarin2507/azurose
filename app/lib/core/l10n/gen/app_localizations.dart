@@ -3117,6 +3117,12 @@ abstract class AppLocalizations {
   /// **'Azurose couldn\'t open the folder picker. Try again.'**
   String get libraryAddMusicFailed;
 
+  /// Snackbar when the iOS file picker fails or none of the picked files could be copied into the app's Documents folder.
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose couldn\'t add those files. Try again.'**
+  String get libraryAddFilesFailed;
+
   /// Snackbar when no system folder picker exists and Library's Add music is used (WP5.13 review; no Skip sentence, Library has no Skip).
   ///
   /// In en, this message translates to:

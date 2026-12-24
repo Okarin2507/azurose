@@ -19,6 +19,7 @@ import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/artist_detail_section.dart';
+import 'package:azurose/features/library/presentation/widgets/add_music.dart';
 import 'package:azurose/features/library/presentation/widgets/artist_list_tile.dart';
 import 'package:azurose/features/library/presentation/widgets/desktop_library_header.dart';
 import 'package:azurose/features/library/presentation/widgets/library_empty_state.dart';
@@ -316,13 +317,7 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
             );
           }
           return LibraryEmptyState(
-            onAddMusic: () => ref
-                .read(libraryPlaybackProvider)
-                .pickAndScanMusicFolders(
-                  failureText: l10n.libraryAddMusicFailed,
-                  unavailableText: l10n.libraryAddMusicUnavailable,
-                )
-                .ignore(),
+            onAddMusic: () => addMusic(context, ref).ignore(),
             onRescan: () =>
                 ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
           );

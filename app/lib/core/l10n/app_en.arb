@@ -2382,6 +2382,10 @@
   "@libraryAddMusicFailed": {
     "description": "Snackbar when the Library empty state's folder picker fails (WP5.13 review; Library has no Skip, so this is Library-specific copy)."
   },
+  "libraryAddFilesFailed": "Azurose couldn't add those files. Try again.",
+  "@libraryAddFilesFailed": {
+    "description": "Snackbar when the iOS file picker fails or none of the picked files could be copied into the app's Documents folder."
+  },
   "libraryAddMusicUnavailable": "The system folder picker isn't available here.",
   "@libraryAddMusicUnavailable": {
     "description": "Snackbar when no system folder picker exists and Library's Add music is used (WP5.13 review; no Skip sentence, Library has no Skip)."

@@ -3,6 +3,7 @@
 library;
 
 import 'package:azurose/app/app_theme.dart';
+import 'package:azurose/app/keyboard_dismiss.dart';
 import 'package:azurose/app/lifecycle.dart';
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shutdown.dart';
@@ -124,7 +125,11 @@ class AzuroseApp extends ConsumerWidget {
                       mediaQuery.disableAnimations || !animationsEnabled,
                 ),
                 child: AppSnackBarHost(
-                  child: AppShortcuts(child: child ?? const SizedBox.shrink()),
+                  child: AppShortcuts(
+                    child: KeyboardDismiss(
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                  ),
                 ),
               ),
             );

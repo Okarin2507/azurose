@@ -27,6 +27,7 @@ import 'package:azurose/features/library/application/library_playback_controller
 import 'package:azurose/features/library/application/library_selection_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/album_toolbar_section.dart';
+import 'package:azurose/features/library/presentation/widgets/add_music.dart';
 import 'package:azurose/features/library/presentation/widgets/selection_shortcuts.dart';
 import 'package:azurose/features/library/presentation/widgets/album_entry.dart';
 import 'package:azurose/features/library/presentation/widgets/album_grid_metrics.dart';
@@ -330,13 +331,7 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
               );
             }
             return LibraryEmptyState(
-              onAddMusic: () => ref
-                  .read(libraryPlaybackProvider)
-                  .pickAndScanMusicFolders(
-                    failureText: l10n.libraryAddMusicFailed,
-                    unavailableText: l10n.libraryAddMusicUnavailable,
-                  )
-                  .ignore(),
+              onAddMusic: () => addMusic(context, ref).ignore(),
               onRescan: () =>
                   ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
             );

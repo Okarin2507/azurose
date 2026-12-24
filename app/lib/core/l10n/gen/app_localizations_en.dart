@@ -1784,6 +1784,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Azurose couldn\'t open the folder picker. Try again.';
 
   @override
+  String get libraryAddFilesFailed =>
+      'Azurose couldn\'t add those files. Try again.';
+
+  @override
   String get libraryAddMusicUnavailable =>
       'The system folder picker isn\'t available here.';
 

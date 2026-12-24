@@ -503,6 +503,7 @@
   "restoredBody": "Tệp thư viện bị hỏng nên Azurose đã khôi phục bản tốt gần nhất. Hãy quét lại để cập nhật các thay đổi gần đây.",
   "restoredRescan": "Quét lại",
   "libraryAddMusicFailed": "Azurose không mở được hộp chọn thư mục. Hãy thử lại.",
+  "libraryAddFilesFailed": "Azurose không thêm được các tệp đó. Hãy thử lại.",
   "libraryAddMusicUnavailable": "Hộp chọn thư mục của hệ thống không khả dụng ở đây.",
   "statsRangeWeek": "Tuần",
   "statsRange4Weeks": "4 tuần",
