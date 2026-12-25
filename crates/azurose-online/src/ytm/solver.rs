@@ -26,6 +26,12 @@ const JS_MEMORY_LIMIT_BYTES: usize = 384 * 1024 * 1024;
 pub(crate) const SOLVER_CANCELLED: &str = "cancelled";
 
 enum Command {
+    Warm {
+        player_id: String,
+        base_js: Arc<str>,
+        cancel: Arc<AtomicBool>,
+        reply: Sender<Result<(), String>>,
+    },
     Solve {
         player_id: String,
         base_js: Arc<str>,
@@ -92,48 +98,92 @@ fn worker_loop(rx: Receiver<Command>) {
         let mut installed_id: Option<String> = None;
 
         while let Ok(cmd) = rx.recv() {
-            let Command::Solve {
-                player_id,
-                base_js,
-                cipher,
-                cancel,
-                reply,
-            } = cmd;
-            if cancel.load(Ordering::Relaxed) {
-                let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
-                continue;
+            match cmd {
+                Command::Warm {
+                    player_id,
+                    base_js,
+                    cancel,
+                    reply,
+                } => {
+                    if cancel.load(Ordering::Relaxed) {
+                        let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
+                        continue;
+                    }
+                    {
+                        let mut guard = active_cancel
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        *guard = Some(Arc::clone(&cancel));
+                    }
+                    let result = warm_with_runtime(
+                        &ctx,
+                        origin,
+                        &deadline,
+                        &cancel,
+                        &mut bootstrapped,
+                        &mut installed_id,
+                        &player_id,
+                        &base_js,
+                    );
+                    {
+                        let mut guard = active_cancel
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        *guard = None;
+                    }
+                    let _ = reply.send(result);
+                }
+                Command::Solve {
+                    player_id,
+                    base_js,
+                    cipher,
+                    cancel,
+                    reply,
+                } => {
+                    if cancel.load(Ordering::Relaxed) {
+                        let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
+                        continue;
+                    }
+                    {
+                        let mut guard = active_cancel
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        *guard = Some(Arc::clone(&cancel));
+                    }
+                    let result = solve_with_runtime(
+                        &ctx,
+                        origin,
+                        &deadline,
+                        &cancel,
+                        &mut bootstrapped,
+                        &mut installed_id,
+                        &player_id,
+                        &base_js,
+                        &cipher,
+                    );
+                    {
+                        let mut guard = active_cancel
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        *guard = None;
+                    }
+                    let _ = reply.send(result);
+                }
             }
-            {
-                let mut guard = active_cancel
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                *guard = Some(Arc::clone(&cancel));
-            }
-            let result = solve_with_runtime(
-                &ctx,
-                origin,
-                &deadline,
-                &cancel,
-                &mut bootstrapped,
-                &mut installed_id,
-                &player_id,
-                &base_js,
-                &cipher,
-            );
-            {
-                let mut guard = active_cancel
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                *guard = None;
-            }
-            let _ = reply.send(result);
         }
     });
 }
 
 fn fail_pending(rx: Receiver<Command>, message: &str) {
-    while let Ok(Command::Solve { reply, .. }) = rx.recv() {
-        let _ = reply.send(Err(message.to_owned()));
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            Command::Warm { reply, .. } => {
+                let _ = reply.send(Err(message.to_owned()));
+            }
+            Command::Solve { reply, .. } => {
+                let _ = reply.send(Err(message.to_owned()));
+            }
+        }
     }
 }
 
@@ -230,6 +280,25 @@ fn eval_solver_program(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn warm_with_runtime(
+    ctx: &rquickjs::Ctx<'_>,
+    origin: Instant,
+    deadline: &AtomicU64,
+    cancel: &AtomicBool,
+    bootstrapped: &mut bool,
+    installed_id: &mut Option<String>,
+    player_id: &str,
+    base_js: &str,
+) -> Result<(), String> {
+    bootstrap(ctx, origin, deadline, cancel, bootstrapped)?;
+    if installed_id.as_deref() != Some(player_id) {
+        install(ctx, origin, deadline, cancel, player_id, base_js)?;
+        *installed_id = Some(player_id.to_owned());
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 fn solve_with_runtime(
     ctx: &rquickjs::Ctx<'_>,
     origin: Instant,
@@ -257,18 +326,15 @@ fn solve_with_runtime(
     decipher::deciphered_url(cipher, &responses)
 }
 
-/// Solve `cipher` with the vendored embedded solver. Blocking; installs `base_js` once per
-/// `player_id` on the shared worker thread and aborts promptly if `cancel` is set.
-pub(crate) fn solve_cipher(
-    player_id: &str,
-    base_js: Arc<str>,
-    cipher: &SignatureCipher,
-    cancel: &AtomicBool,
-) -> Result<String, String> {
+static WORKER: OnceLock<Mutex<Option<Sender<Command>>>> = OnceLock::new();
+
+fn run_on_worker<T, F>(cancel: &AtomicBool, build_cmd: F) -> Result<T, String>
+where
+    F: Fn(Arc<AtomicBool>, Sender<Result<T, String>>) -> Command,
+{
     if cancel.load(Ordering::Relaxed) {
         return Err(SOLVER_CANCELLED.to_owned());
     }
-    static WORKER: OnceLock<Mutex<Option<Sender<Command>>>> = OnceLock::new();
     let cell = WORKER.get_or_init(|| Mutex::new(None));
     let mut last_err = String::new();
     for _ in 0..2 {
@@ -287,13 +353,7 @@ pub(crate) fn solve_cipher(
         let job_cancel = Arc::new(AtomicBool::new(cancel.load(Ordering::Relaxed)));
         let (reply_tx, reply_rx) = mpsc::channel();
         if tx
-            .send(Command::Solve {
-                player_id: player_id.to_owned(),
-                base_js: Arc::clone(&base_js),
-                cipher: cipher.clone(),
-                cancel: Arc::clone(&job_cancel),
-                reply: reply_tx,
-            })
+            .send(build_cmd(Arc::clone(&job_cancel), reply_tx))
             .is_err()
         {
             last_err = "signature solver worker stopped".to_owned();
@@ -323,6 +383,40 @@ pub(crate) fn solve_cipher(
         }
     }
     Err(last_err)
+}
+
+/// Pre-bootstraps QuickJS and installs `base_js` for `player_id` on the shared solver thread so
+/// the first signed-in High-quality `WEB_REMIX` resolve does not pay the one-time AST install.
+pub(crate) fn warm_player(
+    player_id: &str,
+    base_js: Arc<str>,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let pid = player_id.to_owned();
+    run_on_worker(cancel, |job_cancel, reply| Command::Warm {
+        player_id: pid.clone(),
+        base_js: Arc::clone(&base_js),
+        cancel: job_cancel,
+        reply,
+    })
+}
+
+/// Solve `cipher` with the vendored embedded solver. Blocking; installs `base_js` once per
+/// `player_id` on the shared worker thread and aborts promptly if `cancel` is set.
+pub(crate) fn solve_cipher(
+    player_id: &str,
+    base_js: Arc<str>,
+    cipher: &SignatureCipher,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    let pid = player_id.to_owned();
+    run_on_worker(cancel, |job_cancel, reply| Command::Solve {
+        player_id: pid.clone(),
+        base_js: Arc::clone(&base_js),
+        cipher: cipher.clone(),
+        cancel: job_cancel,
+        reply,
+    })
 }
 
 /// A tiny synthetic `base.js` matching `yt_dlp_ejs`'s model shape for offline tests.

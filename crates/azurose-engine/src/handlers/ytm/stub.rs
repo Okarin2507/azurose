@@ -68,6 +68,7 @@ impl Coordinator {
     pub(crate) fn cancel_ytm_radio(&mut self) {}
     pub(crate) fn shutdown_ytm(&mut self) {}
     pub(crate) fn clear_ytm_runtime_state(&mut self) {}
+    pub(crate) fn warm_ytm_player_if_needed(&mut self) {}
     pub(crate) fn init_ytm_auth_startup(&mut self) {}
     pub(crate) fn import_ytm_cookies_file(&mut self, _path: PathBuf) {}
     pub(crate) fn import_ytm_cookies_header(&mut self, _raw: RedactedString) {}

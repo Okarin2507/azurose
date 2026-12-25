@@ -46,6 +46,9 @@ const MAX_PLAYER_ERROR_BYTES: u64 = 64 * 1024;
 /// Watch pages and `base.js` are ~3 MB; the Android client caps both at 8 MB.
 const MAX_PAGE_BYTES: u64 = 8 * 1024 * 1024;
 const PLAYER_TTL: Duration = Duration::from_secs(60 * 60);
+/// Public, universally available video ID used solely to extract the current `base.js` URL when
+/// pre-warming the `WEB_REMIX` signature solver in the background.
+const WARMUP_WATCH_VIDEO_ID: &str = "jNQXAC9IVRw";
 const VISITOR_TTL: Duration = Duration::from_secs(30 * 60);
 /// After anonymous VISIONOS fails with a bot check / login-required prompt, prefer signed-in
 /// WEB_REMIX directly for this window instead of burning ~270 ms on every track.
@@ -85,10 +88,10 @@ pub trait StreamResolver: Send + Sync {
         cancel: &AtomicBool,
     ) -> Result<ResolvedStream, YtmError>;
 
-    /// Like [`Self::resolve`], tuned for a track the user is waiting on: prefers the fast
-    /// anonymous VISIONOS path even for a signed-in High-quality request. Background
-    /// pre-resolves keep using [`Self::resolve`], so Premium quality still reaches the next
-    /// tracks.
+    /// Like [`Self::resolve`], tuned for a track the user is waiting on: prefers signed-in
+    /// `WEB_REMIX` for `High` quality (so the very first track gets Premium 256 kbps instead of
+    /// falling down to 128 kbps) while keeping the fast anonymous `VISIONOS` path for `Normal` /
+    /// `Low` and Guest requests.
     fn resolve_now(
         &self,
         video_id: &str,
@@ -98,6 +101,10 @@ pub trait StreamResolver: Send + Sync {
     ) -> Result<ResolvedStream, YtmError> {
         self.resolve(video_id, quality, auth, cancel)
     }
+
+    /// Best-effort background pre-warm of the player `base.js` script and embedded JS solver so
+    /// the first signed-in High-quality `WEB_REMIX` resolve starts immediately.
+    fn warm_player(&self, _cancel: &AtomicBool) {}
 
     /// Like [`Self::resolve`], used after a previously resolved stream failed during playback
     /// (for example HTTP 403/410 from `googlevideo.com`). When signed in, prefers the
@@ -514,12 +521,16 @@ pub(crate) struct CachedPlayer {
 
 pub(crate) struct PlayerSession {
     cache: Mutex<Option<CachedPlayer>>,
+    /// Serializes cold watch-page + `base.js` downloads so a background pre-warm and an
+    /// interactive first-track resolve share a single fetch instead of downloading twice.
+    fetch_lock: Mutex<()>,
 }
 
 impl PlayerSession {
     pub(crate) fn new() -> Self {
         Self {
             cache: Mutex::new(None),
+            fetch_lock: Mutex::new(()),
         }
     }
 
@@ -541,6 +552,16 @@ impl PlayerSession {
         video_id: &str,
         cancel: &AtomicBool,
     ) -> Result<CachedPlayer, YtmError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(YtmError::Cancelled);
+        }
+        if let Some(cached) = self.cached_if_fresh() {
+            return Ok(cached);
+        }
+        let _fetch_guard = self
+            .fetch_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if cancel.load(Ordering::Relaxed) {
             return Err(YtmError::Cancelled);
         }
@@ -801,10 +822,9 @@ impl PureRustResolver {
         }
         let signed_in = auth.is_some();
         let remix_first = match pref {
-            ResolvePreference::Standard => {
+            ResolvePreference::Standard | ResolvePreference::Fast => {
                 signed_in && (quality == YtmQuality::High || self.visionos_recently_bot_blocked())
             }
-            ResolvePreference::Fast => signed_in && self.visionos_recently_bot_blocked(),
             ResolvePreference::PreferSignedIn => signed_in,
         };
         let use_remix = signed_in;
@@ -977,6 +997,19 @@ impl StreamResolver for PureRustResolver {
         cancel: &AtomicBool,
     ) -> Result<ResolvedStream, YtmError> {
         self.resolve_with(video_id, quality, auth, cancel, ResolvePreference::Fast)
+    }
+
+    fn warm_player(&self, cancel: &AtomicBool) {
+        if let Ok(player) = self
+            .session
+            .player(self.transport.as_ref(), WARMUP_WATCH_VIDEO_ID, cancel)
+        {
+            if let Err(err) = solver::warm_player(&player.id, Arc::clone(&player.js), cancel) {
+                debug!(error = %err, "YTM solver background pre-warm skipped");
+            } else {
+                debug!(player_id = %player.id, "YTM solver pre-warmed");
+            }
+        }
     }
 
     fn resolve_fallback(
@@ -1969,7 +2002,7 @@ mod tests {
         let visionos_raw = player_response(plain_audio_formats());
         let mock = mock_with_solver(MockTransport {
             visionos: Ok(visionos_raw),
-            remix: Ok(remix_raw),
+            remix: Ok(remix_raw.clone()),
             watch: Err(YtmError::Permanent("unused".to_owned())),
             js: Err(YtmError::Permanent("unused".to_owned())),
             calls: Mutex::new(Vec::new()),
@@ -1990,7 +2023,14 @@ mod tests {
         assert!(calls.contains(&"remix".to_owned()));
         assert!(!calls.contains(&"visionos".to_owned()));
 
-        // resolve_now prefers the fast anonymous path for signed-in High.
+        // resolve_now also prefers signed-in WEB_REMIX for High quality so the very first track
+        // receives Premium 256 kbps rather than dropping to anonymous 128 kbps; Normal/Low still
+        // take the fast anonymous VISIONOS path.
+        let high_now = resolver
+            .resolve_now("dQw4w9WgXcQ", YtmQuality::High, Some(&auth), &cancel)
+            .unwrap();
+        assert_eq!(high_now.format_id, "251");
+
         let fast_mock = mock_with_solver(MockTransport {
             visionos: Ok(player_response(plain_audio_formats())),
             remix: Err(YtmError::Permanent("unused".to_owned())),
@@ -2001,10 +2041,29 @@ mod tests {
         });
         let fast_resolver = PureRustResolver::with_transport(fast_mock.clone());
         let fast = fast_resolver
-            .resolve_now("dQw4w9WgXcQ", YtmQuality::High, Some(&auth), &cancel)
+            .resolve_now("dQw4w9WgXcQ", YtmQuality::Normal, Some(&auth), &cancel)
             .unwrap();
         assert_eq!(fast.format_id, "251");
         assert_eq!(fast_mock.calls(), vec!["visionos"]);
+
+        // Background pre-warm fetches base.js once and subsequent WEB_REMIX resolves reuse it
+        // without hitting watch/js again.
+        let warm_mock = mock_with_solver(MockTransport {
+            visionos: Err(YtmError::Permanent("unused".to_owned())),
+            remix: Ok(remix_raw),
+            watch: Err(YtmError::Permanent("unused".to_owned())),
+            js: Err(YtmError::Permanent("unused".to_owned())),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let warm_resolver = PureRustResolver::with_transport(warm_mock.clone());
+        warm_resolver.warm_player(&cancel);
+        assert_eq!(warm_mock.calls(), vec!["watch", "js"]);
+        let after_warm = warm_resolver
+            .resolve_now("dQw4w9WgXcQ", YtmQuality::High, Some(&auth), &cancel)
+            .unwrap();
+        assert_eq!(after_warm.format_id, "251");
+        assert_eq!(warm_mock.calls(), vec!["watch", "js", "remix"]);
     }
 
     #[test]

@@ -154,6 +154,12 @@ impl Coordinator {
                 self.sync_mpris();
             }
         } else {
+            if (!prev.ytm_enabled && next.ytm_enabled)
+                || (prev.ytm_quality != next.ytm_quality
+                    && next.ytm_quality == azurose_core::YtmQuality::High)
+            {
+                self.warm_ytm_player_if_needed();
+            }
             if prev.ytm_quality != next.ytm_quality {
                 self.on_ytm_quality_changed().await;
             }

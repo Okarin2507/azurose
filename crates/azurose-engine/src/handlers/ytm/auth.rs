@@ -131,7 +131,35 @@ impl Coordinator {
         self.emit(EventKind::Ytm(event::ytm::Event::AuthUpdated {
             ui: ui.clone(),
         }));
+        if ui.signed_in {
+            self.warm_ytm_player_if_needed();
+        }
         ui
+    }
+
+    /// Pre-warms the YTM `base.js` + QuickJS solver in the background whenever YTM is enabled,
+    /// signed in, and configured for High quality, so the first track plays at 256 kbps without
+    /// waiting for a cold AST install.
+    pub(crate) fn warm_ytm_player_if_needed(&mut self) {
+        if !self.settings.ytm_enabled
+            || self.ytm.auth_context.is_none()
+            || self.settings.ytm_quality != azurose_core::YtmQuality::High
+            || self.ytm.player_warm_cancel.is_some()
+        {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.ytm.player_warm_cancel = Some(Arc::clone(&cancel));
+        let resolver = Arc::clone(&self.ytm.resolver);
+        tokio::task::spawn_blocking(move || {
+            resolver.warm_player(&cancel);
+        });
+    }
+
+    pub(crate) fn cancel_ytm_player_warm(&mut self) {
+        if let Some(cancel) = self.ytm.player_warm_cancel.take() {
+            cancel.store(true, Ordering::Release);
+        }
     }
 
     pub(crate) fn sign_out_ytm(&mut self) {
@@ -221,6 +249,7 @@ impl Coordinator {
     pub(crate) fn shutdown_ytm(&mut self) {
         self.cancel_ytm_resolve();
         self.cancel_ytm_preresolve();
+        self.cancel_ytm_player_warm();
         self.cancel_ytm_radio();
         if let Some(cancel) = self.ytm.auth_import_cancel.take() {
             cancel.store(true, Ordering::Release);
@@ -231,6 +260,7 @@ impl Coordinator {
     pub(crate) fn clear_ytm_runtime_state(&mut self) {
         self.cancel_ytm_resolve();
         self.cancel_ytm_preresolve();
+        self.cancel_ytm_player_warm();
         self.cancel_ytm_radio();
         self.ytm.cache.clear();
         self.reset_ytm_track_flags();
