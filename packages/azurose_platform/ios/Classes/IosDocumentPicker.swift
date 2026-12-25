@@ -84,15 +84,26 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate, @unchecked Se
     private final class Pick {
         let request: Request
         let picker: UIDocumentPickerViewController
+        weak var presenter: UIViewController?
         var completion: Completion?
-        /// UIKit reported the presentation as finished, or the picker's view got a window.
+        /// UIKit reported the presentation as finished, or the sheet appeared on screen.
         var reachedScreen = false
+        /// True when `present`'s completion ran ("shown") even though neither `picker` nor
+        /// `presenter` reports a presented VC (for example a container wrapper hosting the sheet
+        /// in another window). In that case UIKit cannot tell us when the sheet closes.
+        var hostedExternally = false
         /// Checks in a row that did not find the picker on screen.
         var missedChecks = 0
 
-        init(request: Request, picker: UIDocumentPickerViewController, completion: @escaping Completion) {
+        init(
+            request: Request,
+            picker: UIDocumentPickerViewController,
+            presenter: UIViewController,
+            completion: @escaping Completion
+        ) {
             self.request = request
             self.picker = picker
+            self.presenter = presenter
             self.completion = completion
         }
     }
@@ -123,7 +134,7 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate, @unchecked Se
     ) {
         // Only a picker the user can see blocks the next one: a pick whose sheet is gone must
         // never leave the "Add music" button dead.
-        if picks.contains(where: { Self.isPresented($0.picker) }) {
+        if picks.contains(where: { Self.isShowing($0) }) {
             IosDiagnostics.note("\(request.label): refused, another picker is open")
             completion(.failure(.busy))
             return
@@ -142,7 +153,7 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate, @unchecked Se
         )
         picker.allowsMultipleSelection = request.multiple
         picker.delegate = self
-        let pick = Pick(request: request, picker: picker, completion: completion)
+        let pick = Pick(request: request, picker: picker, presenter: presenter, completion: completion)
         picks.append(pick)
         let label = request.label
         let presenterName = String(describing: type(of: presenter))
@@ -150,21 +161,34 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate, @unchecked Se
             "\(label): opening (asCopy=\(request.asCopy), multiple=\(request.multiple), "
                 + "types=\(request.types.count), presenter=\(presenterName))"
         )
-        presenter.present(picker, animated: true) {
+        // Do NOT check `picker.presentingViewController` synchronously right after `present`:
+        // wrappers such as LiveContainer's "Fix File Picker" (and asynchronous presentation hooks)
+        // defer presentation or present a proxy controller while still delivering results to
+        // `picker.delegate`. Let `check(_:)` watch the presentation instead.
+        presenter.present(picker, animated: true) { [weak presenter] in
             pick.reachedScreen = true
-            IosDiagnostics.note("\(label): shown")
-        }
-        if !Self.isPresented(picker) {
-            end(pick, .failure(.noPresenter("Unable to present the document picker.")))
-            return
+            pick.missedChecks = 0
+            let pickerPresented = picker.presentingViewController != nil || picker.viewIfLoaded?.window != nil
+            let presenterHasModal = presenter?.presentedViewController != nil
+            if !pickerPresented && !presenterHasModal {
+                pick.hostedExternally = true
+            }
+            IosDiagnostics.note(
+                "\(label): shown (pickerPresented=\(pickerPresented), "
+                    + "presenterHasModal=\(presenterHasModal), external=\(pick.hostedExternally))"
+            )
         }
         scheduleCheck(pick)
     }
 
     // MARK: - Watching an open pick
 
-    private static func isPresented(_ picker: UIDocumentPickerViewController) -> Bool {
-        picker.presentingViewController != nil
+    /// True while either the picker itself or a proxy modal presented on `presenter` (e.g.
+    /// LiveContainer's Fix File Picker wrapper) is still on screen.
+    private static func isShowing(_ pick: Pick) -> Bool {
+        pick.picker.presentingViewController != nil
+            || pick.picker.viewIfLoaded?.window != nil
+            || pick.presenter?.presentedViewController != nil
     }
 
     private func scheduleCheck(_ pick: Pick) {
@@ -175,8 +199,8 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate, @unchecked Se
 
     private func check(_ pick: Pick) {
         guard pick.completion != nil else { return }
-        if Self.isPresented(pick.picker) {
-            if pick.picker.viewIfLoaded?.window != nil {
+        if Self.isShowing(pick) {
+            if pick.picker.viewIfLoaded?.window != nil || pick.presenter?.presentedViewController != nil {
                 pick.reachedScreen = true
                 pick.missedChecks = 0
             } else if !pick.reachedScreen {
@@ -186,6 +210,20 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate, @unchecked Se
                     end(pick, .failure(.notShown))
                     return
                 }
+            }
+        } else if !pick.reachedScreen {
+            pick.missedChecks += 1
+            if pick.missedChecks >= Self.notShownChecks {
+                end(pick, .failure(.notShown))
+                return
+            }
+        } else if pick.hostedExternally {
+            // An external host (such as LiveContainer) owns the sheet in another window, so
+            // wait for the delegate callback without cutting the user off after 4 seconds.
+            pick.missedChecks += 1
+            if pick.missedChecks >= Self.copyChecks {
+                end(pick, .failure(.noAnswer))
+                return
             }
         } else {
             pick.missedChecks += 1
