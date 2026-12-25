@@ -6,6 +6,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:azurose/app/app_theme.dart'
     show AnimationsAwarePageTransitionsBuilder;
 import 'package:azurose/app/router.dart';
@@ -1101,6 +1103,53 @@ void main() {
       expect(scans().single.argument, <String>[
         '/var/mobile/Containers/Data/Application/Azurose/Documents',
       ]);
+    });
+
+    testWidgets('a pick iOS never answered does not block Add files', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 1, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      Future<void> addFiles() async {
+        await tester.tap(find.text('Add music'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add files…'));
+        await tester.pumpAndSettle();
+      }
+
+      int picks() =>
+          platform.methods.where((String m) => m == 'pickIosMusicFiles').length;
+
+      final Completer<Object?> lost = Completer<Object?>();
+      platform.responses['pickIosMusicFiles'] = lost.future;
+      await addFiles();
+      expect(picks(), 1);
+
+      // The picker is still on screen: iOS refuses the second one, which is not an error.
+      platform.errors['pickIosMusicFiles'] = PlatformException(
+        code: 'picker_busy',
+      );
+      await addFiles();
+      expect(picks(), 2);
+      expect(find.byType(SnackBar), findsNothing);
+
+      // Its sheet is gone: the next pick works although the first never ended.
+      platform.errors.clear();
+      platform.responses['pickIosMusicFiles'] = <String>['/song.flac'];
+      await addFiles();
+      expect(picks(), 3);
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'scanFolders'),
+        hasLength(1),
+      );
+      lost.complete(<String>[]);
+      await tester.pumpAndSettle();
     });
 
     testWidgets('iOS rescan registers the Documents folder once', (

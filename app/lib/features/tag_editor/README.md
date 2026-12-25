@@ -9,7 +9,7 @@ edits asks "Discard your changes?" first.
 track/album catalogues (`track.editTags`, `album.editTags`) and the full player overflow.
 
 **Commands sent.** `Tags::Save` through the bridge's `saveTags` (paths + `TagEditDto`), with
-`pickCoverImage` from the portal for the local cover.
+`pickCoverImage` from the portal (the document picker on iOS) for the local cover.
 
 **Events read.** `Tags::Saved` (folded into the projection store): the dialog lists per-file
 failures under its fields and closes when every file was written.

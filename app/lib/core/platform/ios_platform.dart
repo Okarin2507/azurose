@@ -16,6 +16,9 @@ import 'package:flutter/services.dart';
 /// Channel shared with `packages/azurose_platform/ios` (WP9.4).
 const String iosPlatformChannelName = 'dev.okarin.azurose/platform';
 
+/// What a document is picked for; the Swift plugin maps it to the selectable file types.
+enum IosDocumentKind { image, playlist, history, peq }
+
 /// Small typed wrapper over the iOS platform channel.
 abstract final class IosPlatform {
   static const MethodChannel channel = MethodChannel(iosPlatformChannelName);
@@ -34,6 +37,25 @@ abstract final class IosPlatform {
   /// absent, empty when cancelled.
   static Future<List<String>?> pickIosMusicFiles() =>
       _callList('pickIosMusicFiles');
+
+  /// Opens the iOS document picker and returns temporary copies of the picked documents; null
+  /// when the plugin is absent, empty when cancelled.
+  static Future<List<String>?> pickIosDocuments(
+    IosDocumentKind kind, {
+    bool multiple = false,
+  }) => _callList('pickIosDocuments', <String, Object>{
+    'kind': kind.name,
+    'multiple': multiple,
+  });
+
+  /// Opens the iOS folder picker for an export and returns the path to write (one entry); null
+  /// when the plugin is absent, empty when cancelled.
+  static Future<List<String>?> pickIosExportFile(String name) =>
+      _callList('pickIosExportFile', <String, Object>{'name': name});
+
+  /// Whether a pick failed only because another document picker is still on screen.
+  static bool isPickerBusy(Object error) =>
+      error is PlatformException && error.code == 'picker_busy';
 
   /// The app's Documents folder (exposed in Files with `UIFileSharingEnabled`),
   /// or null when the plugin is absent.
@@ -63,9 +85,12 @@ abstract final class IosPlatform {
     }
   }
 
-  static Future<List<String>?> _callList(String method) async {
+  static Future<List<String>?> _callList(
+    String method, [
+    Map<String, Object>? arguments,
+  ]) async {
     try {
-      return await channel.invokeListMethod<String>(method);
+      return await channel.invokeListMethod<String>(method, arguments);
     } on MissingPluginException {
       return null;
     }
