@@ -522,6 +522,8 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   `BridgeErrorCode::FolderPickerUnavailable`, empty elsewhere until P6/P8). On iOS the Dart bridge
   never calls these Rust pickers: `FrbPickersBridge` and `pickMusicFolders` ask the Swift document
   picker through `core/platform/ios_pickers.dart` (WP9.6), so every screen keeps one picker API.
+  Audio files shared from another iOS app are copied into `Documents/` by the Swift plugin;
+  `app/ios_shared_files.dart` then sends `scan_folders` for that folder.
   `clear_queue` takes the `Upcoming` scope and `undo(token)` names the engine's single undo slot;
   `EngineEventDto` carries `UndoAvailableDto { kind, token, expires_at_ms }` and the withdrawn
   token. Library, queue and stats pages are clamped to

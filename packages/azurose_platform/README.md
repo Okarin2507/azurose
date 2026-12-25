@@ -90,9 +90,12 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
   roots, configures Now Playing, parks the backend, calls uniffi `engineInit` with
   `Application Support/Azurose` (keeping settings/backups out of `Documents/`), serves
   `ensureEngine`, `engineInstanceId`, `pickIosMusicFolders`,
-  `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`, `iosDocumentsPath` and
-  `iosAccessibleRoots`, and tears down on detach. `ensureEngine` waits at most 5 s for the saved
-  folders.
+  `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`, `takeIosSharedFiles`,
+  `iosDocumentsPath` and `iosAccessibleRoots`, and tears down on detach. `ensureEngine` waits at
+  most 5 s for the saved folders.
+- **Share → Azurose.** The plugin is a Flutter scene delegate: audio files another app opens in
+  Azurose are copied into `Documents/` (the original is never moved), then Dart is told with
+  `iosSharedFilesImported` and fetches the paths with `takeIosSharedFiles`.
 - `Classes/Generated/` — **generated** Swift uniffi bindings (`azurose_bridge.swift`,
   `azurose_bridgeFFI.h`, `module.modulemap`; the header/modulemap are wired via
   `SWIFT_INCLUDE_PATHS` in the podspec, and `s.dependency 'rust_lib_azurose'` links
@@ -105,14 +108,16 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
 
 App-side requirements (Runner `Info.plist`, owned by the iOS app target, not this package):
 `UIBackgroundModes` includes `audio`, `UIFileSharingEnabled = true` and
-`LSSupportsOpeningDocumentsInPlace = true` so the `Documents/` folder is visible in Files.
+`LSSupportsOpeningDocumentsInPlace = true` so the `Documents/` folder is visible in Files, and
+`CFBundleDocumentTypes` with `public.audio` so other apps offer Azurose for audio files.
 
 ## Dart (`lib/azurose_platform.dart`)
 
 Android methods are unchanged (`ensureEngine`, `engineInstanceId`, `refreshLibraryFeed`,
 `checkPermissions`, `requestPermissions`, `signInYtm`). The iOS helpers share the same
 channel: `pickIosMusicFolders()`, `pickIosMusicFiles()`, `pickIosDocuments()`,
-`pickIosExportFile()`, `iosDocumentsPath()` and `iosAccessibleRoots()`.
+`pickIosExportFile()`, `iosDocumentsPath()` and `iosAccessibleRoots()`. Shared files are handled by
+the app's own facade (`app/lib/core/platform/ios_platform.dart`).
 
 Deliberately not ported (WP6.3, engine-side): `PlaybackCoordinator`, `CrossfadeFsm`,
 `WindowReconciler` queue-window logic. YouTube Music stays default-off on iOS (WP10.3).

@@ -20,12 +20,15 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-plugin"
 ///    main before returning to Dart, and `nowPlaying` subscribes to engine events.
 /// 3. The `dev.okarin.azurose/platform` channel serves `ensureEngine`, `engineInstanceId`,
 ///    `pickIosMusicFolders`, `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`,
-///    `iosDocumentsPath` and `iosAccessibleRoots`.
+///    `takeIosSharedFiles`, `iosDocumentsPath` and `iosAccessibleRoots`, and tells Dart about
+///    files shared from other apps with `iosSharedFilesImported`.
 ///
 /// The Swift side stays thin: all queue/shuffle/repeat/crossfade policy is in the Rust
 /// engine. Remote commands call the engine directly through uniffi, never Dart.
 @objc(AzurosePlatformPlugin)
-public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Sendable {
+public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate,
+    @unchecked Sendable
+{
     private static let channelName = "dev.okarin.azurose/platform"
 
     private let backend = AzuroseIosBackend.shared
@@ -36,6 +39,8 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
         qos: .userInitiated
     )
     private var channel: FlutterMethodChannel?
+    /// Imports of shared files Dart has not asked about yet. Main thread only.
+    private var sharedOutcomes: [Result<[String], IosPickerError>] = []
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(
@@ -45,6 +50,7 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
         let instance = AzurosePlatformPlugin()
         instance.channel = channel
         registrar.addMethodCallDelegate(instance, channel: channel)
+        registrar.addSceneDelegate(instance)
         instance.bootstrap()
     }
 
@@ -167,6 +173,8 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
             pick(call.method, result: result) { roots, presenter, completion in
                 roots.pickExportFile(named: name, from: presenter, completion: completion)
             }
+        case "takeIosSharedFiles":
+            takeSharedFiles(result)
         case "iosDocumentsPath":
             result(libraryRoots.documentsPath())
         case "iosAccessibleRoots":
@@ -187,6 +195,45 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
         nowPlaying.shutdown()
         libraryRoots.stopAccess()
         log.info("plugin detached")
+    }
+
+    // MARK: - Files shared from other apps
+
+    /// "Share → Azurose" while the app was not running.
+    public func scene(
+        _ scene: UIScene,
+        willConnectTo session: UISceneSession,
+        options connectionOptions: UIScene.ConnectionOptions?
+    ) -> Bool {
+        importShared(connectionOptions?.urlContexts ?? [])
+    }
+
+    /// "Share → Azurose" while the app was running.
+    public func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
+        importShared(URLContexts)
+    }
+
+    private func importShared(_ contexts: Set<UIOpenURLContext>) -> Bool {
+        let files = contexts.map { $0.url }.filter { $0.isFileURL }
+        if files.isEmpty { return false }
+        libraryRoots.importSharedFiles(files) { [weak self] outcome in
+            // Dart may not be running yet, so it fetches the outcome when it is ready.
+            self?.sharedOutcomes.append(outcome)
+            self?.channel?.invokeMethod("iosSharedFilesImported", arguments: nil)
+        }
+        return true
+    }
+
+    /// Answers with every file stored since the last call; an error only when none was.
+    private func takeSharedFiles(_ result: FlutterResult) {
+        let outcomes = sharedOutcomes
+        sharedOutcomes = []
+        let paths = outcomes.flatMap { (try? $0.get()) ?? [] }
+        if paths.isEmpty, case .failure(let error)? = outcomes.last {
+            result(FlutterError(code: error.code, message: error.message, details: nil))
+        } else {
+            result(paths)
+        }
     }
 
     // MARK: - UIDocumentPicker presentation

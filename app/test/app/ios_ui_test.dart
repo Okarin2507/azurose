@@ -1228,6 +1228,48 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('files shared from another iOS app are scanned', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      platform.responses['takeIosSharedFiles'] = <String>['/song.flac'];
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: _playing(),
+        capabilities: _ios,
+      );
+      int scans() =>
+          bridge.calls.where((BridgeCall c) => c.name == 'scanFolders').length;
+      Future<void> share() async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          IosPlatform.channel.name,
+          IosPlatform.channel.codec.encodeMethodCall(
+            const MethodCall('iosSharedFilesImported'),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // The app was started by sharing a file with it.
+      expect(scans(), 1);
+
+      await share();
+      expect(scans(), 2);
+
+      platform.errors['takeIosSharedFiles'] = PlatformException(
+        code: 'unsupported_files',
+      );
+      await share();
+      expect(scans(), 2);
+      expect(
+        find.text("Azurose couldn't add those files. Try again."),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('iOS rescan registers the Documents folder once', (
       WidgetTester tester,
     ) async {

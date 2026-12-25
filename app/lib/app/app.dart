@@ -3,6 +3,7 @@
 library;
 
 import 'package:azurose/app/app_theme.dart';
+import 'package:azurose/app/ios_shared_files.dart';
 import 'package:azurose/app/keyboard_dismiss.dart';
 import 'package:azurose/app/lifecycle.dart';
 import 'package:azurose/app/router.dart';
@@ -127,7 +128,9 @@ class AzuroseApp extends ConsumerWidget {
                 child: AppSnackBarHost(
                   child: AppShortcuts(
                     child: KeyboardDismiss(
-                      child: child ?? const SizedBox.shrink(),
+                      child: IosSharedFiles(
+                        child: child ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),

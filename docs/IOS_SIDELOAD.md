@@ -200,6 +200,9 @@ went. The log holds no file names, folder names or paths and starts over at 64 K
 | `iOS refused lasting access` | The folder could not be bookmarked, so it would be lost at the next launch. |
 | `imported 0 of N, N unsupported` | None of the files has a format the library scans. |
 
+Files shared from another app (Share → Azurose) appear as `shared files: imported …`. If a picker
+does not work, this and copying music into the Azurose folder, then Rescan library, still do.
+
 ---
 
 ## 5. iOS device test checklist
@@ -319,6 +322,9 @@ The available caps must show the sample-rate-matched wording, not a bit-perfect 
 - [ ] Add files with the file picker (Library → Add music → Add files…, or Settings →
       Library): they are copied into Documents and scanned. Swipe the picker down instead
       of choosing: the app stays usable and the picker opens again.
+- [ ] In Files, hold a song → Share → Azurose, once with Azurose closed and once with it running:
+      the song appears in the library and the original stays where it was. Share the same song
+      again: no duplicate. Repeat with a song in iCloud Drive that is not downloaded yet.
 - [ ] Close the picker in every way (Cancel, slow swipe, fast swipe, tap outside on iPad) and
       open it again each time.
 - [ ] The other pickers work: album, artist and playlist cover, playlist and backup import,

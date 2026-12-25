@@ -53,6 +53,24 @@ abstract final class IosPlatform {
   static Future<List<String>?> pickIosExportFile(String name) =>
       _callList('pickIosExportFile', <String, Object>{'name': name});
 
+  /// Calls [callback] each time files shared from another app (Share → Azurose) were imported or
+  /// refused; [takeIosSharedFiles] has the outcome. Null stops listening.
+  static void onSharedFiles(VoidCallback? callback) =>
+      channel.setMethodCallHandler(
+        callback == null
+            ? null
+            : (MethodCall call) async {
+                if (call.method == 'iosSharedFilesImported') {
+                  callback();
+                }
+              },
+      );
+
+  /// The paths in the Documents folder of files shared from other apps since the last call; null
+  /// when the plugin is absent, empty when there were none. Throws when none could be imported.
+  static Future<List<String>?> takeIosSharedFiles() =>
+      _callList('takeIosSharedFiles');
+
   /// Whether a pick failed only because another document picker is still on screen.
   static bool isPickerBusy(Object error) =>
       error is PlatformException && error.code == 'picker_busy';

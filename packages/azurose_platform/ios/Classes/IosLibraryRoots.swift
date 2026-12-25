@@ -50,6 +50,10 @@ final class IosLibraryRoots: @unchecked Sendable {
         label: "dev.okarin.azurose.ios-library-restore",
         qos: .utility
     )
+    private let importQueue = DispatchQueue(
+        label: "dev.okarin.azurose.ios-library-import",
+        qos: .userInitiated
+    )
     private let initialRestoreGroup = DispatchGroup()
     private var initialRestoreScheduled = false
     private var restoreGeneration: UInt64 = 0
@@ -208,7 +212,7 @@ final class IosLibraryRoots: @unchecked Sendable {
             ),
             from: presenter,
             completion: completion,
-            work: importPickedFiles
+            work: { self.importFiles($0, label: "music files") }
         )
     }
 
@@ -316,9 +320,20 @@ final class IosLibraryRoots: @unchecked Sendable {
 
     // MARK: - File import
 
-    /// Moves the picker's temporary copies into `Documents/`. A file that is already there with
-    /// the same content is reused; a different file under the same name gets a numbered name.
-    private func importPickedFiles(_ urls: [URL]) -> Result<[String], IosPickerError> {
+    /// Copies files another app shared with Azurose into `Documents/`, off the main thread. The
+    /// completion runs on the main thread.
+    func importSharedFiles(_ urls: [URL], completion: @escaping PathsCompletion) {
+        importQueue.async {
+            let result = self.importFiles(urls, label: "shared files")
+            DispatchQueue.main.async {
+                completion(result)
+            }
+        }
+    }
+
+    /// Stores `urls` in `Documents/`. A file that is already there with the same content is
+    /// reused; a different file under the same name gets a numbered name.
+    private func importFiles(_ urls: [URL], label: String) -> Result<[String], IosPickerError> {
         let documents = documentsURL()
         var imported: [String] = []
         var unsupported = 0
@@ -334,11 +349,11 @@ final class IosLibraryRoots: @unchecked Sendable {
             do {
                 imported.append(try store(url, as: name, in: documents).path)
             } catch {
-                IosDiagnostics.note("music files: one copy failed, \(IosDiagnostics.describe(error))")
+                IosDiagnostics.note("\(label): one copy failed, \(IosDiagnostics.describe(error))")
             }
         }
         IosDiagnostics.note(
-            "music files: imported \(imported.count) of \(urls.count), \(unsupported) unsupported"
+            "\(label): imported \(imported.count) of \(urls.count), \(unsupported) unsupported"
         )
         if !imported.isEmpty { return .success(imported) }
         return .failure(unsupported == urls.count ? .unsupportedFiles : .importFailed)
@@ -356,23 +371,53 @@ final class IosLibraryRoots: @unchecked Sendable {
 
     private func store(_ url: URL, as name: String, in folder: URL) throws -> URL {
         let fileManager = FileManager.default
+        let source = url.resolvingSymlinksInPath().path
+        let library = folder.resolvingSymlinksInPath().path + "/"
+        let isInboxCopy = source.hasPrefix(library + "Inbox/")
+        if source.hasPrefix(library) && !isInboxCopy {
+            return url // already in the library
+        }
+        // Only a copy iOS made for the app may be moved or removed. Everything else is the
+        // user's own file.
+        let isCopy = isInboxCopy
+            || source.hasPrefix(fileManager.temporaryDirectory.resolvingSymlinksInPath().path + "/")
         var target = folder.appendingPathComponent(name)
         var number = 2
         while fileManager.fileExists(atPath: target.path) {
             if fileManager.contentsEqual(atPath: url.path, andPath: target.path) {
-                try? fileManager.removeItem(at: url)
+                if isCopy { try? fileManager.removeItem(at: url) }
                 return target
             }
             target = folder.appendingPathComponent(Self.numbered(name, number))
             number += 1
         }
-        do {
-            try fileManager.moveItem(at: url, to: target)
-        } catch {
-            // The copy can sit somewhere the app may only read.
-            try fileManager.copyItem(at: url, to: target)
+        if isCopy, (try? fileManager.moveItem(at: url, to: target)) != nil {
+            return target
         }
+        try copy(url, to: target)
         return target
+    }
+
+    /// Reads through a file coordinator, so a file that is still in the cloud is downloaded first
+    /// and its owner does not change it halfway.
+    private func copy(_ url: URL, to target: URL) throws {
+        var coordinationError: NSError?
+        var copyError: Error?
+        NSFileCoordinator().coordinate(
+            readingItemAt: url,
+            options: .withoutChanges,
+            error: &coordinationError
+        ) { readable in
+            do {
+                try FileManager.default.copyItem(at: readable, to: target)
+            } catch {
+                copyError = error
+            }
+        }
+        if let error = coordinationError ?? copyError {
+            try? FileManager.default.removeItem(at: target) // half a file is worse than none
+            throw error
+        }
     }
 
     // MARK: - Bookmark storage
