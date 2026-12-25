@@ -23,13 +23,14 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/platform/feature_flags.dart';
-import 'package:azurose/core/state/projection_providers.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/application/ytm_video_panel_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
@@ -179,6 +180,26 @@ final class ShortcutHandlers {
     }
   }
 
+  /// T (legacy Cinema mode): enabled only while the wide full player is visible
+  /// and showing/loading a music video.
+  bool videoPanelToggleEnabled() {
+    if (inMiniPlayerMode || !shellHasFocus()) {
+      return false;
+    }
+    if (!_layerVisible && !(_onPlayerRoute && _width >= 840)) {
+      return false;
+    }
+    final YtmVideoInfo video = _ref.read(projectionProvider).ytmVideo;
+    return video.shown || video.loading;
+  }
+
+  /// Toggles the Lyrics & Queue side panel in Video mode.
+  void toggleVideoPanel() {
+    if (videoPanelToggleEnabled()) {
+      _ref.read(ytmVideoPanelProvider.notifier).togglePanel().ignore();
+    }
+  }
+
   /// Alt+← (§2.3): close the top layer first, then pop a detail route,
   /// then go to Library, then nothing on desktop.
   void back() {
@@ -298,9 +319,7 @@ final class ShortcutHandlers {
 
   Future<void> _quit() async {
     try {
-      await _ref
-          .read(miniPlayerModeProvider.notifier)
-          .exit(awaitPersist: true);
+      await _ref.read(miniPlayerModeProvider.notifier).exit(awaitPersist: true);
       await _ref.read(bridgeProvider).shutdown();
     } on Object catch (error) {
       debugPrint('ShortcutHandlers.quit failed: $error');

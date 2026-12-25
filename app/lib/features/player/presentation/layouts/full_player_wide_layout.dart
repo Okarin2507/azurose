@@ -29,16 +29,19 @@ import 'dart:math' as math;
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/player/application/full_player_actions_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/application/video_texture_controller.dart';
+import 'package:azurose/features/player/application/ytm_video_panel_controller.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_stacked_layout.dart';
+import 'package:azurose/features/player/presentation/layouts/full_player_video_layout.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_head_section.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_backdrop.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_glass_tabs.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_header.dart';
-import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -81,7 +84,17 @@ class FullPlayerWideLayout extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final Track? track = playback.current;
     final bool stacked = MediaQuery.sizeOf(context).width < 1000;
-    final bool showVideoSurface = ref.watch(ytmVideoSurfaceVisibleProvider);
+    final YtmVideoInfo video = ref.watch(
+      projectionProvider.select((ProjectionState state) => state.ytmVideo),
+    );
+    final bool showVideoToggle =
+        video.available || video.shown || video.loading;
+    final bool videoMode = video.shown || video.loading;
+    final bool videoPanelHidden = videoMode
+        ? ref.watch(
+            ytmVideoPanelProvider.select((YtmVideoPanelState s) => s.hidden),
+          )
+        : false;
     // The blurred-cover backdrop only while animations run; the app folds
     // its animations setting and the power tier into `disableAnimations`,
     // so this one check is the whole gate (WP5.19b).
@@ -128,6 +141,18 @@ class FullPlayerWideLayout extends ConsumerWidget {
               onVolumeChanged: (double v) =>
                   ref.read(playerControllerProvider).setVolume(v).ignore(),
               onAudioPressed: onAudioPressed,
+              showVideoToggle: showVideoToggle,
+              videoActive: videoMode,
+              showPanelToggle: videoMode,
+              videoPanelShown: !videoPanelHidden,
+              onVideoModeChanged: (bool on) => unawaited(
+                ref
+                    .read(videoTextureControllerProvider.notifier)
+                    .setVideoActive(on),
+              ),
+              onToggleVideoPanel: () => unawaited(
+                ref.read(ytmVideoPanelProvider.notifier).togglePanel(),
+              ),
             ),
             Expanded(
               child: track == null
@@ -135,6 +160,22 @@ class FullPlayerWideLayout extends ConsumerWidget {
                       icon: AzuroseIcons.musicNote,
                       title: l10n.playerNothingPlaying,
                       body: l10n.playerNothingPlayingBody,
+                    )
+                  : videoMode
+                  ? FullPlayerVideoLayout(
+                      playback: playback,
+                      queue: queue,
+                      audio: audio,
+                      platform: platform,
+                      coverPath: coverPath,
+                      track: track,
+                      liked: liked,
+                      mediaForeground: mediaForeground,
+                      onLikePressed: onLikePressed,
+                      onAudioPressed: onAudioPressed,
+                      onTogglePanel: () => unawaited(
+                        ref.read(ytmVideoPanelProvider.notifier).togglePanel(),
+                      ),
                     )
                   : stacked
                   ? _stacked(
@@ -150,7 +191,6 @@ class FullPlayerWideLayout extends ConsumerWidget {
                       mediaForeground,
                       liked,
                       onLikePressed,
-                      showVideoSurface,
                     ),
             ),
           ],
@@ -166,7 +206,6 @@ class FullPlayerWideLayout extends ConsumerWidget {
     Color? mediaForeground,
     bool liked,
     VoidCallback onLikePressed,
-    bool showVideoSurface,
   ) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -220,23 +259,14 @@ class FullPlayerWideLayout extends ConsumerWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  if (showVideoSurface)
-                    MusicVideoSurface(
-                      coverPath: coverPath,
-                      coverLetter: track.album,
-                      coverSemanticLabel: track.title,
-                      extent: blockH,
-                      cornerRadius: 20,
-                    )
-                  else
-                    FullPlayerCover(
-                      coverPath: coverPath,
-                      coverLetter: track.album,
-                      coverSemanticLabel: track.title,
-                      extent: blockH,
-                      cornerRadius: 20,
-                      playing: playback.playing,
-                    ),
+                  FullPlayerCover(
+                    coverPath: coverPath,
+                    coverLetter: track.album,
+                    coverSemanticLabel: track.title,
+                    extent: blockH,
+                    cornerRadius: 20,
+                    playing: playback.playing,
+                  ),
                   SizedBox(width: gap),
                   SizedBox(
                     width: rightW,

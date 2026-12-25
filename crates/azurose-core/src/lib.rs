@@ -49,10 +49,9 @@ pub use collections::{
 };
 pub use covers::{
     CoverDedupResult, CoverPalette, ImageLimits, MIN_ACCENT_LUMINANCE, PlaylistCovers,
-    PreparedCover, SavedCover, collect_playlist_cover_paths, deduplicate_and_sweep_covers,
-    delete_unreferenced_covers, delete_unreferenced_covers_with_extra, extract_cover_palette,
-    extract_cover_palette_from_rgb, prepare_cover_bytes,
-    relative_luminance, save_cover_bytes, write_prepared_cover,
+    collect_playlist_cover_paths, deduplicate_and_sweep_covers, delete_unreferenced_covers,
+    delete_unreferenced_covers_with_extra, extract_cover_palette, extract_cover_palette_from_rgb,
+    relative_luminance, save_cover_bytes,
 };
 pub use library::{
     AlbumDto, LibraryStore, REPLAY_GAIN_KEY, REPLAY_GAIN_WRITE_FAILED_KEY, ReplayGainUpdate,

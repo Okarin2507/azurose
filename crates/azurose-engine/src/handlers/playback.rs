@@ -412,6 +412,9 @@ impl Coordinator {
             },
         ));
         self.emit_playback();
+        if let Some(ytm) = track.ytm_track() {
+            self.ensure_ytm_track_art(ytm);
+        }
         self.load_lyrics_async(&track);
         self.load_accent_async(Some(&track));
         self.save_session_state_async();

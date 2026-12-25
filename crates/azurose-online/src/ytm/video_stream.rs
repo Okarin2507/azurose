@@ -344,6 +344,27 @@ impl PureRustResolver {
         auth: Option<&YtmAuthContext>,
         cancel: &AtomicBool,
     ) -> Result<ResolvedVideoStream, YtmError> {
+        self.resolve_video_with(video_id, max_height, auth, cancel, false)
+    }
+
+    pub(crate) fn resolve_video_fallback(
+        &self,
+        video_id: &str,
+        max_height: u32,
+        auth: Option<&YtmAuthContext>,
+        cancel: &AtomicBool,
+    ) -> Result<ResolvedVideoStream, YtmError> {
+        self.resolve_video_with(video_id, max_height, auth, cancel, true)
+    }
+
+    fn resolve_video_with(
+        &self,
+        video_id: &str,
+        max_height: u32,
+        auth: Option<&YtmAuthContext>,
+        cancel: &AtomicBool,
+        prefer_signed_in: bool,
+    ) -> Result<ResolvedVideoStream, YtmError> {
         if !is_valid_video_id(video_id) {
             return Err(YtmError::InvalidVideoId);
         }
@@ -352,6 +373,25 @@ impl PureRustResolver {
         }
         let auth_epoch = auth.map_or(0, |a| a.auth_epoch);
         let mut failure: Option<YtmError> = None;
+
+        if prefer_signed_in && let Some(auth) = auth {
+            match resolve_video_remix(self, video_id, max_height, auth, cancel) {
+                Ok(Some(stream)) => {
+                    debug!(
+                        video_id,
+                        height = stream.height,
+                        vcodec = %stream.vcodec,
+                        "Resolved YTM music video via signed-in WEB_REMIX fallback"
+                    );
+                    return Ok(stream);
+                }
+                Ok(None) => {}
+                Err(YtmError::Cancelled) => return Err(YtmError::Cancelled),
+                Err(YtmError::AuthExpired) => return Err(YtmError::AuthExpired),
+                Err(err) => failure = Some(err),
+            }
+        }
+
         match resolve_video_visionos(self, video_id, max_height, auth_epoch, cancel) {
             Ok(Some(stream)) => {
                 debug!(
@@ -364,9 +404,16 @@ impl PureRustResolver {
             }
             Ok(None) => {}
             Err(YtmError::Cancelled) => return Err(YtmError::Cancelled),
-            Err(err) => failure = Some(err),
+            Err(err) => {
+                if failure.is_none()
+                    || failure.as_ref().is_some_and(YtmError::is_offline) && !err.is_offline()
+                {
+                    failure = Some(err);
+                }
+            }
         }
-        if let Some(auth) = auth {
+
+        if !prefer_signed_in && let Some(auth) = auth {
             match resolve_video_remix(self, video_id, max_height, auth, cancel) {
                 Ok(Some(stream)) => {
                     debug!(
@@ -389,6 +436,7 @@ impl PureRustResolver {
                 }
             }
         }
+
         Err(failure.unwrap_or_else(|| {
             YtmError::Permanent("No music video stream is available".to_owned())
         }))
@@ -404,6 +452,17 @@ pub fn resolve_music_video(
     cancel: &AtomicBool,
 ) -> Result<ResolvedVideoStream, YtmError> {
     shared_resolver().resolve_video(video_id, max_height, auth, cancel)
+}
+
+/// Retry path after a music-video stream fails playback or truncates early: tries signed-in
+/// WEB_REMIX ahead of anonymous VISIONOS so a rejected anonymous URL is not re-issued.
+pub fn resolve_music_video_fallback(
+    video_id: &str,
+    max_height: u32,
+    auth: Option<&YtmAuthContext>,
+    cancel: &AtomicBool,
+) -> Result<ResolvedVideoStream, YtmError> {
+    shared_resolver().resolve_video_fallback(video_id, max_height, auth, cancel)
 }
 
 #[path = "video_stream_tests.rs"]

@@ -21,6 +21,7 @@ const YTM_ARTWORK_HOSTS: &[&str] = &[
     "yt3.ggpht.com",
     "lh3.ggpht.com",
     "i.ytimg.com",
+    "i9.ytimg.com",
 ];
 
 const YTM_RESIZABLE_HOSTS: &[&str] = &[

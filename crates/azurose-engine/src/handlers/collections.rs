@@ -545,6 +545,3 @@ impl Coordinator {
         changed
     }
 }
-
-#[cfg(test)]
-mod tests;

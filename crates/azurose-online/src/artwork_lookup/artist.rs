@@ -4,7 +4,7 @@
 //! |---|---|---|---|
 //! | NetEase Cloud Music | none (unofficial API, as for lyrics) | ~1.5 / s | `api/search/get?type=100`, first artist whose name, alias or translation matches: strong on CJK, anime/game OSTs, seiyuu, and indie/niche composers |
 //! | TheAudioDB | free shared key `123`, or the user's | 30 / min (shared key), 100 / min (own key) | `search.php?s=`, first matching name; also supplies MusicBrainz id for fanart.tv |
-//! | fanart.tv | the build's project key ([`fanart_builtin_key`]) and/or the user's free personal key | ~3 / s | `v3/music/{mbid}`: curated HD artist photos using the MusicBrainz id from TheAudioDB or MusicBrainz search |
+//! | fanart.tv | the build's project key (`AZUROSE_FANART_KEY`) and/or the user's free personal key | ~3 / s | `v3/music/{mbid}`: curated HD artist photos using the MusicBrainz id from TheAudioDB or MusicBrainz search |
 //! | Discogs | the user's free Personal Access Token | 60 / min (shared with covers) | `database/search?type=artist`, first matching name |
 //! | Deezer | none | as album covers | `search/artist`, first matching name ([`super::deezer`]) — last fallback because Deezer auto-substitutes release covers when an artist has no profile photo |
 //!
@@ -37,11 +37,6 @@ const FANART_PROJECT_KEY: &str = match option_env!("AZUROSE_FANART_KEY") {
     Some(key) => key,
     None => "",
 };
-
-/// Whether this build carries a fanart.tv project key, so fanart.tv works without a personal key.
-pub fn fanart_builtin_key() -> bool {
-    clean_key(FANART_PROJECT_KEY).is_some()
-}
 const NETEASE_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 /// NetEase's default avatar, served when an artist has no picture.
 const NETEASE_PLACEHOLDER: &str = "5639395138885805";
@@ -65,7 +60,7 @@ pub struct ArtistSources {
     pub fanart: bool,
     /// The user's personal fanart.tv key (optional with a project key).
     pub fanart_key: String,
-    /// The build's fanart.tv project key (see [`fanart_builtin_key`]).
+    /// The build's fanart.tv project key (from `AZUROSE_FANART_KEY`).
     pub fanart_project_key: String,
     pub discogs: bool,
     /// The Discogs token from the album artwork settings.
@@ -149,26 +144,6 @@ impl ArtistSources {
             || audiodb
             || fanart
             || gained(self.discogs(), prev.discogs())
-    }
-
-    /// Whether TheAudioDB is enabled with a valid user-supplied key (rather than the free key).
-    pub fn theaudiodb_own_key(&self) -> bool {
-        self.theaudiodb().is_some_and(|(_, own)| own)
-    }
-
-    /// Whether fanart.tv is enabled and has at least one valid key (built-in or personal).
-    pub fn fanart_ready(&self) -> bool {
-        self.fanart().is_some()
-    }
-
-    /// Whether the user has entered a valid personal fanart.tv key.
-    pub fn fanart_has_personal_key(&self) -> bool {
-        clean_key(&self.fanart_key).is_some()
-    }
-
-    /// Whether Discogs is enabled and has a valid token.
-    pub fn discogs_ready(&self) -> bool {
-        self.discogs().is_some()
     }
 
     /// Whether any service can be asked (a source that needs a key has one).

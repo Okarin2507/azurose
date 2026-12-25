@@ -61,6 +61,12 @@ pub(crate) enum QueryRequest {
     YtmAuth {
         reply: oneshot::Sender<(Option<azurose_online::ytm::YtmAuthContext>, u64)>,
     },
+    /// The remote thumbnail URL for a queued or playing YouTube Music track (`ytm:<videoId>`).
+    #[cfg(feature = "ytm")]
+    YtmArtworkUrl {
+        track_key: String,
+        reply: oneshot::Sender<Option<String>>,
+    },
 }
 
 impl Coordinator {
@@ -120,6 +126,32 @@ impl Coordinator {
             #[cfg(feature = "ytm")]
             QueryRequest::YtmAuth { reply } => {
                 let _ = reply.send((self.ytm.auth_context.clone(), self.ytm.auth_epoch));
+            }
+            #[cfg(feature = "ytm")]
+            QueryRequest::YtmArtworkUrl { track_key, reply } => {
+                let artwork = self
+                    .queue
+                    .current()
+                    .and_then(azurose_core::PlayableTrack::ytm_track)
+                    .filter(|y| y.key.as_ref() == track_key)
+                    .and_then(|y| y.artwork_url.clone())
+                    .or_else(|| {
+                        self.ytm
+                            .pending
+                            .as_ref()
+                            .filter(|p| p.track.key.as_ref() == track_key)
+                            .and_then(|p| p.track.artwork_url.clone())
+                    })
+                    .or_else(|| {
+                        self.queue
+                            .play_next_tracks()
+                            .iter()
+                            .chain(self.queue.source_tracks().iter())
+                            .filter_map(azurose_core::PlayableTrack::ytm_track)
+                            .find(|y| y.key.as_ref() == track_key)
+                            .and_then(|y| y.artwork_url.clone())
+                    });
+                let _ = reply.send(artwork);
             }
         }
     }

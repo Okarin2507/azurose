@@ -154,7 +154,7 @@ impl Coordinator {
         // A prefetch for this video is already running: play when it lands.
         let was_resolving = self.ytm_video.resolve_for.as_deref() == Some(mv_id.as_str());
         if !was_resolving {
-            self.start_ytm_video_resolve(&ytm, mv_id, true);
+            self.start_ytm_video_resolve(&ytm, mv_id, true, false);
         }
         // After starting the resolve: it begins with `cancel_resolve`, which clears these.
         self.ytm_video.play_pending = true;
@@ -204,6 +204,15 @@ impl Coordinator {
             Err(err) => {
                 debug!(error = %err, play, "Music video resolve failed");
                 if play {
+                    if self.ytm_video.ui.mv_audio
+                        && let Some(ytm) = self.current_ytm().filter(|y| y.key == done.key)
+                        && let Some(resume_pos) = self.take_ytm_music_video_fallback(&ytm.key)
+                    {
+                        let resume_tracker = self.play_tracker.snapshot_for_resume(&ytm.key);
+                        self.start_ytm_track(ytm, resume_pos, false, resume_tracker)
+                            .await;
+                        return;
+                    }
                     self.ytm_video.want_video = false;
                     self.notice(NoticeKind::Warn, format!("Music video unavailable · {err}"));
                 }
@@ -243,8 +252,19 @@ impl Coordinator {
     /// stays the song's, so the queue, listens and stats keep following it.
     async fn play_ytm_music_video(&mut self, ytm: YtmTrack, stream: ResolvedVideoStream) {
         let mv_duration = stream.duration_s.filter(|d| d.is_finite() && *d > 0.0);
-        let song_duration = self.duration_s;
-        let pos = map_position(self.position_s, song_duration, mv_duration);
+        // When retrying the same music video after a playback error, keep the original song
+        // duration and current MV position instead of scaling the position a second time.
+        let (song_duration, pos) = match &self.ytm_video.playing {
+            Some((mv_id, orig_song_duration, _))
+                if self.ytm_video.ui.mv_audio && mv_id == &stream.video_id =>
+            {
+                (*orig_song_duration, self.position_s.max(0.0))
+            }
+            _ => (
+                self.duration_s,
+                map_position(self.position_s, self.duration_s, mv_duration),
+            ),
+        };
         let resume = self.play_tracker.snapshot_for_resume(&ytm.key);
         let item = MediaItem {
             key: ytm.key.to_string(),
@@ -326,6 +346,7 @@ impl Coordinator {
     pub(crate) fn on_ytm_video_track_changed(&mut self) {
         self.stop_ytm_video_output();
         self.ytm_video.playing = None;
+        self.ytm_video.fail_retried_mv_id = None;
         self.ytm_video.ui.mv_audio = false;
         self.refresh_ytm_video_probe();
     }
@@ -348,6 +369,7 @@ impl Coordinator {
             self.emit_ytm_video();
         }
         self.ytm_video.streams.clear();
+        self.ytm_video.fail_retried_mv_id = None;
         self.backend
             .set_video_max_height(self.settings.ytm_video_max_height.height());
     }
@@ -394,6 +416,34 @@ impl Coordinator {
         }
     }
 
+    /// Retries a failed or truncated music video once via signed-in WEB_REMIX before giving up
+    /// and falling back to the audio-only song version.
+    pub(crate) fn try_ytm_music_video_retry(&mut self, key: &str) -> bool {
+        if !self.ytm_video.ui.mv_audio
+            || !self.ytm_video.view_open
+            || self.ytm_video.ui.key.as_deref() != Some(key)
+            || self.ytm.auth_context.is_none()
+        {
+            return false;
+        }
+        let Some((mv_id, _, _)) = self.ytm_video.playing.clone() else {
+            return false;
+        };
+        if self.ytm_video.fail_retried_mv_id.as_deref() == Some(mv_id.as_str()) {
+            return false;
+        }
+        let Some(ytm) = self.current_ytm().filter(|y| y.key.as_ref() == key) else {
+            return false;
+        };
+        self.ytm_video.fail_retried_mv_id = Some(mv_id.clone());
+        self.ytm_video.streams.remove(&mv_id);
+        self.start_ytm_video_resolve(&ytm, mv_id, true, true);
+        self.ytm_video.play_pending = true;
+        self.ytm_video.ui.loading = true;
+        self.emit_ytm_video();
+        true
+    }
+
     /// When the music video of `key` was playing and failed or ended early: forgets its
     /// stream and returns where the song version should resume. The song's own retry and
     /// cached stream are left alone.
@@ -418,6 +468,7 @@ impl Coordinator {
         self.stop_ytm_video_output();
         self.ytm_video.probe_gen = self.ytm_video.probe_gen.wrapping_add(1);
         self.ytm_video.probe_vid = None;
+        self.ytm_video.fail_retried_mv_id = None;
         self.ytm_video.streams.clear();
         if self.ytm_video.ui.key.is_some() {
             self.ytm_video.ui = VideoUi::default();

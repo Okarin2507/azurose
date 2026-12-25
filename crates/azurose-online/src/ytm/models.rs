@@ -64,10 +64,6 @@ impl YtmError {
         matches!(self, Self::Offline(_))
     }
 
-    pub const fn is_tool_missing(&self) -> bool {
-        matches!(self, Self::ToolMissing(_))
-    }
-
     pub const fn is_transient(&self) -> bool {
         matches!(self, Self::Transient(_))
     }

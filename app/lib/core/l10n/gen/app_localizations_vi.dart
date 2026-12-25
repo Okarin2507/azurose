@@ -3487,6 +3487,16 @@ class AppLocalizationsVi extends AppLocalizations {
   String get playerVideoUnavailable => 'Bài này không có video nhạc';
 
   @override
+  String get playerVideoHidePanel => 'Ẩn lời & danh sách phát (T)';
+
+  @override
+  String get playerVideoShowPanel => 'Hiện lời & danh sách phát (T)';
+
+  @override
+  String get playerVideoPanelHint =>
+      'Mẹo: nhấp đúp vào video hoặc nhấn T để ẩn lời & danh sách phát';
+
+  @override
   String get ytmCloseDialog => 'Đóng hộp thoại đăng nhập';
 
   @override

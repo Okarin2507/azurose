@@ -456,9 +456,6 @@ final class CatalogueCommands {
     }
   }
 
-  /// Shows a message the caller already localised.
-  void notify(SnackMessage message) => _snackBar.show(message);
-
   Future<bool> _guard(Future<void> Function() action, String name) async {
     try {
       await action();

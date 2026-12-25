@@ -33,6 +33,9 @@ impl Coordinator {
     pub(crate) fn ytm_song_position(&self) -> f64 {
         0.0
     }
+    pub(crate) fn try_ytm_music_video_retry(&mut self, _key: &str) -> bool {
+        false
+    }
     pub(crate) fn take_ytm_music_video_fallback(&mut self, _key: &str) -> Option<f64> {
         None
     }

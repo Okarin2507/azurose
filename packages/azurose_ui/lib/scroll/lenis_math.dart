@@ -18,9 +18,6 @@ const double lenisLambda = 8.5;
 /// Distance at which the glide snaps to the target.
 const double lenisSettlePx = 0.5;
 
-/// Movement beyond this is a user drag or programmatic jump: stop gliding.
-const double lenisTakeoverPx = 2.0;
-
 /// Largest frame delta fed to [lenisStep].
 const double lenisMaxDt = 0.1;
 

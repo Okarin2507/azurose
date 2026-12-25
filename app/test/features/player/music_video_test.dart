@@ -8,7 +8,10 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/application/video_texture_controller.dart';
 import 'package:azurose/features/player/player.dart';
+import 'package:azurose/features/player/presentation/layouts/full_player_video_layout.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_glass_tabs.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player_header.dart';
 import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter/services.dart';
@@ -111,8 +114,13 @@ void main() {
     );
     bridge.emit(const ProjectionEvent(seq: 2, ytmVideo: available));
     await tester.pumpAndSettle();
-    expect(find.byType(MusicVideoSurface), findsOneWidget);
-    final Finder toggle = find.byType(SegmentedButton<bool>);
+    // Cover mode keeps the cover art unobstructed and places Cover | Video in the header.
+    expect(find.byType(FullPlayerCover), findsOneWidget);
+    expect(find.byType(FullPlayerVideoLayout), findsNothing);
+    final Finder toggle = find.descendant(
+      of: find.byType(FullPlayerHeader),
+      matching: find.byType(SegmentedButton<bool>),
+    );
     expect(toggle, findsOneWidget);
     final Finder videoButton = find.descendant(
       of: toggle,
@@ -125,7 +133,8 @@ void main() {
       <Object?>[true],
     );
 
-    // The Rust side then shows the video; selecting Cover asks for audio only.
+    // The Rust side then shows the video: switches into dedicated FullPlayerVideoLayout
+    // with the Lyrics & Queue Cinema-mode toggle in the header.
     bridge.emit(
       const ProjectionEvent(
         seq: 3,
@@ -138,6 +147,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerVideoLayout), findsOneWidget);
+    expect(find.byType(FullPlayerGlassTabs), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide lyrics & queue (T)'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerGlassTabs), findsNothing);
+    await tester.tap(find.byTooltip('Show lyrics & queue (T)'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FullPlayerGlassTabs), findsOneWidget);
+
     await tester.tap(find.descendant(of: toggle, matching: find.text('Cover')));
     await tester.pumpAndSettle();
     expect(

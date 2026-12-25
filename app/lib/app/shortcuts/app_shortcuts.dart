@@ -98,6 +98,8 @@ class AppShortcuts extends ConsumerWidget {
     ),
     // F toggles the full player (tier 1, shell focus only; §9.2).
     SingleActivator(LogicalKeyboardKey.keyF): ToggleFullPlayerIntent(),
+    // T toggles the Lyrics & Queue panel in Music Video mode (Cinema mode).
+    SingleActivator(LogicalKeyboardKey.keyT): ToggleVideoPanelIntent(),
     // Volume and mute (§9.2): ↑/↓ and K/J are tier 1, the Ctrl chords are tier 2.
     SingleActivator(LogicalKeyboardKey.arrowUp): VolumeStepIntent(
       1,

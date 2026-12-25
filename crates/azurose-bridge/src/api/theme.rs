@@ -59,7 +59,11 @@ pub fn cover_seed(cover_path: Option<String>, accent_from_cover: bool) -> CoverS
 /// so the UI falls back to the letter tile. This is a query, not a command: it
 /// sends nothing to the coordinator.
 pub async fn track_cover_path(track_key: String) -> Result<Option<String>, BridgeError> {
-    let tracks = engine()?.tracks_by_keys(&[track_key]).await?;
+    let eng = engine()?;
+    if track_key.starts_with("ytm:") {
+        return Ok(eng.ytm_track_cover_path(&track_key).await.ok().flatten());
+    }
+    let tracks = eng.tracks_by_keys(&[track_key]).await?;
     let Some(track) = tracks.first() else {
         return Ok(None);
     };

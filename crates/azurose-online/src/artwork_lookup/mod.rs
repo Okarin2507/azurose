@@ -14,7 +14,7 @@ mod musicbrainz;
 pub mod normalize;
 mod scoring;
 
-pub use artist::{ArtistPicture, ArtistSources, THEAUDIODB_FREE_KEY, fanart_builtin_key};
+pub use artist::{ArtistPicture, ArtistSources};
 pub use cache::{ArtworkCache, CacheLookup};
 pub use discogs::strip_discogs_disambig;
 pub use normalize::{
