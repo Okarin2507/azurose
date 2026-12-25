@@ -24,6 +24,15 @@ void main() {
       );
     });
 
+    test('keeps page titles at the start on iOS too', () {
+      final ThemeData theme = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+      ).copyWith(platform: TargetPlatform.iOS);
+
+      expect(theme.appBarTheme.centerTitle, isFalse);
+    });
+
     test('keeps Tonal Spot as the default and accepts an O-14 variant', () {
       final ThemeData byDefault = buildTheme(
         seed: seed,
