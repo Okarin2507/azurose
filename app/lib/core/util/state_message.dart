@@ -1,5 +1,6 @@
 /// The shared state message from UX_SPEC §8.2: one icon in a tonal surface, a title, at most one
 /// sentence of body copy, at most one `FilledButton` (the primary action) and one `TextButton`.
+/// Only iOS onboarding adds a tonal button, for its second picker.
 ///
 /// Every empty, error and "not applicable" state uses these parts instead of inventing its own
 /// shape (UX_SPEC §8: "State widgets are one set of parts").
@@ -18,6 +19,8 @@ class StateMessage extends StatelessWidget {
     this.body,
     this.actionLabel,
     this.onAction,
+    this.alternativeLabel,
+    this.onAlternative,
     this.secondaryLabel,
     this.onSecondary,
     this.detail,
@@ -32,6 +35,10 @@ class StateMessage extends StatelessWidget {
   /// Label and callback of the single primary action (usually `FilledButton`).
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// Label and callback of another way to do what the primary action does (`FilledButton.tonal`).
+  final String? alternativeLabel;
+  final VoidCallback? onAlternative;
 
   /// Label and callback of the single secondary action (usually `TextButton`).
   final String? secondaryLabel;
@@ -79,6 +86,14 @@ class StateMessage extends StatelessWidget {
               if (actionLabel != null && onAction != null) ...<Widget>[
                 const SizedBox(height: 16),
                 FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+              ],
+              if (alternativeLabel != null &&
+                  onAlternative != null) ...<Widget>[
+                const SizedBox(height: 8),
+                FilledButton.tonal(
+                  onPressed: onAlternative,
+                  child: Text(alternativeLabel!),
+                ),
               ],
               if (secondaryLabel != null && onSecondary != null) ...<Widget>[
                 const SizedBox(height: 8),

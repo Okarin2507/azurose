@@ -10,6 +10,8 @@
 /// Desktop: the folder pick goes through the bridge (the Linux portal picker)
 /// and the resulting folders are sent as `Library::ScanFolders`; the scan
 /// banner and the empty-library states react to the projection from there.
+/// iOS (WP9.7): folders and single files both come from the Swift document
+/// picker; picked files are copied into the app's Documents folder.
 /// Android (WP6.5): the primary action requests the media/notification runtime
 /// permissions through the platform channel, then asks the plugin to refresh
 /// the MediaStore/SAF feed and rescan; completion is remembered in the same
@@ -22,6 +24,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_documents.dart';
 import 'package:azurose/core/platform/ios_platform.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/foundation.dart';
@@ -41,6 +44,7 @@ final class OnboardingState {
     this.completed = false,
     this.picking = false,
     this.pickFailed = false,
+    this.filesFailed = false,
     this.pickUnavailable = false,
     this.androidDenied = false,
     this.androidRefreshFailed = false,
@@ -64,6 +68,9 @@ final class OnboardingState {
   /// the same button retries.
   final bool pickFailed;
 
+  /// iOS: the picked files could not be added; the same button retries.
+  final bool filesFailed;
+
   /// No system folder picker exists (no FileChooser portal): the screen
   /// says so instead of offering a retry that cannot work, and only Skip
   /// remains (WP5.13 review).
@@ -82,6 +89,7 @@ final class OnboardingState {
     bool? completed,
     bool? picking,
     bool? pickFailed,
+    bool? filesFailed,
     bool? pickUnavailable,
     bool? androidDenied,
     bool? androidRefreshFailed,
@@ -91,6 +99,7 @@ final class OnboardingState {
     completed: completed ?? this.completed,
     picking: picking ?? this.picking,
     pickFailed: pickFailed ?? this.pickFailed,
+    filesFailed: filesFailed ?? this.filesFailed,
     pickUnavailable: pickUnavailable ?? this.pickUnavailable,
     androidDenied: androidDenied ?? this.androidDenied,
     androidRefreshFailed: androidRefreshFailed ?? this.androidRefreshFailed,
@@ -149,44 +158,76 @@ final class OnboardingController extends Notifier<OnboardingState> {
   /// Cancelling the picker leaves everything unchanged; a picker failure
   /// raises [OnboardingState.pickFailed] so the screen can say so inline,
   /// and a missing system picker raises [OnboardingState.pickUnavailable].
-  Future<void> pickFolders() async {
-    if (state.picking) {
+  Future<void> pickFolders() => _pickAndScan(
+    // WP9.6/WP9.7: the iOS document picker lives in the Swift plugin and
+    // returns security-scoped folder roots; the bridge picker is Linux-only.
+    pick: () =>
+        _isIos ? IosPlatform.pickIosMusicFolders() : _bridge.pickMusicFolders(),
+    scan: _bridge.scanFolders,
+    files: false,
+  );
+
+  /// iOS "Add files": the plugin copies the picked files into the app's
+  /// Documents folder, which is then scanned as a library folder. A failure
+  /// raises [OnboardingState.filesFailed].
+  Future<void> pickIosFiles() => _pickAndScan(
+    pick: IosPlatform.pickIosMusicFiles,
+    scan: (List<String> paths) => scanIosDocuments(_bridge),
+    files: true,
+  );
+
+  bool get _isIos => ref.read(capabilitiesProvider).isIos;
+
+  /// Picks that have not answered yet; only iOS can have more than one.
+  int _openPicks = 0;
+
+  /// The shared pick flow. [pick] returns null when no picker exists and an
+  /// empty list when the user cancelled.
+  Future<void> _pickAndScan({
+    required Future<List<String>?> Function() pick,
+    required Future<void> Function(List<String> paths) scan,
+    required bool files,
+  }) async {
+    // The iOS plugin refuses a second picker itself and knows whether the
+    // first one is still on screen, so an answer iOS never sent cannot block
+    // the buttons here.
+    if (_openPicks > 0 && !_isIos) {
       return;
     }
+    _openPicks++;
     state = state.copyWith(
       picking: true,
       pickFailed: false,
+      filesFailed: false,
       pickUnavailable: false,
     );
+    bool scanned = false;
+    bool failed = false;
+    bool unavailable = false;
     try {
-      final PlatformCapabilities caps = ref.read(capabilitiesProvider);
-      final List<String> folders;
-      if (caps.isIos) {
-        // WP9.6/WP9.7: the iOS document picker lives in the Swift plugin and
-        // returns security-scoped folder roots; the bridge picker is Linux-only.
-        final List<String>? picked = await IosPlatform.pickIosMusicFolders();
-        if (picked == null) {
-          state = state.copyWith(picking: false, pickUnavailable: true);
-          return;
-        }
-        folders = picked;
-      } else {
-        folders = await _bridge.pickMusicFolders();
+      final List<String>? paths = await pick();
+      unavailable = paths == null;
+      if (paths != null && paths.isNotEmpty) {
+        await scan(paths);
+        scanned = true;
       }
-      if (folders.isEmpty) {
-        state = state.copyWith(picking: false);
-        return;
-      }
-      await _bridge.scanFolders(folders);
-      state = state.copyWith(picking: false, foldersChosen: true);
     } on Object catch (error) {
-      debugPrint(
-        'OnboardingController.pickFolders failed: ${formatBridgeError(error)}',
-      );
+      if (!IosPlatform.isPickerBusy(error)) {
+        debugPrint(
+          'OnboardingController pick failed: ${formatBridgeError(error)}',
+        );
+        failed = true;
+        unavailable = isFolderPickerUnavailable(error);
+      }
+    }
+    _openPicks--;
+    if (!_disposed) {
       state = state.copyWith(
-        picking: false,
-        pickFailed: true,
-        pickUnavailable: isFolderPickerUnavailable(error),
+        picking: _openPicks > 0,
+        foldersChosen: scanned ? true : null,
+        pickFailed: failed && !files ? true : null,
+        filesFailed: failed && files ? true : null,
+        pickUnavailable: unavailable ? true : null,
       );
     }
   }

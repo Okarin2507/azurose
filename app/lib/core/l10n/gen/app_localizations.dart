@@ -3018,7 +3018,7 @@ abstract class AppLocalizations {
   /// First-run onboarding body on iOS explaining the Files app Documents folder, the folder picker and the supported AVFoundation formats (WP9.6/WP9.7).
   ///
   /// In en, this message translates to:
-  /// **'Put audio files in the Azurose folder in the Files app, or choose a folder. Supported formats: FLAC, ALAC, AAC, MP3, WAV and AIFF.'**
+  /// **'Choose a folder, add single files, or put them in the Azurose folder in the Files app. Supported formats: FLAC, ALAC, AAC, MP3, WAV and AIFF.'**
   String get onboardingIosBody;
 
   /// First-run onboarding primary action on iOS: open the document picker for music folders (WP9.7).

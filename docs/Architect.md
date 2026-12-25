@@ -937,7 +937,8 @@ no scan running, skip flag loaded and false, no folders chosen this session — 
 back to Library once it ends; a router listener applies the flip when the
 requirement changes under a stationary location. First run is never a marker
 file: an upgraded install has folders configured, so it never gates. "Skip for
-now" persists as `ui.onboarding_skipped` in the settings `extra` map. On
+now" persists as `ui.onboarding_skipped` in the settings `extra` map. iOS
+offers a folder or single files, because its two system pickers are separate. On
 Android (WP6.5) the same gate asks for media access and persists completion as
 `ui.android_onboarded` only after the library feed refresh succeeds. The
 non-blocking scan banner (§8.4) is a shell-level global state since WP5.13:

@@ -1726,7 +1726,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingIosBody =>
-      'Put audio files in the Azurose folder in the Files app, or choose a folder. Supported formats: FLAC, ALAC, AAC, MP3, WAV and AIFF.';
+      'Choose a folder, add single files, or put them in the Azurose folder in the Files app. Supported formats: FLAC, ALAC, AAC, MP3, WAV and AIFF.';
 
   @override
   String get onboardingIosChooseFolder => 'Choose folder…';

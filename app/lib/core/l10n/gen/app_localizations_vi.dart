@@ -1726,7 +1726,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get onboardingIosBody =>
-      'Sao chép tệp âm thanh vào thư mục Azurose trong ứng dụng Tệp, hoặc chọn một thư mục. Định dạng hỗ trợ: FLAC, ALAC, AAC, MP3, WAV và AIFF.';
+      'Chọn một thư mục, thêm từng tệp, hoặc sao chép tệp vào thư mục Azurose trong ứng dụng Tệp. Định dạng hỗ trợ: FLAC, ALAC, AAC, MP3, WAV và AIFF.';
 
   @override
   String get onboardingIosChooseFolder => 'Chọn thư mục…';

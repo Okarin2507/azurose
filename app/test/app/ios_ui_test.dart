@@ -1030,6 +1030,82 @@ void main() {
       );
     });
 
+    testWidgets('iOS onboarding adds single files and scans Documents', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 0, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      Iterable<BridgeCall> scans() =>
+          bridge.calls.where((BridgeCall c) => c.name == 'scanFolders');
+
+      platform.errors['pickIosMusicFiles'] = PlatformException(
+        code: 'import_failed',
+      );
+      await tester.tap(find.text('Add files…'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Azurose couldn't add those files. Try again."),
+        findsOneWidget,
+      );
+      expect(scans(), isEmpty);
+
+      platform.errors.clear();
+      await tester.tap(find.text('Add files…'));
+      await tester.pumpAndSettle();
+      expect(scans().single.argument, <String>[
+        '/var/mobile/Containers/Data/Application/Azurose/Documents',
+      ]);
+      expect(find.byType(OnboardingPage), findsNothing);
+    });
+
+    testWidgets('a pick iOS never answered does not block onboarding', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 0, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      final Completer<List<String>> lost = Completer<List<String>>();
+      platform.responses['pickIosMusicFolders'] = lost.future;
+      await tester.tap(find.text('Choose folder…'));
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      // Still on screen: the plugin refuses, and the screen says nothing.
+      platform.errors['pickIosMusicFiles'] = PlatformException(
+        code: 'picker_busy',
+      );
+      await tester.tap(find.text('Add files…'));
+      await tester.pump();
+      expect(find.textContaining('Try again'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      // Closed without an answer: the next pick goes through.
+      platform.errors.clear();
+      await tester.tap(find.text('Add files…'));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.byType(OnboardingPage), findsNothing);
+
+      lost.completeError(PlatformException(code: 'picker_no_answer'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OnboardingPage), findsNothing);
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'scanFolders'),
+        hasLength(1),
+      );
+    });
+
     testWidgets('empty iOS Library Add music uses the iOS folder picker', (
       WidgetTester tester,
     ) async {
