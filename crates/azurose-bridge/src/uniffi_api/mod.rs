@@ -20,6 +20,8 @@
 //! * [`library_feed`] — the Android library source (WP6.4): the `UriOpener` foreign trait
 //!   and the pushed MediaStore/SAF snapshot (`engine_set_library_feed`), plus
 //!   `engine_apply_replay_gain` for platform-measured loudness.
+//! * [`library_roots`] — where the iOS library folders are in this run (ADR 0002); not compiled
+//!   for Android.
 //!
 //! The `WP6.2` uniffi backlog in `docs/android/ffi-classification.md` names every item above
 //! except the queue-edit twins (immediate neighbours of `send` that `MediaSession` custom
@@ -37,6 +39,8 @@ pub mod dsd;
 pub mod engine;
 pub mod events;
 pub mod library_feed;
+#[cfg(not(target_os = "android"))]
+pub mod library_roots;
 pub mod library_types;
 pub mod replaygain;
 pub mod types;
