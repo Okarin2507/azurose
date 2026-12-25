@@ -16,6 +16,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/full_player_actions_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/presentation/widgets/expressive_icon_morph.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -73,12 +74,7 @@ class CompactMiniPlayer extends ConsumerWidget {
       child: Material(
         color: scheme.surfaceContainerHigh,
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.45),
-          ),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         clipBehavior: Clip.antiAlias,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -153,9 +149,7 @@ class CompactMiniPlayer extends ConsumerWidget {
                       onPressed: () => controller.next().ignore(),
                     ),
                     IconButton.filledTonal(
-                      icon: Icon(
-                        playing ? AzuroseIcons.pause : AzuroseIcons.playArrow,
-                      ),
+                      icon: ExpressivePlayPauseIcon(playing: playing),
                       tooltip: playing
                           ? l10n.playerPauseTooltip
                           : l10n.playerPlayTooltip,
@@ -201,9 +195,8 @@ class _MiniHeart extends ConsumerWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool liked = ref.watch(likedTrackProvider(trackKey)).value ?? false;
     return IconButton(
-      icon: Icon(
-        AzuroseIcons.favorite,
-        fill: liked ? 1 : 0,
+      icon: ExpressiveHeartIcon(
+        liked: liked,
         color: liked ? scheme.primary : scheme.onSurfaceVariant,
       ),
       isSelected: liked,

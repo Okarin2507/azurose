@@ -86,6 +86,7 @@ class FullPlayerStackedLayout extends ConsumerWidget {
                       coverLetter: track.album,
                       coverSemanticLabel: track.title,
                       extent: extent,
+                      playing: playback.playing,
                     ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -117,6 +118,7 @@ class FullPlayerStackedLayout extends ConsumerWidget {
               playback: playback,
               queue: queue,
               audio: audio,
+              showVolume: false,
               foregroundColor: mediaForeground,
             ),
           ],

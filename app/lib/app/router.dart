@@ -25,24 +25,38 @@ import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose/features/ytm/ytm.dart';
-import 'package:azurose_ui/theme/motion.dart';
-import 'package:material_ui/material_ui.dart' show MaterialPage, Theme;
+import 'package:material_ui/material_ui.dart' show MaterialPage;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// Top-level shell pages switch with an expressive fade + subtle 8 dp rise
-/// (~200 ms). When animations are disabled the transition is zero-duration
-/// and returns the child directly.
-Page<void> _shellPage(
-  BuildContext context,
-  GoRouterState state,
-  Widget child,
-) {
+/// Keeps a single `SettingsPage` instance alive across `/settings` and
+/// `/settings/:group` on wide windows so `SettingsPaneSwitcher` handles group
+/// changes without stacking a `MaterialPage` transition (which caused menu
+/// ghosting), while compact windows keep the nested navigator for back navigation.
+class _SettingsRouteHost extends StatelessWidget {
+  const _SettingsRouteHost({required this.group, required this.child});
+
+  final String? group;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (BuildContext context, BoxConstraints constraints) =>
+        constraints.maxWidth >= 840 ? SettingsPage(group: group) : child,
+  );
+}
+
+/// Top-level shell pages switch with a sequential zero-ghost fade-through:
+/// the outgoing page fades out completely during [0, 0.35] (via
+/// `secondaryAnimation`) before the incoming page fades in during [0.35, 1.0]
+/// with a subtle 6 dp rise. When animations are disabled the transition is
+/// zero-duration and returns the child directly.
+Page<void> _shellPage(BuildContext context, GoRouterState state, Widget child) {
   final bool disabled = MediaQuery.disableAnimationsOf(context);
   final Duration duration = disabled
       ? Duration.zero
-      : const Duration(milliseconds: 200);
+      : const Duration(milliseconds: 220);
   return CustomTransitionPage<void>(
     key: state.pageKey,
     name: state.name ?? state.path,
@@ -59,18 +73,28 @@ Page<void> _shellPage(
           if (disabled || MediaQuery.disableAnimationsOf(context)) {
             return child;
           }
-          return _ShellPageTransition(animation: animation, child: child);
+          return _ShellPageTransition(
+            animation: animation,
+            secondaryAnimation: secondaryAnimation,
+            child: child,
+          );
         },
     child: child,
   );
 }
 
-/// Manages a disposed [CurvedAnimation] for [_shellPage] so repeated calls to
-/// `transitionsBuilder` never leak status listeners on the route's animation.
+/// Manages disposed [CurvedAnimation]s for [_shellPage] so repeated calls to
+/// `transitionsBuilder` never leak listeners and outgoing/incoming pages never
+/// ghost over each other.
 class _ShellPageTransition extends StatefulWidget {
-  const _ShellPageTransition({required this.animation, required this.child});
+  const _ShellPageTransition({
+    required this.animation,
+    required this.secondaryAnimation,
+    required this.child,
+  });
 
   final Animation<double> animation;
+  final Animation<double> secondaryAnimation;
   final Widget child;
 
   @override
@@ -78,60 +102,76 @@ class _ShellPageTransition extends StatefulWidget {
 }
 
 class _ShellPageTransitionState extends State<_ShellPageTransition> {
-  CurvedAnimation? _curved;
+  CurvedAnimation? _inCurved;
+  CurvedAnimation? _outCurved;
 
-  void _rebuildCurve(BuildContext context) {
-    final AzuroseMotion motion =
-        Theme.of(context).extension<AzuroseMotion>() ??
-        AzuroseMotion.expressive;
-    final CurvedAnimation? existing = _curved;
-    if (existing != null &&
-        identical(existing.parent, widget.animation) &&
-        existing.curve == motion.emphasizedDecelerate &&
-        existing.reverseCurve == motion.emphasizedAccelerate) {
+  void _rebuildCurves(BuildContext context) {
+    final CurvedAnimation? existingIn = _inCurved;
+    final CurvedAnimation? existingOut = _outCurved;
+    if (existingIn != null &&
+        existingOut != null &&
+        identical(existingIn.parent, widget.animation) &&
+        identical(existingOut.parent, widget.secondaryAnimation)) {
       return;
     }
-    existing?.dispose();
-    _curved = CurvedAnimation(
+    existingIn?.dispose();
+    existingOut?.dispose();
+    _inCurved = CurvedAnimation(
       parent: widget.animation,
-      curve: motion.emphasizedDecelerate,
-      reverseCurve: motion.emphasizedAccelerate,
+      curve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
+      reverseCurve: const Interval(0.0, 0.35, curve: Curves.easeIn),
+    );
+    _outCurved = CurvedAnimation(
+      parent: widget.secondaryAnimation,
+      curve: const Interval(0.0, 0.35, curve: Curves.easeIn),
+      reverseCurve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
     );
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _rebuildCurve(context);
+    _rebuildCurves(context);
   }
 
   @override
   void didUpdateWidget(covariant _ShellPageTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.animation, widget.animation)) {
-      _rebuildCurve(context);
+    if (!identical(oldWidget.animation, widget.animation) ||
+        !identical(oldWidget.secondaryAnimation, widget.secondaryAnimation)) {
+      _rebuildCurves(context);
     }
   }
 
   @override
   void dispose() {
-    _curved?.dispose();
+    _inCurved?.dispose();
+    _outCurved?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final CurvedAnimation curved = _curved!;
-    return FadeTransition(
-      opacity: curved,
-      child: AnimatedBuilder(
-        animation: curved,
-        child: widget.child,
-        builder: (BuildContext context, Widget? child) => Transform.translate(
-          offset: Offset(0, 8 * (1 - curved.value)),
-          child: child,
-        ),
-      ),
+    final CurvedAnimation inCurved = _inCurved!;
+    final CurvedAnimation outCurved = _outCurved!;
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[inCurved, outCurved]),
+      child: widget.child,
+      builder: (BuildContext context, Widget? child) {
+        final double inOpacity = inCurved.value.clamp(0.0, 1.0).toDouble();
+        final double outOpacity = (1.0 - outCurved.value)
+            .clamp(0.0, 1.0)
+            .toDouble();
+        final double opacity = inOpacity * outOpacity;
+        final double dy = 6 * (1 - inOpacity);
+        if (opacity <= 0.001) {
+          return Offstage(child: child);
+        }
+        return Opacity(
+          opacity: opacity,
+          child: Transform.translate(offset: Offset(0, dy), child: child),
+        );
+      },
     );
   }
 }
@@ -158,9 +198,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
                 _shellPage(
                   context,
                   state,
-                  LibraryPage(
-                    initialTab: state.uri.queryParameters['tab'],
-                  ),
+                  LibraryPage(initialTab: state.uri.queryParameters['tab']),
                 ),
             routes: <RouteBase>[
               GoRoute(
@@ -268,15 +306,32 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
               ),
             ],
           ),
-          GoRoute(
-            path: SettingsRoutes.settings,
-            pageBuilder: (BuildContext context, GoRouterState state) =>
-                _shellPage(context, state, const SettingsPage()),
+          ShellRoute(
+            pageBuilder:
+                (BuildContext context, GoRouterState state, Widget child) {
+                  final List<String> segs = state.uri.pathSegments;
+                  final String? group =
+                      segs.length >= 2 && segs.first == 'settings'
+                      ? segs[1]
+                      : null;
+                  return _shellPage(
+                    context,
+                    state,
+                    _SettingsRouteHost(group: group, child: child),
+                  );
+                },
             routes: <RouteBase>[
               GoRoute(
-                path: ':group',
-                builder: (BuildContext context, GoRouterState state) =>
-                    SettingsPage(group: state.pathParameters['group']),
+                path: SettingsRoutes.settings,
+                pageBuilder: (BuildContext context, GoRouterState state) =>
+                    const NoTransitionPage<void>(child: SettingsPage()),
+                routes: <RouteBase>[
+                  GoRoute(
+                    path: ':group',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        SettingsPage(group: state.pathParameters['group']),
+                  ),
+                ],
               ),
             ],
           ),

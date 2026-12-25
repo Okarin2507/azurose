@@ -7,7 +7,7 @@
 /// bar. Right: mute + volume (wheel and tooltip), a hairline divider, then
 /// playlist, queue, lyrics, audio and full-player actions. Below 1000 dp
 /// secondary actions condense into the overflow menu; the volume slider
-/// shows from 1050 dp (88 dp in the condensed band, 110 dp when wide).
+/// shows from 1140 dp (80 dp in the condensed band, 96 dp when wide).
 library;
 
 import 'dart:async';
@@ -19,6 +19,7 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/full_player_actions_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
+import 'package:azurose/features/player/presentation/widgets/expressive_icon_morph.dart';
 import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/player_overflow_menu.dart';
 import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
@@ -66,6 +67,9 @@ class DesktopPlayerBar extends ConsumerWidget {
     final bool liked = track == null
         ? false
         : ref.watch(likedTrackProvider(track.key)).value ?? false;
+    final VoidCallback? onMiniPlayer = PlayerOverflowMenu.miniPlayerToggleOf(
+      context,
+    );
     final AudioState audioState =
         audio ??
         const AudioState(
@@ -92,7 +96,9 @@ class DesktopPlayerBar extends ConsumerWidget {
     void showPlaylistPicker() {
       final Track? current = track;
       if (current == null) return;
-      unawaited(showAddToPlaylist(context, ref, trackKeys: <String>[current.key]));
+      unawaited(
+        showAddToPlaylist(context, ref, trackKeys: <String>[current.key]),
+      );
     }
 
     return LayoutBuilder(
@@ -101,29 +107,31 @@ class DesktopPlayerBar extends ConsumerWidget {
         final bool medium = width < 1000;
         final bool narrow = width < 760;
         final bool wide = width >= 1280;
-        final bool showVolumeSlider = width >= 1050;
+        final bool showVolumeSlider = width >= 1140;
         final double padH = medium ? 12 : 20;
-        final double columnGap = medium ? 10 : 16;
+        final double columnGap = medium ? 10 : 12;
         final double usable = width - padH * 2 - columnGap * 2;
         final double centerW = width < 1100
-            ? (usable * 0.32).clamp(220.0, 340.0).toDouble()
-            : (usable * 0.35).clamp(360.0, 540.0).toDouble();
-        final double rightGap = medium ? 2 : 4;
-        final double volumeWidth = wide ? 110 : 88;
+            ? (usable * 0.30).clamp(220.0, 320.0).toDouble()
+            : (usable * 0.34).clamp(320.0, 500.0).toDouble();
+        final double rightGap = wide ? 3 : 2;
+        final double volumeWidth = wide ? 96 : 80;
+        final double rightBtnSize = wide ? 38 : 34;
 
         Widget iconButton(
           IconData icon,
           String tooltip,
           VoidCallback? onPressed, {
           bool selected = false,
+          double size = 40,
         }) => IconButton(
-          icon: Icon(icon, fill: selected ? 1 : 0),
+          icon: Icon(icon, fill: selected ? 1 : 0, size: size < 38 ? 20 : 22),
           tooltip: tooltip,
           isSelected: selected,
           onPressed: onPressed,
           style: IconButton.styleFrom(
-            minimumSize: const Size(40, 40),
-            maximumSize: const Size(40, 40),
+            minimumSize: Size(size, size),
+            maximumSize: Size(size, size),
             padding: EdgeInsets.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             backgroundColor: selected ? scheme.secondaryContainer : null,
@@ -148,8 +156,10 @@ class DesktopPlayerBar extends ConsumerWidget {
               queue.canPrevious ? () => controller.previous().ignore() : null,
             ),
             IconButton.filled(
-              icon: Icon(playing ? AzuroseIcons.pause : AzuroseIcons.playArrow, fill: 1),
-              tooltip: playing ? l10n.playerPauseTooltip : l10n.playerPlayTooltip,
+              icon: ExpressivePlayPauseIcon(playing: playing),
+              tooltip: playing
+                  ? l10n.playerPauseTooltip
+                  : l10n.playerPlayTooltip,
               onPressed: () => controller.togglePlayPause().ignore(),
               style: IconButton.styleFrom(
                 minimumSize: const Size(48, 48),
@@ -269,6 +279,7 @@ class DesktopPlayerBar extends ConsumerWidget {
               AzuroseIcons.playlistAdd,
               l10n.actionAddToPlaylist,
               track == null ? null : showPlaylistPicker,
+              size: rightBtnSize,
             ),
           if (!narrow)
             iconButton(
@@ -276,6 +287,7 @@ class DesktopPlayerBar extends ConsumerWidget {
               l10n.playerQueueTooltip,
               onQueuePressed,
               selected: queueActive,
+              size: rightBtnSize,
             ),
           if (wide)
             iconButton(
@@ -283,14 +295,28 @@ class DesktopPlayerBar extends ConsumerWidget {
               l10n.playerLyricsTooltip,
               onLyricsPressed,
               selected: lyricsActive,
+              size: rightBtnSize,
             ),
           if (!medium)
             iconButton(
               AzuroseIcons.tune,
               l10n.playerAudio,
               () => showAudioPanel(context),
+              size: rightBtnSize,
             ),
-          iconButton(AzuroseIcons.openInFull, l10n.playerFull, onCoverTap),
+          if (onMiniPlayer != null && !medium)
+            iconButton(
+              AzuroseIcons.subtitles,
+              l10n.playerMiniPlayerTooltip,
+              onMiniPlayer,
+              size: rightBtnSize,
+            ),
+          iconButton(
+            AzuroseIcons.openInFull,
+            l10n.playerFull,
+            onCoverTap,
+            size: rightBtnSize,
+          ),
           if (medium)
             PlayerOverflowMenu(
               queue: queue,
@@ -336,7 +362,8 @@ class DesktopPlayerBar extends ConsumerWidget {
                           children: <Widget>[
                             Flexible(
                               child: NowPlayingSurface(
-                                title: track?.title ?? l10n.playerNothingPlaying,
+                                title:
+                                    track?.title ?? l10n.playerNothingPlaying,
                                 artist: track?.artist,
                                 coverPath: coverPath,
                                 coverLetter: track?.album,
@@ -346,10 +373,11 @@ class DesktopPlayerBar extends ConsumerWidget {
                             ),
                             const SizedBox(width: 4),
                             IconButton(
-                              icon: Icon(
-                                AzuroseIcons.favorite,
-                                fill: liked ? 1 : 0,
-                                color: liked ? scheme.tertiary : null,
+                              icon: ExpressiveHeartIcon(
+                                liked: liked,
+                                color: liked
+                                    ? scheme.tertiary
+                                    : scheme.onSurfaceVariant,
                               ),
                               isSelected: liked,
                               tooltip: liked
@@ -357,9 +385,9 @@ class DesktopPlayerBar extends ConsumerWidget {
                                   : l10n.actionAddToFavorites,
                               onPressed: track == null
                                   ? null
-                                  : () => commands
-                                        .toggleLikeTracks(<String>[track.key])
-                                        .ignore(),
+                                  : () => commands.toggleLikeTracks(<String>[
+                                      track.key,
+                                    ]).ignore(),
                               style: IconButton.styleFrom(
                                 minimumSize: const Size(40, 40),
                                 maximumSize: const Size(40, 40),

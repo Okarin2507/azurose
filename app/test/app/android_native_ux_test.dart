@@ -153,7 +153,8 @@ void main() {
 
       await configureAndroidSystemUi(force: true);
       final MethodCall mode = calls.firstWhere(
-        (MethodCall call) => call.method == 'SystemChrome.setEnabledSystemUIMode',
+        (MethodCall call) =>
+            call.method == 'SystemChrome.setEnabledSystemUIMode',
       );
       expect(mode.arguments, SystemUiMode.edgeToEdge.toString());
     });
@@ -189,52 +190,50 @@ void main() {
       );
     });
 
-    testWidgets('Compact shell and player respect status and navigation insets', (
-      WidgetTester tester,
-    ) async {
-      const FakeViewPadding insets = FakeViewPadding(
-        top: 24,
-        bottom: 48,
-      );
-      tester.view.padding = insets;
-      tester.view.viewPadding = insets;
-      addTearDown(tester.view.resetPadding);
-      addTearDown(tester.view.resetViewPadding);
+    testWidgets(
+      'Compact shell and player respect status and navigation insets',
+      (WidgetTester tester) async {
+        const FakeViewPadding insets = FakeViewPadding(top: 24, bottom: 48);
+        tester.view.padding = insets;
+        tester.view.viewPadding = insets;
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
 
-      await pumpApp(
-        tester,
-        size: const Size(390, 844),
-        snapshot: _playing(),
-        albums: const <AlbumSummary>[_album],
-        albumTracks: <String, List<TrackRow>>{
-          _album.key: const <TrackRow>[_track],
-        },
-      );
+        await pumpApp(
+          tester,
+          size: const Size(390, 844),
+          snapshot: _playing(),
+          albums: const <AlbumSummary>[_album],
+          albumTracks: <String, List<TrackRow>>{
+            _album.key: const <TrackRow>[_track],
+          },
+        );
 
-      final Rect title = tester.getRect(find.text('Library').first);
-      expect(title.top, greaterThanOrEqualTo(24));
+        final Rect title = tester.getRect(find.text('Library').first);
+        expect(title.top, greaterThanOrEqualTo(24));
 
-      final Rect nav = tester.getRect(find.byType(NavigationBar));
-      expect(nav.bottom, closeTo(844, 0.5));
-      expect(nav.height, greaterThanOrEqualTo(80 + 48 - 0.5));
+        final Rect nav = tester.getRect(find.byType(NavigationBar));
+        expect(nav.bottom, closeTo(844, 0.5));
+        expect(nav.height, greaterThanOrEqualTo(80 + 48 - 0.5));
 
-      final Rect mini = tester.getRect(find.byType(CompactMiniPlayer));
-      // Floating rounded card: icon row + padding + progress + outer gap.
-      expect(mini.height, greaterThanOrEqualTo(64));
-      expect(mini.height, lessThanOrEqualTo(84));
-      expect(mini.bottom, lessThanOrEqualTo(nav.top + 0.5));
+        final Rect mini = tester.getRect(find.byType(CompactMiniPlayer));
+        // Floating rounded card: icon row + padding + progress + outer gap.
+        expect(mini.height, greaterThanOrEqualTo(64));
+        expect(mini.height, lessThanOrEqualTo(84));
+        expect(mini.bottom, lessThanOrEqualTo(nav.top + 0.5));
 
-      await _go(tester, PlayerRoutes.fullPlayer);
-      final Rect bar = tester.getRect(find.byType(AppBar));
-      expect(bar.top, greaterThanOrEqualTo(24));
-      await tester.tap(find.text('Up next'));
-      await tester.pumpAndSettle();
-      final Rect strip = tester.getRect(
-        find.byType(FullPlayerTransportSection),
-      );
-      expect(strip.bottom, lessThanOrEqualTo(844 - 48 + 0.5));
-      expect(tester.takeException(), isNull);
-    });
+        await _go(tester, PlayerRoutes.fullPlayer);
+        final Rect bar = tester.getRect(find.byType(AppBar));
+        expect(bar.top, greaterThanOrEqualTo(24));
+        await tester.tap(find.text('Up next'));
+        await tester.pumpAndSettle();
+        final Rect strip = tester.getRect(
+          find.byType(FullPlayerTransportSection),
+        );
+        expect(strip.bottom, lessThanOrEqualTo(844 - 48 + 0.5));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('unified back rule (Android)', () {
@@ -357,7 +356,10 @@ void main() {
 
       expect(
         platform.methods,
-        containsAllInOrder(<String>['requestPermissions', 'refreshLibraryFeed']),
+        containsAllInOrder(<String>[
+          'requestPermissions',
+          'refreshLibraryFeed',
+        ]),
       );
       expect(
         bridge.uiStateStore[onboardingAndroidCompletedUiKey],
@@ -373,7 +375,10 @@ void main() {
     ) async {
       final _PlatformCalls platform = _PlatformCalls()..install(tester);
       platform.responses = <String, Object?>{
-        'requestPermissions': <String, bool>{'audio': false, 'notifications': false},
+        'requestPermissions': <String, bool>{
+          'audio': false,
+          'notifications': false,
+        },
       };
       await pumpApp(
         tester,
@@ -429,7 +434,10 @@ void main() {
       );
       expect(
         platform.methods,
-        containsAllInOrder(<String>['requestPermissions', 'refreshLibraryFeed']),
+        containsAllInOrder(<String>[
+          'requestPermissions',
+          'refreshLibraryFeed',
+        ]),
       );
 
       platform.responses['refreshLibraryFeed'] = true;
@@ -468,10 +476,13 @@ void main() {
       expect(find.text('Music access'), findsOneWidget);
       await tester.tap(find.text('Allow access'));
       await tester.pumpAndSettle();
-      expect(platform.methods, containsAllInOrder(<String>[
-        'requestPermissions',
-        'refreshLibraryFeed',
-      ]));
+      expect(
+        platform.methods,
+        containsAllInOrder(<String>[
+          'requestPermissions',
+          'refreshLibraryFeed',
+        ]),
+      );
 
       platform.calls.clear();
       await tester.tap(find.text('Rescan library').last);
@@ -502,9 +513,8 @@ void main() {
       expect(find.text('Music access was not granted.'), findsOneWidget);
       expect(platform.methods, isNot(contains('refreshLibraryFeed')));
 
-      ScaffoldMessenger.of(
-        tester.element(find.text('Music access')),
-      ).clearSnackBars();
+      ScaffoldMessenger.of(tester.element(find.text('Music access')))
+          .clearSnackBars();
       await tester.pumpAndSettle();
       platform.calls.clear();
       platform.responses = <String, Object?>{
@@ -522,7 +532,10 @@ void main() {
       );
       expect(
         platform.methods,
-        containsAllInOrder(<String>['requestPermissions', 'refreshLibraryFeed']),
+        containsAllInOrder(<String>[
+          'requestPermissions',
+          'refreshLibraryFeed',
+        ]),
       );
     });
 
@@ -577,7 +590,7 @@ void main() {
   });
 
   group('compact YTM slot wiring (D-30)', () {
-    testWidgets('slot 4 swaps to YT Music and Library exposes Stats', (
+    testWidgets('adds YT Music alongside Stats in the compact bar', (
       WidgetTester tester,
     ) async {
       await pumpApp(
@@ -589,24 +602,22 @@ void main() {
       final NavigationBar bar = tester.widget(find.byType(NavigationBar));
       expect(bar.destinations, hasLength(5));
       expect(find.text('YT Music'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(NavigationBar),
-          matching: find.text('Stats'),
-        ),
-        findsNothing,
+      final Finder stats = find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Stats'),
       );
-      final Finder stats = find.byTooltip('Stats');
       expect(stats, findsOneWidget);
       await tester.tap(stats);
       await tester.pumpAndSettle();
       expect(find.byType(StatsPage), findsOneWidget);
     });
 
-    testWidgets('default bar keeps Stats in slot 4 and no Library action', (
+    testWidgets('default bar has four destinations including Stats', (
       WidgetTester tester,
     ) async {
       await pumpApp(tester, size: const Size(390, 844));
+      final NavigationBar bar = tester.widget(find.byType(NavigationBar));
+      expect(bar.destinations, hasLength(4));
       expect(find.byTooltip('Stats'), findsNothing);
       expect(
         find.descendant(
@@ -618,16 +629,18 @@ void main() {
     });
   });
 
-  test('Android manifest enables predictive back; plugin declares permissions', () {
-    final String manifest = File(
-      'android/app/src/main/AndroidManifest.xml',
-    ).readAsStringSync();
-    expect(manifest, contains('android:enableOnBackInvokedCallback="true"'));
-    expect(manifest, isNot(contains('READ_MEDIA_AUDIO')));
-    final String pluginManifest = File(
-      '../packages/azurose_platform/android/src/main/AndroidManifest.xml',
-    ).readAsStringSync();
-    expect(pluginManifest, contains('android.permission.READ_MEDIA_AUDIO'));
-    expect(pluginManifest, contains('android.permission.POST_NOTIFICATIONS'));
-  });
+  test(
+    'Android manifest enables predictive back; plugin declares permissions',
+    () {
+      final String manifest = File('android/app/src/main/AndroidManifest.xml')
+          .readAsStringSync();
+      expect(manifest, contains('android:enableOnBackInvokedCallback="true"'));
+      expect(manifest, isNot(contains('READ_MEDIA_AUDIO')));
+      final String pluginManifest = File(
+        '../packages/azurose_platform/android/src/main/AndroidManifest.xml',
+      ).readAsStringSync();
+      expect(pluginManifest, contains('android.permission.READ_MEDIA_AUDIO'));
+      expect(pluginManifest, contains('android.permission.POST_NOTIFICATIONS'));
+    },
+  );
 }

@@ -16,10 +16,11 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
+import 'package:azurose/features/player/presentation/widgets/volume_controls.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Close left, centred kicker + album, mute/audio/overflow right.
+/// Close left, centred kicker + album, volume slider / audio / overflow right.
 class FullPlayerHeader extends StatelessWidget {
   const FullPlayerHeader({
     required this.track,
@@ -28,6 +29,7 @@ class FullPlayerHeader extends StatelessWidget {
     required this.volume,
     required this.onClose,
     required this.onMutePressed,
+    required this.onVolumeChanged,
     required this.onAudioPressed,
     super.key,
   });
@@ -42,6 +44,7 @@ class FullPlayerHeader extends StatelessWidget {
   final double volume;
   final VoidCallback onClose;
   final VoidCallback onMutePressed;
+  final ValueChanged<double> onVolumeChanged;
   final VoidCallback onAudioPressed;
 
   @override
@@ -51,7 +54,9 @@ class FullPlayerHeader extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final Color variant =
         mediaForeground?.withValues(alpha: 0.78) ?? scheme.onSurfaceVariant;
-    const double sideWidth = 288;
+    final double width = MediaQuery.sizeOf(context).width;
+    final double sideWidth = width < 1020 ? 228 : 288;
+    final double sliderWidth = width < 1020 ? 80 : 108;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
       child: Row(
@@ -103,16 +108,13 @@ class FullPlayerHeader extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                IconButton(
-                  icon: Icon(
-                    muted || volume == 0
-                        ? AzuroseIcons.volumeOff
-                        : AzuroseIcons.volumeUp,
-                    fill: 1,
-                    color: mediaForeground,
-                  ),
-                  tooltip: muted ? l10n.playerUnmute : l10n.playerMute,
-                  onPressed: onMutePressed,
+                VolumeControls(
+                  volume: volume,
+                  muted: muted,
+                  foregroundColor: mediaForeground,
+                  sliderWidth: sliderWidth,
+                  onMutePressed: onMutePressed,
+                  onVolumeChanged: onVolumeChanged,
                 ),
                 IconButton(
                   icon: Icon(AzuroseIcons.tune, color: mediaForeground),

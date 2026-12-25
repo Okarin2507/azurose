@@ -16,7 +16,11 @@ import 'package:material_ui/material_ui.dart';
 /// One clickable item in a [SlidingPillBar].
 @immutable
 class SlidingPillItem {
-  const SlidingPillItem({required this.label, required this.onTap, this.tooltip});
+  const SlidingPillItem({
+    required this.label,
+    required this.onTap,
+    this.tooltip,
+  });
 
   /// Visible label (already localised by the caller).
   final String label;
@@ -58,9 +62,16 @@ class _SlidingPillBarState extends State<SlidingPillBar>
     with TickerProviderStateMixin {
   final GlobalKey _stackKey = GlobalKey();
   final List<GlobalKey> _keys = <GlobalKey>[];
-  late final AnimationController _slide = AnimationController.unbounded(vsync: this);
-  late final AnimationController _presence = AnimationController.unbounded(vsync: this);
-  late final Listenable _motion = Listenable.merge(<Listenable>[_slide, _presence]);
+  late final AnimationController _slide = AnimationController.unbounded(
+    vsync: this,
+  );
+  late final AnimationController _presence = AnimationController.unbounded(
+    vsync: this,
+  );
+  late final Listenable _motion = Listenable.merge(<Listenable>[
+    _slide,
+    _presence,
+  ]);
   List<Rect> _rects = const <Rect>[];
   Rect _from = Rect.zero;
   Rect _to = Rect.zero;
@@ -77,13 +88,14 @@ class _SlidingPillBarState extends State<SlidingPillBar>
     _resetKeys();
     _scheduleSync();
   }
+
   @override
   void didUpdateWidget(covariant SlidingPillBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final bool same = oldWidget.items.length == widget.items.length &&
-        !Iterable<int>.generate(
-          widget.items.length,
-        ).any((int i) => oldWidget.items[i].label != widget.items[i].label);
+    final bool same =
+        oldWidget.items.length == widget.items.length &&
+        !Iterable<int>.generate(widget.items.length)
+            .any((int i) => oldWidget.items[i].label != widget.items[i].label);
     final bool layoutChanged =
         oldWidget.spacing != widget.spacing ||
         oldWidget.height != widget.height;
@@ -96,25 +108,29 @@ class _SlidingPillBarState extends State<SlidingPillBar>
       _scheduleSync();
     }
   }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Subscribe to text scale changes so tab pills re-measure automatically.
     MediaQuery.textScalerOf(context);
     final AzuroseMotion motion =
-        Theme.of(context).extension<AzuroseMotion>() ?? AzuroseMotion.expressive;
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
     _spring = motion.spatialDefault;
     final bool disabled = MediaQuery.disableAnimationsOf(context);
     if (disabled && !_disabled) _stopAll();
     _disabled = disabled;
     _scheduleSync();
   }
+
   @override
   void dispose() {
     _slide.dispose();
     _presence.dispose();
     super.dispose();
   }
+
   void _resetKeys() => _keys
     ..clear()
     ..addAll(List<GlobalKey>.generate(widget.items.length, (_) => GlobalKey()));
@@ -128,18 +144,21 @@ class _SlidingPillBarState extends State<SlidingPillBar>
       _sync();
     });
   }
+
   void _measure() {
     final RenderBox? stack =
         _stackKey.currentContext?.findRenderObject() as RenderBox?;
     if (stack == null || !stack.hasSize) return;
     final List<Rect> rects = <Rect>[];
     for (final GlobalKey key in _keys) {
-      final RenderBox? box = key.currentContext?.findRenderObject() as RenderBox?;
+      final RenderBox? box =
+          key.currentContext?.findRenderObject() as RenderBox?;
       if (box == null || !box.hasSize) return;
       rects.add(box.localToGlobal(Offset.zero, ancestor: stack) & box.size);
     }
     if (!listEquals(_rects, rects)) setState(() => _rects = rects);
   }
+
   Rect _currentRect() => Rect.lerp(_from, _to, _slide.value) ?? _to;
   void _stopAll() {
     _slideGen++;
@@ -147,7 +166,13 @@ class _SlidingPillBarState extends State<SlidingPillBar>
     _slide.stop();
     _presence.stop();
   }
-  void _run(AnimationController c, double start, double end, bool Function() live) {
+
+  void _run(
+    AnimationController c,
+    double start,
+    double end,
+    bool Function() live,
+  ) {
     c.stop();
     c.value = start;
     c
@@ -156,21 +181,23 @@ class _SlidingPillBarState extends State<SlidingPillBar>
           if (mounted && live()) c.value = end;
         });
   }
+
   void _animateSlide() {
     final int gen = ++_slideGen;
     _run(_slide, 0, 1, () => gen == _slideGen);
   }
+
   void _animatePresence(double target) {
     final int gen = ++_presenceGen;
     final double start = _presence.value.clamp(0.0, 1.0).toDouble();
     _run(_presence, start, target, () => gen == _presenceGen);
   }
+
   void _sync() {
     final int? active = widget.activeIndex;
-    final Rect? target =
-        active != null && active >= 0 && active < _rects.length
-            ? _rects[active]
-            : null;
+    final Rect? target = active != null && active >= 0 && active < _rects.length
+        ? _rects[active]
+        : null;
     if (_disabled) {
       _stopAll();
       _presenceTarget = target == null ? 0 : 1;
@@ -212,32 +239,36 @@ class _SlidingPillBarState extends State<SlidingPillBar>
       _animateSlide();
     }
   }
+
   Widget _tab(BuildContext context, int index) {
     final SlidingPillItem item = widget.items[index];
     final bool active = widget.activeIndex == index;
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final TextStyle? labelStyle = Theme.of(
-      context,
-    ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700);
+    final TextStyle? labelStyle = Theme.of(context).textTheme.labelLarge
+        ?.copyWith(fontWeight: FontWeight.w700);
     final Widget button = TextButton(
       onPressed: item.onTap,
       style: TextButton.styleFrom(
         foregroundColor: active
             ? widget.activeForegroundColor ?? scheme.onSecondaryContainer
             : widget.foregroundColor ?? scheme.onSurfaceVariant,
+        visualDensity: VisualDensity.standard,
         minimumSize: Size(0, widget.height),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        maximumSize: Size(double.infinity, widget.height),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         shape: const StadiumBorder(),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        alignment: Alignment.center,
         textStyle: labelStyle,
       ),
-      child: Text(item.label),
+      child: Text(item.label, maxLines: 1, softWrap: false),
     );
     final Widget semantic = Semantics(selected: active, child: button);
     return item.tooltip == null
         ? semantic
         : Tooltip(message: item.tooltip!, child: semantic);
   }
+
   @override
   Widget build(BuildContext context) {
     final Color pillColor =
@@ -300,6 +331,7 @@ class _SlidingPillBarState extends State<SlidingPillBar>
                 : null;
             return Stack(
               key: _stackKey,
+              alignment: Alignment.center,
               clipBehavior: Clip.none,
               children: <Widget>[?pill, tabsRow!],
             );

@@ -99,7 +99,12 @@ class StreamSpecChip extends StatelessWidget {
       return const SizedBox.shrink();
     }
     if (!onDarkBackdrop) {
-      return Chip(label: Text(text));
+      final ColorScheme scheme = Theme.of(context).colorScheme;
+      return Chip(
+        backgroundColor: scheme.surfaceContainerHigh,
+        side: BorderSide.none,
+        label: Text(text),
+      );
     }
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Chip(

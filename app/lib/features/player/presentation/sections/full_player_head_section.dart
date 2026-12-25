@@ -15,9 +15,9 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
+import 'package:azurose/features/player/presentation/widgets/expressive_icon_morph.dart';
 import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
-import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Title/artist/like + chips (+ transport when [includeTransport]).
@@ -110,10 +110,11 @@ class FullPlayerHeadSection extends StatelessWidget {
               ),
             ),
             IconButton(
-              icon: Icon(
-                AzuroseIcons.favorite,
-                fill: liked ? 1 : 0,
-                color: liked ? scheme.tertiary : mediaForeground,
+              icon: ExpressiveHeartIcon(
+                liked: liked,
+                color: liked
+                    ? scheme.tertiary
+                    : (mediaForeground ?? scheme.onSurfaceVariant),
               ),
               isSelected: liked,
               tooltip: liked

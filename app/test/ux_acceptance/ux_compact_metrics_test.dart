@@ -283,39 +283,43 @@ void main() {
       steps.expectAtMost(2);
     });
 
-    testWidgets('T2 find and play a track: Search tab, type, tap = 2 + type', (
-      WidgetTester tester,
-    ) async {
-      final FakeBridge bridge = await _pumpAcceptance(tester);
-      final CompactSteps steps = CompactSteps(tester, 'T2');
+    testWidgets(
+      'T2 find and play a track: Search button, type, tap = 2 + type',
+      (WidgetTester tester) async {
+        final FakeBridge bridge = await _pumpAcceptance(tester);
+        final CompactSteps steps = CompactSteps(tester, 'T2');
 
-      await steps.tap(_navItem('Search'), label: 'tap the Search tab');
-      final Finder field = find.byType(SearchBar);
-      final EditableText editable = tester.widget<EditableText>(
-        find.descendant(of: field, matching: find.byType(EditableText)),
-      );
-      expect(
-        editable.focusNode.hasFocus,
-        isTrue,
-        reason: 'the compact Search field is focused on arrival',
-      );
-      await steps.type(field, 'aster one');
-      await steps.tap(
-        find.descendant(
-          of: find.byType(SearchPage),
-          matching: find.text('Aster One'),
-        ),
-        label: 'tap the track result',
-      );
+        await steps.tap(
+          find.byTooltip('Search'),
+          label: 'tap the Search button',
+        );
+        final Finder field = find.byType(SearchBar);
+        final EditableText editable = tester.widget<EditableText>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        );
+        expect(
+          editable.focusNode.hasFocus,
+          isTrue,
+          reason: 'the compact Search field is focused on arrival',
+        );
+        await steps.type(field, 'aster one');
+        await steps.tap(
+          find.descendant(
+            of: find.byType(SearchPage),
+            matching: find.text('Aster One'),
+          ),
+          label: 'tap the track result',
+        );
 
-      final List<BridgeCall> plays = _calls(bridge, 'playTracks');
-      expect(plays, hasLength(1));
-      expect(
-        (plays.single.argument! as Map<String, Object>)['kind'],
-        PlaySourceKind.search.name,
-      );
-      steps.expectAtMost(2);
-    });
+        final List<BridgeCall> plays = _calls(bridge, 'playTracks');
+        expect(plays, hasLength(1));
+        expect(
+          (plays.single.argument! as Map<String, Object>)['kind'],
+          PlaySourceKind.search.name,
+        );
+        steps.expectAtMost(2);
+      },
+    );
 
     testWidgets(
       'T3a add the current track: mini player, ⋮ menu, Add to playlist, pick = 4',

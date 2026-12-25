@@ -110,7 +110,7 @@ class OutputChip extends StatelessWidget {
     final (
       String label,
       String tooltip,
-      Color? background,
+      Color background,
       BorderSide? side,
     ) = switch (kind) {
       BitPerfect.perfect => (
@@ -138,8 +138,8 @@ class OutputChip extends StatelessWidget {
       BitPerfect.inactive || BitPerfect.unknown => (
         l10n.outputShared,
         l10n.outputChipTooltip,
-        null,
-        BorderSide(color: scheme.outlineVariant),
+        scheme.surfaceContainerHigh,
+        BorderSide.none,
       ),
     };
 

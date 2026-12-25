@@ -125,6 +125,8 @@ class FullPlayerWideLayout extends ConsumerWidget {
               onClose: onClose,
               onMutePressed: () =>
                   ref.read(playerControllerProvider).toggleMute().ignore(),
+              onVolumeChanged: (double v) =>
+                  ref.read(playerControllerProvider).setVolume(v).ignore(),
               onAudioPressed: onAudioPressed,
             ),
             Expanded(
@@ -233,6 +235,7 @@ class FullPlayerWideLayout extends ConsumerWidget {
                       coverSemanticLabel: track.title,
                       extent: blockH,
                       cornerRadius: 20,
+                      playing: playback.playing,
                     ),
                   SizedBox(width: gap),
                   SizedBox(

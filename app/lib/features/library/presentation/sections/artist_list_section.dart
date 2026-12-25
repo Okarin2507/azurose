@@ -20,6 +20,8 @@ import 'package:azurose/features/library/application/library_playback_controller
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/artist_detail_section.dart';
 import 'package:azurose/features/library/presentation/widgets/add_music.dart';
+import 'package:azurose/features/library/presentation/widgets/album_grid_metrics.dart';
+import 'package:azurose/features/library/presentation/widgets/artist_grid_card.dart';
 import 'package:azurose/features/library/presentation/widgets/artist_list_tile.dart';
 import 'package:azurose/features/library/presentation/widgets/desktop_library_header.dart';
 import 'package:azurose/features/library/presentation/widgets/library_empty_state.dart';
@@ -49,10 +51,15 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
   final Map<String, ActionMenuController> _menuControllers =
       <String, ActionMenuController>{};
   final Map<String, FocusNode> _focusNodes = <String, FocusNode>{};
+  final Map<String, ArtistSummary> _artistsByKey = <String, ArtistSummary>{};
 
   /// Whether the wide list-detail layout is showing (set by the
   /// LayoutBuilder below before the rows build).
   bool _isListDetail = false;
+
+  /// Whether the desktop artist grid is showing and how many columns it has.
+  bool _isGrid = false;
+  int _gridColumns = 1;
 
   /// The loaded artist order so arrow traversal moves predictably across rows.
   List<String> _orderedKeys = const <String>[];
@@ -70,13 +77,16 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
   ActionMenuController _menuControllerFor(String key) =>
       _menuControllers.putIfAbsent(key, ActionMenuController.new);
 
-  /// Moves focus vertically through the artist list.
+  /// Moves focus vertically through the artist list, or in 2D on the grid.
   bool _moveArtistFocus(ArtistSummary artist, LogicalKeyboardKey key) {
     final int index = _orderedKeys.indexOf(artist.key);
     if (index < 0) return false;
+    final int step = _isGrid ? _gridColumns : 1;
     final int next = switch (key) {
-      LogicalKeyboardKey.arrowUp => index - 1,
-      LogicalKeyboardKey.arrowDown => index + 1,
+      LogicalKeyboardKey.arrowLeft when _isGrid => index - 1,
+      LogicalKeyboardKey.arrowRight when _isGrid => index + 1,
+      LogicalKeyboardKey.arrowUp => index - step,
+      LogicalKeyboardKey.arrowDown => index + step,
       _ => -1,
     };
     if (next < 0 || next >= _orderedKeys.length) {
@@ -101,19 +111,27 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
   /// Alt+Enter opens, Ctrl+Enter play-next, Shift+Enter add-to-queue, Space
   /// activates, Menu/Shift+F10 opens the catalogue menu.
   FocusNode _focusNodeFor(BuildContext context, ArtistSummary artist) {
-    final FocusNode node = _focusNodes.putIfAbsent(
-      artist.key,
-      () => FocusNode(debugLabel: 'artist:${artist.key}'),
-    );
+    _artistsByKey[artist.key] = artist;
+    final FocusNode? existing = _focusNodes[artist.key];
+    if (existing != null) {
+      return existing;
+    }
+    final String artistKey = artist.key;
+    final FocusNode node = FocusNode(debugLabel: 'artist:$artistKey');
+    _focusNodes[artistKey] = node;
     node.onKeyEvent = (FocusNode node, KeyEvent event) {
-      if (event is! KeyDownEvent || !node.hasPrimaryFocus || !mounted) {
+      final ArtistSummary? current = _artistsByKey[artistKey];
+      if (current == null ||
+          event is! KeyDownEvent ||
+          !node.hasPrimaryFocus ||
+          !mounted) {
         return KeyEventResult.ignored;
       }
       final HardwareKeyboard keyboard = HardwareKeyboard.instance;
       final LogicalKeyboardKey key = event.logicalKey;
       final AppLocalizations l10n = AppLocalizations.of(this.context);
       final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
-      final TrackScope scope = TrackScope.artist(artist.key);
+      final TrackScope scope = TrackScope.artist(current.key);
       if ((key == LogicalKeyboardKey.arrowDown ||
               key == LogicalKeyboardKey.arrowUp ||
               key == LogicalKeyboardKey.arrowLeft ||
@@ -121,34 +139,34 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
           !keyboard.isControlPressed &&
           !keyboard.isShiftPressed &&
           !keyboard.isAltPressed &&
-          _moveArtistFocus(artist, key)) {
+          _moveArtistFocus(current, key)) {
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.contextMenu ||
           (key == LogicalKeyboardKey.f10 && keyboard.isShiftPressed)) {
-        _menuControllerFor(artist.key).open();
+        _menuControllerFor(current.key).open();
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.space) {
-        _openArtist(this.context, artist);
+        _openArtist(this.context, current);
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.enter ||
           key == LogicalKeyboardKey.numpadEnter) {
         if (keyboard.isAltPressed) {
-          _openArtist(this.context, artist);
+          _openArtist(this.context, current);
         } else if (keyboard.isControlPressed) {
           unawaited(
             commands.playNextScope(
               scope,
-              confirmation: l10n.snackPlaysNext(artist.trackCount),
+              confirmation: l10n.snackPlaysNext(current.trackCount),
             ),
           );
         } else if (keyboard.isShiftPressed) {
           unawaited(
             commands.addScopeToQueue(
               scope,
-              confirmation: l10n.snackAddedToQueue(artist.trackCount),
+              confirmation: l10n.snackAddedToQueue(current.trackCount),
             ),
           );
         } else {
@@ -166,6 +184,7 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
     _scrollController.dispose();
     _filterController.dispose();
     _menuControllers.clear();
+    _artistsByKey.clear();
     for (final FocusNode node in _focusNodes.values) {
       node.dispose();
     }
@@ -212,6 +231,51 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
     );
   }
 
+  Widget _artistGrid(
+    BuildContext context,
+    ArtistsState state,
+    CatalogueCommands commands,
+  ) {
+    _orderedKeys = <String>[
+      for (final ArtistSummary artist in state.artists) artist.key,
+    ];
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final TextScaler scaler = MediaQuery.textScalerOf(context);
+        final AlbumGridMetrics metrics = AlbumGridMetrics.forWidth(
+          constraints.maxWidth,
+          textScale: scaler.scale(14) / 14,
+        );
+        _gridColumns = metrics.columns;
+        return GridView.builder(
+          controller: _scrollController,
+          padding: metrics.gridPadding,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: metrics.columns,
+            mainAxisSpacing: metrics.spacing,
+            crossAxisSpacing: metrics.spacing,
+            mainAxisExtent: metrics.cardHeight,
+          ),
+          itemCount: state.artists.length,
+          itemBuilder: (BuildContext context, int index) {
+            final ArtistSummary artist = state.artists[index];
+            return RepaintBoundary(
+              child: ArtistGridCard(
+                artist: artist,
+                focusNode: _focusNodeFor(context, artist),
+                menuController: _menuControllerFor(artist.key),
+                commands: commands,
+                coverDecodeExtent: metrics.cardWidth,
+                onOpen: () => context.go(LibraryRoutes.artist(artist.key)),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Widget _masterList(
     BuildContext context,
     ArtistsState state,
@@ -226,7 +290,7 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
     ];
     return ListView.separated(
       controller: _scrollController,
-      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+      scrollCacheExtent: ScrollCacheExtent.pixels(wideDesktop ? 640 : 256),
       padding: wideDesktop
           ? EdgeInsets.fromLTRB(
               listDetail ? 12 : 24,
@@ -238,14 +302,16 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
       itemCount: state.artists.length,
       separatorBuilder: (BuildContext context, int _) =>
           SizedBox(height: wideDesktop ? 8 : 0),
-      itemBuilder: (BuildContext context, int index) => _artistTile(
-        context,
-        state.artists[index],
-        listDetail,
-        l10n,
-        commands,
-        card: wideDesktop,
-        selectedKey: selectedKey,
+      itemBuilder: (BuildContext context, int index) => RepaintBoundary(
+        child: _artistTile(
+          context,
+          state.artists[index],
+          listDetail,
+          l10n,
+          commands,
+          card: wideDesktop,
+          selectedKey: selectedKey,
+        ),
       ),
     );
   }
@@ -274,6 +340,7 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
     final bool wideDesktop =
         ref.watch(capabilitiesProvider).isDesktop &&
         MediaQuery.sizeOf(context).width >= 600;
+    _isGrid = wideDesktop;
     return artists.when(
       skipLoadingOnReload: true,
       loading: () => const SizedBox.expand(),
@@ -323,58 +390,75 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
           );
         }
         final ArtistSummary? selectedSummary = _selectedSummary(state);
+        final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             _toolbar(state, l10n),
             Expanded(
-              child: LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) {
-                  final bool listDetail = constraints.maxWidth >= 720;
-                  _isListDetail = listDetail;
-                  final String effectiveKey =
-                      selectedSummary?.key ?? state.artists.first.key;
-                  final Widget master =
-                      NotificationListener<ScrollNotification>(
-                        onNotification: (ScrollNotification notification) {
-                          if (notification.metrics.extentAfter < 600) {
-                            ref
-                                .read(artistsProvider.notifier)
-                                .loadMore()
-                                .ignore();
-                          }
-                          return false;
-                        },
-                        child: _masterList(
-                          context,
-                          state,
-                          listDetail,
-                          wideDesktop,
-                          l10n,
-                          selectedKey: effectiveKey,
-                        ),
-                      );
-                  if (!listDetail) {
-                    return master;
-                  }
-                  final ArtistSummary detailArtist =
-                      selectedSummary ?? state.artists.first;
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      SizedBox(width: 320, child: master),
-                      const VerticalDivider(width: 1),
-                      Expanded(
-                        child: ArtistDetailSection(
-                          key: ValueKey<String>(detailArtist.key),
-                          artistKey: detailArtist.key,
-                          summary: detailArtist,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
+              child: wideDesktop
+                  ? NotificationListener<ScrollNotification>(
+                      onNotification: (ScrollNotification notification) {
+                        if (notification.metrics.extentAfter < 600) {
+                          ref
+                              .read(artistsProvider.notifier)
+                              .loadMore()
+                              .ignore();
+                        }
+                        return false;
+                      },
+                      child: _artistGrid(context, state, commands),
+                    )
+                  : LayoutBuilder(
+                      builder:
+                          (BuildContext context, BoxConstraints constraints) {
+                            final bool listDetail = constraints.maxWidth >= 720;
+                            _isListDetail = listDetail;
+                            final String effectiveKey =
+                                selectedSummary?.key ?? state.artists.first.key;
+                            final Widget master =
+                                NotificationListener<ScrollNotification>(
+                                  onNotification:
+                                      (ScrollNotification notification) {
+                                        if (notification.metrics.extentAfter <
+                                            600) {
+                                          ref
+                                              .read(artistsProvider.notifier)
+                                              .loadMore()
+                                              .ignore();
+                                        }
+                                        return false;
+                                      },
+                                  child: _masterList(
+                                    context,
+                                    state,
+                                    listDetail,
+                                    false,
+                                    l10n,
+                                    selectedKey: effectiveKey,
+                                  ),
+                                );
+                            if (!listDetail) {
+                              return master;
+                            }
+                            final ArtistSummary detailArtist =
+                                selectedSummary ?? state.artists.first;
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                SizedBox(width: 320, child: master),
+                                const VerticalDivider(width: 1),
+                                Expanded(
+                                  child: ArtistDetailSection(
+                                    key: ValueKey<String>(detailArtist.key),
+                                    artistKey: detailArtist.key,
+                                    summary: detailArtist,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                    ),
             ),
           ],
         );

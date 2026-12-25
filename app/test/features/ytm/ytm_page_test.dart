@@ -25,10 +25,7 @@ import 'ytm_test_support.dart';
 
 Future<void> _tapSegment(WidgetTester tester, String label) async {
   await tester.tap(
-    find.descendant(
-      of: find.byWidgetPredicate((Widget w) => w is SegmentedButton),
-      matching: find.text(label),
-    ),
+    find.descendant(of: find.byType(YtmPage), matching: find.text(label)),
   );
   await tester.pumpAndSettle();
 }
@@ -475,7 +472,7 @@ void main() {
     },
   );
 
-  testWidgets('compact bar swaps slot 4 to YT Music and routes to /ytm', (
+  testWidgets('compact bar adds YT Music alongside Stats and routes to /ytm', (
     WidgetTester tester,
   ) async {
     await pumpApp(
@@ -499,7 +496,7 @@ void main() {
         of: find.byType(NavigationBar),
         matching: find.text('Stats'),
       ),
-      findsNothing,
+      findsOneWidget,
     );
     await tester.tap(
       find.descendant(

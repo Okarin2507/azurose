@@ -73,45 +73,42 @@ void main() {
     });
   }
 
-  testWidgets('top-level shell routes fade and rise without stalling rapid tabs', (
-    WidgetTester tester,
-  ) async {
-    await pumpApp(tester, size: const Size(1000, 800));
-    final router = containerOf(tester).read(routerProvider);
+  testWidgets(
+    'top-level shell routes fade and rise without stalling rapid tabs',
+    (WidgetTester tester) async {
+      await pumpApp(tester, size: const Size(1000, 800));
+      final router = containerOf(tester).read(routerProvider);
 
-    router.go(PlaylistsRoutes.playlists);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 80));
-    expect(find.byType(PlaylistsPage), findsOneWidget);
-    final Iterable<FadeTransition> fades = tester
-        .widgetList<FadeTransition>(
-          find.ancestor(
-            of: find.byType(PlaylistsPage),
-            matching: find.byType(FadeTransition),
-          ),
-        );
-    expect(
-      fades.any(
-        (FadeTransition fade) =>
-            fade.opacity.value > 0.0 && fade.opacity.value < 1.0,
-      ),
-      isTrue,
-      reason: 'the incoming page fades in over the 200 ms transition',
-    );
+      router.go(PlaylistsRoutes.playlists);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(find.byType(PlaylistsPage), findsOneWidget);
+      final Iterable<Opacity> fades = tester.widgetList<Opacity>(
+        find.ancestor(
+          of: find.byType(PlaylistsPage),
+          matching: find.byType(Opacity),
+        ),
+      );
+      expect(
+        fades.any((Opacity fade) => fade.opacity > 0.0 && fade.opacity < 1.0),
+        isTrue,
+        reason: 'the incoming page fades in over the 220 ms transition',
+      );
 
-    // Rapid tab clicks during the transition must settle on the last route.
-    router.go('/stats');
-    await tester.pump(const Duration(milliseconds: 30));
-    router.go(PlaylistsRoutes.playlists);
-    await tester.pump(const Duration(milliseconds: 30));
-    router.go(LibraryRoutes.library);
-    await tester.pump(const Duration(milliseconds: 30));
-    await tester.pumpAndSettle();
+      // Rapid tab clicks during the transition must settle on the last route.
+      router.go('/stats');
+      await tester.pump(const Duration(milliseconds: 30));
+      router.go(PlaylistsRoutes.playlists);
+      await tester.pump(const Duration(milliseconds: 30));
+      router.go(LibraryRoutes.library);
+      await tester.pump(const Duration(milliseconds: 30));
+      await tester.pumpAndSettle();
 
-    expect(find.byType(LibraryPage), findsOneWidget);
-    expect(find.byType(PlaylistsPage), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+      expect(find.byType(LibraryPage), findsOneWidget);
+      expect(find.byType(PlaylistsPage), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('disableAnimations makes shell route switches instant', (
     WidgetTester tester,

@@ -234,30 +234,84 @@ void main() {
     );
   });
 
-  testWidgets('the artist list traverses and opens with Alt+Enter', (
+  testWidgets('the artist grid traverses in 2D and opens with Alt+Enter', (
     WidgetTester tester,
   ) async {
-    await _pumpLibrary(tester);
+    await pumpApp(
+      tester,
+      size: const Size(700, 800),
+      artists: const <ArtistSummary>[
+        ArtistSummary(
+          key: 'a0',
+          name: 'Artist 0',
+          albumCount: 1,
+          trackCount: 1,
+          newestAddedAt: 0,
+        ),
+        ArtistSummary(
+          key: 'a1',
+          name: 'Artist 1',
+          albumCount: 1,
+          trackCount: 1,
+          newestAddedAt: 0,
+        ),
+        ArtistSummary(
+          key: 'a2',
+          name: 'Artist 2',
+          albumCount: 1,
+          trackCount: 1,
+          newestAddedAt: 0,
+        ),
+        ArtistSummary(
+          key: 'a3',
+          name: 'Artist 3',
+          albumCount: 1,
+          trackCount: 1,
+          newestAddedAt: 0,
+        ),
+        ArtistSummary(
+          key: 'a4',
+          name: 'Artist 4',
+          albumCount: 1,
+          trackCount: 1,
+          newestAddedAt: 0,
+        ),
+      ],
+    );
     await tester.ensureVisible(find.text('Artists'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Artists'));
     await tester.pumpAndSettle();
 
-    final Finder rows = find.descendant(
+    final Finder cards = find.descendant(
       of: find.byType(ArtistListSection),
-      matching: find.byType(ListTile),
+      matching: find.byType(AlbumCard),
     );
-    expect(rows, findsNWidgets(2));
+    expect(cards, findsNWidgets(5));
 
-    await _focus(tester, rows.at(0));
+    await _focus(tester, cards.at(0));
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    expect(_focusedIndex(tester, cards), 1, reason: '→ moves one card');
+
     await _press(tester, LogicalKeyboardKey.arrowDown);
-    expect(_focusedIndex(tester, rows), 1, reason: '↓ moves to the next row');
+    expect(
+      _focusedIndex(tester, cards),
+      4,
+      reason: '↓ moves one grid row (three columns at 700 dp)',
+    );
 
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(_focusedIndex(tester, cards), 3, reason: '← moves one card');
+
+    await _press(tester, LogicalKeyboardKey.arrowUp);
+    expect(_focusedIndex(tester, cards), 0, reason: '↑ moves one grid row');
+
+    await _press(tester, LogicalKeyboardKey.arrowRight);
     await _press(tester, LogicalKeyboardKey.enter, alt: true);
     expect(find.byType(ArtistDetailPage), findsOneWidget);
     expect(
       tester.widget<ArtistDetailPage>(find.byType(ArtistDetailPage)).artistKey,
-      'second',
+      'a1',
     );
   });
 

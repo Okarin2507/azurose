@@ -11,6 +11,7 @@ import 'package:azurose/features/ytm/presentation/sections/ytm_feed_section.dart
 import 'package:azurose/features/ytm/presentation/sections/ytm_library_section.dart';
 import 'package:azurose/features/ytm/presentation/sections/ytm_search_section.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_pane_switcher.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The search and section body of `/ytm`.
@@ -41,6 +42,7 @@ class YtmBodySection extends StatelessWidget {
     required this.onLoadMoreExplore,
     required this.onRetryExplore,
     required this.onRetryLibrary,
+    this.onRefresh,
     super.key,
   });
 
@@ -70,6 +72,7 @@ class YtmBodySection extends StatelessWidget {
   final VoidCallback onLoadMoreExplore;
   final VoidCallback onRetryExplore;
   final VoidCallback onRetryLibrary;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -156,40 +159,130 @@ class YtmBodySection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (!feed.search.active)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              compact ? 16 : 24,
-              4,
-              compact ? 16 : 24,
-              4,
-            ),
-            child: SegmentedButton<YtmSection>(
-              expandedInsets: EdgeInsets.zero,
-              showSelectedIcon: false,
-              segments: <ButtonSegment<YtmSection>>[
-                ButtonSegment<YtmSection>(
-                  value: YtmSection.home,
-                  label: Text(l10n.ytmSectionHome),
+          compact
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: SegmentedButton<YtmSection>(
+                    expandedInsets: EdgeInsets.zero,
+                    showSelectedIcon: false,
+                    segments: <ButtonSegment<YtmSection>>[
+                      ButtonSegment<YtmSection>(
+                        value: YtmSection.home,
+                        label: Text(l10n.ytmSectionHome),
+                      ),
+                      ButtonSegment<YtmSection>(
+                        value: YtmSection.explore,
+                        label: Text(l10n.ytmSectionExplore),
+                      ),
+                      ButtonSegment<YtmSection>(
+                        value: YtmSection.library,
+                        label: Text(l10n.ytmSectionLibrary),
+                      ),
+                    ],
+                    selected: <YtmSection>{feed.section},
+                    onSelectionChanged: (Set<YtmSection> selected) {
+                      if (selected.isNotEmpty) {
+                        onSectionSelected(selected.first);
+                      }
+                    },
+                  ),
+                )
+              : _DesktopYtmTabs(
+                  section: feed.section,
+                  onSectionSelected: onSectionSelected,
+                  onRefresh: onRefresh,
                 ),
-                ButtonSegment<YtmSection>(
-                  value: YtmSection.explore,
-                  label: Text(l10n.ytmSectionExplore),
-                ),
-                ButtonSegment<YtmSection>(
-                  value: YtmSection.library,
-                  label: Text(l10n.ytmSectionLibrary),
-                ),
-              ],
-              selected: <YtmSection>{feed.section},
-              onSelectionChanged: (Set<YtmSection> selected) {
-                if (selected.isNotEmpty) {
-                  onSectionSelected(selected.first);
-                }
-              },
-            ),
-          ),
         Expanded(child: YtmPaneSwitcher(child: switchedChild)),
       ],
+    );
+  }
+}
+
+/// Legacy iced-style left-aligned underline tabs with Refresh on the right.
+class _DesktopYtmTabs extends StatelessWidget {
+  const _DesktopYtmTabs({
+    required this.section,
+    required this.onSectionSelected,
+    this.onRefresh,
+  });
+
+  final YtmSection section;
+  final ValueChanged<YtmSection> onSectionSelected;
+  final VoidCallback? onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final List<(YtmSection, String)> tabs = <(YtmSection, String)>[
+      (YtmSection.home, l10n.ytmSectionHome),
+      (YtmSection.explore, l10n.ytmSectionExplore),
+      (YtmSection.library, l10n.ytmSectionLibrary),
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Row(
+          children: <Widget>[
+            for (final (YtmSection id, String label) in tabs) ...<Widget>[
+              Semantics(
+                button: true,
+                selected: id == section,
+                child: InkWell(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(8),
+                  ),
+                  onTap: () => onSectionSelected(id),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: id == section
+                              ? scheme.primary
+                              : Colors.transparent,
+                          width: 2.5,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      label,
+                      style: text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: id == section
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            const Spacer(),
+            if (onRefresh != null)
+              TextButton.icon(
+                onPressed: onRefresh,
+                icon: const Icon(AzuroseIcons.refresh, size: 18),
+                label: Text(l10n.ytmReload),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.standard,
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

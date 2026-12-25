@@ -13,7 +13,6 @@ import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/presentation/widgets/compact_library_header.dart';
 import 'package:azurose/features/library/presentation/widgets/desktop_library_header.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
-import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/theme/build_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -76,9 +75,9 @@ Future<FakeBridge> _pumpHeader(
         ),
       ),
       GoRoute(
-        path: StatsRoutes.stats,
+        path: '/search',
         builder: (BuildContext context, GoRouterState state) =>
-            const Scaffold(body: Text('stats route')),
+            const Scaffold(body: Text('search route')),
       ),
     ],
   );
@@ -196,7 +195,7 @@ void main() {
     expect(find.byType(InputChip), findsNothing);
   });
 
-  testWidgets('wide desktop uses the single-row D-33 header', (
+  testWidgets('wide desktop uses the single-row D-33 header without filter', (
     WidgetTester tester,
   ) async {
     await _pumpLibrary(tester, size: const Size(1000, 800));
@@ -204,11 +203,10 @@ void main() {
     // and no in-page TabBar on desktop.
     expect(find.byType(TabBar), findsNothing);
     expect(find.byType(DesktopLibraryHeader), findsOneWidget);
-    expect(find.text('Play'), findsOneWidget);
+    expect(find.text('Play'), findsNothing);
     expect(find.text('Shuffle'), findsOneWidget);
     expect(find.textContaining('Sort:'), findsOneWidget);
-    expect(find.byTooltip('Filters and sorting'), findsOneWidget);
-    // Clean default row: filter field, chips and view toggle stay tucked away.
+    expect(find.byTooltip('Filters and sorting'), findsNothing);
     final Finder inHeader = find.descendant(
       of: find.byType(DesktopLibraryHeader),
       matching: find.byType(TextField),
@@ -216,35 +214,82 @@ void main() {
     expect(inHeader, findsNothing);
     expect(find.byType(FilterChip), findsNothing);
     expect(find.byType(SegmentedButton<LibraryViewMode>), findsNothing);
+  });
 
-    await tester.tap(find.byTooltip('Filters and sorting'));
+  testWidgets('DesktopLibraryHeader shows field-aware sort direction labels', (
+    WidgetTester tester,
+  ) async {
+    final TextEditingController controller = TextEditingController();
+    addTearDown(controller.dispose);
+    LibrarySort sort = LibrarySort.addedDesc;
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (BuildContext context, StateSetter setState) => MaterialApp(
+          theme: buildTheme(
+            seed: const Color(0xFF6750A4),
+            brightness: Brightness.light,
+          ),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          home: Scaffold(
+            body: DesktopLibraryHeader(
+              filterController: controller,
+              filterHint: 'Filter albums',
+              onFilterChanged: (_) {},
+              onClearFilter: () {},
+              sort: sort,
+              onSortChanged: (LibrarySort next) => setState(() => sort = next),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Newest'), findsOneWidget);
+    await tester.tap(find.text('Newest'));
     await tester.pumpAndSettle();
-    expect(find.byType(FilterChip), findsNWidgets(5));
-    expect(find.text('Filter albums'), findsOneWidget);
-    expect(find.byType(SegmentedButton<LibraryViewMode>), findsOneWidget);
+    expect(find.text('Oldest'), findsOneWidget);
+
+    await tester.tap(find.textContaining('Sort:'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Name'));
+    await tester.pumpAndSettle();
+    expect(find.text('A–Z'), findsOneWidget);
+    await tester.tap(find.text('A–Z'));
+    await tester.pumpAndSettle();
+    expect(find.text('Z–A'), findsOneWidget);
+
+    await tester.tap(find.textContaining('Sort:'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Play count'));
+    await tester.pumpAndSettle();
+    expect(find.text('Most'), findsOneWidget);
+    await tester.tap(find.text('Most'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fewest'), findsOneWidget);
   });
 
   group('CompactLibraryHeader (Compose 1.0.1)', () {
-    testWidgets('shows Azurose, summary, Stats, Rescan and Sort actions', (
+    testWidgets('shows Azurose, summary, Search, Rescan and Sort actions', (
       WidgetTester tester,
     ) async {
       await _pumpHeader(tester);
       expect(
-      find.descendant(
-        of: find.byType(CompactLibraryHeader),
-        matching: find.text('Azurose'),
-      ),
-      findsOneWidget,
-    );
+        find.descendant(
+          of: find.byType(CompactLibraryHeader),
+          matching: find.text('Azurose'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('4 albums · 8 tracks'), findsOneWidget);
-      expect(find.byTooltip('Stats'), findsOneWidget);
+      expect(find.byTooltip('Search'), findsOneWidget);
       expect(find.byTooltip('Rescan library'), findsOneWidget);
       expect(find.byTooltip('Sort albums'), findsOneWidget);
       expect(find.byIcon(AzuroseIcons.refresh), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Stats'));
+      await tester.tap(find.byTooltip('Search'));
       await tester.pumpAndSettle();
-      expect(find.text('stats route'), findsOneWidget);
+      expect(find.text('search route'), findsOneWidget);
     });
 
     testWidgets('Rescan sends rescanLibrary and disables while scanning', (
@@ -326,12 +371,12 @@ void main() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await _pumpHeader(tester, locale: locale);
         expect(
-      find.descendant(
-        of: find.byType(CompactLibraryHeader),
-        matching: find.text('Azurose'),
-      ),
-      findsOneWidget,
-    );
+          find.descendant(
+            of: find.byType(CompactLibraryHeader),
+            matching: find.text('Azurose'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text(summary), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.tap(

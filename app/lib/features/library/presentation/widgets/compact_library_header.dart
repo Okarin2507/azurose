@@ -19,7 +19,6 @@ import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/tracks_controller.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
-import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -171,12 +170,11 @@ class _CompactLibraryHeaderState extends ConsumerState<CompactLibraryHeader> {
               ],
             ),
           ),
-          if (widget.showStatsAction)
-            IconButton(
-              icon: const Icon(AzuroseIcons.history),
-              tooltip: l10n.navStats,
-              onPressed: () => context.go(StatsRoutes.stats),
-            ),
+          IconButton(
+            icon: const Icon(AzuroseIcons.search),
+            tooltip: l10n.navSearch,
+            onPressed: () => context.go('/search'),
+          ),
           IconButton(
             icon: const Icon(AzuroseIcons.refresh),
             tooltip: l10n.libraryRescan,

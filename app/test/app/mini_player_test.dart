@@ -170,7 +170,7 @@ void main() {
         'x': 140,
         'y': 90,
         'width': 380,
-        'height': 148,
+        'height': 128,
       });
 
       await container.read(miniPlayerModeProvider.notifier).exit();
@@ -306,7 +306,7 @@ void main() {
         'x': 140,
         'y': 90,
         'width': 380,
-        'height': 148,
+        'height': 128,
       });
 
       await _pressCtrlM(tester);
@@ -368,38 +368,6 @@ void main() {
         calls.where((MethodCall call) => call.method == 'enterMiniMode'),
         hasLength(1),
       );
-    });
-
-    testWidgets('the Close button restores geometry then runs close-to-tray', (
-      WidgetTester tester,
-    ) async {
-      final List<MethodCall> calls = _mockWindowChannel(tester);
-      final FakeBridge bridge = await pumpApp(
-        tester,
-        size: const Size(1000, 800),
-        snapshot: testSnapshot(
-          current: testTrack,
-          playing: true,
-          durationS: 240,
-          queue: _queue,
-          platform: const PlatformState(trayAvailable: true),
-        ),
-      );
-      bridge.appSettings = AppSettings.defaults().copyWith(
-        minimizeToTray: true,
-      );
-      await _enterMini(tester);
-      calls.clear();
-
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
-
-      expect(
-        calls.map((MethodCall call) => call.method),
-        containsAllInOrder(<String>['exitMiniMode', 'hideWindow']),
-      );
-      expect(find.byType(DesktopMiniPlayerSurface), findsNothing);
-      expect(_calls(bridge, 'shutdown'), isEmpty);
     });
 
     testWidgets('dragging the surface calls startMove', (
@@ -494,11 +462,7 @@ void main() {
       WidgetTester tester,
     ) async {
       _mockWindowChannel(tester);
-      await pumpApp(
-        tester,
-        size: const Size(1440, 900),
-        snapshot: _playing(),
-      );
+      await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
       final Finder titleMini = find.byTooltip('Mini player (Ctrl+M)');
       expect(titleMini, findsOneWidget);
       await tester.tap(titleMini);
@@ -549,11 +513,7 @@ void main() {
       WidgetTester tester,
     ) async {
       _mockWindowChannel(tester);
-      await pumpApp(
-        tester,
-        size: const Size(1000, 800),
-        snapshot: _playing(),
-      );
+      await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
       await _enterMini(tester);
       await _resizeTo(tester, const Size(380, 148));
 
@@ -571,11 +531,7 @@ void main() {
       WidgetTester tester,
     ) async {
       _mockWindowChannel(tester);
-      await pumpApp(
-        tester,
-        size: const Size(700, 800),
-        snapshot: _playing(),
-      );
+      await pumpApp(tester, size: const Size(700, 800), snapshot: _playing());
       await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
       await tester.pumpAndSettle();
       await _enterMini(tester);

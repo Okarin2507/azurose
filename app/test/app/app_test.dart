@@ -29,9 +29,10 @@ void main() {
     );
 
     expect(find.byType(NavigationBar), findsOneWidget);
-    // The compact bar keeps all five destinations, Search included.
+    // The compact bar holds Library, Playlists, Stats, Settings (Search is in
+    // the compact Library header; YT Music joins when enabled).
     final NavigationBar bar = tester.widget(find.byType(NavigationBar));
-    expect(bar.destinations, hasLength(5));
+    expect(bar.destinations, hasLength(4));
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byType(LibraryPage), findsOneWidget);
     // The mini player is part of the shell at compact width.

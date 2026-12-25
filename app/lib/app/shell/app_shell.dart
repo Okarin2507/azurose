@@ -17,7 +17,6 @@ import 'package:azurose/app/shell/desktop_top_nav.dart';
 import 'package:azurose/app/shell/destinations.dart';
 import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/restored_dialog.dart';
-import 'package:azurose/app/shell/scan_banner.dart';
 import 'package:azurose/app/shell/shell_navigation.dart';
 import 'package:azurose/app/shell/supporting_pane.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
@@ -30,11 +29,9 @@ import 'package:azurose/core/platform/feature_flags.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
-import 'package:azurose/features/library/presentation/widgets/missing_tracks_banner.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/player/presentation/widgets/player_overflow_menu.dart';
-import 'package:azurose/features/settings/presentation/widgets/lyrics_batch_banner.dart';
 import 'package:azurose_ui/adaptive/adaptive_scaffold.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/theme/motion.dart';
@@ -69,7 +66,8 @@ class _AppShellState extends ConsumerState<AppShell> {
       context,
       projection.snapshot?.libraryMeta.restoredFromBackup ?? false,
       mounted: () => mounted,
-      onRescan: () => ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
+      onRescan: () =>
+          ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
     );
     if (projection.status == ProjectionStatus.stopped) {
       return const Scaffold(body: SizedBox.shrink());
@@ -152,10 +150,7 @@ class _AppShellState extends ConsumerState<AppShell> {
               opacity: t,
               child: Transform.translate(
                 offset: Offset(0, 12 * (1 - t)),
-                child: Transform.scale(
-                  scale: 0.975 + 0.025 * t,
-                  child: child,
-                ),
+                child: Transform.scale(scale: 0.975 + 0.025 * t, child: child),
               ),
             ),
             child: const FullPlayerLayer(),
@@ -236,25 +231,32 @@ class _AppShellState extends ConsumerState<AppShell> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (isDesktop)
-          width >= 600
-              ? DesktopTopNav(
-                  location: widget.location,
-                  ytmEnabled: ytmEnabled,
-                  showWindowButtons: ref.watch(titleBarWindowButtonsProvider),
-                  isSearchActive:
-                      widget.location == '/search' ||
-                      widget.location.startsWith('/search/'),
-                )
-              : TitleBar(
-                  showWindowButtons: ref.watch(titleBarWindowButtonsProvider),
-                  showSearchField: false,
-                  isSearchActive:
-                      widget.location == '/search' ||
-                      widget.location.startsWith('/search/'),
-                ),
-        const ScanBanner(),
-        const MissingTracksBanner(),
-        const LyricsBatchBanner(),
+          _SpringPresence(
+            visible: !layerVisible,
+            builder: (BuildContext context, double t, Widget child) => ClipRect(
+              child: Align(
+                alignment: Alignment.topCenter,
+                heightFactor: t,
+                child: Opacity(opacity: t, child: child),
+              ),
+            ),
+            child: width >= 600
+                ? DesktopTopNav(
+                    location: widget.location,
+                    ytmEnabled: ytmEnabled,
+                    showWindowButtons: ref.watch(titleBarWindowButtonsProvider),
+                    isSearchActive:
+                        widget.location == '/search' ||
+                        widget.location.startsWith('/search/'),
+                  )
+                : TitleBar(
+                    showWindowButtons: ref.watch(titleBarWindowButtonsProvider),
+                    showSearchField: false,
+                    isSearchActive:
+                        widget.location == '/search' ||
+                        widget.location.startsWith('/search/'),
+                  ),
+          ),
         Expanded(child: scaffold),
       ],
     );
@@ -294,7 +296,9 @@ class _SpringPresence extends StatefulWidget {
 
 class _SpringPresenceState extends State<_SpringPresence>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController.unbounded(vsync: this);
+  late final AnimationController _c = AnimationController.unbounded(
+    vsync: this,
+  );
   bool _disabled = false;
   bool _target = false;
   bool _ready = false;
@@ -342,7 +346,8 @@ class _SpringPresenceState extends State<_SpringPresence>
     if (_target == widget.visible) return;
     _target = widget.visible;
     final AzuroseMotion motion =
-        Theme.of(context).extension<AzuroseMotion>() ?? AzuroseMotion.expressive;
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
     final double start = _c.value.clamp(0.0, 1.0).toDouble();
     final int gen = ++_gen;
     _c.stop();

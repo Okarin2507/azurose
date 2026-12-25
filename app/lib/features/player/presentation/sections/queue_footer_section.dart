@@ -14,6 +14,7 @@ class QueueFooterSection extends StatelessWidget {
     required this.pane,
     required this.canSave,
     required this.onSave,
+    this.overflowMenu,
     super.key,
   });
 
@@ -22,6 +23,10 @@ class QueueFooterSection extends StatelessWidget {
   /// Whether there is anything to save (a playing or upcoming track).
   final bool canSave;
   final VoidCallback onSave;
+
+  /// Optional inline queue overflow (`⋮`) button placed beside Save so it
+  /// never occupies a wasted standalone top row.
+  final Widget? overflowMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -44,19 +49,50 @@ class QueueFooterSection extends StatelessWidget {
         : l10n.queueFooterTracks(upcoming);
     final Widget save = TextButton(
       onPressed: canSave ? onSave : null,
-      child: Text(l10n.queueSaveAsPlaylist),
+      child: Text(
+        l10n.queueSaveAsPlaylist,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        if (MediaQuery.sizeOf(context).width < 600) {
+        final bool stackCompact =
+            MediaQuery.textScalerOf(context).scale(14) > 16 ||
+            constraints.maxWidth < 320;
+        if (stackCompact) {
           return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+            padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(summary),
-                Align(alignment: Alignment.centerRight, child: save),
+                Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: <Widget>[
+                    Flexible(child: save),
+                    ?overflowMenu,
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
+        if (MediaQuery.sizeOf(context).width < 600) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    summary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                save,
+                ?overflowMenu,
               ],
             ),
           );
@@ -64,9 +100,16 @@ class QueueFooterSection extends StatelessWidget {
         return Row(
           children: <Widget>[
             const SizedBox(width: 16),
-            Expanded(child: Text(summary)),
+            Expanded(
+              child: Text(
+                summary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
             save,
-            const SizedBox(width: 8),
+            ?overflowMenu,
+            const SizedBox(width: 4),
           ],
         );
       },

@@ -13,9 +13,15 @@
 library;
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/scan_banner.dart';
+import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/actions/snackbar_host.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/library/presentation/widgets/missing_tracks_banner.dart';
+import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
+import 'package:azurose/features/settings/presentation/widgets/lyrics_batch_banner.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,11 +86,49 @@ class _AppSnackBarHostState extends ConsumerState<AppSnackBarHost> {
     final bool onPlayerRoute =
         matches.isNotEmpty &&
         matches.last.matchedLocation == PlayerRoutes.fullPlayer;
+    final bool isDesktop = ref.watch(capabilitiesProvider).isDesktop;
+    final bool paneOpen = ref.watch(
+      supportingPaneProvider.select((SupportingPaneState s) => s.isOpen),
+    );
+    final bool layerVisible = fullPlayerLayerVisible(
+      ref.watch(fullPlayerProvider),
+      width,
+    );
+    final double paneInlineWidth = isDesktop ? 840 : 920;
+    final bool paneInline =
+        paneOpen && width >= paneInlineWidth && !layerVisible && !onPlayerRoute;
     final double bottomInset = onPlayerRoute
         ? (width < 600 ? 72 : 96)
         : width < 600
         ? (hasTrack ? 152 : 88)
-        : (hasTrack ? 96 : 8);
-    return ActionSnackBarHost(bottomInset: bottomInset, child: widget.child);
+        : (hasTrack ? 104 : 16);
+    final double rightInset = paneInline ? 364 : 16;
+    final bool showScan = ref.watch(
+      projectionProvider.select(
+        (ProjectionState s) =>
+            s.scanProgress != null || s.scanFinishedCancelled != null,
+      ),
+    );
+    final bool showMissing = ref.watch(
+      projectionProvider.select(
+        (ProjectionState s) => (s.missingTracks?.count ?? 0) > 0,
+      ),
+    );
+    final bool showLyricsBatch = ref.watch(
+      projectionProvider.select(
+        (ProjectionState s) => s.lyricsBatchProgress != null,
+      ),
+    );
+    final List<Widget> notices = <Widget>[
+      if (showMissing) MissingTracksBanner(navigatorKey: appNavigatorKey),
+      if (showLyricsBatch) LyricsBatchBanner(navigatorKey: appNavigatorKey),
+      if (showScan) const ScanBanner(),
+    ];
+    return ActionSnackBarHost(
+      bottomInset: bottomInset,
+      rightInset: rightInset,
+      floatingNotices: notices,
+      child: widget.child,
+    );
   }
 }

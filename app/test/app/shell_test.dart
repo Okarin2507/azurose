@@ -34,10 +34,8 @@ AppSnapshot _playing() =>
 Finder _inTitleBar(Finder matching) =>
     find.descendant(of: find.byType(TitleBar), matching: matching);
 
-Finder _inTopBar(Finder matching) => find.descendant(
-  of: find.byType(DesktopTopNav),
-  matching: matching,
-);
+Finder _inTopBar(Finder matching) =>
+    find.descendant(of: find.byType(DesktopTopNav), matching: matching);
 
 Future<void> _pressKey(WidgetTester tester, LogicalKeyboardKey key) async {
   await tester.sendKeyDownEvent(key);
@@ -145,22 +143,11 @@ void main() {
       expect(_inTopBar(find.byIcon(AzuroseIcons.maximize)), findsNothing);
     });
 
-    for (final double width in <double>[
-      600,
-      800,
-      1024,
-      1280,
-      1440,
-      1920,
-    ]) {
+    for (final double width in <double>[600, 800, 1024, 1280, 1440, 1920]) {
       testWidgets('the horizontal top bar fits ${width.toInt()} dp', (
         WidgetTester tester,
       ) async {
-        await pumpApp(
-          tester,
-          size: Size(width, 800),
-          snapshot: _playing(),
-        );
+        await pumpApp(tester, size: Size(width, 800), snapshot: _playing());
         expect(tester.takeException(), isNull);
         expect(find.byType(DesktopTopNav), findsOneWidget);
         expect(tester.getSize(find.byType(DesktopTopNav)).height, 64);
@@ -367,7 +354,7 @@ void main() {
       await tester.tap(_inTopBar(find.text('Artists')));
       await tester.pumpAndSettle();
       expect(find.byType(ArtistListSection), findsOneWidget);
-      expect(find.text('Most played'), findsOneWidget);
+      expect(find.byType(GridView), findsOneWidget);
       expect(pillActive('Artists'), isTrue);
       expect(pillActive('Albums'), isFalse);
 
@@ -483,9 +470,7 @@ void main() {
         snapshot: reducedMotion(),
       );
       expect(
-        MediaQuery.disableAnimationsOf(
-          tester.element(find.byType(AppShell)),
-        ),
+        MediaQuery.disableAnimationsOf(tester.element(find.byType(AppShell))),
         isTrue,
       );
 
@@ -500,64 +485,69 @@ void main() {
       expect(tester.getSize(find.byType(LibraryPage)).width, 1000);
     });
 
-    testWidgets('the wide layer fades/scales in and out over an excluded page', (
-      WidgetTester tester,
-    ) async {
-      await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
-      await sendKey(tester, LogicalKeyboardKey.keyF);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 60));
-      expect(find.byType(FullPlayerLayer), findsOneWidget);
-      expect(find.byType(PlayerBar), findsNothing);
-      expect(
-        tester
-            .widgetList<TickerMode>(
-              find.ancestor(
-                of: find.byType(LibraryPage),
-                matching: find.byType(TickerMode),
-              ),
-            )
-            .any((TickerMode mode) => !mode.enabled),
-        isTrue,
-      );
-      expect(
-        tester
-            .widgetList<ExcludeSemantics>(
-              find.ancestor(
-                of: find.byType(LibraryPage),
-                matching: find.byType(ExcludeSemantics),
-              ),
-            )
-            .any((ExcludeSemantics widget) => widget.excluding),
-        isTrue,
-      );
-      expect(
-        tester
-            .widgetList<ExcludeFocus>(
-              find.ancestor(
-                of: find.byType(LibraryPage),
-                matching: find.byType(ExcludeFocus),
-              ),
-            )
-            .any((ExcludeFocus widget) => widget.excluding),
-        isTrue,
-      );
+    testWidgets(
+      'the wide layer fades/scales in and out over an excluded page',
+      (WidgetTester tester) async {
+        await pumpApp(
+          tester,
+          size: const Size(1440, 900),
+          snapshot: _playing(),
+        );
+        await sendKey(tester, LogicalKeyboardKey.keyF);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.byType(FullPlayerLayer), findsOneWidget);
+        expect(find.byType(PlayerBar), findsNothing);
+        expect(
+          tester
+              .widgetList<TickerMode>(
+                find.ancestor(
+                  of: find.byType(LibraryPage),
+                  matching: find.byType(TickerMode),
+                ),
+              )
+              .any((TickerMode mode) => !mode.enabled),
+          isTrue,
+        );
+        expect(
+          tester
+              .widgetList<ExcludeSemantics>(
+                find.ancestor(
+                  of: find.byType(LibraryPage),
+                  matching: find.byType(ExcludeSemantics),
+                ),
+              )
+              .any((ExcludeSemantics widget) => widget.excluding),
+          isTrue,
+        );
+        expect(
+          tester
+              .widgetList<ExcludeFocus>(
+                find.ancestor(
+                  of: find.byType(LibraryPage),
+                  matching: find.byType(ExcludeFocus),
+                ),
+              )
+              .any((ExcludeFocus widget) => widget.excluding),
+          isTrue,
+        );
 
-      await tester.pumpAndSettle();
-      expect(find.byType(FullPlayerLayer), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.byType(FullPlayerLayer), findsOneWidget);
 
-      await sendKey(tester, LogicalKeyboardKey.escape);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 60));
-      expect(
-        find.byType(FullPlayerLayer),
-        findsOneWidget,
-        reason: 'the layer stays mounted while its closing spring runs',
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(FullPlayerLayer), findsNothing);
-      expect(find.byType(PlayerBar), findsOneWidget);
-    });
+        await sendKey(tester, LogicalKeyboardKey.escape);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(
+          find.byType(FullPlayerLayer),
+          findsOneWidget,
+          reason: 'the layer stays mounted while its closing spring runs',
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(FullPlayerLayer), findsNothing);
+        expect(find.byType(PlayerBar), findsOneWidget);
+      },
+    );
 
     testWidgets('disableAnimations snaps the wide layer open and closed', (
       WidgetTester tester,

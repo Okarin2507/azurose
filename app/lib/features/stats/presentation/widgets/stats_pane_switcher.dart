@@ -1,4 +1,4 @@
-// Fade + subtle vertical slide when the Stats period (or tab) changes; snaps
+// Crisp fade-through transition when the Stats period (or tab) changes; snaps
 // instantly when `MediaQuery.disableAnimations` is set.
 library;
 
@@ -17,9 +17,10 @@ class StatsPaneSwitcher extends StatelessWidget {
       return child;
     }
     return AnimatedSwitcher(
-      duration: Durations.medium1,
-      switchInCurve: Easing.emphasizedDecelerate,
-      switchOutCurve: Easing.standard,
+      duration: Durations.short4,
+      reverseDuration: Durations.short4,
+      switchInCurve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
+      switchOutCurve: const Interval(0.0, 0.35, curve: Curves.easeIn),
       layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) =>
           Stack(
             alignment: Alignment.topCenter,
@@ -33,16 +34,24 @@ class StatsPaneSwitcher extends StatelessWidget {
               ?currentChild,
             ],
           ),
-      transitionBuilder: (Widget child, Animation<double> animation) {
-        final Animation<Offset> slide = Tween<Offset>(
-          begin: const Offset(0, 0.015),
-          end: Offset.zero,
-        ).animate(animation);
-        return FadeTransition(
-          opacity: animation,
-          child: SlideTransition(position: slide, child: child),
-        );
-      },
+      transitionBuilder: (Widget pane, Animation<double> animation) =>
+          FadeTransition(
+            opacity: animation,
+            child: AnimatedBuilder(
+              animation: animation,
+              child: pane,
+              builder: (BuildContext context, Widget? child) {
+                final bool outgoing =
+                    animation.status == AnimationStatus.reverse ||
+                    animation.status == AnimationStatus.dismissed;
+                final double dy = outgoing ? 0 : 0.015 * (1 - animation.value);
+                return FractionalTranslation(
+                  translation: Offset(0, dy),
+                  child: child,
+                );
+              },
+            ),
+          ),
       child: child,
     );
   }

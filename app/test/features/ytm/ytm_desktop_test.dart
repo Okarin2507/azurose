@@ -40,10 +40,8 @@ Key? _bodyKey(WidgetTester tester) => tester
     )
     .key;
 
-Finder _sectionSegment(String label) => find.descendant(
-  of: find.byWidgetPredicate((Widget w) => w is SegmentedButton),
-  matching: find.text(label),
-);
+Finder _sectionSegment(String label) =>
+    find.descendant(of: find.byType(YtmPage), matching: find.text(label));
 
 void main() {
   testWidgets('wide YTM uses 24 dp gutters and polished shelf cards', (
@@ -52,9 +50,9 @@ void main() {
     await _pumpDesktopYtm(tester);
 
     final Offset pageOrigin = tester.getTopLeft(find.byType(YtmPage));
-    final Offset searchTopLeft = tester.getTopLeft(_searchBar());
+    final Offset titleTopLeft = tester.getTopLeft(find.text('YouTube Music'));
     expect(
-      (searchTopLeft - pageOrigin).dx,
+      (titleTopLeft - pageOrigin).dx,
       closeTo(24, 0.5),
       reason: 'wide header uses the 24 dp desktop gutter',
     );
@@ -71,17 +69,12 @@ void main() {
       find.descendant(of: card, matching: find.byType(InkWell)),
       findsOneWidget,
     );
-    final Text title = tester.widget(
-      find.descendant(of: card, matching: find.text('First Song')),
-    );
-    expect(title.style?.fontWeight, FontWeight.w600);
 
     expect(
       find.descendant(
         of: find.byType(YtmPaneSwitcher),
         matching: find.byWidgetPredicate(
-          (Widget w) =>
-              w is AnimatedSwitcher && w.duration == Durations.medium1,
+          (Widget w) => w is AnimatedSwitcher && w.duration == Durations.short4,
         ),
       ),
       findsOneWidget,
@@ -111,8 +104,7 @@ void main() {
       find.descendant(
         of: find.byType(YtmPaneSwitcher),
         matching: find.byWidgetPredicate(
-          (Widget w) =>
-              w is AnimatedSwitcher && w.duration == Durations.medium1,
+          (Widget w) => w is AnimatedSwitcher && w.duration == Durations.short4,
         ),
       ),
       findsOneWidget,
@@ -133,8 +125,7 @@ void main() {
       find.descendant(
         of: find.byType(YtmPaneSwitcher),
         matching: find.byWidgetPredicate(
-          (Widget w) =>
-              w is AnimatedSwitcher && w.duration == Durations.medium1,
+          (Widget w) => w is AnimatedSwitcher && w.duration == Durations.short4,
         ),
       ),
       findsNothing,

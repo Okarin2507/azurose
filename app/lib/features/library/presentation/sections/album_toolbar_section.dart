@@ -118,6 +118,7 @@ class AlbumToolbarSection extends ConsumerWidget {
         viewMode: viewMode,
         onViewModeChanged: onViewModeChanged,
         showPlayButtons: true,
+        showPlayButton: false,
         playEnabled: playEnabled,
         playTooltip: playTooltip,
         shuffleTooltip: shuffleTooltip,

@@ -84,12 +84,9 @@ class QueueOverflowSection extends ConsumerWidget {
         onSelected: onGoToCurrent,
       ),
     ];
-    return Align(
-      alignment: Alignment.centerRight,
-      child: ActionMenuButton(
-        tooltip: l10n.queueOpenMenu,
-        sections: <UiMenuSection>[UiMenuSection(actions: actions)],
-      ),
+    return ActionMenuButton(
+      tooltip: l10n.queueOpenMenu,
+      sections: <UiMenuSection>[UiMenuSection(actions: actions)],
     );
   }
 }

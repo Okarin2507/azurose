@@ -1,21 +1,15 @@
 /// The desktop mini-player surface (S12, UX_SPEC §2.4 item 6, §4.7; D-30 /
-/// WP5.20b).
-///
-/// `AppShell` swaps this in for the full shell chrome while
-/// `miniPlayerModeProvider` is true on desktop; the GTK runner has already
-/// shrunk the same window into a compact always-on-top card. Compact
-/// components only: cover, title/artist, favourite, previous/play/next, seek,
-/// "Open Azurose" and Close; no queue and no lyrics (UX-D8). Position ticks
-/// stay inside `SeekBar`'s local `ValueListenableBuilder`, so a tick never
-/// rebuilds the mini window itself (§7.3 rule 4). The whole surface is the
-/// window drag region (a drag starts the native move; controls keep their
-/// taps).
+/// WP5.20b), matching the legacy iced 1.0 `mini_player.rs` card:
+/// rounded cover on the left, tight title/artist + favourite & expand on top,
+/// shuffle / previous / play-pause / next / repeat centred right below, and a
+/// slim seek bar tucked directly underneath — no stretched vertical void even
+/// when a tiling WM resizes the window. Position ticks stay inside `SeekBar`'s
+/// local `ValueListenableBuilder`, so a tick never rebuilds the mini window
+/// itself (§7.3 rule 4). The whole surface is the window drag region (a drag
+/// starts the native move; controls keep their taps).
 library;
 
-import 'dart:async';
-
 import 'package:azurose/app/shell/mini_player_mode_controller.dart';
-import 'package:azurose/app/shell/window_close.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/bridge/bridge.dart';
@@ -24,11 +18,12 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/current_cover_controller.dart';
 import 'package:azurose/features/player/application/full_player_actions_controller.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/presentation/widgets/expressive_icon_morph.dart';
 import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 /// The borderless compact card that replaces the shell in mini mode.
 class DesktopMiniPlayerSurface extends ConsumerWidget {
@@ -61,8 +56,24 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
     final WindowControls controls = ref.read(windowControlsProvider);
     final String title = track?.title ?? l10n.playerNothingPlaying;
     final String artist = track?.artist ?? l10n.playerMiniEmptyArtist;
+    final bool shuffle = queue?.shuffle ?? false;
+    final RepeatMode repeat = queue?.repeat ?? RepeatMode.off;
+
+    Widget buildCover(double size) => ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox.square(
+        dimension: size,
+        child: CoverImage(
+          path: coverPath,
+          letter: track?.album,
+          semanticLabel: track?.album,
+          decodeExtent: size,
+        ),
+      ),
+    );
 
     final Widget topRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
         Expanded(
           child: Column(
@@ -75,9 +86,14 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: text.titleSmall?.copyWith(color: scheme.onSurface),
+                  style: text.titleSmall?.copyWith(
+                    color: scheme.onSurface,
+                    fontWeight: FontWeight.w700,
+                    height: 1.15,
+                  ),
                 ),
               ),
+              const SizedBox(height: 1),
               Tooltip(
                 message: artist,
                 child: Text(
@@ -86,17 +102,18 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                   style: text.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
+                    height: 1.15,
                   ),
                 ),
               ),
             ],
           ),
         ),
+        const SizedBox(width: 4),
         _miniIconButton(
-          icon: Icon(
-            AzuroseIcons.favorite,
-            fill: liked ? 1 : 0,
-            color: liked ? scheme.tertiary : null,
+          icon: ExpressiveHeartIcon(
+            liked: liked,
+            color: liked ? scheme.tertiary : scheme.onSurfaceVariant,
           ),
           isSelected: liked,
           tooltip: liked
@@ -105,41 +122,52 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
           onPressed: track == null
               ? null
               : () => commands.toggleLikeTracks(<String>[track.key]).ignore(),
+          size: 28,
+          iconSize: 16,
         ),
         _miniIconButton(
-          icon: const Icon(AzuroseIcons.openInFull),
+          icon: Icon(AzuroseIcons.openInFull, color: scheme.onSurfaceVariant),
           tooltip: l10n.playerMiniOpenMain,
           onPressed: () =>
               ref.read(miniPlayerModeProvider.notifier).exit().ignore(),
-        ),
-        _miniIconButton(
-          icon: const Icon(AzuroseIcons.close),
-          tooltip: l10n.windowClose,
-          onPressed: () => unawaited(requestWindowClose()),
+          size: 28,
+          iconSize: 15,
         ),
       ],
     );
 
+    final Color activeBg = scheme.primary.withValues(alpha: 0.14);
     final Widget controlsRow = Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
+        _miniIconButton(
+          icon: const Icon(AzuroseIcons.shuffle),
+          isSelected: shuffle,
+          selectedColor: scheme.primary,
+          selectedBackground: activeBg,
+          tooltip: l10n.playerShuffle,
+          onPressed: () => player.toggleShuffle().ignore(),
+          size: 28,
+          iconSize: 16,
+        ),
+        const SizedBox(width: 6),
         _miniIconButton(
           icon: const Icon(AzuroseIcons.skipPrevious, fill: 1),
           tooltip: l10n.playerPreviousTooltip,
           onPressed: hasTrack && (queue?.canPrevious ?? false)
               ? () => player.previous().ignore()
               : null,
+          size: 28,
+          iconSize: 19,
         ),
         const SizedBox(width: 8),
         _miniIconButton(
-          icon: Icon(
-            playing ? AzuroseIcons.pause : AzuroseIcons.playArrow,
-            fill: 1,
-          ),
+          icon: ExpressivePlayPauseIcon(playing: playing),
           tooltip: playing ? l10n.playerPauseTooltip : l10n.playerPlayTooltip,
           onPressed: hasTrack ? () => player.togglePlayPause().ignore() : null,
           filled: true,
           size: 36,
+          iconSize: 20,
         ),
         const SizedBox(width: 8),
         _miniIconButton(
@@ -148,46 +176,70 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
           onPressed: hasTrack && (queue?.canNext ?? false)
               ? () => player.next().ignore()
               : null,
+          size: 28,
+          iconSize: 19,
+        ),
+        const SizedBox(width: 6),
+        _miniIconButton(
+          icon: Icon(
+            repeat == RepeatMode.one
+                ? AzuroseIcons.repeatOne
+                : AzuroseIcons.repeat,
+          ),
+          isSelected: repeat != RepeatMode.off,
+          selectedColor: scheme.primary,
+          selectedBackground: activeBg,
+          tooltip: l10n.playerRepeat,
+          onPressed: () => player.cycleRepeat().ignore(),
+          size: 28,
+          iconSize: 16,
         ),
       ],
     );
 
-    final Widget content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: <Widget>[
-          SizedBox.square(
-            dimension: 80,
-            child: CoverImage(
-              path: coverPath,
-              letter: track?.album,
-              semanticLabel: track?.album,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                topRow,
-                const SizedBox(height: 2),
-                controlsRow,
-                const SizedBox(height: 2),
-                SizedBox(
-                  height: 28,
-                  child: SeekBar(
-                    controller: player,
-                    trackKey: track?.key ?? '',
-                    durationS: durationS,
-                    semanticLabel: l10n.playerSeek,
+    final Widget content = LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double coverSize = (constraints.maxHeight - 24)
+            .clamp(76.0, 96.0)
+            .toDouble();
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  buildCover(coverSize),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        topRow,
+                        const SizedBox(height: 6),
+                        controlsRow,
+                        const SizedBox(height: 2),
+                        SizedBox(
+                          height: 20,
+                          child: SeekBar(
+                            controller: player,
+                            trackKey: track?.key ?? '',
+                            durationS: durationS,
+                            semanticLabel: l10n.playerSeek,
+                            compact: true,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
 
     return SizedBox.expand(
@@ -205,26 +257,32 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
   }
 }
 
-/// A compact M3 Expressive `IconButton` sized for the 340×128 mini card.
+/// A compact M3 Expressive `IconButton` sized for the 380×128 mini card.
 Widget _miniIconButton({
   required Widget icon,
   required String tooltip,
   required VoidCallback? onPressed,
   bool filled = false,
   bool? isSelected,
-  double size = 32,
+  Color? selectedColor,
+  Color? selectedBackground,
+  double size = 28,
+  double iconSize = 18,
 }) {
   final ButtonStyle style = IconButton.styleFrom(
     minimumSize: Size.square(size),
     maximumSize: Size.square(size),
     padding: EdgeInsets.zero,
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.standard,
+    backgroundColor: (isSelected ?? false) ? selectedBackground : null,
+    foregroundColor: (isSelected ?? false) ? selectedColor : null,
   );
   if (filled) {
     return IconButton.filled(
       style: style,
       icon: icon,
-      iconSize: 20,
+      iconSize: iconSize,
       isSelected: isSelected,
       tooltip: tooltip,
       onPressed: onPressed,
@@ -233,7 +291,7 @@ Widget _miniIconButton({
   return IconButton(
     style: style,
     icon: icon,
-    iconSize: 18,
+    iconSize: iconSize,
     isSelected: isSelected,
     tooltip: tooltip,
     onPressed: onPressed,
