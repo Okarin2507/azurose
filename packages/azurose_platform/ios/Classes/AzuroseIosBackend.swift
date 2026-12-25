@@ -1634,7 +1634,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     private func processEntryCompletionLocked(epoch: UInt64, entryId: UInt64) {
         guard !released, epoch == loadEpoch else { return }
         if fadeActive {
-            if let incoming = fadeIncoming, entryId == incoming.entry.id {
+            if case .file(let incomingEntry) = fadeIncoming?.payload, entryId == incomingEntry.id {
                 log.info("incoming track ended during crossfade")
                 if commitCrossfadeLocked() {
                     finishActivePlaybackAtEndLocked()

@@ -134,7 +134,7 @@ final class IosLibraryRoots: @unchecked Sendable {
     /// returning from the Files app can trigger a background rescan only when tracks were added,
     /// removed or modified. Runs off the main thread.
     func documentsAudioFingerprint() -> String {
-        guard let root = Self.documentsDirectoryURL() else { return "" }
+        let root = documentsURL()
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         guard let enumerator = fm.enumerator(

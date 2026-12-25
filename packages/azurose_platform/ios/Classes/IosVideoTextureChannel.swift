@@ -107,7 +107,7 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
 
         guard let item else { return }
         let attrs: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelBufferPixelFormatType_32BGRA),
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
         ]
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: attrs)
         item.add(output)
