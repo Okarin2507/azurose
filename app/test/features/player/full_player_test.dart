@@ -1413,7 +1413,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Go to album'), findsOneWidget);
+    expect(find.text('Add to playlist…'), findsOneWidget);
 
     await _pressKey(tester, LogicalKeyboardKey.keyF);
     expect(find.byType(FullPlayerLayer), findsOneWidget);

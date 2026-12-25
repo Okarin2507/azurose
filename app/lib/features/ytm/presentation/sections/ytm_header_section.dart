@@ -227,10 +227,8 @@ class _YtmTitleWithAuthDot extends StatelessWidget {
         const SizedBox(width: 4),
         Tooltip(
           message: tooltip,
-          excludeFromSemantics: true,
           child: Semantics(
             button: true,
-            label: tooltip,
             child: InkResponse(
               onTap: onAccountTap,
               radius: compact ? 24 : 14,
