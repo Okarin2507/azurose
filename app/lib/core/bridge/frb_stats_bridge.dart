@@ -63,7 +63,7 @@ RecapPeriod recapPeriodFromDto(rust_stats.RecapPeriodDto dto) =>
     };
 
 /// Maps a generated listen-source DTO (see [recapPeriodFromDto]).
-ListenSource listenSourceFromDto(rust_stats.ListenSource source) =>
+ListenSource _listenSourceFromDto(rust_stats.ListenSource source) =>
     switch (source) {
       rust_stats.ListenSource.local => ListenSource.local,
       rust_stats.ListenSource.spotify => ListenSource.spotify,
@@ -113,7 +113,7 @@ ListenEntry _listenFromDto(rust_stats.Listen listen) => ListenEntry(
   dur: listen.dur,
   id: listen.id,
   vid: listen.vid,
-  source: listenSourceFromDto(listen.src),
+  source: _listenSourceFromDto(listen.src),
 );
 
 RecapSummary _summaryFromDto(rust_stats.RecapSummaryDto dto) => RecapSummary(
@@ -173,7 +173,7 @@ RecapSummary _summaryFromDto(rust_stats.RecapSummaryDto dto) => RecapSummary(
   sources: dto.sources
       .map(
         (rust_stats.RecapSourceDto source) => RecapSourceCount(
-          source: listenSourceFromDto(source.source),
+          source: _listenSourceFromDto(source.source),
           listens: source.listens,
         ),
       )

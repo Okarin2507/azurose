@@ -371,7 +371,6 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
                         showWindowButtons: ref.watch(
                           titleBarWindowButtonsProvider,
                         ),
-                        showSearchField: false,
                       )
                     : null,
               ),

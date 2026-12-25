@@ -71,7 +71,6 @@ class YtmArtwork extends StatelessWidget {
             width: size,
             height: size,
             fit: BoxFit.cover,
-            cacheWidth: cache,
             cacheHeight: cache,
             filterQuality: FilterQuality.low,
             gaplessPlayback: true,

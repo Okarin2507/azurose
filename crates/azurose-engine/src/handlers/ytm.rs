@@ -18,7 +18,9 @@ mod stream;
 mod stub;
 
 #[cfg(feature = "ytm")]
-pub(crate) use state::{YtmMsg, YtmState, fetch_ytm_timed_lyrics, ytm_plain_lyrics_doc};
+pub(crate) use state::{
+    YtmMsg, YtmState, download_and_cache_ytm_art, fetch_ytm_timed_lyrics, ytm_plain_lyrics_doc,
+};
 #[cfg(not(feature = "ytm"))]
 pub(crate) use stub::{YtmMsg, YtmState};
 
@@ -63,6 +65,13 @@ impl Coordinator {
             }
             Some(super::ytm::state::YtmMsg::ListenLink(link)) => {
                 self.handle_ytm_listen_link_done(link);
+            }
+            Some(super::ytm::state::YtmMsg::ArtCached {
+                track_key,
+                video_id,
+                cached,
+            }) => {
+                self.handle_ytm_art_cached(track_key, video_id, cached);
             }
             None => self.ytm.msg_rx = None,
         }

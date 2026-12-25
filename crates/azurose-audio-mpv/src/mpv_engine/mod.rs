@@ -33,6 +33,14 @@ pub struct AudioDevice {
 
 const FIXED_YTM_USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+/// Matches `WEB_USER_AGENT` in `azurose-online/src/ytm/stream.rs` and Android `GooglevideoDataSource`.
+const WEB_REMIX_USER_AGENT: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
+/// Matches `VISIONOS_UA` in `azurose-online/src/ytm/stream.rs` and Android `GooglevideoDataSource`.
+const VISIONOS_USER_AGENT: &str =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+const YTM_MUSIC_ORIGIN_HEADER: &str = "Origin: https://music.youtube.com";
+const YTM_MUSIC_REFERER: &str = "https://music.youtube.com/";
 
 const MAX_HTTP_STREAM_URL_LEN: usize = 8192;
 
@@ -72,19 +80,28 @@ impl PlayTarget {
         }
     }
 
-    /// Per-file `loadfile` options: the separate audio stream of a video target, and for it
-    /// the start position (opening there directly saves a seek, i.e. a second network round
-    /// trip on both streams, before the first frame).
+    /// Per-file `loadfile` options: client-matched HTTP headers for `googlevideo.com` URLs,
+    /// plus the separate audio stream and start position for a video target (opening there
+    /// directly saves a seek, i.e. a second network round trip on both streams, before the
+    /// first frame).
     fn loadfile_options(&self, start_seconds: f64) -> Option<String> {
         match self {
-            Self::HttpStreamWithVideo { audio_url, .. } => {
-                let mut options = format!("audio-files-append={}", quote_option_value(audio_url));
+            Self::LocalFile(_) => None,
+            Self::HttpStream { url } => Some(http_header_options(url)),
+            Self::HttpStreamWithVideo {
+                video_url,
+                audio_url,
+            } => {
+                let mut options = format!(
+                    "audio-files-append={},{}",
+                    quote_option_value(audio_url),
+                    http_header_options(video_url)
+                );
                 if start_seconds.is_finite() && start_seconds > 0.0 {
                     options.push_str(&format!(",start={start_seconds:.3}"));
                 }
                 Some(options)
             }
-            _ => None,
         }
     }
 
@@ -98,6 +115,44 @@ impl PlayTarget {
 /// colons in URLs (e.g. `mn=sn-a,sn-b`) are not taken as separators.
 fn quote_option_value(value: &str) -> String {
     format!("%{}%{value}", value.len())
+}
+
+/// Extracts the `c=` Innertube client query parameter from a `googlevideo.com` URL.
+fn googlevideo_client_param(url: &str) -> Option<&str> {
+    let (_, query_and_frag) = url.split_once('?')?;
+    let query = query_and_frag
+        .split_once('#')
+        .map_or(query_and_frag, |(q, _)| q);
+    for pair in query.split('&') {
+        if let Some(value) = pair.strip_prefix("c=")
+            && !value.is_empty()
+        {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// Builds per-file mpv HTTP header options matching the Innertube client that signed `url`.
+/// `googlevideo.com` checks `User-Agent` (and `Origin`/`Referer` for `WEB_REMIX`/`WEB`)
+/// against the `c=` parameter embedded in the playback URL.
+fn http_header_options(url: &str) -> String {
+    match googlevideo_client_param(url) {
+        Some(client)
+            if client.eq_ignore_ascii_case("WEB_REMIX") || client.eq_ignore_ascii_case("WEB") =>
+        {
+            format!(
+                "user-agent={},referrer={},http-header-fields={}",
+                quote_option_value(WEB_REMIX_USER_AGENT),
+                quote_option_value(YTM_MUSIC_REFERER),
+                quote_option_value(YTM_MUSIC_ORIGIN_HEADER),
+            )
+        }
+        Some(client) if client.eq_ignore_ascii_case("VISIONOS") => {
+            format!("user-agent={}", quote_option_value(VISIONOS_USER_AGENT))
+        }
+        _ => format!("user-agent={}", quote_option_value(FIXED_YTM_USER_AGENT)),
+    }
 }
 
 fn validate_http_stream_url(url: &str) -> Result<&str, &'static str> {
@@ -659,7 +714,17 @@ impl MpvEngine {
             if let Ok(mut ai) = self.shared.append_is_http.lock() {
                 ai.insert(id, target.is_http());
             }
-            lib.command(id, &["loadfile", validated, "append"]);
+            match target.loadfile_options(0.0) {
+                Some(options) if lib.loadfile_takes_index() => {
+                    lib.command(id, &["loadfile", validated, "append", "-1", &options]);
+                }
+                Some(options) => {
+                    lib.command(id, &["loadfile", validated, "append", &options]);
+                }
+                None => {
+                    lib.command(id, &["loadfile", validated, "append"]);
+                }
+            }
         }
     }
 
@@ -965,21 +1030,28 @@ mod tests {
 
     #[test]
     fn video_target_validates_both_urls_and_quotes_the_audio_url() {
-        let audio = "https://rr1---sn-a.googlevideo.com/videoplayback?itag=251&mn=sn-a,sn-b&ms=au,rdu";
-        let video = "https://rr1---sn-a.googlevideo.com/videoplayback?itag=137&mn=sn-a,sn-b";
+        let audio = "https://rr1---sn-a.googlevideo.com/videoplayback?itag=251&c=VISIONOS&mn=sn-a,sn-b&ms=au,rdu";
+        let video = "https://rr1---sn-a.googlevideo.com/videoplayback?itag=137&c=VISIONOS&mn=sn-a,sn-b";
         let target = PlayTarget::HttpStreamWithVideo {
             video_url: video.to_owned(),
             audio_url: audio.to_owned(),
         };
         assert!(target.is_http());
         assert_eq!(target.validate(), Ok(video));
+        let expected_ua = format!("user-agent=%{}%{VISIONOS_USER_AGENT}", VISIONOS_USER_AGENT.len());
         assert_eq!(
             target.loadfile_options(0.0).as_deref(),
-            Some(format!("audio-files-append=%{}%{audio}", audio.len()).as_str())
+            Some(format!("audio-files-append=%{}%{audio},{expected_ua}", audio.len()).as_str())
         );
         assert_eq!(
             target.loadfile_options(12.5).as_deref(),
-            Some(format!("audio-files-append=%{}%{audio},start=12.500", audio.len()).as_str())
+            Some(
+                format!(
+                    "audio-files-append=%{}%{audio},{expected_ua},start=12.500",
+                    audio.len()
+                )
+                .as_str()
+            )
         );
         let bad_audio = PlayTarget::HttpStreamWithVideo {
             video_url: video.to_owned(),
@@ -987,12 +1059,36 @@ mod tests {
         };
         assert!(bad_audio.validate().is_err());
         assert_eq!(
-            PlayTarget::HttpStream {
-                url: audio.to_owned()
-            }
-            .loadfile_options(12.5),
+            PlayTarget::LocalFile(PathBuf::from("/music/song.flac")).loadfile_options(12.5),
             None
         );
+    }
+
+    #[test]
+    fn http_stream_options_match_googlevideo_client_headers() {
+        let remix = PlayTarget::HttpStream {
+            url: "https://rr1---sn-a.googlevideo.com/videoplayback?itag=251&c=WEB_REMIX".to_owned(),
+        };
+        let opts = remix.loadfile_options(0.0).expect("WEB_REMIX headers");
+        assert!(opts.contains(WEB_REMIX_USER_AGENT));
+        assert!(opts.contains("referrer="));
+        assert!(opts.contains(YTM_MUSIC_REFERER));
+        assert!(opts.contains("http-header-fields="));
+        assert!(opts.contains(YTM_MUSIC_ORIGIN_HEADER));
+
+        let visionos = PlayTarget::HttpStream {
+            url: "https://rr1---sn-a.googlevideo.com/videoplayback?itag=251&c=VISIONOS".to_owned(),
+        };
+        let opts = visionos.loadfile_options(0.0).expect("VISIONOS headers");
+        assert!(opts.contains(VISIONOS_USER_AGENT));
+        assert!(!opts.contains("referrer="));
+
+        let generic = PlayTarget::HttpStream {
+            url: "https://rr1---sn-a.googlevideo.com/videoplayback?itag=251".to_owned(),
+        };
+        let opts = generic.loadfile_options(0.0).expect("fallback headers");
+        assert!(opts.contains(FIXED_YTM_USER_AGENT));
+        assert!(!opts.contains("referrer="));
     }
 
     #[test]

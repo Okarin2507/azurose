@@ -9,12 +9,6 @@ import 'package:azurose/core/bridge/bridge_ytm_models.dart';
 
 /// YouTube Music browse/search queries, auth actions and queue control.
 abstract interface class YtmBridge {
-  /// Whether the running engine was compiled with YouTube Music support.
-  Future<bool> ytmCompiled();
-
-  /// Probes the YouTube Music tool status; `Event::Ytm` announces it.
-  Future<void> ytmProbeTools();
-
   /// Imports a Netscape `cookies.txt` file.
   Future<void> ytmImportCookiesFile(String path);
 

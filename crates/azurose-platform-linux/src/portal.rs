@@ -186,29 +186,6 @@ pub async fn pick_playlist_export_file(
     }
 }
 
-/// Opens a native Linux file chooser for importing a Netscape `cookies.txt` file.
-#[cfg(feature = "portal")]
-pub async fn pick_cookies_file() -> Result<Option<PathBuf>, String> {
-    use ashpd::desktop::ResponseError;
-    use ashpd::desktop::file_chooser::SelectedFiles;
-
-    let txt_only = filter_with_globs("Netscape cookies.txt (*.txt)", &["txt"]);
-
-    let req = SelectedFiles::open_file()
-        .title("Import YouTube Cookies")
-        .multiple(false)
-        .filter(txt_only)
-        .send()
-        .await
-        .map_err(|e| format!("XDG Portal file chooser request failed: {e}"))?;
-
-    match req.response() {
-        Ok(response) => Ok(uris_to_local_paths(response.uris()).into_iter().next()),
-        Err(ashpd::Error::Response(ResponseError::Cancelled)) => Ok(None),
-        Err(e) => Err(format!("Cookie file selection failed: {e}")),
-    }
-}
-
 /// Opens a native Linux file chooser for importing Parametric EQ files (`.txt` Equalizer APO / Squig.link, `.json`).
 #[cfg(feature = "portal")]
 pub async fn pick_peq_import_file() -> Result<Option<PathBuf>, String> {
@@ -466,11 +443,6 @@ pub async fn pick_playlist_export_file(
 
 #[cfg(not(feature = "portal"))]
 pub async fn pick_peq_import_file() -> Result<Option<PathBuf>, String> {
-    Err("XDG Desktop Portal support was disabled at compile time".to_owned())
-}
-
-#[cfg(not(feature = "portal"))]
-pub async fn pick_cookies_file() -> Result<Option<PathBuf>, String> {
     Err("XDG Desktop Portal support was disabled at compile time".to_owned())
 }
 

@@ -3498,6 +3498,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerVideoUnavailable => 'No music video for this track';
 
   @override
+  String get playerVideoHidePanel => 'Hide lyrics & queue (T)';
+
+  @override
+  String get playerVideoShowPanel => 'Show lyrics & queue (T)';
+
+  @override
+  String get playerVideoPanelHint =>
+      'Tip: double-click the video or press T to hide lyrics & queue';
+
+  @override
   String get ytmCloseDialog => 'Close sign-in dialog';
 
   @override

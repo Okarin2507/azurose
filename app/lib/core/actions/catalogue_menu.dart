@@ -54,16 +54,6 @@ List<UiMenuSection> catalogueSections({
   ];
 }
 
-/// The ids the menu would show, for tests and the shortcuts sheet.
-List<String> visibleCatalogueIds({
-  required List<CatalogueAction> definitions,
-  required Set<String> callbacks,
-}) => <String>[
-  for (final CatalogueAction definition in definitions)
-    if (definition.gap == null && callbacks.contains(definition.id))
-      definition.id,
-];
-
 /// Parses the catalogue's display shortcut ("Ctrl+Enter", "Alt+↑") into the
 /// activator `MenuItemButton` uses for its own keyboard handling and label.
 MenuSerializableShortcut? _shortcutActivator(String? shortcut) {

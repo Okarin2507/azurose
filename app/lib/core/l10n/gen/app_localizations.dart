@@ -6008,6 +6008,24 @@ abstract class AppLocalizations {
   /// **'No music video for this track'**
   String get playerVideoUnavailable;
 
+  /// Full-player video mode header button tooltip when the side panel is visible.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide lyrics & queue (T)'**
+  String get playerVideoHidePanel;
+
+  /// Full-player video mode header button tooltip when the side panel is hidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Show lyrics & queue (T)'**
+  String get playerVideoShowPanel;
+
+  /// One-time hint shown when entering desktop music-video mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip: double-click the video or press T to hide lyrics & queue'**
+  String get playerVideoPanelHint;
+
   /// Tooltip of the sign-in dialog's close icon.
   ///
   /// In en, this message translates to:

@@ -39,7 +39,7 @@ fn measure_file(path: &Path) -> Result<azurose_core::r128::R128TrackResult, Stri
 }
 
 #[cfg(not(feature = "rg-scan"))]
-#[allow(dead_code)] // the external rsgain fallback still calls the stub without `rg-scan`
+#[allow(dead_code)] // kept in parity with the `rg-scan` build; callers are gated out without it
 fn measure_file(_path: &Path) -> Result<azurose_core::r128::R128TrackResult, String> {
     Err("the in-process ReplayGain decoder is not compiled in".to_owned())
 }

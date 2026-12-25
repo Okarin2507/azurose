@@ -38,4 +38,4 @@ pub use stream::{
     classify_ytdlp_stderr, format_selector_for_quality, parse_ytdlp_json,
     validate_googlevideo_https_url,
 };
-pub use video_stream::{ResolvedVideoStream, resolve_music_video};
+pub use video_stream::{ResolvedVideoStream, resolve_music_video, resolve_music_video_fallback};

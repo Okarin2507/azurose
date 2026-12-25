@@ -15,6 +15,75 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// Live decoded-frame dimensions reported by the native video texture pump
+/// (`frameMetrics` method call from Linux `azurose_video_texture.cc`).
+@immutable
+final class VideoFrameMetrics {
+  const VideoFrameMetrics({
+    required this.width,
+    required this.height,
+    required this.reported,
+  });
+
+  static const VideoFrameMetrics empty = VideoFrameMetrics(
+    width: 0,
+    height: 0,
+    reported: false,
+  );
+
+  final int width;
+  final int height;
+
+  /// True once the native side has reported at least one metrics update for
+  /// the attached session (including `0x0` while waiting for the first frame).
+  final bool reported;
+
+  bool get hasFrame => width > 0 && height > 0;
+
+  double? get aspect => hasFrame ? width / height : null;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VideoFrameMetrics &&
+          other.width == width &&
+          other.height == height &&
+          other.reported == reported;
+
+  @override
+  int get hashCode => Object.hash(width, height, reported);
+}
+
+final class _VideoFrameMetricsNotifier extends Notifier<VideoFrameMetrics> {
+  @override
+  VideoFrameMetrics build() => VideoFrameMetrics.empty;
+
+  void update(int width, int height) {
+    final VideoFrameMetrics next = VideoFrameMetrics(
+      width: width > 0 ? width : 0,
+      height: height > 0 ? height : 0,
+      reported: true,
+    );
+    if (state != next) {
+      state = next;
+    }
+  }
+
+  void reset() {
+    if (state != VideoFrameMetrics.empty) {
+      state = VideoFrameMetrics.empty;
+    }
+  }
+}
+
+/// Live cropped frame metrics from the native video texture (empty when detached).
+final NotifierProvider<_VideoFrameMetricsNotifier, VideoFrameMetrics>
+videoFrameMetricsProvider =
+    NotifierProvider<_VideoFrameMetricsNotifier, VideoFrameMetrics>(
+      _VideoFrameMetricsNotifier.new,
+      name: 'videoFrameMetrics',
+    );
+
 /// Owns the `dev.okarin.azurose/video` attach/setSize/detach lifecycle and the
 /// fullscreen `ytmSetVideoView` bridge calls.
 final class VideoTextureController extends Notifier<int?> {
@@ -42,6 +111,7 @@ final class VideoTextureController extends Notifier<int?> {
   @override
   int? build() {
     _bridge = ref.read(bridgeProvider);
+    _channel.setMethodCallHandler(_handleNativeCall);
     ref.listen<ProjectionState>(projectionProvider, (
       ProjectionState? previous,
       ProjectionState next,
@@ -58,12 +128,29 @@ final class VideoTextureController extends Notifier<int?> {
       _openCount = 0;
       _epoch++;
       _viewEpoch++;
+      _channel.setMethodCallHandler(null);
       final int? id = _textureId;
       _textureId = null;
       if (id != null) {
         unawaited(_invokeVoid('detach'));
       }
     });
+    return null;
+  }
+
+  Future<Object?> _handleNativeCall(MethodCall call) async {
+    if (_disposed || call.method != 'frameMetrics') {
+      return null;
+    }
+    if (_textureId == null || !_video.shown) {
+      return null;
+    }
+    final Object? args = call.arguments;
+    if (args is Map<Object?, Object?>) {
+      final int width = (args['width'] as num?)?.toInt() ?? 0;
+      final int height = (args['height'] as num?)?.toInt() ?? 0;
+      ref.read(videoFrameMetricsProvider.notifier).update(width, height);
+    }
     return null;
   }
 
@@ -161,6 +248,7 @@ final class VideoTextureController extends Notifier<int?> {
         return;
       }
       _textureId = id;
+      ref.read(videoFrameMetricsProvider.notifier).reset();
       state = id;
       final int? width = _width;
       final int? height = _height;
@@ -179,6 +267,7 @@ final class VideoTextureController extends Notifier<int?> {
     if (id != null) {
       _textureId = null;
       if (!_disposed) {
+        ref.read(videoFrameMetricsProvider.notifier).reset();
         state = null;
       }
       await _invokeVoid('detach');

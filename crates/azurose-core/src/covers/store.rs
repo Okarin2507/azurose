@@ -20,22 +20,6 @@ use super::hash::sha256_hex_prefix;
 
 static COVER_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Normalized, hashed cover image ready to be persisted into `CoverPaths::cover_dir()`.
-#[derive(Debug, Clone)]
-pub struct PreparedCover {
-    bytes: Vec<u8>,
-    hash: String,
-    ext: &'static str,
-}
-
-/// Result of writing a content-addressed cover file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SavedCover {
-    pub path: PathBuf,
-    /// `true` when this call newly created `path` on disk; `false` when identical content already existed.
-    pub created: bool,
-}
-
 fn prepare_cover_cow(data: &[u8]) -> Result<(Cow<'_, [u8]>, String, &'static str), CoverError> {
     if data.len() as u64 > MAX_COVER_FILE_BYTES {
         return Err(CoverError::InsaneImage);
@@ -86,11 +70,10 @@ fn write_cover_bytes(
     final_bytes: &[u8],
     hash: &str,
     ext: &'static str,
-) -> Result<SavedCover, CoverError> {
+) -> Result<PathBuf, CoverError> {
     let dest = CoverPaths::content_cover_path(hash, ext);
     let cover_dir = CoverPaths::cover_dir();
     fs::create_dir_all(&cover_dir)?;
-    let mut created = false;
     if !dest.exists() {
         let seq = COVER_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let tmp = cover_dir.join(format!("c_{hash}.{ext}.tmp.{}.{seq}", std::process::id()));
@@ -98,11 +81,9 @@ fn write_cover_bytes(
             let _ = fs::remove_file(&tmp);
             return Err(e.into());
         }
-        // `hard_link` atomically ensures only the winning writer gets `created = true`.
         match fs::hard_link(&tmp, &dest) {
             Ok(()) => {
                 let _ = fs::remove_file(&tmp);
-                created = true;
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                 let _ = fs::remove_file(&tmp);
@@ -121,8 +102,6 @@ fn write_cover_bytes(
                     if !dest.exists() {
                         return Err(re.into());
                     }
-                } else {
-                    created = true;
                 }
             }
             Err(e) => {
@@ -133,27 +112,7 @@ fn write_cover_bytes(
     } else {
         touch_mtime(&dest);
     }
-    Ok(SavedCover {
-        path: dest,
-        created,
-    })
-}
-
-/// Decodes, EXIF-orients, downscales if needed, and hashes cover image bytes in memory without
-/// holding any store lock or writing to disk.
-pub fn prepare_cover_bytes(data: &[u8]) -> Result<PreparedCover, CoverError> {
-    let (bytes, hash, ext) = prepare_cover_cow(data)?;
-    Ok(PreparedCover {
-        bytes: bytes.into_owned(),
-        hash,
-        ext,
-    })
-}
-
-/// Writes a previously prepared cover into `CoverPaths::cover_dir()`, returning whether a new
-/// file was created on disk.
-pub fn write_prepared_cover(prepared: &PreparedCover) -> Result<SavedCover, CoverError> {
-    write_cover_bytes(&prepared.bytes, &prepared.hash, prepared.ext)
+    Ok(dest)
 }
 
 /// Normalizes cover bytes to <= `MAX_FULL_COVER_EDGE` (applying EXIF orientation) and writes a
@@ -161,7 +120,7 @@ pub fn write_prepared_cover(prepared: &PreparedCover) -> Result<SavedCover, Cove
 /// if identical bytes already exist on disk.
 pub fn save_cover_bytes(data: &[u8]) -> Result<PathBuf, CoverError> {
     let (final_bytes, hash, ext) = prepare_cover_cow(data)?;
-    Ok(write_cover_bytes(&final_bytes, &hash, ext)?.path)
+    write_cover_bytes(&final_bytes, &hash, ext)
 }
 
 /// Where the blurred backdrop of `cover` lives. Always inside the cover cache: a cover already in
@@ -239,24 +198,6 @@ impl PlaylistCovers {
         let bytes = fs::read(source_path)?;
         let path = save_cover_bytes(&bytes)?;
         Ok(CoverPaths::to_file_url(&path))
-    }
-
-    /// Checks and prepares a picked cover file without writing it (the Android picker flow).
-    pub fn prepare_from_path(source_path: &Path) -> Result<PreparedCover, CoverError> {
-        if !Self::is_supported_ext(source_path) {
-            return Err(CoverError::UnsupportedFormat);
-        }
-        if !ImageLimits::is_sane_path(source_path) {
-            return Err(CoverError::InsaneImage);
-        }
-        let bytes = fs::read(source_path)?;
-        prepare_cover_bytes(&bytes)
-    }
-
-    /// Writes a prepared cover, returning its `file://` URL and whether a new file was created.
-    pub fn save_prepared(prepared: &PreparedCover) -> Result<(String, bool), CoverError> {
-        let saved = write_prepared_cover(prepared)?;
-        Ok((CoverPaths::to_file_url(&saved.path), saved.created))
     }
 
     /// Deletes a playlist cover (and any legacy `_thumb` / `_blur` siblings). Callers that support

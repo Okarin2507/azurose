@@ -90,33 +90,6 @@ impl SmartPlaylists {
         },
     ];
 
-    pub const SORTS: &'static [(&'static str, &'static str)] = &[
-        ("album", "Album order"),
-        ("added_desc", "Recently added"),
-        ("plays_desc", "Most played"),
-        ("played_desc", "Recently played"),
-        ("title", "Title [A-Z]"),
-        ("random", "Random"),
-    ];
-
-    pub fn op_label(op: &str) -> &'static str {
-        match op {
-            "contains" => "Contains",
-            "not_contains" => "Doesn't contain",
-            "is" => "Is",
-            "is_not" => "Is not",
-            "gte" => "At least",
-            "lte" => "At most",
-            "eq" => "Exactly",
-            "within" => "In the last",
-            "not_within" => "Not in the last",
-            "never" => "Never",
-            "yes" => "Yes",
-            "no" => "No",
-            _ => "",
-        }
-    }
-
     pub fn field(key: &str) -> &'static SmartField {
         Self::FIELDS
             .iter()

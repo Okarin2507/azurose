@@ -84,6 +84,12 @@ class ToggleFullPlayerIntent extends Intent {
   const ToggleFullPlayerIntent();
 }
 
+/// T (tier 1): toggle the Lyrics & Queue side panel while the full player
+/// is in Music Video mode (Cinema mode, legacy iced parity).
+class ToggleVideoPanelIntent extends Intent {
+  const ToggleVideoPanelIntent();
+}
+
 /// Ctrl+M: toggle the desktop mini-player window (UX_SPEC §2.4 item 6,
 /// §9.2, D-30 / WP5.20b).
 class ToggleMiniPlayerIntent extends Intent {

@@ -332,22 +332,51 @@ impl VideoFrameSlot {
         self.max_height.store(max_height, Ordering::Release);
     }
 
-    /// Monotonic generation of the showable frame; 0 until a full-size (not hidden-time
-    /// thumbnail) frame was published or while the window is hidden/inactive.
-    pub fn frame_generation(&self) -> u64 {
+    /// True when a frame can be exported to the platform texture: active, not hidden, full-size,
+    /// and — when frames pass through `observe_frame` — after black-bar crop detection settles
+    /// (up to `CROP_SETTLE_MAX` so dark intros never block indefinitely).
+    fn ready_for_export(&self) -> bool {
         if !self.is_active() || self.is_hidden() || !self.has_visible_frame() {
+            return false;
+        }
+        if self.revealed.load(Ordering::Acquire) {
+            return true;
+        }
+        let (started, settled) = {
+            let crop = self.crop.lock().unwrap_or_else(|p| p.into_inner());
+            (
+                crop.started.is_some(),
+                crop.frames >= CROP_MIN_FRAMES
+                    || crop.started.is_some_and(|t| t.elapsed() >= CROP_SETTLE_MAX),
+            )
+        };
+        if !started {
+            return true;
+        }
+        if settled {
+            self.revealed.store(true, Ordering::Release);
+        }
+        settled
+    }
+
+    /// Monotonic generation of the showable frame; 0 until a full-size (not hidden-time
+    /// thumbnail) frame was published and bar detection settled, or while hidden/inactive.
+    pub fn frame_generation(&self) -> u64 {
+        if !self.ready_for_export() {
             return 0;
         }
         self.generation()
     }
 
-    /// Copies the current `rgb0` frame into tightly packed RGBA bytes (`width * height * 4`,
+    /// Copies the cropped `rgb0` picture into tightly packed RGBA bytes (`width * height * 4`,
     /// alpha `0xFF`) directly in the caller's `dst` buffer, with no intermediate allocation.
-    /// Returns `None` when there is no showable frame (empty buffer, hidden slot or a
-    /// hidden-time thumbnail), `Some(Err(required))` when `dst` is too small, and
-    /// `Some(Ok((width, height, generation, written)))` on success.
+    /// Baked-in letterbox/pillarbox bars detected by [`Self::content_rect`] are cropped out so
+    /// the exported texture matches the picture aspect ratio edge-to-edge.
+    /// Returns `None` when there is no showable frame (empty buffer, hidden slot, hidden-time
+    /// thumbnail, or bar detection still settling), `Some(Err(required))` when `dst` is too
+    /// small, and `Some(Ok((width, height, generation, written)))` on success.
     pub fn copy_rgba_frame(&self, dst: &mut [u8]) -> CopyRgbaResult {
-        if !self.is_active() || self.is_hidden() || !self.has_visible_frame() {
+        if !self.ready_for_export() {
             return None;
         }
         let frame = self.frame.lock().unwrap_or_else(|p| p.into_inner());
@@ -356,28 +385,40 @@ impl VideoFrameSlot {
         }
         let width = frame.width() as usize;
         let height = frame.height() as usize;
-        let row_bytes = width.checked_mul(VIDEO_BYTES_PER_PIXEL)?;
+        let src_row_bytes = width.checked_mul(VIDEO_BYTES_PER_PIXEL)?;
         let stride = frame.stride();
-        let len = row_bytes.checked_mul(height)?;
         let source = frame.bytes();
-        if stride < row_bytes || source.len() < stride.checked_mul(height)? {
+        if stride < src_row_bytes || source.len() < stride.checked_mul(height)? {
             return None;
         }
+        let [rx0, ry0, rx1, ry1] = self.content_rect();
+        let x0 = ((rx0 * width as f32).round() as usize).min(width.saturating_sub(1));
+        let x1 = ((rx1 * width as f32).round() as usize).clamp(x0 + 1, width);
+        let y0 = ((ry0 * height as f32).round() as usize).min(height.saturating_sub(1));
+        let y1 = ((ry1 * height as f32).round() as usize).clamp(y0 + 1, height);
+        let out_w = x1 - x0;
+        let out_h = y1 - y0;
+        let out_row_bytes = out_w.checked_mul(VIDEO_BYTES_PER_PIXEL)?;
+        let len = out_row_bytes.checked_mul(out_h)?;
         if dst.len() < len {
             return Some(Err(len));
         }
-        for y in 0..height {
-            let src_row = &source[y * stride..y * stride + row_bytes];
-            let dst_row = &mut dst[y * row_bytes..(y + 1) * row_bytes];
-            for x in 0..width {
-                let i = x * VIDEO_BYTES_PER_PIXEL;
-                dst_row[i] = src_row[i];
-                dst_row[i + 1] = src_row[i + 1];
-                dst_row[i + 2] = src_row[i + 2];
-                dst_row[i + 3] = 0xFF;
+        let x0_bytes = x0 * VIDEO_BYTES_PER_PIXEL;
+        for row in 0..out_h {
+            let src_start = (y0 + row) * stride + x0_bytes;
+            let src_row = &source[src_start..src_start + out_row_bytes];
+            let dst_row = &mut dst[row * out_row_bytes..(row + 1) * out_row_bytes];
+            for (src_px, dst_px) in src_row
+                .chunks_exact(VIDEO_BYTES_PER_PIXEL)
+                .zip(dst_row.chunks_exact_mut(VIDEO_BYTES_PER_PIXEL))
+            {
+                dst_px[0] = src_px[0];
+                dst_px[1] = src_px[1];
+                dst_px[2] = src_px[2];
+                dst_px[3] = 0xFF;
             }
         }
-        Some(Ok((width as u32, height as u32, self.generation(), len)))
+        Some(Ok((out_w as u32, out_h as u32, self.generation(), len)))
     }
 
     /// The size the next frame should be rendered at.
@@ -730,6 +771,33 @@ mod tests {
         slot.publish(&mut back);
         let due = slot.next_poll(Instant::now());
         assert!(due > Instant::now());
+    }
+
+    #[test]
+    fn copy_rgba_waits_for_crop_settle_and_crops_baked_in_bars() {
+        let slot = VideoFrameSlot::new(1080);
+        slot.set_video_size(1920, 1080);
+        // 4:3 picture centered in 320x180: 40 px black pillarbox on each side.
+        let mut first = frame_with_picture(320, 180, 40, 280);
+        slot.observe_frame(&first);
+        slot.publish(&mut first);
+        // Held back while bar detection is still settling.
+        assert_eq!(slot.frame_generation(), 0);
+        let mut dst = vec![0u8; 320 * 180 * 4];
+        assert_eq!(slot.copy_rgba_frame(&mut dst), None);
+
+        for _ in 1..CROP_MIN_FRAMES {
+            let sample = frame_with_picture(320, 180, 40, 280);
+            slot.observe_frame(&sample);
+        }
+        assert!(slot.frame_generation() > 0);
+        let (w, h, _, written) = slot
+            .copy_rgba_frame(&mut dst)
+            .expect("settled frame")
+            .expect("buffer fits");
+        assert_eq!((w, h, written), (240, 180, 240 * 180 * 4));
+        // Cropped pixels are all lit (R == 200, A == 255) with no black bars remaining.
+        assert_eq!(&dst[0..4], &[200, 0, 0, 255]);
     }
 
     #[test]
