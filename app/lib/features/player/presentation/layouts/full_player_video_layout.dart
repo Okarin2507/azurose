@@ -62,8 +62,8 @@ final class _VideoStageGeometry {
     final double colW = sidePanel
         ? math.max(320.0, availW - panelW - gap)
         : availW;
-    final bool compactControls = availH < 640 || colW < 640;
-    final double controlsH = compactControls ? 168.0 : 196.0;
+    final bool compactControls = availH < 660 || colW < 640;
+    final double controlsH = compactControls ? 228.0 : 264.0;
 
     final double bottomPanelBudget = withPanel && !sidePanel
         ? (availH * 0.30).clamp(160.0, 260.0).toDouble()
@@ -199,16 +199,23 @@ class _FullPlayerVideoLayoutState extends ConsumerState<FullPlayerVideoLayout> {
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
-            SizedBox(
-              width: geo.videoW,
-              height: geo.videoH,
-              child: MusicVideoSurface(
-                coverPath: widget.coverPath,
-                coverLetter: widget.track.album,
-                coverSemanticLabel: widget.track.title,
-                cornerRadius: 18,
-                stageMode: true,
-                onDoubleTap: widget.onTogglePanel,
+            Flexible(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: geo.videoW,
+                  maxHeight: geo.videoH,
+                ),
+                child: AspectRatio(
+                  aspectRatio: aspect,
+                  child: MusicVideoSurface(
+                    coverPath: widget.coverPath,
+                    coverLetter: widget.track.album,
+                    coverSemanticLabel: widget.track.title,
+                    cornerRadius: 18,
+                    stageMode: true,
+                    onDoubleTap: widget.onTogglePanel,
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: _VideoStageGeometry.controlsGap),

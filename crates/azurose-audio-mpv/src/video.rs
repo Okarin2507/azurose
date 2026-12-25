@@ -409,8 +409,10 @@ impl VideoFrameSlot {
             let src_row = &source[src_start..src_start + out_row_bytes];
             let dst_row = &mut dst[row * out_row_bytes..(row + 1) * out_row_bytes];
             for (src_px, dst_px) in src_row
-                .chunks_exact(VIDEO_BYTES_PER_PIXEL)
-                .zip(dst_row.chunks_exact_mut(VIDEO_BYTES_PER_PIXEL))
+                .as_chunks::<VIDEO_BYTES_PER_PIXEL>()
+                .0
+                .iter()
+                .zip(dst_row.as_chunks_mut::<VIDEO_BYTES_PER_PIXEL>().0.iter_mut())
             {
                 dst_px[0] = src_px[0];
                 dst_px[1] = src_px[1];

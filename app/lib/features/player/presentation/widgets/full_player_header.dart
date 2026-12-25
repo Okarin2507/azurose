@@ -75,32 +75,86 @@ class FullPlayerHeader extends StatelessWidget {
     final Color variant =
         mediaForeground?.withValues(alpha: 0.78) ?? scheme.onSurfaceVariant;
     final double width = MediaQuery.sizeOf(context).width;
-    final double sideWidth = showVideoToggle
-        ? (width < 1160 ? 360 : 460)
-        : (width < 1020 ? 228 : 288);
-    final double leftWidth = showVideoToggle && width < 1160 ? 56 : sideWidth;
+    final double sideWidth = width < 1020 ? 228 : 288;
     final double sliderWidth = showVideoToggle
         ? (width < 1260 ? 0 : 84)
         : (width < 1020 ? 80 : 108);
+    final Widget closeButton = IconButton(
+      iconSize: 28,
+      icon: Icon(AzuroseIcons.keyboardArrowDown, color: mediaForeground),
+      tooltip: l10n.playerCloseFull,
+      onPressed: onClose,
+    );
+    final Widget rightControls = Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (showVideoToggle && onVideoModeChanged != null) ...<Widget>[
+          _HeaderVideoModeToggle(
+            videoActive: videoActive,
+            onDarkBackdrop: mediaForeground != null,
+            onChanged: onVideoModeChanged!,
+          ),
+          const SizedBox(width: 4),
+        ],
+        if (showPanelToggle && onToggleVideoPanel != null)
+          IconButton(
+            icon: Icon(
+              AzuroseIcons.queueMusic,
+              color: videoPanelShown
+                  ? (mediaForeground ?? scheme.primary)
+                  : variant,
+            ),
+            isSelected: videoPanelShown,
+            tooltip: videoPanelShown
+                ? l10n.playerVideoHidePanel
+                : l10n.playerVideoShowPanel,
+            onPressed: onToggleVideoPanel,
+          ),
+        if (sliderWidth > 0)
+          VolumeControls(
+            volume: volume,
+            muted: muted,
+            foregroundColor: mediaForeground,
+            sliderWidth: sliderWidth,
+            onMutePressed: onMutePressed,
+            onVolumeChanged: onVolumeChanged,
+          )
+        else
+          IconButton(
+            icon: Icon(
+              muted || volume <= 0
+                  ? AzuroseIcons.volumeOff
+                  : AzuroseIcons.volumeUp,
+              color: mediaForeground,
+            ),
+            tooltip: muted ? l10n.playerUnmute : l10n.playerMute,
+            onPressed: onMutePressed,
+          ),
+        IconButton(
+          icon: Icon(AzuroseIcons.tune, color: mediaForeground),
+          tooltip: l10n.playerAudio,
+          onPressed: onAudioPressed,
+        ),
+        if (track != null)
+          FullPlayerActions(
+            track: track!,
+            primaryActions: false,
+            iconColor: mediaForeground,
+          ),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
       child: Row(
         children: <Widget>[
-          SizedBox(
-            width: leftWidth,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: IconButton(
-                iconSize: 28,
-                icon: Icon(
-                  AzuroseIcons.keyboardArrowDown,
-                  color: mediaForeground,
-                ),
-                tooltip: l10n.playerCloseFull,
-                onPressed: onClose,
-              ),
+          if (showVideoToggle)
+            closeButton
+          else
+            SizedBox(
+              width: sideWidth,
+              child: Align(alignment: Alignment.centerLeft, child: closeButton),
             ),
-          ),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -127,68 +181,10 @@ class FullPlayerHeader extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(
-            width: sideWidth,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (showVideoToggle && onVideoModeChanged != null) ...<Widget>[
-                  _HeaderVideoModeToggle(
-                    videoActive: videoActive,
-                    onDarkBackdrop: mediaForeground != null,
-                    onChanged: onVideoModeChanged!,
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                if (showPanelToggle && onToggleVideoPanel != null)
-                  IconButton(
-                    icon: Icon(
-                      AzuroseIcons.queueMusic,
-                      color: videoPanelShown
-                          ? (mediaForeground ?? scheme.primary)
-                          : variant,
-                    ),
-                    isSelected: videoPanelShown,
-                    tooltip: videoPanelShown
-                        ? l10n.playerVideoHidePanel
-                        : l10n.playerVideoShowPanel,
-                    onPressed: onToggleVideoPanel,
-                  ),
-                if (sliderWidth > 0)
-                  VolumeControls(
-                    volume: volume,
-                    muted: muted,
-                    foregroundColor: mediaForeground,
-                    sliderWidth: sliderWidth,
-                    onMutePressed: onMutePressed,
-                    onVolumeChanged: onVolumeChanged,
-                  )
-                else
-                  IconButton(
-                    icon: Icon(
-                      muted || volume <= 0
-                          ? AzuroseIcons.volumeOff
-                          : AzuroseIcons.volumeUp,
-                      color: mediaForeground,
-                    ),
-                    tooltip: muted ? l10n.playerUnmute : l10n.playerMute,
-                    onPressed: onMutePressed,
-                  ),
-                IconButton(
-                  icon: Icon(AzuroseIcons.tune, color: mediaForeground),
-                  tooltip: l10n.playerAudio,
-                  onPressed: onAudioPressed,
-                ),
-                if (track != null)
-                  FullPlayerActions(
-                    track: track!,
-                    primaryActions: false,
-                    iconColor: mediaForeground,
-                  ),
-              ],
-            ),
-          ),
+          if (showVideoToggle)
+            rightControls
+          else
+            SizedBox(width: sideWidth, child: rightControls),
         ],
       ),
     );
