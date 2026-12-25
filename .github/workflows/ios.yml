@@ -199,7 +199,12 @@ jobs:
   ipa:
     name: Unsigned IPA
     needs: [changes, rust-ios, swift-bindings]
-    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.ipa == 'true'
+    if: >-
+      always() &&
+      needs.changes.result == 'success' &&
+      (needs.rust-ios.result == 'success' || needs.rust-ios.result == 'skipped') &&
+      (needs.swift-bindings.result == 'success' || needs.swift-bindings.result == 'skipped') &&
+      needs.changes.outputs.ipa == 'true'
     runs-on: macos-latest
     timeout-minutes: 90
     steps:

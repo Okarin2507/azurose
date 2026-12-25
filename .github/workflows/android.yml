@@ -224,7 +224,11 @@ jobs:
     name: APKs (split per ABI)
     # Fail-fast gate: wait for Android Rust clippy and Kotlin plugin tests (skipped jobs are allowed).
     needs: [changes, rust-android, plugin-tests]
-    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: >-
+      always() &&
+      needs.changes.result == 'success' &&
+      (needs.rust-android.result == 'success' || needs.rust-android.result == 'skipped') &&
+      (needs.plugin-tests.result == 'success' || needs.plugin-tests.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
