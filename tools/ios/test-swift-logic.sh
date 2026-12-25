@@ -16,6 +16,24 @@ enum IosPickerError: Error {
     case unsupportedFiles
     case importFailed
 }
+
+enum PeqFilterTypeU {
+    case pk, lsq, hsq, lp, hp
+}
+
+struct PeqBandU {
+    let enabled: Bool
+    let filterType: PeqFilterTypeU
+    let freq: Double
+    let gain: Double
+    let q: Double
+}
+
+struct PeqChainU {
+    let preampDb: Double
+    let bands: [PeqBandU]
+    let sampleRateHz: UInt32?
+}
 SWIFT
 
 EXTRA_SOURCES=()

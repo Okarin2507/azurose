@@ -417,14 +417,14 @@ enum IosStreamPeqTap {
             }
         )
 
-        var tapOut: Unmanaged<MTAudioProcessingTap>?
+        var tapOut: MTAudioProcessingTap?
         let err = MTAudioProcessingTapCreate(
             kCFAllocatorDefault,
             &callbacks,
             kMTAudioProcessingTapCreationFlag_PostEffects,
             &tapOut
         )
-        guard err == noErr, let tap = tapOut?.takeRetainedValue() else {
+        guard err == noErr, let tap = tapOut else {
             Unmanaged<TapContext>.fromOpaque(clientInfo).release()
             return nil
         }
