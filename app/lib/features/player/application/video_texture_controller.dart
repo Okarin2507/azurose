@@ -25,8 +25,8 @@ final class VideoFrameMetrics {
     required this.height,
     required this.reported,
     this.reportedAspect,
-    bool? hasFrameOverride,
-  }) : _hasFrameOverride = hasFrameOverride;
+    this.hasFrameOverride,
+  });
 
   static const VideoFrameMetrics empty = VideoFrameMetrics(
     width: 0,
@@ -37,13 +37,13 @@ final class VideoFrameMetrics {
   final int width;
   final int height;
   final double? reportedAspect;
-  final bool? _hasFrameOverride;
+  final bool? hasFrameOverride;
 
   /// True once the native side has reported at least one metrics update for
   /// the attached session (including `hasFrame: false` while waiting).
   final bool reported;
 
-  bool get hasFrame => _hasFrameOverride ?? (width > 0 && height > 0);
+  bool get hasFrame => hasFrameOverride ?? (width > 0 && height > 0);
 
   double? get aspect {
     if (!hasFrame) {
@@ -64,11 +64,11 @@ final class VideoFrameMetrics {
           other.height == height &&
           other.reported == reported &&
           other.reportedAspect == reportedAspect &&
-          other._hasFrameOverride == _hasFrameOverride;
+          other.hasFrameOverride == hasFrameOverride;
 
   @override
   int get hashCode =>
-      Object.hash(width, height, reported, reportedAspect, _hasFrameOverride);
+      Object.hash(width, height, reported, reportedAspect, hasFrameOverride);
 }
 
 /// Notifier holding the latest native video frame readiness and aspect ratio.
