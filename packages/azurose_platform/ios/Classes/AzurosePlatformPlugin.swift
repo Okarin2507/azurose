@@ -19,7 +19,8 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-plugin"
 ///    cloud/file providers never stall launch; `ensureEngine` waits for initial restore off
 ///    main before returning to Dart, and `nowPlaying` subscribes to engine events.
 /// 3. The `dev.okarin.azurose/platform` channel serves `ensureEngine`, `engineInstanceId`,
-///    `pickIosMusicFolders`, `pickIosMusicFiles`, `iosDocumentsPath` and `iosAccessibleRoots`.
+///    `pickIosMusicFolders`, `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`,
+///    `iosDocumentsPath` and `iosAccessibleRoots`.
 ///
 /// The Swift side stays thin: all queue/shuffle/repeat/crossfade policy is in the Rust
 /// engine. Remote commands call the engine directly through uniffi, never Dart.
@@ -50,6 +51,8 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
     // MARK: - Bootstrap
 
     private func bootstrap() {
+        IosDiagnostics.start()
+
         // Restore security-scoped roots asynchronously off the main thread so slow cloud
         // or file-provider bookmarks never stall launch or trigger a watchdog timeout.
         // `ensureEngine()` waits for initial restore off-main before returning to Dart.
@@ -71,6 +74,7 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
                 let info = try engineInit(appDir: supportDir, backend: backend)
                 initDescription = "appDir=\(info.appDir) backend=\(info.backend) reused=\(info.reused)"
             } catch {
+                IosDiagnostics.note("startup: the engine did not start, \(IosDiagnostics.describe(error))")
                 initDescription = "failed: \(String(describing: error))"
                 log.error("engineInit failed: \(String(describing: error), privacy: .public)")
             }
@@ -136,16 +140,32 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
         case "engineInstanceId":
             result(Int64(bitPattern: engineInstanceId()))
         case "pickIosMusicFolders":
-            DispatchQueue.main.async { [weak self] in
-                self?.pickMusic(call.method, result: result) { roots, presenter, completion in
-                    roots.pickFolders(from: presenter, completion: completion)
-                }
+            pick(call.method, result: result) { roots, presenter, completion in
+                roots.pickFolders(from: presenter, completion: completion)
             }
         case "pickIosMusicFiles":
-            DispatchQueue.main.async { [weak self] in
-                self?.pickMusic(call.method, result: result) { roots, presenter, completion in
-                    roots.pickFiles(from: presenter, completion: completion)
-                }
+            pick(call.method, result: result) { roots, presenter, completion in
+                roots.pickFiles(from: presenter, completion: completion)
+            }
+        case "pickIosDocuments":
+            let arguments = call.arguments as? [String: Any]
+            guard let name = arguments?["kind"] as? String, let kind = IosDocumentKind(rawValue: name)
+            else {
+                result(FlutterError(code: "bad_arguments", message: "Unknown document kind.", details: nil))
+                return
+            }
+            let multiple = arguments?["multiple"] as? Bool ?? false
+            pick(call.method, result: result) { roots, presenter, completion in
+                roots.pickDocuments(kind, multiple: multiple, from: presenter, completion: completion)
+            }
+        case "pickIosExportFile":
+            guard let name = (call.arguments as? [String: Any])?["name"] as? String, !name.isEmpty
+            else {
+                result(FlutterError(code: "bad_arguments", message: "Missing file name.", details: nil))
+                return
+            }
+            pick(call.method, result: result) { roots, presenter, completion in
+                roots.pickExportFile(named: name, from: presenter, completion: completion)
             }
         case "iosDocumentsPath":
             result(libraryRoots.documentsPath())
@@ -171,18 +191,26 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
 
     // MARK: - UIDocumentPicker presentation
 
-    private typealias PickCompletion = (Result<[String], IosPickerError>) -> Void
-
-    private func pickMusic(
+    private func pick(
         _ method: String,
         result: @escaping FlutterResult,
-        present: (IosLibraryRoots, UIViewController, @escaping PickCompletion) -> Void
+        present: @escaping (IosLibraryRoots, UIViewController, @escaping IosLibraryRoots.PathsCompletion) -> Void
+    ) {
+        DispatchQueue.main.async { [weak self] in
+            self?.presentPicker(method, result: result, present: present)
+        }
+    }
+
+    private func presentPicker(
+        _ method: String,
+        result: @escaping FlutterResult,
+        present: (IosLibraryRoots, UIViewController, @escaping IosLibraryRoots.PathsCompletion) -> Void
     ) {
         guard let presenter = Self.topViewController(),
               !presenter.isBeingDismissed,
               presenter.presentedViewController == nil
         else {
-            log.error("\(method, privacy: .public): no view controller available to present from")
+            IosDiagnostics.note("\(method): refused, no screen to present from")
             result(
                 FlutterError(
                     code: "no_presenter",

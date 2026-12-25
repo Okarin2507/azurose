@@ -69,19 +69,30 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
   `engineEvents` stream + a 1 Hz snapshot refresh, and `MPRemoteCommandCenter`
   (play/pause/toggle/next/previous/changePlaybackPosition) sending commands straight to
   `engineSend`/`engineSeek` on a background queue.
+- `IosDocumentPicker.swift` — opens `UIDocumentPickerViewController` and ends every pick exactly
+  once: files, cancel, swipe, or an answer iOS never sent (checked once a second against what is
+  on screen). Only a picker the user can still see refuses the next one (`picker_busy`).
 - `IosLibraryRoots.swift` — the app's Files-visible `Documents/` folder plus folders picked
-  with `UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)`;
+  with `forOpeningContentTypes: [.folder], asCopy: false`;
   security-scoped bookmarks are stored in `UserDefaults`
   (`dev.okarin.azurose.ios.bookmarks`) keyed by a stable `rootId` (O-02). Access is restored
   at plugin attach and balanced on teardown. Picked/accessible roots are returned as
   resolved absolute paths for the engine's `DirectoryWalker`. Audio files are picked with
-  `asCopy: true` and moved into `Documents/` (same content is reused, a name clash gets a number).
+  `asCopy: true` and moved into `Documents/` (same content is reused, a name clash gets a number,
+  `.aif` becomes `.aiff`, formats the library never scans are left out). It also serves the other
+  documents (`IosDocumentKind`: covers, playlists and backups, listening history, PEQ profiles) as
+  temporary copies, and exports: the user picks a **folder**, because some exports are written
+  through a temporary file beside the target; access to it lasts until the next export.
+- `IosDiagnostics.swift` — `Documents/azurose-ios-log.txt`, a small log of picks and startup
+  problems without any file names. It also keeps the app's folder visible in Files, which hides
+  an empty one.
 - `AzurosePlatformPlugin.swift` — Flutter plugin (`dev.okarin.azurose/platform`): restores
   roots, configures Now Playing, parks the backend, calls uniffi `engineInit` with
   `Application Support/Azurose` (keeping settings/backups out of `Documents/`), serves
   `ensureEngine`, `engineInstanceId`, `pickIosMusicFolders`,
-  `pickIosMusicFiles`, `iosDocumentsPath` and
-  `iosAccessibleRoots`, and tears down on detach.
+  `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`, `iosDocumentsPath` and
+  `iosAccessibleRoots`, and tears down on detach. `ensureEngine` waits at most 5 s for the saved
+  folders.
 - `Classes/Generated/` — **generated** Swift uniffi bindings (`azurose_bridge.swift`,
   `azurose_bridgeFFI.h`, `module.modulemap`; the header/modulemap are wired via
   `SWIFT_INCLUDE_PATHS` in the podspec, and `s.dependency 'rust_lib_azurose'` links
@@ -100,8 +111,8 @@ App-side requirements (Runner `Info.plist`, owned by the iOS app target, not thi
 
 Android methods are unchanged (`ensureEngine`, `engineInstanceId`, `refreshLibraryFeed`,
 `checkPermissions`, `requestPermissions`, `signInYtm`). The iOS helpers share the same
-channel: `pickIosMusicFolders()`, `pickIosMusicFiles()`, `iosDocumentsPath()` and
-`iosAccessibleRoots()`.
+channel: `pickIosMusicFolders()`, `pickIosMusicFiles()`, `pickIosDocuments()`,
+`pickIosExportFile()`, `iosDocumentsPath()` and `iosAccessibleRoots()`.
 
 Deliberately not ported (WP6.3, engine-side): `PlaybackCoordinator`, `CrossfadeFsm`,
 `WindowReconciler` queue-window logic. YouTube Music stays default-off on iOS (WP10.3).

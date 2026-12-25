@@ -97,6 +97,23 @@ class AzurosePlatform {
   static Future<List<String>?> pickIosMusicFiles() =>
       _strings('pickIosMusicFiles');
 
+  /// Presents the document picker for one [kind] of file (`image`, `playlist`, `history` or
+  /// `peq`) and returns temporary copies that last until the app quits. Empty when cancelled,
+  /// null when the plugin is absent; propagates `PlatformException`.
+  static Future<List<String>?> pickIosDocuments(
+    String kind, {
+    bool multiple = false,
+  }) => _strings('pickIosDocuments', <String, Object>{
+    'kind': kind,
+    'multiple': multiple,
+  });
+
+  /// Presents the folder picker for an export and returns the one path to write: [name] in the
+  /// picked folder, numbered when it is taken. Access lasts until the next export. Empty when
+  /// cancelled, null when the plugin is absent; propagates `PlatformException`.
+  static Future<List<String>?> pickIosExportFile(String name) =>
+      _strings('pickIosExportFile', <String, Object>{'name': name});
+
   /// The app's Files-visible `Documents/` path. iOS exposes this folder in Files when the
   /// app declares `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`.
   /// Returns null when the plugin is absent and propagates `PlatformException`.
@@ -121,16 +138,22 @@ class AzurosePlatform {
     }
   }
 
-  static Future<T?> _call<T>(String method) async {
+  static Future<T?> _call<T>(
+    String method, [
+    Map<String, Object>? arguments,
+  ]) async {
     try {
-      return await channel.invokeMethod<T>(method);
+      return await channel.invokeMethod<T>(method, arguments);
     } on MissingPluginException {
       return null;
     }
   }
 
-  static Future<List<String>?> _strings(String method) async {
-    final Object? raw = await _call<Object?>(method);
+  static Future<List<String>?> _strings(
+    String method, [
+    Map<String, Object>? arguments,
+  ]) async {
+    final Object? raw = await _call<Object?>(method, arguments);
     if (raw is! List) {
       return null;
     }

@@ -21,59 +21,24 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-library
 /// `DirectoryWalker` walks real folders); the same `rootId` is also the stable root
 /// identity needed for the O-02 `root:` track-ID mapping. Re-picking an already stored
 /// folder reuses its `rootId` instead of creating a new one.
-enum IosPickerError: Error {
-    case busy
-    case noPresenter(String)
-    /// Folders were picked, but iOS granted access to none of them.
-    case accessDenied
-    /// Files were picked, but none could be stored in `Documents/`.
-    case importFailed
-
-    var code: String {
-        switch self {
-        case .busy:
-            return "picker_busy"
-        case .noPresenter:
-            return "no_presenter"
-        case .accessDenied:
-            return "access_denied"
-        case .importFailed:
-            return "import_failed"
-        }
-    }
-
-    var message: String {
-        switch self {
-        case .busy:
-            return "A document picker is already open."
-        case .noPresenter(let detail):
-            return detail
-        case .accessDenied:
-            return "iOS did not grant access to the picked folders."
-        case .importFailed:
-            return "The picked files could not be copied into the app's Documents folder."
-        }
-    }
-}
-
-final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate,
-    UIAdaptivePresentationControllerDelegate, @unchecked Sendable
-{
+final class IosLibraryRoots: @unchecked Sendable {
     static let shared = IosLibraryRoots()
 
     /// `UserDefaults` key holding `[rootId: bookmarkData]`.
     static let bookmarksKey = "dev.okarin.azurose.ios.bookmarks"
 
-    private enum PickerKind {
-        case folders
-        case files
-    }
+    /// Receives the picked paths, empty when the user cancelled.
+    typealias PathsCompletion = (Result<[String], IosPickerError>) -> Void
 
-    /// Lossless and lossy formats the iOS backend decodes; `UTType.audio` already covers most
-    /// of them, the explicit list keeps them selectable when a provider reports a bare type.
-    private static let audioFileExtensions = [
-        "flac", "alac", "m4a", "aac", "mp3", "wav", "aif", "aiff",
+    /// The files the library scans (`AUDIO_EXTENSIONS` in `azurose-core`). A copy of anything
+    /// else would sit in `Documents/` without ever showing up in the app.
+    private static let scannedExtensions: Set<String> = [
+        "flac", "mp3", "wav", "aac", "ogg", "m4a", "wma", "aiff", "alac", "opus", "dsf", "dff",
     ]
+
+    /// How long startup waits for the bookmarks; a file provider that is offline can take
+    /// minutes to resolve one.
+    private static let restoreTimeout: TimeInterval = 5
 
     private struct ActiveScope {
         let url: URL
@@ -89,13 +54,10 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate,
     private var initialRestoreScheduled = false
     private var restoreGeneration: UInt64 = 0
     private var activeScopes: [String: ActiveScope] = [:]
-    // Main-thread only: one document picker at a time.
-    private var pendingPickerCompletion: ((Result<[String], IosPickerError>) -> Void)?
-    private var pendingPickerKind: PickerKind = .folders
+    /// The folder of the last export; the engine writes there after the picker returned.
+    private var exportScope: ActiveScope?
 
-    private override init() {
-        super.init()
-    }
+    private init() {}
 
     // MARK: - Documents folder
 
@@ -120,84 +82,81 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate,
     /// Starts restoring persisted bookmarks on a background utility queue so plugin
     /// registration never blocks the main thread on slow cloud/file-provider bookmarks.
     func restoreAccessibleRootsAsync() {
-        let generation: UInt64? = withLock {
+        let scheduled: UInt64? = withLock {
             if self.initialRestoreScheduled { return nil }
             self.initialRestoreScheduled = true
             self.initialRestoreGroup.enter()
             return self.restoreGeneration
         }
-        guard let expectedGeneration = generation else { return }
+        guard let generation = scheduled else { return }
         let group = self.initialRestoreGroup
         restoreQueue.async { [weak self] in
             defer { group.leave() }
             guard let self = self else { return }
-            let documents = self.documentsURL().path
-            let roots: [String]? = self.withLock {
-                guard self.restoreGeneration == expectedGeneration else { return nil }
-                return self.restoreAccessibleRootsLocked(documents: documents)
-            }
-            if let roots = roots {
-                log.info("background restore completed with \(roots.count) accessible iOS library root(s)")
-            }
+            let roots = self.restoreRoots(generation: generation)
+            log.info("background restore completed with \(roots.count) accessible iOS library root(s)")
         }
     }
 
-    /// Waits off the main thread for any in-flight startup bookmark restore to finish.
+    /// Waits off the main thread for the startup restore, but never longer than
+    /// `restoreTimeout`: a slow file provider must not keep the app on its launch screen.
+    /// The restore goes on; a root that is still closed keeps its tracks.
     func waitForInitialRestore() {
         assert(!Thread.isMainThread, "waitForInitialRestore must not run on the main thread")
-        initialRestoreGroup.wait()
+        if initialRestoreGroup.wait(timeout: .now() + Self.restoreTimeout) == .timedOut {
+            IosDiagnostics.note("startup: still waiting for the saved folders, going on without them")
+        }
     }
 
     /// Resolves every persisted bookmark, starts security-scoped access for it (idempotent
     /// while the same root is already active), refreshes stale bookmarks, and returns the
     /// Documents folder followed by every accessible root as resolved absolute paths.
     func restoreAccessibleRoots() -> [String] {
-        let documents = documentsURL().path
-        return withLock {
-            restoreAccessibleRootsLocked(documents: documents)
-        }
+        restoreRoots(generation: withLock { self.restoreGeneration })
     }
 
-    private func restoreAccessibleRootsLocked(documents: String) -> [String] {
-        let stored = storedBookmarks()
-        var updated: [String: Data] = [:]
+    /// Resolving can block for minutes while a provider is offline, so it happens without the
+    /// lock: a folder the user picks meanwhile must not wait for it.
+    private func restoreRoots(generation: UInt64) -> [String] {
+        let documents = documentsURL().path
         var paths: [String] = []
-        for (rootId, data) in stored {
+        for (rootId, data) in withLock({ self.storedBookmarks() }) {
             var stale = false
+            let url: URL
             do {
-                let url = try URL(
+                url = try URL(
                     resolvingBookmarkData: data,
                     options: [.withoutUI],
                     relativeTo: nil,
                     bookmarkDataIsStale: &stale
                 )
-                // Start security-scoped access BEFORE refreshing a stale bookmark so
-                // iOS permits creating replacement bookmarkData for the URL.
-                startAccessLocked(rootId: rootId, url: url)
-                if stale,
-                   let refreshed = try? url.bookmarkData(
-                       options: .minimalBookmark,
-                       includingResourceValuesForKeys: nil,
-                       relativeTo: nil
-                   ) {
-                    updated[rootId] = refreshed
-                    log.info("refreshed stale bookmark for root \(rootId, privacy: .public)")
-                } else {
-                    updated[rootId] = data
-                }
-                let path = url.standardizedFileURL.path
-                if !path.isEmpty && !paths.contains(path) {
-                    paths.append(path)
-                }
             } catch {
-                log.error("bookmark for root \(rootId, privacy: .public) failed to resolve: \(error.localizedDescription, privacy: .public)")
-                // Keep the stored bookmark so a temporarily unavailable provider can
-                // recover on a later launch.
-                updated[rootId] = data
+                // The bookmark stays stored so a temporarily unavailable provider can recover
+                // on a later launch.
+                IosDiagnostics.note("startup: a saved folder did not open, \(IosDiagnostics.describe(error))")
+                continue
             }
-        }
-        if updated != stored {
-            saveBookmarks(updated)
+            let started: Bool = withLock {
+                guard self.restoreGeneration == generation else { return false }
+                // Access starts BEFORE a stale bookmark is refreshed, or iOS refuses to
+                // create the replacement.
+                self.startAccessLocked(rootId: rootId, url: url)
+                return true
+            }
+            guard started else { return [documents] }
+            if stale,
+               let refreshed = try? url.bookmarkData(
+                   options: .minimalBookmark,
+                   includingResourceValuesForKeys: nil,
+                   relativeTo: nil
+               ) {
+                withLock { self.storeBookmarkLocked(refreshed, rootId: rootId) }
+                log.info("refreshed stale bookmark for root \(rootId, privacy: .public)")
+            }
+            let path = url.standardizedFileURL.path
+            if !path.isEmpty && !paths.contains(path) {
+                paths.append(path)
+            }
         }
         return [documents] + paths.sorted()
     }
@@ -210,232 +169,248 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate,
                 scope.url.stopAccessingSecurityScopedResource()
             }
             activeScopes.removeAll()
+            replaceExportScopeLocked(with: nil)
             initialRestoreScheduled = false
         }
     }
 
     // MARK: - Folder and file pickers
 
-    /// Presents the multi-select folder picker from `presenter` (must be called on the main
-    /// thread). `completion` receives `.success(paths)` (empty when cancelled) or
-    /// `.failure(IosPickerError)` when another picker is open or presentation is rejected.
-    func pickFolders(
+    /// Lets the user pick music folders and keeps access to them across launches.
+    func pickFolders(from presenter: UIViewController, completion: @escaping PathsCompletion) {
+        pick(
+            IosDocumentPicker.Request(
+                label: "music folders",
+                types: [.folder],
+                asCopy: false,
+                multiple: true
+            ),
+            from: presenter,
+            completion: completion,
+            work: registerPickedFolders
+        )
+    }
+
+    /// Lets the user pick audio files. iOS hands over temporary copies, which are moved into
+    /// the Files-visible `Documents/` folder; `completion` receives their new paths.
+    func pickFiles(from presenter: UIViewController, completion: @escaping PathsCompletion) {
+        // `UTType.audio` already covers these; the explicit types keep a file selectable when
+        // its provider reports a bare type. An extension iOS does not know has no usable type.
+        let types = Self.scannedExtensions.sorted()
+            .compactMap { UTType(filenameExtension: $0) }
+            .filter { !$0.isDynamic }
+        pick(
+            IosDocumentPicker.Request(
+                label: "music files",
+                types: [UTType.audio] + types,
+                asCopy: true,
+                multiple: true
+            ),
+            from: presenter,
+            completion: completion,
+            work: importPickedFiles
+        )
+    }
+
+    /// Lets the user pick a document the engine reads once (cover, playlist, backup, history,
+    /// PEQ profile). `completion` receives temporary copies that last until the app quits.
+    func pickDocuments(
+        _ kind: IosDocumentKind,
+        multiple: Bool,
         from presenter: UIViewController,
-        completion: @escaping (Result<[String], IosPickerError>) -> Void
+        completion: @escaping PathsCompletion
     ) {
-        present(.folders, from: presenter, completion: completion)
+        pick(
+            IosDocumentPicker.Request(
+                label: "\(kind.rawValue) file",
+                types: kind.types,
+                asCopy: true,
+                multiple: multiple
+            ),
+            from: presenter,
+            completion: completion,
+            work: { .success($0.map { $0.path }) }
+        )
     }
 
-    /// Presents the multi-select audio file picker. iOS hands over temporary copies, which are
-    /// moved into the Files-visible `Documents/` folder; `completion` receives their new paths
-    /// (empty when cancelled).
-    func pickFiles(
+    /// Lets the user pick the folder an export is written to; `completion` receives the path of
+    /// the new file. The engine writes it after the picker is gone (some exports through a
+    /// temporary file beside it), so access to the folder lasts until the next export.
+    func pickExportFile(
+        named name: String,
         from presenter: UIViewController,
-        completion: @escaping (Result<[String], IosPickerError>) -> Void
+        completion: @escaping PathsCompletion
     ) {
-        present(.files, from: presenter, completion: completion)
+        pick(
+            IosDocumentPicker.Request(
+                label: "export folder",
+                types: [.folder],
+                asCopy: false,
+                multiple: false
+            ),
+            from: presenter,
+            completion: completion,
+            work: { self.openExportFolder($0, name: name) }
+        )
     }
 
-    private func present(
-        _ kind: PickerKind,
+    /// Runs `work` on the picked URLs off the main thread, because copying a file or opening a
+    /// folder can wait for its provider.
+    private func pick(
+        _ request: IosDocumentPicker.Request,
         from presenter: UIViewController,
-        completion: @escaping (Result<[String], IosPickerError>) -> Void
+        completion: @escaping PathsCompletion,
+        work: @escaping ([URL]) -> Result<[String], IosPickerError>
     ) {
-        if !Thread.isMainThread {
-            DispatchQueue.main.async { [weak self] in
-                self?.present(kind, from: presenter, completion: completion)
-            }
-            return
-        }
-        if pendingPickerCompletion != nil {
-            log.info("document picker already presented; reporting picker_busy")
-            completion(.failure(.busy))
-            return
-        }
-        if presenter.isBeingDismissed
-            || presenter.presentedViewController != nil
-            || presenter.viewIfLoaded?.window == nil
-        {
-            log.error("document picker presenter cannot present right now")
-            completion(.failure(.noPresenter("Active view controller cannot present the document picker right now.")))
-            return
-        }
-        let picker: UIDocumentPickerViewController
-        switch kind {
-        case .folders:
-            picker = UIDocumentPickerViewController(
-                forOpeningContentTypes: [UTType.folder],
-                asCopy: false
-            )
-        case .files:
-            let types = [UTType.audio] + Self.audioFileExtensions.compactMap {
-                UTType(filenameExtension: $0)
-            }
-            picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-        }
-        picker.allowsMultipleSelection = true
-        picker.delegate = self
-        pendingPickerCompletion = completion
-        pendingPickerKind = kind
-        // A swipe-down dismissal must also end the pick, or the UI keeps waiting for it.
-        picker.presentationController?.delegate = self
-        presenter.present(picker, animated: true, completion: nil)
-        if presenter.presentedViewController !== picker && picker.presentingViewController == nil {
-            let failed = pendingPickerCompletion
-            pendingPickerCompletion = nil
-            log.error("UIKit refused to present the iOS document picker")
-            failed?(.failure(.noPresenter("Unable to present the document picker.")))
-            return
-        }
-        log.info("presented iOS document picker")
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        let completion = pendingPickerCompletion
-        let kind = pendingPickerKind
-        pendingPickerCompletion = nil
-        guard let completion = completion else { return }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self = self else {
-                DispatchQueue.main.async { completion(.success([])) }
-                return
-            }
-            let paths: [String]
-            let failure: IosPickerError
-            switch kind {
-            case .folders:
-                paths = self.withLock { self.registerPickedFoldersLocked(urls) }
-                failure = .accessDenied
-            case .files:
-                paths = self.importPickedFiles(urls)
-                failure = .importFailed
-            }
-            // An empty success means "cancelled" to Dart; a pick that yielded nothing is an error.
-            let outcome: Result<[String], IosPickerError> =
-                paths.isEmpty && !urls.isEmpty ? .failure(failure) : .success(paths)
-            DispatchQueue.main.async {
-                completion(outcome)
+        IosDocumentPicker.shared.present(request, from: presenter) { outcome in
+            switch outcome {
+            case .failure(let error):
+                completion(.failure(error))
+            case .success(let urls):
+                if urls.isEmpty {
+                    completion(.success([]))
+                    return
+                }
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let result = work(urls)
+                    DispatchQueue.main.async {
+                        completion(result)
+                    }
+                }
             }
         }
     }
 
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        finishCancelledPick()
+    private func openExportFolder(_ urls: [URL], name: String) -> Result<[String], IosPickerError> {
+        guard let folder = urls.first else { return .success([]) }
+        let scoped = folder.startAccessingSecurityScopedResource()
+        withLock { self.replaceExportScopeLocked(with: ActiveScope(url: folder, scoped: scoped)) }
+        // Only a hint for the log: the engine reports the export itself when it cannot write.
+        let writable = FileManager.default.isWritableFile(atPath: folder.path)
+        IosDiagnostics.note("export folder: scoped=\(scoped) writable=\(writable)")
+        // Only the last component: the name must not lead out of the picked folder.
+        let fileName = URL(fileURLWithPath: name).lastPathComponent
+        var target = folder.appendingPathComponent(fileName)
+        var number = 2
+        while FileManager.default.fileExists(atPath: target.path) {
+            target = folder.appendingPathComponent(Self.numbered(fileName, number))
+            number += 1
+        }
+        return .success([target.path])
     }
 
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        finishCancelledPick()
+    private func replaceExportScopeLocked(with scope: ActiveScope?) {
+        if let previous = exportScope, previous.scoped {
+            previous.url.stopAccessingSecurityScopedResource()
+        }
+        exportScope = scope
     }
 
-    private func finishCancelledPick() {
-        guard let completion = pendingPickerCompletion else { return }
-        pendingPickerCompletion = nil
-        log.info("iOS document picker cancelled")
-        completion(.success([]))
+    /// `song.flac` with number 2 is `song 2.flac`.
+    private static func numbered(_ fileName: String, _ number: Int) -> String {
+        let url = URL(fileURLWithPath: fileName)
+        let stem = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension
+        return ext.isEmpty ? "\(stem) \(number)" : "\(stem) \(number).\(ext)"
     }
 
     // MARK: - File import
 
     /// Moves the picker's temporary copies into `Documents/`. A file that is already there with
     /// the same content is reused; a different file under the same name gets a numbered name.
-    private func importPickedFiles(_ urls: [URL]) -> [String] {
-        let fileManager = FileManager.default
+    private func importPickedFiles(_ urls: [URL]) -> Result<[String], IosPickerError> {
         let documents = documentsURL()
         var imported: [String] = []
+        var unsupported = 0
         for url in urls {
+            guard let name = Self.libraryName(for: url) else {
+                unsupported += 1
+                continue
+            }
             let scoped = url.startAccessingSecurityScopedResource()
             defer {
                 if scoped { url.stopAccessingSecurityScopedResource() }
             }
-            let stem = url.deletingPathExtension().lastPathComponent
-            let ext = url.pathExtension
-            var target = documents.appendingPathComponent(url.lastPathComponent)
-            var number = 2
-            var alreadyStored = false
-            while fileManager.fileExists(atPath: target.path) {
-                if fileManager.contentsEqual(atPath: url.path, andPath: target.path) {
-                    alreadyStored = true
-                    break
-                }
-                let name = ext.isEmpty ? "\(stem) \(number)" : "\(stem) \(number).\(ext)"
-                target = documents.appendingPathComponent(name)
-                number += 1
-            }
             do {
-                if alreadyStored {
-                    try? fileManager.removeItem(at: url)
-                } else {
-                    try fileManager.moveItem(at: url, to: target)
-                }
-                imported.append(target.path)
+                imported.append(try store(url, as: name, in: documents).path)
             } catch {
-                log.error("importing a picked file failed: \(error.localizedDescription, privacy: .public)")
+                IosDiagnostics.note("music files: one copy failed, \(IosDiagnostics.describe(error))")
             }
         }
-        log.info("imported \(imported.count) of \(urls.count) picked file(s)")
-        return imported
+        IosDiagnostics.note(
+            "music files: imported \(imported.count) of \(urls.count), \(unsupported) unsupported"
+        )
+        if !imported.isEmpty { return .success(imported) }
+        return .failure(unsupported == urls.count ? .unsupportedFiles : .importFailed)
+    }
+
+    /// The name a picked file gets in the library, or nil when the library cannot scan it.
+    private static func libraryName(for url: URL) -> String? {
+        let ext = url.pathExtension.lowercased()
+        if ext == "aif" {
+            // The same format as `.aiff`, but the library only scans the long extension.
+            return url.deletingPathExtension().lastPathComponent + ".aiff"
+        }
+        return scannedExtensions.contains(ext) ? url.lastPathComponent : nil
+    }
+
+    private func store(_ url: URL, as name: String, in folder: URL) throws -> URL {
+        let fileManager = FileManager.default
+        var target = folder.appendingPathComponent(name)
+        var number = 2
+        while fileManager.fileExists(atPath: target.path) {
+            if fileManager.contentsEqual(atPath: url.path, andPath: target.path) {
+                try? fileManager.removeItem(at: url)
+                return target
+            }
+            target = folder.appendingPathComponent(Self.numbered(name, number))
+            number += 1
+        }
+        do {
+            try fileManager.moveItem(at: url, to: target)
+        } catch {
+            // The copy can sit somewhere the app may only read.
+            try fileManager.copyItem(at: url, to: target)
+        }
+        return target
     }
 
     // MARK: - Bookmark storage
 
-    private func registerPickedFoldersLocked(_ urls: [URL]) -> [String] {
-        var bookmarks = storedBookmarks()
-        var existingByPath: [String: String] = [:]
-        for (rootId, data) in bookmarks {
-            var stale = false
-            if let resolved = try? URL(
-                resolvingBookmarkData: data,
-                options: [.withoutUI],
-                relativeTo: nil,
-                bookmarkDataIsStale: &stale
-            ) {
-                existingByPath[resolved.standardizedFileURL.path] = rootId
-            }
-        }
-        for (rootId, scope) in activeScopes {
-            let path = scope.url.standardizedFileURL.path
-            if existingByPath[path] == nil {
-                existingByPath[path] = rootId
-            }
-        }
-
+    /// Starts access to every picked folder and saves its bookmark. Re-picking an active root
+    /// keeps its `rootId`.
+    private func registerPickedFolders(_ urls: [URL]) -> Result<[String], IosPickerError> {
         var granted: [String] = []
         for url in urls {
             let path = url.standardizedFileURL.path
-            guard !path.isEmpty else { continue }
-            let rootId: String
-            if let existing = existingByPath[path] {
-                rootId = existing
-            } else {
-                rootId = "r" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-                existingByPath[path] = rootId
+            guard !path.isEmpty, !granted.contains(path) else { continue }
+            let (rootId, isNew): (String, Bool) = withLock {
+                let known = self.activeScopes.first { $0.value.url.standardizedFileURL.path == path }
+                let rootId = known?.key
+                    ?? "r" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+                // Hold the security scope for the process before any scan/read touches the
+                // folder; `restoreAccessibleRoots` keeps it alive across launches.
+                self.startAccessLocked(rootId: rootId, url: url)
+                return (rootId, known == nil)
             }
-            // Hold the security scope for the process before any scan/read touches the
-            // folder; `restoreAccessibleRoots` keeps it alive across launches.
-            let existedBefore = bookmarks[rootId] != nil
-            startAccessLocked(rootId: rootId, url: url)
             do {
                 let data = try url.bookmarkData(
                     options: .minimalBookmark,
                     includingResourceValuesForKeys: nil,
                     relativeTo: nil
                 )
-                bookmarks[rootId] = data
-            } catch {
-                log.error("saving bookmark for \(url.lastPathComponent, privacy: .public) failed: \(error.localizedDescription, privacy: .public); skipping unpersisted root")
-                if !existedBefore {
-                    stopAccessLocked(rootId: rootId)
-                    existingByPath.removeValue(forKey: path)
-                }
-                continue
-            }
-            if !granted.contains(path) {
+                withLock { self.storeBookmarkLocked(data, rootId: rootId) }
                 granted.append(path)
+                let readable = FileManager.default.isReadableFile(atPath: path)
+                IosDiagnostics.note("music folders: added one, readable=\(readable)")
+            } catch {
+                IosDiagnostics.note("music folders: iOS refused lasting access, \(IosDiagnostics.describe(error))")
+                if isNew {
+                    withLock { self.stopAccessLocked(rootId: rootId) }
+                }
             }
-            log.info("picked iOS root \(rootId, privacy: .public) at \(path, privacy: .public)")
         }
-        saveBookmarks(bookmarks)
-        return granted
+        return granted.isEmpty ? .failure(.accessDenied) : .success(granted)
     }
 
     private func stopAccessLocked(rootId: String) {
@@ -478,7 +453,9 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate,
         return bookmarks
     }
 
-    private func saveBookmarks(_ bookmarks: [String: Data]) {
+    private func storeBookmarkLocked(_ data: Data, rootId: String) {
+        var bookmarks = storedBookmarks()
+        bookmarks[rootId] = data
         UserDefaults.standard.set(bookmarks, forKey: Self.bookmarksKey)
     }
 
@@ -488,5 +465,24 @@ final class IosLibraryRoots: NSObject, UIDocumentPickerDelegate,
         lock.lock()
         defer { lock.unlock() }
         return body()
+    }
+}
+
+/// The documents the app imports besides music.
+enum IosDocumentKind: String {
+    case image
+    case playlist
+    case history
+    case peq
+
+    var types: [UTType] {
+        switch self {
+        case .image:
+            return [.jpeg, .png, .webP]
+        case .playlist, .history, .peq:
+            // iOS knows no type for some of these extensions (`.jsonl`) and greys such files
+            // out, so every file stays selectable; the engine checks what it reads.
+            return [.data]
+        }
     }
 }
