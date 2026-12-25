@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import Foundation
+import UIKit
 import os
 
 private let streamLog = Logger(subsystem: "dev.okarin.azurose", category: "ios-stream")
@@ -36,17 +37,37 @@ final class IosStreamPlayer: @unchecked Sendable {
     private var timeControlObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
     private var failObserver: NSObjectProtocol?
+    private var backgroundObserver: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
+
+    private let peqProcessor = IosStreamPeqProcessor()
+    private var audioMixAttached = false
 
     private var wantPlaying = false
     private var readySent = false
     private var pendingSeekS: Double = 0
     private var linearVolume: Float = 1.0
     private var videoEnabled = false
+    private var inBackground = false
     private var lastBuffering = false
 
     init(audioQueue: DispatchQueue, callbacks: Callbacks) {
         self.audioQueue = audioQueue
         self.callbacks = callbacks
+        installLifecycleObservers()
+    }
+
+    deinit {
+        if let obs = backgroundObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        if let obs = foregroundObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+
+    func setPeqChain(_ chain: PeqChainU?) {
+        peqProcessor.update(config: IosStreamPeqTap.config(from: chain))
     }
 
     var isActive: Bool {
@@ -72,6 +93,7 @@ final class IosStreamPlayer: @unchecked Sendable {
         self.linearVolume = linearVolume
         self.videoEnabled = videoEnabled
         self.lastBuffering = true
+        self.audioMixAttached = false
 
         let aLoader = IosGooglevideoLoader(originalURL: audioURL, isVideo: false)
         let aAsset = aLoader.makeAsset()
@@ -88,7 +110,7 @@ final class IosStreamPlayer: @unchecked Sendable {
         callbacks.onBuffering(epoch, true)
         observeAudioItem(aItem, player: aPlayer, epoch: epoch)
 
-        if videoEnabled, let vURL = videoURL {
+        if videoEnabled && !inBackground, let vURL = videoURL {
             attachVideoPlayer(url: vURL, startS: pendingSeekS)
         } else {
             callbacks.onVideoItemChanged(nil)
@@ -131,7 +153,7 @@ final class IosStreamPlayer: @unchecked Sendable {
         guard videoEnabled != enabled else { return }
         videoEnabled = enabled
         guard audioPlayer != nil else { return }
-        if enabled, let vURL = videoURL {
+        if enabled && !inBackground, let vURL = videoURL {
             let pos = currentPositionSeconds() ?? pendingSeekS
             attachVideoPlayer(url: vURL, startS: pos)
             if wantPlaying {
@@ -202,12 +224,58 @@ final class IosStreamPlayer: @unchecked Sendable {
 
         audioURL = nil
         videoURL = nil
+        audioMixAttached = false
         wantPlaying = false
         readySent = false
         lastBuffering = false
     }
 
     // MARK: - Internals
+
+    private func installLifecycleObservers() {
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            self.audioQueue.async {
+                self.inBackground = true
+                // Pause and detach the muted video track while backgrounded so iOS keeps the
+                // audio stream playing smoothly with the screen locked and saves battery.
+                if self.videoPlayer != nil {
+                    self.teardownVideoPlayer()
+                }
+            }
+        }
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            self.audioQueue.async {
+                self.inBackground = false
+                guard self.audioPlayer != nil, self.videoEnabled, let vURL = self.videoURL else {
+                    return
+                }
+                let pos = self.currentPositionSeconds() ?? self.pendingSeekS
+                self.attachVideoPlayer(url: vURL, startS: pos)
+                if self.wantPlaying {
+                    self.videoPlayer?.play()
+                }
+            }
+        }
+    }
+
+    private func attachPeqMixIfReady(_ item: AVPlayerItem) {
+        guard !audioMixAttached else { return }
+        guard let audioTrack = item.asset.tracks(withMediaType: .audio).first else { return }
+        if let mix = IosStreamPeqTap.makeAudioMix(for: audioTrack, processor: peqProcessor) {
+            item.audioMix = mix
+            audioMixAttached = true
+        }
+    }
 
     private func attachVideoPlayer(url: URL, startS: Double) {
         teardownVideoPlayer()
@@ -247,6 +315,7 @@ final class IosStreamPlayer: @unchecked Sendable {
                 case .readyToPlay:
                     guard !self.readySent else { return }
                     self.readySent = true
+                    self.attachPeqMixIfReady(observed)
                     if self.pendingSeekS > 0.05 {
                         let cm = CMTime(seconds: self.pendingSeekS, preferredTimescale: 1000)
                         player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)

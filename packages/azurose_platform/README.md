@@ -43,24 +43,28 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
     bypassed when PEQ is off) → `mainMixerNode` → `outputNode`.
   - **Gapless:** `setNext` schedules the next `AVAudioFile` on the active
     `AVAudioPlayerNode`; its completion reports `advanced` for the queued item or `ended`.
-  - **Crossfade (`BackendDriven`):** `beginCrossfade` loads the incoming file on the spare
-    node and steps the equal-power ramp on a 40 ms timer; `commitCrossfade` promotes the
-    spare and emits `crossfade_completed`; `cancelCrossfade` stops the spare and restores
-    the outgoing volume. All queue/shuffle/repeat/crossfade policy stays in Rust.
-  - **PEQ** via `AVAudioUnitEQ`, **ReplayGain** + app volume folded into the player node's
-    clip-safe linear `volume` (`pow(10, dB / 20)`), **position polling** on the engine's
+  - **Crossfade (`BackendDriven`):** `beginCrossfade` loads the incoming file (either
+    `AVAudioFile` or `IosRustPcmPump` for DSD/Ogg) on the spare node and steps the equal-power
+    ramp on a 40 ms timer; `commitCrossfade` promotes the spare and emits `crossfade_completed`;
+    `cancelCrossfade` stops the spare and restores the outgoing volume. All queue/shuffle/repeat/crossfade
+    policy stays in Rust.
+  - **PEQ** via `AVAudioUnitEQ` (local files) and `IosStreamPeqTap` (`MTAudioProcessingTap` RBJ
+    biquad cascade on YouTube Music streams), **ReplayGain** + app volume folded into the player
+    node's clip-safe linear `volume` (`pow(10, dB / 20)`), **position polling** on the engine's
     interval, **configuration-change** graph rebuild (for both `AVAudioFile` and Rust PCM tracks),
     and unsupported-format errors (`opus`/`ape`/`wv`/`mpc` fail cleanly).
   - **Rust PCM decoding (`IosRustPcmPump.swift`):** DSD (`.dsf`/`.dff`) and Ogg Vorbis
     (`.ogg`/`.oga`) decode through UniFFI `IosPcmDecoder` (`azurose-core::dsd_pcm` + `symphonia`)
-    and stream float32 buffers into `AVAudioPlayerNode`, sharing PEQ, ReplayGain and routing.
-  - **YouTube Music streaming & video (`IosStreamPlayer.swift`, `IosGooglevideoLoader.swift`,
-    `IosVideoTextureChannel.swift`, `IosYtmSignIn.swift`):** Opt-in on iOS (off by default, with a
-    user-responsibility warning dialog in Settings → Online). Streams MP4/AAC audio and optional
-    synchronized H.264 music video over HTTPS (`azurose-gv://` resource loader with client-matching
-    headers and 1 MiB chunked Range requests), rendering video frames to Flutter via
-    `FlutterTexture` + `AVPlayerItemVideoOutput` on `dev.okarin.azurose/video`. In-app Google
-    sign-in runs in a non-persistent `WKWebView` modal (`signInYtm`).
+    and stream float32 buffers into `AVAudioPlayerNode`, sharing PEQ, ReplayGain, crossfade and routing.
+  - **YouTube Music streaming & video (`IosStreamPlayer.swift`, `IosStreamPeqTap.swift`,
+    `IosGooglevideoLoader.swift`, `IosVideoTextureChannel.swift`, `IosYtmSignIn.swift`):** Opt-in
+    on iOS (off by default, with a user-responsibility warning dialog in Settings → Online). Streams
+    MP4/AAC audio (with live 32-band PEQ via `MTAudioProcessingTap`) and optional synchronized H.264
+    music video over HTTPS (`azurose-gv://` resource loader with client-matching headers and 1 MiB
+    chunked Range requests), rendering video frames to Flutter via `FlutterTexture` +
+    `AVPlayerItemVideoOutput` on `dev.okarin.azurose/video`, automatically detaching video while
+    backgrounded so audio keeps playing smoothly with the screen locked. In-app Google sign-in runs
+    in a non-persistent `WKWebView` modal (`signInYtm`).
   - Supported formats: FLAC, ALAC, AAC/M4A, MP3, WAV, AIFF (`AVAudioFile`), plus DSD
     (`.dsf`/`.dff`) and Ogg Vorbis (`.ogg`/`.oga`) via `IosPcmDecoder`.
   - Capabilities: `bitPerfect = .unverified`, `gapless = true`,
@@ -76,10 +80,10 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
   onto `AVAudioUnitEQ` filter types, preamp `globalGain`, Nyquist skipping, and the Q → octave
   bandwidth formula `bw = 2 * asinh(1 / (2 * Q)) / ln(2)`.
 - `IosNowPlaying.swift` — `MPNowPlayingInfoCenter` (title, artist, album, duration,
-  elapsed/rate, artwork decoded off-main from the cover path) fed by the uniffi
-  `engineEvents` stream + a 1 Hz snapshot refresh, and `MPRemoteCommandCenter`
-  (play/pause/toggle/next/previous/changePlaybackPosition) sending commands straight to
-  `engineSend`/`engineSeek` on a background queue.
+  elapsed/rate, artwork decoded off-main from the cover path with YTM cover retry) fed by the
+  uniffi `engineEvents` stream + a 1 Hz snapshot refresh, and `MPRemoteCommandCenter`
+  (play/pause/toggle/next/previous/changePlaybackPosition/changeRepeatMode/changeShuffleMode)
+  sending commands straight to `engineSend`/`engineSeek` on a background queue.
 - `IosDocumentPicker.swift` — opens `UIDocumentPickerViewController` and ends every pick exactly
   once: files, cancel, swipe, or an answer iOS never sent (checked once a second against what is
   on screen). Only a picker the user can still see refuses the next one (`picker_busy`).

@@ -26,9 +26,10 @@ branches, and every remaining item before merging into `dev`.
 | Low | `.aif` and unsupported extensions (e.g. `.m4b`) were copied into `Documents/` without showing up in the library. | Fixed | `8147100` (`.aif` normalized to `.aiff`; unsupported extensions skipped and reported). |
 | Low | Subpage `AppBar` titles centered on iOS instead of aligning left like Android/Compose. | Fixed | `dc73f7a` (`appBarTheme: const AppBarTheme(centerTitle: false)`). |
 | Low | iOS launch screen (`LaunchScreen.storyboard`) was the default blank white screen. | Fixed | Updated `LaunchScreen.storyboard` (adaptive `systemBackgroundColor`) and generated 1x/2x/3x rounded Azurose `LaunchImage` PNGs. |
-| Parity | YouTube Music (streaming, embedded `WKWebView` sign-in, library/history sync, Music Video via `FlutterTexture`) was disabled on iOS. | Fixed | Enabled `ytm` in `azurose-bridge` on iOS (kept **off by default** with an explicit user-responsibility warning dialog when enabled), added `IosYtmSignIn`, `IosGooglevideoLoader`, `IosStreamPlayer`, `IosVideoTextureChannel`, and iOS MP4/AAC/H.264 format selection in `azurose-online`. |
-| Parity | DSD (`.dsf`/`.dff`) and Ogg Vorbis (`.ogg`/`.oga`) were unplayable on iOS (CoreAudio lacks decoders). | Fixed | Added UniFFI `IosPcmDecoder` (`azurose-core::dsd_pcm` + `symphonia`) and `IosRustPcmPump` streaming float32 PCM through `AVAudioEngine` (PEQ, ReplayGain, volume, route recovery). |
-| Tooling | No automated Swift unit tests ran in `.github/workflows/ios.yml`. | Fixed | Added `tools/ios/test-swift-logic.sh` covering `IosDiagnostics.describeSigning`, `IosMusicImport`, `IosYtmSignInPolicy`, and `IosGooglevideoLoader` helpers, wired into `ios.yml`. |
+| Parity | YouTube Music (streaming, embedded `WKWebView` sign-in, library/history sync, Music Video via `FlutterTexture`, 32-band PEQ on streams, background video auto-pause) was disabled on iOS. | Fixed | Enabled `ytm` in `azurose-bridge` on iOS (kept **off by default** with an explicit user-responsibility warning dialog when enabled), added `IosYtmSignIn`, `IosGooglevideoLoader`, `IosStreamPlayer` (with background video detach/foreground re-sync), `IosStreamPeqTap` (`MTAudioProcessingTap` RBJ biquad 32-band PEQ), `IosVideoTextureChannel`, and iOS MP4/AAC/H.264 format selection in `azurose-online`. |
+| Parity | DSD (`.dsf`/`.dff`) and Ogg Vorbis (`.ogg`/`.oga`) were unplayable on iOS (CoreAudio lacks decoders). | Fixed | Added UniFFI `IosPcmDecoder` (`azurose-core::dsd_pcm` + `symphonia`) and `IosRustPcmPump` streaming float32 PCM through `AVAudioEngine` (PEQ, ReplayGain, volume, crossfade, route recovery). |
+| Parity | Lock Screen / Control Center lacked Repeat & Shuffle commands and missed delayed YTM artwork; copying files into `Files → Azurose` required manual Refresh. | Fixed | Added `changeRepeatModeCommand`, `changeShuffleModeCommand` and YTM cover retry in `IosNowPlaying.swift`; added lightweight foreground `Documents/` change fingerprint auto-rescan in `IosLibraryRoots.swift` + `AzurosePlatformPlugin.swift`. |
+| Tooling | No automated Swift unit tests ran in `.github/workflows/ios.yml`. | Fixed | Added `tools/ios/test-swift-logic.sh` covering `IosDiagnostics.describeSigning`, `IosMusicImport`, `IosYtmSignInPolicy`, `IosGooglevideoLoader`, and `IosStreamPeqProcessor` RBJ biquad math, wired into `ios.yml`. |
 
 ---
 
@@ -36,7 +37,13 @@ branches, and every remaining item before merging into `dev`.
 
 Items §2.1–§2.4 (evicted iCloud skip, `lostRoots` UI notice, Azurose launch screen, Swift logic tests in CI) plus full iOS feature parity (opt-in YouTube Music with user-responsibility warning, Music Video texture, and DSD/Ogg Vorbis Rust PCM decoding) have been implemented on `p9/ios-full-parity`.
 
-### 2.1 Cross-Review & PR Coordination
+### 2.1 Android ↔ iOS Parity Boundaries (Apple OS Limits Only)
+Everything shared across the Flutter app and Rust engine (Library, Playlists, Smart Playlists, Stats & Recaps, Search, Lyrics, Tag Editor, in-process ReplayGain 2.0 scan & write, 32-band PEQ on local & YTM streams, Crossfade across all supported formats, Gapless, Backup/Restore ZIP, Dynamic Color, YouTube Music opt-in + Music Video, DSD/Ogg decoding, Lock Screen/Control Center controls, and foreground auto-rescan) is now at parity. The only intentional differences are Apple platform limits:
+- **Direct USBFS / bit-perfect DAC driver (`azurose-usb`):** iOS does not expose raw USBFS endpoints to third-party apps; Azurose requests `AVAudioSession.setPreferredSampleRate(fileRate)` for external USB-C/Lightning DACs instead.
+- **CarPlay Audio browse UI (`MediaLibraryService` / Android Auto):** Apple requires a paid Developer Program CarPlay Audio entitlement unavailable to free-Apple-ID sideloaded IPAs. Lock Screen, Control Center, and Bluetooth AVRCP controls (Play/Pause, Next/Prev, Seek, Repeat, Shuffle, Artwork) work on every device.
+- **Opus / APE / WavPack / Musepack:** Neither CoreAudio's `AVAudioFile` nor `symphonia` 0.6.1 ships decoders for those codecs yet; they remain clearly badged as unsupported on iOS.
+
+### 2.2 Cross-Review & PR Coordination
 - **Cross-review:** Per `AGENTS.md`, run a read-only cross-model review on the full iOS parity diff before
   merging into `dev`.
 - **Engine/Online review:** Coordinate review with the owner/Okarin for the `azurose-core`, `azurose-online`,

@@ -130,6 +130,38 @@ final class IosLibraryRoots: @unchecked Sendable {
         withLock { self.lostRoots.sorted().map { Self.folderPrefix + $0 } }
     }
 
+    /// Lightweight signature of audio files inside the Files-visible `Documents/` folder so
+    /// returning from the Files app can trigger a background rescan only when tracks were added,
+    /// removed or modified. Runs off the main thread.
+    func documentsAudioFingerprint() -> String {
+        guard let root = Self.documentsDirectoryURL() else { return "" }
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
+        guard let enumerator = fm.enumerator(
+            at: root,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        ) else { return "" }
+        var entries: [String] = []
+        let basePath = root.path
+        for case let url as URL in enumerator {
+            guard url.lastPathComponent != IosDiagnostics.fileName else { continue }
+            guard let values = try? url.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true
+            else { continue }
+            let ext = url.pathExtension.lowercased()
+            guard ext == "aif" || IosMusicImport.scannedExtensions.contains(ext) else { continue }
+            let rel = url.path.hasPrefix(basePath)
+                ? String(url.path.dropFirst(basePath.count))
+                : url.lastPathComponent
+            let size = values.fileSize ?? 0
+            let mtime = Int64(values.contentModificationDate?.timeIntervalSince1970 ?? 0)
+            entries.append("\(rel)|\(size)|\(mtime)")
+        }
+        entries.sort()
+        return entries.joined(separator: "\n")
+    }
+
     /// Resolving can block for minutes while a provider is offline, so it happens without the
     /// lock: a folder the user picks meanwhile must not wait for it.
     private func restoreRoots(generation: UInt64) {

@@ -40,6 +40,7 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
     private var currentSnapshot: SnapshotU?
     private var detail: TrackDetailU?
     private var detailKey: String?
+    private var ytmArtRetryCount = 0
     private var artwork: MPMediaItemArtwork?
     private var artworkKey: String?
     private var artworkRequest: UInt64 = 0
@@ -176,6 +177,7 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
             artwork = nil
             artworkKey = nil
             artworkRequest &+= 1
+            ytmArtRetryCount = 0
             if key == nil || key == "" {
                 detailKey = key
             } else {
@@ -185,13 +187,23 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
             }
         }
         if let key = key, !key.isEmpty {
-            if detailKey != key {
+            let needsYtmArtRefresh = detailKey == key
+                && key.hasPrefix("ytm:")
+                && (detail?.thumbPath ?? "").isEmpty
+                && (detail?.fullPath ?? "").isEmpty
+                && ytmArtRetryCount < 15
+            if detailKey != key || needsYtmArtRefresh {
+                if needsYtmArtRefresh {
+                    ytmArtRetryCount += 1
+                }
                 do {
                     detail = try trackById(trackId: key)
                     detailKey = key
                 } catch {
                     log.error("trackById(\(key, privacy: .public)) failed: \(String(describing: error), privacy: .public)")
-                    detail = nil
+                    if detailKey != key {
+                        detail = nil
+                    }
                 }
             }
             startArtworkLoad(key: key, detail: detail)
@@ -280,6 +292,13 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
         let isPlaying = playing
         let canNext = snapshot?.canNext ?? false
         let canPrevious = snapshot?.canPrevious ?? false
+        let isShuffled = snapshot?.shuffle ?? false
+        let repeatType: MPRepeatType
+        switch snapshot?.repeatMode {
+        case "all": repeatType = .all
+        case "one": repeatType = .one
+        default: repeatType = .off
+        }
         DispatchQueue.main.async {
             let center = MPNowPlayingInfoCenter.default()
             center.nowPlayingInfo = nextInfo
@@ -295,6 +314,10 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
             commands.nextTrackCommand.isEnabled = canNext
             commands.previousTrackCommand.isEnabled = canPrevious
             commands.changePlaybackPositionCommand.isEnabled = hasTrack
+            commands.changeRepeatModeCommand.isEnabled = hasTrack
+            commands.changeRepeatModeCommand.currentRepeatType = repeatType
+            commands.changeShuffleModeCommand.isEnabled = hasTrack
+            commands.changeShuffleModeCommand.currentShuffleType = isShuffled ? .items : .off
         }
     }
 
@@ -348,6 +371,8 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
         center.nextTrackCommand.isEnabled = true
         center.previousTrackCommand.isEnabled = true
         center.changePlaybackPositionCommand.isEnabled = true
+        center.changeRepeatModeCommand.isEnabled = true
+        center.changeShuffleModeCommand.isEnabled = true
 
         addRemoteTarget(center.playCommand) { [weak self] _ in
             guard let self = self else { return .commandFailed }
@@ -399,6 +424,16 @@ final class IosNowPlaying: EngineEventSink, @unchecked Sendable {
                 }
             }
             return .success
+        }
+
+        addRemoteTarget(center.changeRepeatModeCommand) { [weak self] _ in
+            guard let self = self else { return .commandFailed }
+            return self.sendEngineCommand(.cycleRepeat)
+        }
+
+        addRemoteTarget(center.changeShuffleModeCommand) { [weak self] _ in
+            guard let self = self else { return .commandFailed }
+            return self.sendEngineCommand(.toggleShuffle)
         }
 
         log.info("remote command center configured")

@@ -59,7 +59,7 @@ SWIFT
     HAS_GV=0
 fi
 
-cat > "$WORK_DIR/main.swift" <<SWIFT
+cat > "$WORK_DIR/main.swift" <<'SWIFT'
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -167,6 +167,55 @@ check(IosGooglevideoLoader.parseContentRangeTotal("bytes 0-100/*") == nil, "unkn
 check(IosGooglevideoLoader.parseContentRangeTotal("invalid") == nil, "invalid Content-Range")
 #endif
 
+// 5. IosStreamPeqProcessor (32-band RBJ biquad math for YouTube Music streams)
+let peq = IosStreamPeqProcessor()
+var flatBuf: [Float] = [0.25, -0.5, 0.75, -0.25]
+flatBuf.withUnsafeMutableBufferPointer { ptr in
+    peq.processChannel(ptr.baseAddress!, frameCount: 4, channel: 0, totalChannels: 1, sampleRate: 48_000)
+}
+check(flatBuf == [0.25, -0.5, 0.75, -0.25], "disabled PEQ leaves samples untouched")
+
+// +6 dB preamp roughly doubles amplitude (clamped to [-1, 1])
+peq.update(config: IosStreamPeqConfig(enabled: true, preampDb: 6.0206, bands: []))
+var gainBuf: [Float] = [0.2, -0.2, 0.8, -0.8]
+gainBuf.withUnsafeMutableBufferPointer { ptr in
+    peq.processChannel(ptr.baseAddress!, frameCount: 4, channel: 0, totalChannels: 1, sampleRate: 48_000)
+}
+check(abs(gainBuf[0] - 0.4) < 0.01, "preamp +6 dB doubles small positive sample (got \(gainBuf[0]))")
+check(abs(gainBuf[1] + 0.4) < 0.01, "preamp +6 dB doubles small negative sample (got \(gainBuf[1]))")
+check(gainBuf[2] == 1.0 && gainBuf[3] == -1.0, "preamp clamps output to [-1, 1]")
+
+// Peaking +6 dB at 1 kHz boosts a 1 kHz sine wave; a band above Nyquist is skipped cleanly
+peq.update(config: IosStreamPeqConfig(
+    enabled: true,
+    preampDb: 0.0,
+    bands: [
+        IosStreamPeqBand(enabled: true, filterType: .pk, freq: 1_000, gain: 6.0, q: 1.0),
+        IosStreamPeqBand(enabled: true, filterType: .pk, freq: 24_000, gain: 12.0, q: 1.0),
+    ]
+))
+let fs = 48_000.0
+var sine = (0..<480).map { i -> Float in
+    Float(0.25 * sin(2.0 * Double.pi * 1_000.0 * Double(i) / fs))
+}
+let rmsIn = sqrt(sine.suffix(240).reduce(0.0) { $0 + Double($1 * $1) } / 240.0)
+sine.withUnsafeMutableBufferPointer { ptr in
+    peq.processChannel(ptr.baseAddress!, frameCount: 480, channel: 0, totalChannels: 1, sampleRate: fs)
+}
+let rmsOut = sqrt(sine.suffix(240).reduce(0.0) { $0 + Double($1 * $1) } / 240.0)
+let ratioDb = 20.0 * log10(rmsOut / rmsIn)
+check(ratioDb > 5.0 && ratioDb < 7.0, "1 kHz +6 dB peaking band boosts ~6 dB (got \(ratioDb) dB)")
+
+// Interleaved stereo keeps left and right channels independent
+let stereoPeq = IosStreamPeqProcessor()
+stereoPeq.update(config: IosStreamPeqConfig(enabled: true, preampDb: -6.0206, bands: []))
+var stereoBuf: [Float] = [0.8, 0.0, 0.4, -0.4]
+stereoBuf.withUnsafeMutableBufferPointer { ptr in
+    stereoPeq.processInterleaved(ptr.baseAddress!, frameCount: 2, channels: 2, sampleRate: 48_000)
+}
+check(abs(stereoBuf[0] - 0.4) < 0.01 && abs(stereoBuf[1]) < 1e-6, "interleaved stereo preserves channel separation")
+check(abs(stereoBuf[2] - 0.2) < 0.01 && abs(stereoBuf[3] + 0.2) < 0.01, "interleaved stereo scales both channels")
+
 if failures > 0 {
     fputs("Swift logic tests failed: \(failures) failure(s)\n", stderr)
     exit(1)
@@ -180,6 +229,7 @@ if [[ "$HAS_GV" == "1" ]]; then
         "$CLASSES/IosDiagnostics.swift" \
         "$CLASSES/IosMusicImport.swift" \
         "$CLASSES/IosYtmSignIn.swift" \
+        "$CLASSES/IosStreamPeqTap.swift" \
         "${EXTRA_SOURCES[@]}" \
         "$WORK_DIR/main.swift" \
         -o "$WORK_DIR/swift-logic-tests"
@@ -190,6 +240,7 @@ else
         "$WORK_DIR/IosDiagnostics.swift" \
         "$CLASSES/IosMusicImport.swift" \
         "$WORK_DIR/IosYtmSignIn.swift" \
+        "$CLASSES/IosStreamPeqTap.swift" \
         "$WORK_DIR/main.swift" \
         -o "$WORK_DIR/swift-logic-tests"
 fi
