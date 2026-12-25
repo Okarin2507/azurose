@@ -755,6 +755,21 @@ rsvg-convert -w 128 -h 128 azurose-bare.svg -o tray-pixmap.png
 The tray asks for `azurose-symbolic` and falls back to the embedded `tray-pixmap.png`.
 `azurose-bare.svg` / `azurose-dark.svg` are sources only.
 
+The iOS icons in `app/ios/Runner/Assets.xcassets/AppIcon.appiconset/` come from the same SVG. iOS
+rounds the corners itself and rejects transparency, so the background fills the whole square and the
+PNGs have no alpha channel:
+
+```bash
+cd app/ios/Runner/Assets.xcassets/AppIcon.appiconset
+svg=$(git rev-parse --show-toplevel)/packaging/linux/icons/hicolor/scalable/apps/azurose.svg
+for f in Icon-App-*.png; do
+  px=$(identify -format '%w' "$f")
+  sed -e 's/viewBox="0 0 512 512"/viewBox="16 16 480 480"/' -e 's/ rx="120"//' "$svg" |
+    rsvg-convert -w $px -h $px |
+    magick png:- -background '#EAF1FF' -alpha remove -alpha off -strip "PNG24:$f"
+done
+```
+
 ---
 
 ## 5. Environment variables
