@@ -7,7 +7,7 @@ name: Flutter
 
 on:
   push:
-    branches: [main, dev, "phase/**", "wip/**", "ci/**", "fix/**", "feat/**"]
+    branches: [main, dev]
     paths:
       - "app/**"
       - "packages/**"
@@ -203,6 +203,8 @@ jobs:
 
   linux-build:
     name: Linux release bundle
+    # Fail-fast gate: never pay for a 10-minute Cargokit release build when lint/analyze/test fails.
+    needs: [structure, flutter]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

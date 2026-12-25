@@ -15,13 +15,21 @@ name: iOS
 
 on:
   push:
-    branches: [dev, "phase/p9", "p9/**"]
+    branches: [dev]
     # Tag runs build and upload the unsigned IPA artifact; GitHub Release attachment lands at P7.
     tags: ["v*"]
     paths:
       - "app/**"
+      - "!app/linux/**"
+      - "!app/android/**"
       - "packages/**"
+      - "!packages/azurose_platform/android/**"
       - "crates/**"
+      - "!crates/azurose-audio-mpv/**"
+      - "!crates/azurose-audio-linux/**"
+      - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-usb/**"
+      - "!crates/azurose-cli/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -32,8 +40,16 @@ on:
     branches: [dev, "phase/p9"]
     paths:
       - "app/**"
+      - "!app/linux/**"
+      - "!app/android/**"
       - "packages/**"
+      - "!packages/azurose_platform/android/**"
       - "crates/**"
+      - "!crates/azurose-audio-mpv/**"
+      - "!crates/azurose-audio-linux/**"
+      - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-usb/**"
+      - "!crates/azurose-cli/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -57,10 +73,65 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Per-job path filter on ubuntu-latest so non-iOS PRs never wait in the macOS runner queue.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      swift_bindings: ${{ steps.filter.outputs.swift_bindings }}
+      ipa: ${{ steps.filter.outputs.ipa }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - id: filter
+        name: Check iOS-relevant paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          rust_paths='^(crates/azurose-(bridge|engine|core|online)/|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$|\.github/workflows/ios\.yml$)'
+          swift_paths='^(crates/azurose-bridge/|packages/azurose_platform/ios/|tools/ios/|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$|\.github/workflows/ios\.yml$)'
+          ipa_paths='^(app/ios/|app/rust_builder/ios/|app/pubspec\.(yaml|lock)$|packages/azurose_platform/ios/|packages/azurose_platform/pubspec\.(yaml|lock)$|crates/azurose-bridge/|tools/ios/|\.github/workflows/ios\.yml$)'
+          if [[ $EVENT_NAME == workflow_dispatch ]]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "swift_bindings=true" >> "$GITHUB_OUTPUT"
+            echo "ipa=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [[ -n ${BASE_SHA:-} ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          elif git rev-parse --verify --quiet "${HEAD_SHA}^^{commit}" >/dev/null; then
+            files=$(git diff --name-only "${HEAD_SHA}^" "$HEAD_SHA")
+          else
+            files="crates/azurose-bridge app/ios"
+          fi
+          if printf '%s\n' "$files" | grep -Eq "$rust_paths"; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "$files" | grep -Eq "$swift_paths"; then
+            echo "swift_bindings=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "swift_bindings=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ $EVENT_NAME == push ]] || printf '%s\n' "$files" | grep -Eq "$ipa_paths"; then
+            echo "ipa=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ipa=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # WP9.3/WP10.3: the Rust bridge must build for the iOS device and simulator, with YTM
   # default-off (azurose-bridge enables azurose-engine/ytm only on non-iOS targets).
   rust-ios:
     name: Rust (iOS targets)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -95,6 +166,8 @@ jobs:
   # match crates/azurose-bridge. Runs on ubuntu-latest to save macOS runner minutes.
   swift-bindings:
     name: Swift uniffi bindings check
+    needs: changes
+    if: needs.changes.outputs.swift_bindings == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -125,7 +198,8 @@ jobs:
   # the audio platform work depends on before uploading.
   ipa:
     name: Unsigned IPA
-    needs: [rust-ios, swift-bindings]
+    needs: [changes, rust-ios, swift-bindings]
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.changes.outputs.ipa == 'true'
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
