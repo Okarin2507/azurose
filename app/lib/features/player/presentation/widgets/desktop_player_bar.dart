@@ -123,9 +123,16 @@ class DesktopPlayerBar extends ConsumerWidget {
           String tooltip,
           VoidCallback? onPressed, {
           bool selected = false,
+          bool filledGlyph = false,
           double size = 40,
+          double? iconSize,
+          Color? restingColor,
         }) => IconButton(
-          icon: Icon(icon, fill: selected ? 1 : 0, size: size < 38 ? 20 : 22),
+          icon: Icon(
+            icon,
+            fill: (selected || filledGlyph) ? 1 : 0,
+            size: iconSize ?? (size < 38 ? 20 : 22),
+          ),
           tooltip: tooltip,
           isSelected: selected,
           onPressed: onPressed,
@@ -134,8 +141,10 @@ class DesktopPlayerBar extends ConsumerWidget {
             maximumSize: Size(size, size),
             padding: EdgeInsets.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            backgroundColor: selected ? scheme.secondaryContainer : null,
-            foregroundColor: selected ? scheme.onSecondaryContainer : null,
+            backgroundColor: Colors.transparent,
+            foregroundColor: selected
+                ? scheme.primary
+                : (restingColor ?? scheme.onSurfaceVariant),
           ),
         );
 
@@ -154,9 +163,12 @@ class DesktopPlayerBar extends ConsumerWidget {
               AzuroseIcons.skipPrevious,
               l10n.playerPreviousTooltip,
               queue.canPrevious ? () => controller.previous().ignore() : null,
+              filledGlyph: true,
+              iconSize: 26,
+              restingColor: scheme.onSurface,
             ),
-            IconButton.filled(
-              icon: ExpressivePlayPauseIcon(playing: playing),
+            IconButton(
+              icon: ExpressivePlayPauseIcon(playing: playing, size: 36),
               tooltip: playing
                   ? l10n.playerPauseTooltip
                   : l10n.playerPlayTooltip,
@@ -166,12 +178,19 @@ class DesktopPlayerBar extends ConsumerWidget {
                 maximumSize: const Size(48, 48),
                 padding: EdgeInsets.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                backgroundColor: Colors.transparent,
+                foregroundColor: scheme.onSurface,
+                hoverColor: scheme.primary.withValues(alpha: 0.10),
+                highlightColor: scheme.primary.withValues(alpha: 0.14),
               ),
             ),
             iconButton(
               AzuroseIcons.skipNext,
               l10n.playerNextTooltip,
               queue.canNext ? () => controller.next().ignore() : null,
+              filledGlyph: true,
+              iconSize: 26,
+              restingColor: scheme.onSurface,
             ),
             if (!medium)
               iconButton(

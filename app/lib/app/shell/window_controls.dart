@@ -117,8 +117,8 @@ final class WindowControls {
   Future<bool> enterMiniMode({
     int? x,
     int? y,
-    int width = 380,
-    int height = 128,
+    int width = 400,
+    int height = 122,
   }) async {
     try {
       final bool? entered = await _channel.invokeMethod<bool>(

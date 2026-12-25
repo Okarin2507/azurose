@@ -146,7 +146,7 @@ class FullPlayerTransportSection extends ConsumerWidget {
                   : IconButton.styleFrom(minimumSize: Size.square(modeBtnSize));
               final ButtonStyle activeModeStyle = foregroundColor != null
                   ? IconButton.styleFrom(
-                      backgroundColor: Colors.white.withValues(alpha: 0.18),
+                      backgroundColor: Colors.transparent,
                       foregroundColor: foregroundColor,
                       disabledForegroundColor: foregroundColor!.withValues(
                         alpha: 0.38,
@@ -154,8 +154,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
                       minimumSize: Size.square(modeBtnSize),
                     )
                   : IconButton.styleFrom(
-                      backgroundColor: scheme.secondaryContainer,
-                      foregroundColor: scheme.onSecondaryContainer,
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: scheme.primary,
                       minimumSize: Size.square(modeBtnSize),
                     );
               final ButtonStyle skipStyle = foregroundColor != null

@@ -12,21 +12,34 @@ class ExpressivePlayPauseIcon extends StatelessWidget {
     required this.playing,
     this.fill = 1,
     this.size,
+    this.color,
     super.key,
   });
 
   final bool playing;
   final double fill;
   final double? size;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final Icon icon = Icon(
+    final double resolvedSize = size ?? IconTheme.of(context).size ?? 24;
+    final Widget glyph = Icon(
       playing ? AzuroseIcons.pause : AzuroseIcons.playArrow,
-      key: ValueKey<bool>(playing),
       fill: fill,
       size: size,
+      color: color,
     );
+    // Optical centering: the play triangle leans slightly left without a badge.
+    final Widget icon = playing
+        ? KeyedSubtree(key: const ValueKey<bool>(true), child: glyph)
+        : KeyedSubtree(
+            key: const ValueKey<bool>(false),
+            child: Transform.translate(
+              offset: Offset(resolvedSize * 0.03, 0),
+              child: glyph,
+            ),
+          );
     if (MediaQuery.disableAnimationsOf(context)) {
       return icon;
     }
@@ -73,13 +86,17 @@ class _ExpressiveHeartIconState extends State<ExpressiveHeartIcon>
   late final Animation<double> _scale = TweenSequence<double>(
     <TweenSequenceItem<double>>[
       TweenSequenceItem<double>(
-        tween: Tween<double>(begin: 1, end: 1.28)
-            .chain(CurveTween(curve: Curves.easeOutCubic)),
+        tween: Tween<double>(
+          begin: 1,
+          end: 1.28,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)),
         weight: 45,
       ),
       TweenSequenceItem<double>(
-        tween: Tween<double>(begin: 1.28, end: 1)
-            .chain(CurveTween(curve: Curves.easeOutBack)),
+        tween: Tween<double>(
+          begin: 1.28,
+          end: 1,
+        ).chain(CurveTween(curve: Curves.easeOutBack)),
         weight: 55,
       ),
     ],

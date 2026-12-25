@@ -60,7 +60,7 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
     final RepeatMode repeat = queue?.repeat ?? RepeatMode.off;
 
     Widget buildCover(double size) => ClipRRect(
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(8),
       child: SizedBox.square(
         dimension: size,
         child: CoverImage(
@@ -73,7 +73,7 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
     );
 
     final Widget topRow = Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Expanded(
           child: Column(
@@ -136,63 +136,66 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
       ],
     );
 
-    final Color activeBg = scheme.primary.withValues(alpha: 0.14);
     final Widget controlsRow = Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
         _miniIconButton(
-          icon: const Icon(AzuroseIcons.shuffle),
+          icon: Icon(AzuroseIcons.shuffle, fill: shuffle ? 1 : 0),
           isSelected: shuffle,
           selectedColor: scheme.primary,
-          selectedBackground: activeBg,
+          restingColor: scheme.onSurfaceVariant,
           tooltip: l10n.playerShuffle,
           onPressed: () => player.toggleShuffle().ignore(),
           size: 28,
-          iconSize: 16,
+          iconSize: 17,
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 8),
         _miniIconButton(
           icon: const Icon(AzuroseIcons.skipPrevious, fill: 1),
+          restingColor: scheme.onSurface,
           tooltip: l10n.playerPreviousTooltip,
           onPressed: hasTrack && (queue?.canPrevious ?? false)
               ? () => player.previous().ignore()
               : null,
-          size: 28,
-          iconSize: 19,
+          size: 30,
+          iconSize: 22,
         ),
         const SizedBox(width: 8),
         _miniIconButton(
-          icon: ExpressivePlayPauseIcon(playing: playing),
+          icon: ExpressivePlayPauseIcon(playing: playing, size: 30),
+          restingColor: scheme.onSurface,
+          hoverColor: scheme.primary.withValues(alpha: 0.10),
           tooltip: playing ? l10n.playerPauseTooltip : l10n.playerPlayTooltip,
           onPressed: hasTrack ? () => player.togglePlayPause().ignore() : null,
-          filled: true,
-          size: 36,
-          iconSize: 20,
+          size: 38,
+          iconSize: 30,
         ),
         const SizedBox(width: 8),
         _miniIconButton(
           icon: const Icon(AzuroseIcons.skipNext, fill: 1),
+          restingColor: scheme.onSurface,
           tooltip: l10n.playerNextTooltip,
           onPressed: hasTrack && (queue?.canNext ?? false)
               ? () => player.next().ignore()
               : null,
-          size: 28,
-          iconSize: 19,
+          size: 30,
+          iconSize: 22,
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 8),
         _miniIconButton(
           icon: Icon(
             repeat == RepeatMode.one
                 ? AzuroseIcons.repeatOne
                 : AzuroseIcons.repeat,
+            fill: repeat != RepeatMode.off ? 1 : 0,
           ),
           isSelected: repeat != RepeatMode.off,
           selectedColor: scheme.primary,
-          selectedBackground: activeBg,
+          restingColor: scheme.onSurfaceVariant,
           tooltip: l10n.playerRepeat,
           onPressed: () => player.cycleRepeat().ignore(),
           size: 28,
-          iconSize: 16,
+          iconSize: 17,
         ),
       ],
     );
@@ -200,43 +203,36 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
     final Widget content = LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double coverSize = (constraints.maxHeight - 24)
-            .clamp(76.0, 96.0)
+            .clamp(72.0, 98.0)
             .toDouble();
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: <Widget>[
-                  buildCover(coverSize),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        topRow,
-                        const SizedBox(height: 6),
-                        controlsRow,
-                        const SizedBox(height: 2),
-                        SizedBox(
-                          height: 20,
-                          child: SeekBar(
-                            controller: player,
-                            trackKey: track?.key ?? '',
-                            durationS: durationS,
-                            semanticLabel: l10n.playerSeek,
-                            compact: true,
-                          ),
-                        ),
-                      ],
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              buildCover(coverSize),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    topRow,
+                    controlsRow,
+                    SizedBox(
+                      height: 20,
+                      child: SeekBar(
+                        controller: player,
+                        trackKey: track?.key ?? '',
+                        durationS: durationS,
+                        semanticLabel: l10n.playerSeek,
+                        compact: true,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
         );
       },
@@ -257,15 +253,15 @@ class DesktopMiniPlayerSurface extends ConsumerWidget {
   }
 }
 
-/// A compact M3 Expressive `IconButton` sized for the 380×128 mini card.
+/// A compact transparent-at-rest `IconButton` sized for the 400×122 mini card.
 Widget _miniIconButton({
   required Widget icon,
   required String tooltip,
   required VoidCallback? onPressed,
-  bool filled = false,
   bool? isSelected,
   Color? selectedColor,
-  Color? selectedBackground,
+  Color? restingColor,
+  Color? hoverColor,
   double size = 28,
   double iconSize = 18,
 }) {
@@ -275,19 +271,10 @@ Widget _miniIconButton({
     padding: EdgeInsets.zero,
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     visualDensity: VisualDensity.standard,
-    backgroundColor: (isSelected ?? false) ? selectedBackground : null,
-    foregroundColor: (isSelected ?? false) ? selectedColor : null,
+    backgroundColor: Colors.transparent,
+    foregroundColor: (isSelected ?? false) ? selectedColor : restingColor,
+    hoverColor: hoverColor,
   );
-  if (filled) {
-    return IconButton.filled(
-      style: style,
-      icon: icon,
-      iconSize: iconSize,
-      isSelected: isSelected,
-      tooltip: tooltip,
-      onPressed: onPressed,
-    );
-  }
   return IconButton(
     style: style,
     icon: icon,

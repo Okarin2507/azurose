@@ -53,6 +53,15 @@ void main() {
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.text('One'), findsOneWidget);
     expect(find.text('Artist'), findsOneWidget);
+    // Top bar items must sit vertically centred in the 64 dp bar.
+    final Rect topBarRect = tester.getRect(find.byType(DesktopTopNav));
+    final Rect searchRect = tester.getRect(
+      find.descendant(
+        of: find.byType(DesktopTopNav),
+        matching: find.byType(SearchBar),
+      ),
+    );
+    expect(searchRect.center.dy, closeTo(topBarRect.center.dy, 1.0));
   });
 
   testWidgets('the player bar spans the window below the rail and bar', (

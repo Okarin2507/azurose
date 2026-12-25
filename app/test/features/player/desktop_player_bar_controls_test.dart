@@ -42,21 +42,59 @@ Finder _bar(Finder matching) =>
     find.descendant(of: find.byType(DesktopPlayerBar), matching: matching);
 
 void main() {
-  testWidgets('bar is 94 dp with a 48 dp filled play button', (
-    WidgetTester tester,
-  ) async {
-    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+  testWidgets(
+    'bar is 94 dp with a 48 dp bare play button and icon-only active toggles',
+    (WidgetTester tester) async {
+      await pumpApp(
+        tester,
+        size: const Size(1440, 900),
+        snapshot: testSnapshot(
+          current: testTrack,
+          playing: true,
+          durationS: 240,
+          queue: const QueueState(
+            revision: 1,
+            playNextLen: 0,
+            sourceLen: 3,
+            playNextPos: 0,
+            shuffle: true,
+            repeat: RepeatMode.all,
+            canNext: true,
+            canPrevious: true,
+          ),
+          audio: const AudioState(
+            volume: 0.8,
+            muted: false,
+            isDirect: false,
+            bitPerfectKind: BitPerfect.inactive,
+          ),
+        ),
+      );
 
-    expect(tester.getSize(find.byType(DesktopPlayerBar)).height, 94);
-    expect(PlayerBar.barHeight, 94);
-    final Size playSize = tester.getSize(
-      find.ancestor(
+      expect(tester.getSize(find.byType(DesktopPlayerBar)).height, 94);
+      expect(PlayerBar.barHeight, 94);
+      final Finder playBtn = find.ancestor(
         of: _bar(find.byIcon(AzuroseIcons.pause)),
         matching: find.byType(IconButton),
-      ),
-    );
-    expect(playSize, const Size(48, 48));
-  });
+      );
+      expect(tester.getSize(playBtn), const Size(48, 48));
+      final IconButton playWidget = tester.widget<IconButton>(playBtn);
+      expect(
+        playWidget.style?.backgroundColor?.resolve(const <WidgetState>{}),
+        Colors.transparent,
+      );
+      final IconButton repeatWidget = tester.widget<IconButton>(
+        find.ancestor(
+          of: _bar(find.byIcon(AzuroseIcons.repeat)),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(
+        repeatWidget.style?.backgroundColor?.resolve(const <WidgetState>{}),
+        Colors.transparent,
+      );
+    },
+  );
 
   testWidgets(
     'wide volume slider is 96 dp and carries the percentage tooltip',

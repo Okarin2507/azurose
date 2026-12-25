@@ -166,7 +166,7 @@ void main() {
     await app.expectGolden(tester, 'player/full_player_compact.png');
   });
 
-  testWidgets('desktop mini player 380x148', (WidgetTester tester) async {
+  testWidgets('desktop mini player 400x122', (WidgetTester tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('azurose/window'),
       (MethodCall call) async => call.method == 'enterMiniMode' ? true : null,
@@ -188,7 +188,7 @@ void main() {
     await tester.pumpAndSettle();
     await containerOf(tester).read(miniPlayerModeProvider.notifier).enter();
     await tester.pumpAndSettle();
-    tester.view.physicalSize = const Size(380, 148);
+    tester.view.physicalSize = const Size(400, 122);
     await tester.pumpAndSettle();
 
     await app.expectGolden(tester, 'player/mini_player.png');

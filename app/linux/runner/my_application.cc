@@ -28,6 +28,7 @@ struct _MyApplication {
   // WP5.20b (S12): the desktop mini-player mode resizes the same window; the
   // normal geometry (and maximized state) is saved here and restored on exit.
   gboolean mini_mode;
+  gboolean in_mini_transition;
   int saved_width;
   int saved_height;
   int saved_x;
@@ -237,16 +238,20 @@ static void window_method_call(FlMethodChannel* channel,
     result = fl_value_new_null();
   } else if (strcmp(method, "enterMiniMode") == 0) {
     // WP5.20b (S12): shrink this window into the compact always-on-top
-    // mini-player card. The normal geometry is saved only on the first entry
-    // so a repeated enter never overwrites it with the mini size.
+    // mini-player card (legacy iced 400x122 fixed floating size). The normal
+    // geometry is saved only on the first entry so a repeated enter never
+    // overwrites it with the mini size.
     bool entered = false;
     if (window != nullptr) {
-      int64_t width = 380;
-      int64_t height = 148;
+      int64_t width = 400;
+      int64_t height = 122;
       window_arg_int(args, "width", &width);
       window_arg_int(args, "height", &height);
       width = width < 340 ? 340 : (width > 520 ? 520 : width);
-      height = height < 128 ? 128 : (height > 220 ? 220 : height);
+      height = height < 110 ? 110 : (height > 220 ? 220 : height);
+      const int target_w = static_cast<int>(width);
+      const int target_h = static_cast<int>(height);
+      const gboolean wayland = is_wayland_display();
       if (!self->mini_mode) {
         int current_w = 0;
         int current_h = 0;
@@ -260,27 +265,39 @@ static void window_method_call(FlMethodChannel* channel,
         self->saved_y = current_y;
         self->saved_maximized = gtk_window_is_maximized(window);
         self->mini_mode = TRUE;
-        if (self->saved_maximized) {
-          gtk_window_unmaximize(window);
-        }
       }
-      apply_window_size_limits(window, 340, 128, 520, 220);
-      gtk_window_resize(window, static_cast<int>(width),
-                        static_cast<int>(height));
+      // On Wayland, unmapping before applying fixed min==max size and
+      // resizable=FALSE creates a fresh xdg_toplevel with fixed-size hints on
+      // initial commit so tiling/stacking compositors float and shrink it
+      // immediately instead of fighting an async unmaximize/configure cycle.
+      if (wayland) {
+        self->in_mini_transition = TRUE;
+        gtk_widget_hide(GTK_WIDGET(window));
+      }
+      if (self->saved_maximized) {
+        gtk_window_unmaximize(window);
+      }
+      gtk_window_set_title(window, "Azurose Mini");
+      gtk_window_set_resizable(window, FALSE);
+      apply_window_size_limits(window, target_w, target_h, target_w, target_h);
+      gtk_window_set_default_size(window, target_w, target_h);
+      gtk_window_resize(window, target_w, target_h);
       gtk_window_set_keep_above(window, TRUE);
-      int64_t x = 0;
-      int64_t y = 0;
-      if (window_arg_int(args, "x", &x) && window_arg_int(args, "y", &y)) {
-        int clamped_x = static_cast<int>(x);
-        int clamped_y = static_cast<int>(y);
-        if (clamp_mini_position(&clamped_x, &clamped_y, static_cast<int>(width),
-                                static_cast<int>(height))) {
-          gtk_window_move(window, clamped_x, clamped_y);
+      if (!wayland) {
+        int64_t x = 0;
+        int64_t y = 0;
+        if (window_arg_int(args, "x", &x) && window_arg_int(args, "y", &y)) {
+          int clamped_x = static_cast<int>(x);
+          int clamped_y = static_cast<int>(y);
+          if (clamp_mini_position(&clamped_x, &clamped_y, target_w, target_h)) {
+            gtk_window_move(window, clamped_x, clamped_y);
+          }
         }
       }
       gtk_widget_show(GTK_WIDGET(window));
       gtk_window_deiconify(window);
       gtk_window_present(window);
+      self->in_mini_transition = FALSE;
       entered = true;
     }
     result = fl_value_new_bool(entered);
@@ -293,23 +310,35 @@ static void window_method_call(FlMethodChannel* channel,
     int y = 0;
     if (window != nullptr) {
       const gboolean was_mini = self->mini_mode;
-      if (was_mini && !is_wayland_display()) {
+      const gboolean wayland = is_wayland_display();
+      if (was_mini && !wayland) {
         gtk_window_get_position(window, &x, &y);
         has_position = TRUE;
       }
+      if (was_mini && wayland) {
+        self->in_mini_transition = TRUE;
+        gtk_widget_hide(GTK_WIDGET(window));
+      }
       gtk_window_set_keep_above(window, FALSE);
+      gtk_window_set_title(window, "Azurose");
+      gtk_window_set_resizable(window, TRUE);
       apply_window_size_limits(window, 480, 560, 0, 0);
       if (was_mini) {
         self->mini_mode = FALSE;
         const int restore_w = self->saved_width >= 480 ? self->saved_width : 480;
         const int restore_h =
             self->saved_height >= 560 ? self->saved_height : 560;
+        gtk_window_set_default_size(window, restore_w, restore_h);
         gtk_window_resize(window, restore_w, restore_h);
         if (self->saved_maximized) {
           gtk_window_maximize(window);
-        } else {
+        } else if (!wayland) {
           gtk_window_move(window, self->saved_x, self->saved_y);
         }
+      }
+      if (was_mini && wayland) {
+        gtk_widget_show(GTK_WIDGET(window));
+        self->in_mini_transition = FALSE;
       }
       gtk_window_present(window);
     }
@@ -360,11 +389,17 @@ static void push_window_visibility(MyApplication* self, gboolean visible) {
 }
 
 static void window_shown(GtkWidget* widget, gpointer user_data) {
-  push_window_visibility(MY_APPLICATION(user_data), TRUE);
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (!self->in_mini_transition) {
+    push_window_visibility(self, TRUE);
+  }
 }
 
 static void window_hidden(GtkWidget* widget, gpointer user_data) {
-  push_window_visibility(MY_APPLICATION(user_data), FALSE);
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (!self->in_mini_transition) {
+    push_window_visibility(self, FALSE);
+  }
 }
 
 // Pushes maximised changes the window manager makes (keyboard shortcuts,
@@ -585,6 +620,7 @@ static void my_application_class_init(MyApplicationClass* klass) {
 static void my_application_init(MyApplication* self) {
   self->video_session = nullptr;
   self->mini_mode = FALSE;
+  self->in_mini_transition = FALSE;
   self->saved_width = 1280;
   self->saved_height = 720;
   self->saved_x = 0;

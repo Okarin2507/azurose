@@ -169,8 +169,8 @@ void main() {
       expect(enter.arguments, <String, Object?>{
         'x': 140,
         'y': 90,
-        'width': 380,
-        'height': 128,
+        'width': 400,
+        'height': 122,
       });
 
       await container.read(miniPlayerModeProvider.notifier).exit();
@@ -305,8 +305,8 @@ void main() {
       expect(enter.arguments, <String, Object?>{
         'x': 140,
         'y': 90,
-        'width': 380,
-        'height': 128,
+        'width': 400,
+        'height': 122,
       });
 
       await _pressCtrlM(tester);
@@ -421,7 +421,11 @@ void main() {
       expect(find.text('1:40'), findsOneWidget);
     });
 
-    for (final Size size in const <Size>[Size(340, 128), Size(380, 148)]) {
+    for (final Size size in const <Size>[
+      Size(340, 128),
+      Size(400, 122),
+      Size(380, 148),
+    ]) {
       testWidgets(
         'playing layout fits ${size.width.toInt()}x${size.height.toInt()}',
         (WidgetTester tester) async {

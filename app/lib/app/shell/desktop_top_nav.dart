@@ -69,23 +69,29 @@ class DesktopTopNav extends ConsumerWidget {
   void _addMusic(BuildContext context, WidgetRef ref) =>
       unawaited(addMusic(context, ref));
 
-  Widget _iconButton({
+  Widget _iconButton(
+    BuildContext context, {
     required IconData icon,
     required String tooltip,
     required VoidCallback? onPressed,
     bool selected = false,
-  }) => IconButton(
-    icon: Icon(icon, fill: selected ? 1 : 0),
-    tooltip: tooltip,
-    isSelected: selected,
-    onPressed: onPressed,
-    style: IconButton.styleFrom(
-      minimumSize: const Size(40, 40),
-      maximumSize: const Size(40, 40),
-      padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    ),
-  );
+  }) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      icon: Icon(icon, fill: selected ? 1 : 0),
+      tooltip: tooltip,
+      isSelected: selected,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(40, 40),
+        maximumSize: const Size(40, 40),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: Colors.transparent,
+        foregroundColor: selected ? scheme.primary : scheme.onSurfaceVariant,
+      ),
+    );
+  }
 
   Widget _brand(BuildContext context, AppLocalizations l10n, bool compact) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -212,6 +218,7 @@ class DesktopTopNav extends ConsumerWidget {
             ),
           )
         : _iconButton(
+            context,
             icon: AzuroseIcons.folderOpen,
             tooltip: l10n.libraryAddMusic,
             onPressed: () => _addMusic(context, ref),
@@ -246,6 +253,7 @@ class DesktopTopNav extends ConsumerWidget {
                   ),
           )
         : _iconButton(
+            context,
             icon: AzuroseIcons.settings,
             tooltip: l10n.navSettings,
             selected: settingsOn,
@@ -256,6 +264,7 @@ class DesktopTopNav extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               _iconButton(
+                context,
                 icon: AzuroseIcons.minimize,
                 tooltip: l10n.windowMinimize,
                 onPressed: () => controls.minimize().ignore(),
@@ -264,6 +273,7 @@ class DesktopTopNav extends ConsumerWidget {
                 valueListenable: controls.maximized,
                 builder: (BuildContext context, bool maximized, Widget? _) =>
                     _iconButton(
+                      context,
                       icon: maximized
                           ? AzuroseIcons.filterNone
                           : AzuroseIcons.maximize,
@@ -274,6 +284,7 @@ class DesktopTopNav extends ConsumerWidget {
                     ),
               ),
               _iconButton(
+                context,
                 icon: AzuroseIcons.close,
                 tooltip: l10n.windowClose,
                 onPressed: closeWindow,
@@ -309,44 +320,51 @@ class DesktopTopNav extends ConsumerWidget {
                   child: const SizedBox.expand(),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 10, 0),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: <Widget>[
-                    Expanded(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: <Widget>[
-                          _brand(context, l10n, compactBrand),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              physics: const ClampingScrollPhysics(),
-                              child: SlidingPillBar(
-                                items: navItems,
-                                activeIndex: activeIndex,
+              Positioned.fill(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    0,
+                    showWindowButtons ? 10 : 16,
+                    0,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: <Widget>[
+                            _brand(context, l10n, compactBrand),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                physics: const ClampingScrollPhysics(),
+                                child: SlidingPillBar(
+                                  items: navItems,
+                                  activeIndex: activeIndex,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    DesktopTopSearch(
-                      width: searchWidth,
-                      isSearchActive: isSearchActive,
-                    ),
-                    const SizedBox(width: 8),
-                    addMusic,
-                    const SizedBox(width: 2),
-                    settings,
-                    if (showWindowButtons) ...<Widget>[
+                      const SizedBox(width: 8),
+                      DesktopTopSearch(
+                        width: searchWidth,
+                        isSearchActive: isSearchActive,
+                      ),
+                      const SizedBox(width: 8),
+                      addMusic,
                       const SizedBox(width: 4),
-                      windowButtons,
+                      settings,
+                      if (showWindowButtons) ...<Widget>[
+                        const SizedBox(width: 4),
+                        windowButtons,
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ],
