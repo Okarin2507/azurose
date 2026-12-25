@@ -42,15 +42,28 @@ class QueueNowPlayingRow extends ConsumerWidget {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final ValueNotifier<double> position = ref.watch(playbackPositionProvider);
+    final double playbackDuration = ref.watch(
+      projectionProvider.select(
+        (ProjectionState s) => s.snapshot?.playback.durationS ?? 0,
+      ),
+    );
+    final double totalDuration = playbackDuration > 0
+        ? playbackDuration
+        : track.durationS;
     final bool compact = MediaQuery.sizeOf(context).width < 600;
     final Widget duration = ValueListenableBuilder<double>(
       valueListenable: position,
-      builder: (BuildContext context, double seconds, Widget? child) => Text(
-        '${formatDuration(seconds)} / ${formatDuration(track.durationS)}',
-        maxLines: compact ? 1 : null,
-        overflow: compact ? TextOverflow.ellipsis : null,
-        style: text.labelMedium,
-      ),
+      builder: (BuildContext context, double seconds, Widget? child) {
+        final String label = totalDuration > 0
+            ? '${formatDuration(seconds)} / ${formatDuration(totalDuration)}'
+            : (seconds > 0 ? formatDuration(seconds) : '');
+        return Text(
+          label,
+          maxLines: compact ? 1 : null,
+          overflow: compact ? TextOverflow.ellipsis : null,
+          style: text.labelMedium,
+        );
+      },
     );
     final bool unsupported = isIosUnsupportedFormat(
       ref.watch(capabilitiesProvider),

@@ -457,7 +457,7 @@ fn map_http_error(err: InnertubeHttpError) -> YtmError {
 }
 
 pub fn download_ytm_artwork_bytes(raw_url: &str) -> Result<Vec<u8>, YtmError> {
-    let mut current = validate_ytm_download_url(raw_url).ok_or(YtmError::InvalidUrl)?;
+    let validated = validate_ytm_download_url(raw_url).ok_or(YtmError::InvalidUrl)?;
     let agent = YTM_ART_AGENT.get_or_init(|| {
         ureq::Agent::config_builder()
             .timeout_global(Some(std::time::Duration::from_secs(10)))
@@ -468,34 +468,56 @@ pub fn download_ytm_artwork_bytes(raw_url: &str) -> Result<Vec<u8>, YtmError> {
             .build()
             .new_agent()
     });
-    for _ in 0..=2 {
-        let mut resp = agent
-            .get(&current)
-            .call()
-            .map_err(|_| YtmError::Offline("Artwork CDN unreachable".to_owned()))?;
-        let status = resp.status().as_u16();
-        if matches!(status, 301 | 302 | 303 | 307 | 308) {
-            let loc = resp
-                .headers()
-                .get("location")
-                .and_then(|v| v.to_str().ok())
-                .ok_or(YtmError::InvalidUrl)?;
-            current = resolve_redirect_url(&current, loc)
-                .and_then(|u| validate_ytm_download_url(&u))
-                .ok_or(YtmError::InvalidUrl)?;
-            continue;
+    for attempt in 0..=1 {
+        let mut current = validated.clone();
+        let outcome = (|| -> Result<Vec<u8>, (bool, YtmError)> {
+            for _ in 0..=2 {
+                let mut resp = agent
+                    .get(&current)
+                    .call()
+                    .map_err(|_| (true, YtmError::Offline("Artwork CDN unreachable".to_owned())))?;
+                let status = resp.status().as_u16();
+                if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                    let loc = resp
+                        .headers()
+                        .get("location")
+                        .and_then(|v| v.to_str().ok())
+                        .ok_or((false, YtmError::InvalidUrl))?;
+                    current = resolve_redirect_url(&current, loc)
+                        .and_then(|u| validate_ytm_download_url(&u))
+                        .ok_or((false, YtmError::InvalidUrl))?;
+                    continue;
+                }
+                if status != 200 {
+                    return Err((
+                        status >= 500 || status == 429,
+                        YtmError::Transient(format!("Artwork HTTP {status}")),
+                    ));
+                }
+                return resp
+                    .body_mut()
+                    .with_config()
+                    .limit(MAX_ART_DOWNLOAD_BYTES)
+                    .read_to_vec()
+                    .map_err(|err| {
+                        let retryable = !matches!(err, ureq::Error::BodyExceedsLimit(_));
+                        (
+                            retryable,
+                            YtmError::Transient("Failed reading artwork body".to_owned()),
+                        )
+                    });
+            }
+            Err((false, YtmError::Transient("Too many artwork redirects".to_owned())))
+        })();
+        match outcome {
+            Ok(bytes) => return Ok(bytes),
+            Err((true, _)) if attempt == 0 => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Err((_, err)) => return Err(err),
         }
-        if status != 200 {
-            return Err(YtmError::Transient(format!("Artwork HTTP {status}")));
-        }
-        return resp
-            .body_mut()
-            .with_config()
-            .limit(MAX_ART_DOWNLOAD_BYTES)
-            .read_to_vec()
-            .map_err(|_| YtmError::Transient("Failed reading artwork body".to_owned()));
     }
-    Err(YtmError::Transient("Too many artwork redirects".to_owned()))
+    Err(YtmError::Offline("Artwork CDN unreachable".to_owned()))
 }
 
 pub fn search_tracks(query: &str) -> Result<Vec<YtmTrack>, YtmError> {

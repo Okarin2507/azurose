@@ -292,6 +292,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get queueEmptyTitle => 'Nothing in the queue';
 
   @override
+  String get queueEndOfQueue => 'End of queue';
+
+  @override
   String get queueEmptyAction => 'Play something from your library';
 
   @override

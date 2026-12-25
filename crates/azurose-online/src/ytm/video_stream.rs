@@ -307,6 +307,7 @@ fn resolve_video_visionos(
     let session = resolver.session();
     let raw = transport.visionos_player(video_id, cancel)?;
     let analysis = player::analyze_player_response(&raw, video_id, YtmQuality::High, false);
+    resolver.note_visionos_playability(&analysis.playability);
     if let Some(err) = playability_error(&analysis.playability) {
         return Err(err);
     }
@@ -372,6 +373,8 @@ impl PureRustResolver {
             return Err(YtmError::Cancelled);
         }
         let auth_epoch = auth.map_or(0, |a| a.auth_epoch);
+        let prefer_signed_in =
+            prefer_signed_in || (auth.is_some() && self.visionos_recently_bot_blocked());
         let mut failure: Option<YtmError> = None;
 
         if prefer_signed_in && let Some(auth) = auth {

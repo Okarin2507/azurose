@@ -41,6 +41,13 @@ pub trait VideoSurface: Send + Sync {
         0
     }
 
+    /// Surface-independent picture aspect ratio (`width / height`, after any baked-in black-bar
+    /// cropping), or `None` until the stream reports its dimensions. Keeping layout aspect
+    /// decoupled from `set_surface_size` prevents a resize <-> rounding feedback loop.
+    fn aspect(&self) -> Option<f32> {
+        None
+    }
+
     /// Copies the current frame as tightly packed RGBA (`width * height * 4`, alpha `0xFF`)
     /// directly into `dst`. Returns `None` when there is no visible frame (including
     /// hidden-time thumbnails), `Some(Err(required))` when `dst` is too small, and

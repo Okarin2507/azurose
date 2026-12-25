@@ -5,17 +5,16 @@ name: iOS
 # --no-codesign` produces an unsigned Runner.app, packaged as Azurose-<version>-ios-unsigned.ipa
 # for sideloading with a free Apple ID (docs/IOS_SIDELOAD.md).
 #
-# rust-ios checks the Rust bridge for the device and simulator iOS targets and verifies YouTube
-# Music stays default-off on iOS (WP10.3/D-24). ipa builds the app; Cargokit compiles the bridge
-# through app/rust_builder/ios/rust_lib_azurose.podspec and links both binding faces into the one
-# Runner binary.
+# The single macOS `ios` job first verifies the Rust bridge (and azurose-core) for iOS device
+# and simulator targets with YouTube Music default-off (WP10.3/D-24), then builds the unsigned
+# IPA on the same runner so CI only requests one macOS VM and shares Cargo target/ cache.
 #
 # Every third-party action is pinned to a full commit SHA (tag in the trailing comment),
 # matching android.yml.
 
 on:
   push:
-    branches: [dev]
+    branches: [main, dev]
     # Tag runs build and upload the unsigned IPA artifact; GitHub Release attachment lands at P7.
     tags: ["v*"]
     paths:
@@ -37,7 +36,7 @@ on:
       - "tools/ios/**"
       - ".github/workflows/ios.yml"
   pull_request:
-    branches: [dev, "phase/p9"]
+    branches: [main, dev, "phase/**"]
     paths:
       - "app/**"
       - "!app/linux/**"
@@ -126,42 +125,6 @@ jobs:
             echo "ipa=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # WP9.3/WP10.3: the Rust bridge must build for the iOS device and simulator, with YTM
-  # default-off (azurose-bridge enables azurose-engine/ytm only on non-iOS targets).
-  rust-ios:
-    name: Rust (iOS targets)
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Install the Rust toolchain pinned by rust-toolchain.toml and the iOS targets
-        run: |
-          rustup toolchain install
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-          rustup show active-toolchain
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-
-      - name: Clippy azurose-bridge (aarch64-apple-ios, device)
-        run: cargo clippy --target aarch64-apple-ios -p azurose-bridge --locked -- -D warnings
-
-      - name: Check azurose-bridge (aarch64-apple-ios-sim, simulator)
-        run: cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
-
-      - name: Verify YouTube Music is default-off on iOS (D-24 / WP10.3)
-        run: |
-          set -euo pipefail
-          tree="$(cargo tree --locked -p azurose-bridge --target aarch64-apple-ios -e features)"
-          if printf '%s\n' "$tree" | grep -Eq 'azurose-online feature "ytm"|rquickjs'; then
-            echo "::error::azurose-bridge enables YouTube Music on iOS by default; D-24/WP10.3 requires it default-off" >&2
-            printf '%s\n' "$tree" | grep -E 'azurose-online feature "ytm"|rquickjs' >&2
-            exit 1
-          fi
-          echo "YTM is default-off on aarch64-apple-ios (no azurose-online/ytm or rquickjs)"
-
   # Verify the committed Swift uniffi bindings in packages/azurose_platform/ios/Classes/Generated/
   # match crates/azurose-bridge. Runs on ubuntu-latest to save macOS runner minutes.
   swift-bindings:
@@ -193,28 +156,21 @@ jobs:
       - name: Check Swift uniffi bindings are current
         run: tools/ios/generate-uniffi-bindings.sh --check
 
-  # WP9.1: unsigned IPA for free-Apple-ID sideloading. The .ipa is a zip with
-  # Payload/Runner.app; the verify step checks the bundle binary and the Info.plist keys
-  # the audio platform work depends on before uploading.
-  ipa:
-    name: Unsigned IPA
-    needs: [changes, rust-ios, swift-bindings]
+  # Single macOS job combining Rust iOS checks (azurose-core + azurose-bridge + YTM default-off)
+  # and the unsigned IPA build so CI only requests one macOS runner and shares target/ cache.
+  # Rust steps run first to fail fast before Flutter builds the IPA.
+  ios:
+    name: iOS (Rust & Unsigned IPA)
+    needs: [changes, swift-bindings]
     if: >-
       always() &&
       needs.changes.result == 'success' &&
-      (needs.rust-ios.result == 'success' || needs.rust-ios.result == 'skipped') &&
       (needs.swift-bindings.result == 'success' || needs.swift-bindings.result == 'skipped') &&
-      needs.changes.outputs.ipa == 'true'
+      (needs.changes.outputs.rust == 'true' || needs.changes.outputs.ipa == 'true')
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
 
       - name: Install the Rust toolchain pinned by rust-toolchain.toml and the iOS targets
         run: |
@@ -224,7 +180,41 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
+      - name: Check and clippy azurose-core (aarch64-apple-ios)
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          cargo check -p azurose-core --locked --target aarch64-apple-ios
+          cargo clippy -p azurose-core --locked --target aarch64-apple-ios --all-features --lib -- -D warnings
+
+      - name: Clippy azurose-bridge (aarch64-apple-ios, device)
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo clippy --target aarch64-apple-ios -p azurose-bridge --locked -- -D warnings
+
+      - name: Check azurose-bridge (aarch64-apple-ios-sim, simulator)
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
+
+      - name: Verify YouTube Music is default-off on iOS (D-24 / WP10.3)
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          set -euo pipefail
+          tree="$(cargo tree --locked -p azurose-bridge --target aarch64-apple-ios -e features)"
+          if printf '%s\n' "$tree" | grep -Eq 'azurose-online feature "ytm"|rquickjs'; then
+            echo "::error::azurose-bridge enables YouTube Music on iOS by default; D-24/WP10.3 requires it default-off" >&2
+            printf '%s\n' "$tree" | grep -E 'azurose-online feature "ytm"|rquickjs' >&2
+            exit 1
+          fi
+          echo "YTM is default-off on aarch64-apple-ios (no azurose-online/ytm or rquickjs)"
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        if: needs.changes.outputs.ipa == 'true'
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
       - name: Ensure CocoaPods is installed
+        if: needs.changes.outputs.ipa == 'true'
         run: |
           if ! command -v pod >/dev/null 2>&1; then
             gem install cocoapods --no-document
@@ -232,6 +222,7 @@ jobs:
           pod --version
 
       - name: Cache pub
+        if: needs.changes.outputs.ipa == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.pub-cache
@@ -239,12 +230,15 @@ jobs:
           restore-keys: pub-${{ runner.os }}-
 
       - name: Pub get
+        if: needs.changes.outputs.ipa == 'true'
         run: (cd app && flutter pub get)
 
       - name: Build iOS release (unsigned, no codesign)
+        if: needs.changes.outputs.ipa == 'true'
         run: (cd app && flutter build ios --release --no-codesign)
 
       - name: Package Payload/Runner.app into an unsigned IPA and verify it
+        if: needs.changes.outputs.ipa == 'true'
         run: |
           set -euo pipefail
           APP="app/build/ios/iphoneos/Runner.app"
@@ -293,6 +287,7 @@ jobs:
           ls -lh "dist/Azurose-${VERSION}-ios-unsigned.ipa"
 
       - name: Note sideload usage in the job summary
+        if: needs.changes.outputs.ipa == 'true'
         run: |
           {
             echo "### Azurose ${VERSION} iOS unsigned IPA"
@@ -305,6 +300,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the unsigned IPA
+        if: needs.changes.outputs.ipa == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Azurose-${{ env.VERSION }}-ios-unsigned.ipa

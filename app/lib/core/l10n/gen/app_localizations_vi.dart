@@ -292,6 +292,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get queueEmptyTitle => 'Hàng đợi trống';
 
   @override
+  String get queueEndOfQueue => 'Hết hàng phát';
+
+  @override
   String get queueEmptyAction => 'Phát nội dung từ thư viện';
 
   @override

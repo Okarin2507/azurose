@@ -1,13 +1,16 @@
 /// YouTube Music artwork: an https thumbnail decoded at the laid-out size ×
-/// device pixel ratio (§7.3 rule 3), with a tonal placeholder and an error
-/// fallback. It is one of the custom widgets §3.6 allows (cover image).
+/// device pixel ratio (§7.3 rule 3), with a tonal placeholder and a single
+/// automatic retry on transient network errors so bursts of shelf thumbnails
+/// never get permanently stuck on the placeholder.
 library;
+
+import 'dart:async';
 
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A square or circular YouTube Music cover.
-class YtmArtwork extends StatelessWidget {
+class YtmArtwork extends StatefulWidget {
   const YtmArtwork({
     required this.url,
     required this.size,
@@ -51,45 +54,120 @@ class YtmArtwork extends StatelessWidget {
   ];
 
   @override
+  State<YtmArtwork> createState() => _YtmArtworkState();
+}
+
+class _YtmArtworkState extends State<YtmArtwork> {
+  static const Duration _retryDelay = Duration(milliseconds: 700);
+  int _attempt = 0;
+  bool _retryScheduled = false;
+  Timer? _retryTimer;
+
+  @override
+  void didUpdateWidget(covariant YtmArtwork oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      _retryScheduled = false;
+      _attempt = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    super.dispose();
+  }
+
+  static bool _isTransientImageError(Object error) {
+    if (error is NetworkImageLoadException) {
+      return error.statusCode >= 500 || error.statusCode == 429;
+    }
+    return true;
+  }
+
+  void _scheduleRetry(String source, int cache, Object error) {
+    if (_attempt >= 1 ||
+        _retryScheduled ||
+        _retryTimer != null ||
+        !_isTransientImageError(error)) {
+      return;
+    }
+    _retryScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_retryScheduled) {
+        return;
+      }
+      _retryTimer = Timer(_retryDelay, () {
+        _retryTimer = null;
+        if (!mounted) {
+          return;
+        }
+        final ImageProvider provider = ResizeImage.resizeIfNeeded(
+          null,
+          cache,
+          NetworkImage(source),
+        );
+        unawaited(() async {
+          await provider.evict();
+          if (!mounted) {
+            return;
+          }
+          setState(() {
+            _retryScheduled = false;
+            _attempt++;
+          });
+        }());
+      });
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final double dpr = MediaQuery.devicePixelRatioOf(context);
-    final double target = size * dpr;
-    final int cache = _decodeBuckets.firstWhere(
+    final double target = widget.size * dpr;
+    final int cache = YtmArtwork._decodeBuckets.firstWhere(
       (int bucket) => bucket >= target,
-      orElse: () => _decodeBuckets.last,
+      orElse: () => YtmArtwork._decodeBuckets.last,
     );
-    final String? source = _httpsSource(url);
+    final String? source = YtmArtwork._httpsSource(widget.url);
     final Widget placeholder = _Placeholder(
-      size: size,
-      round: round,
-      icon: placeholderIcon,
+      size: widget.size,
+      round: widget.round,
+      icon: widget.placeholderIcon,
     );
     final Widget image = source == null
         ? placeholder
         : Image.network(
             source,
-            width: size,
-            height: size,
+            key: ValueKey<String>('$source#$_attempt'),
+            width: widget.size,
+            height: widget.size,
             fit: BoxFit.cover,
             cacheHeight: cache,
             filterQuality: FilterQuality.low,
             gaplessPlayback: true,
-            errorBuilder: (
-              BuildContext context,
-              Object error,
-              StackTrace? stack,
-            ) => placeholder,
+            errorBuilder:
+                (BuildContext context, Object error, StackTrace? stack) {
+                  _scheduleRetry(source, cache, error);
+                  return placeholder;
+                },
             loadingBuilder: (
               BuildContext context,
               Widget child,
               ImageChunkEvent? progress,
             ) => progress == null ? child : placeholder,
           );
-    final Widget clipped = round
+    final Widget clipped = widget.round
         ? ClipOval(child: image)
         : ClipRect(child: image);
-    final Widget sized = SizedBox(width: size, height: size, child: clipped);
-    final String? label = semanticLabel;
+    final Widget sized = SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: clipped,
+    );
+    final String? label = widget.semanticLabel;
     if (label == null) {
       return ExcludeSemantics(child: sized);
     }

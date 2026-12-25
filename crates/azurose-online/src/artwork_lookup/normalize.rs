@@ -20,8 +20,7 @@ const YTM_ARTWORK_HOSTS: &[&str] = &[
     "yt3.googleusercontent.com",
     "yt3.ggpht.com",
     "lh3.ggpht.com",
-    "i.ytimg.com",
-    "i9.ytimg.com",
+    "ytimg.com",
 ];
 
 const YTM_RESIZABLE_HOSTS: &[&str] = &[
@@ -406,13 +405,55 @@ fn rewrite_googleusercontent_size(url: &str) -> String {
     }
 }
 
+fn extract_https_path(url: &str) -> &str {
+    let after_scheme = url.trim().strip_prefix("https://").unwrap_or("");
+    let Some(delim) = after_scheme.find(['/', '?', '#']) else {
+        return "";
+    };
+    if !after_scheme[delim..].starts_with('/') {
+        return "";
+    }
+    let tail = &after_scheme[delim..];
+    let end = tail.find(['?', '#']).unwrap_or(tail.len());
+    &tail[..end]
+}
+
+fn has_disallowed_path_segment(path: &str) -> bool {
+    if path.contains('\\') || path.split('/').any(|seg| seg == "..") {
+        return true;
+    }
+    let lower = path.to_ascii_lowercase();
+    lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c")
+}
+
+fn is_allowed_ytm_artwork_url(host: &str, url: &str) -> bool {
+    if host_in_list(host, YTM_ARTWORK_HOSTS) {
+        return true;
+    }
+    let path = extract_https_path(url);
+    if has_disallowed_path_segment(path) {
+        return false;
+    }
+    // Mix cards (Replay Mix, Archive Mix, Supermix) serve artwork from music.youtube.com/image/...
+    if host == "music.youtube.com" && path.starts_with("/image/") {
+        return true;
+    }
+    // Recap and Liked Music cards serve static artwork from www.gstatic.com.
+    if host == "www.gstatic.com"
+        && (path.starts_with("/youtube/media/ytm/") || path.starts_with("/music/"))
+    {
+        return true;
+    }
+    false
+}
+
 fn normalize_ytm_url(raw: &str, max_len: usize) -> Option<String> {
     let https = normalize_https(raw);
     if https.len() > MAX_DOWNLOAD_URL_LEN {
         return None;
     }
     let host = extract_https_host(&https)?.to_ascii_lowercase();
-    if !host_in_list(&host, YTM_ARTWORK_HOSTS) {
+    if !is_allowed_ytm_artwork_url(&host, &https) {
         return None;
     }
     let normalized = if host_in_list(&host, YTM_RESIZABLE_HOSTS) {
