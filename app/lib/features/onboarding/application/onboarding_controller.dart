@@ -45,6 +45,7 @@ final class OnboardingState {
     this.picking = false,
     this.pickFailed = false,
     this.filesFailed = false,
+    this.pickErrorCode,
     this.pickUnavailable = false,
     this.androidDenied = false,
     this.androidRefreshFailed = false,
@@ -71,6 +72,9 @@ final class OnboardingState {
   /// iOS: the picked files could not be added; the same button retries.
   final bool filesFailed;
 
+  /// Native picker error code when [pickFailed] or [filesFailed] is true.
+  final String? pickErrorCode;
+
   /// No system folder picker exists (no FileChooser portal): the screen
   /// says so instead of offering a retry that cannot work, and only Skip
   /// remains (WP5.13 review).
@@ -90,6 +94,8 @@ final class OnboardingState {
     bool? picking,
     bool? pickFailed,
     bool? filesFailed,
+    String? pickErrorCode,
+    bool clearPickErrorCode = false,
     bool? pickUnavailable,
     bool? androidDenied,
     bool? androidRefreshFailed,
@@ -100,6 +106,9 @@ final class OnboardingState {
     picking: picking ?? this.picking,
     pickFailed: pickFailed ?? this.pickFailed,
     filesFailed: filesFailed ?? this.filesFailed,
+    pickErrorCode: clearPickErrorCode
+        ? null
+        : (pickErrorCode ?? this.pickErrorCode),
     pickUnavailable: pickUnavailable ?? this.pickUnavailable,
     androidDenied: androidDenied ?? this.androidDenied,
     androidRefreshFailed: androidRefreshFailed ?? this.androidRefreshFailed,
@@ -199,10 +208,12 @@ final class OnboardingController extends Notifier<OnboardingState> {
       picking: true,
       pickFailed: false,
       filesFailed: false,
+      clearPickErrorCode: true,
       pickUnavailable: false,
     );
     bool scanned = false;
     bool failed = false;
+    String? errorCode;
     bool unavailable = false;
     try {
       final List<String>? paths = await pick();
@@ -217,6 +228,7 @@ final class OnboardingController extends Notifier<OnboardingState> {
           'OnboardingController pick failed: ${formatBridgeError(error)}',
         );
         failed = true;
+        errorCode = IosPlatform.pickerErrorCode(error);
         unavailable = isFolderPickerUnavailable(error);
       }
     }
@@ -227,6 +239,7 @@ final class OnboardingController extends Notifier<OnboardingState> {
         foldersChosen: scanned ? true : null,
         pickFailed: failed && !files ? true : null,
         filesFailed: failed && files ? true : null,
+        pickErrorCode: failed ? errorCode : null,
         pickUnavailable: unavailable ? true : null,
       );
     }

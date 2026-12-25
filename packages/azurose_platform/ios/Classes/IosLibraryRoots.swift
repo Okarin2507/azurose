@@ -186,15 +186,18 @@ final class IosLibraryRoots: @unchecked Sendable {
 
     // MARK: - Folder and file pickers
 
-    /// Lets the user pick music folders and keeps access to them across launches. `completion`
+    /// Lets the user pick a music folder and keeps access to it across launches. `completion`
     /// receives library folders (`root:<rootId>`), not paths.
+    ///
+    /// Uses single selection: `allowsMultipleSelection = true` with `[.folder]` hides or breaks
+    /// the Open button on several iOS releases. Users can run the picker again for another folder.
     func pickFolders(from presenter: UIViewController, completion: @escaping PathsCompletion) {
         pick(
             IosDocumentPicker.Request(
                 label: "music folders",
                 types: [.folder],
                 asCopy: false,
-                multiple: true
+                multiple: false
             ),
             from: presenter,
             completion: completion,
@@ -202,19 +205,20 @@ final class IosLibraryRoots: @unchecked Sendable {
         )
     }
 
-    /// Lets the user pick audio files. iOS hands over temporary copies, which are moved into
-    /// the Files-visible `Documents/` folder; `completion` receives their new paths.
+    /// Lets the user pick audio files and copies them into the Files-visible `Documents/` folder;
+    /// `completion` receives their new paths.
+    ///
+    /// Includes `.data` so formats without a built-in iOS UTType (`.ogg`, `.opus`, `.wma`,
+    /// `.dsf`, `.dff`, or `.flac` from providers that report a generic type) stay selectable;
+    /// `IosMusicImport` filters to the extensions the library scans. Uses `asCopy: false` so the
+    /// sheet dismisses right away and `IosMusicImport` copies with security-scoped access off the
+    /// main thread instead of stalling inside DocumentsUI.
     func pickFiles(from presenter: UIViewController, completion: @escaping PathsCompletion) {
-        // `UTType.audio` already covers these; the explicit types keep a file selectable when
-        // its provider reports a bare type. An extension iOS does not know has no usable type.
-        let types = IosMusicImport.scannedExtensions.sorted()
-            .compactMap { UTType(filenameExtension: $0) }
-            .filter { !$0.isDynamic }
         pick(
             IosDocumentPicker.Request(
                 label: "music files",
-                types: [UTType.audio] + types,
-                asCopy: true,
+                types: [.audio, .data],
+                asCopy: false,
                 multiple: true
             ),
             from: presenter,
@@ -333,8 +337,8 @@ final class IosLibraryRoots: @unchecked Sendable {
     // MARK: - Roots
 
     /// The folder's name as the Files app shows it, fit to be a `rootId`.
-    private static func displayName(of url: URL) -> String {
-        let scoped = url.startAccessingSecurityScopedResource()
+    private static func displayName(of url: URL, scopedAlready: Bool = false) -> String {
+        let scoped = scopedAlready ? false : url.startAccessingSecurityScopedResource()
         defer {
             if scoped { url.stopAccessingSecurityScopedResource() }
         }
@@ -345,41 +349,78 @@ final class IosLibraryRoots: @unchecked Sendable {
             .replacingOccurrences(of: "\\", with: "-")
     }
 
+    private static func isReadableDirectory(_ url: URL) -> Bool {
+        if FileManager.default.isReadableFile(atPath: url.path) {
+            return true
+        }
+        return (try? FileManager.default.contentsOfDirectory(atPath: url.path)) != nil
+    }
+
     /// Starts access to every picked folder and saves its bookmark. A folder that is a root
     /// already is returned as it is.
     private func registerPickedFolders(_ urls: [URL]) -> Result<[String], IosPickerError> {
         var granted: [String] = []
         for url in urls {
-            let name = Self.displayName(of: url)
+            // Start the security scope once and keep it held; stopping it between reading the
+            // display name and saving the bookmark can drop access on some providers.
+            let scoped = url.startAccessingSecurityScopedResource()
+            let name = Self.displayName(of: url, scopedAlready: true)
             let (rootId, isNew): (String, Bool) = withLock {
                 if let known = self.openRootLocked(at: url) { return (known, false) }
                 let rootId = self.newRootIdLocked(name: name)
                 // Hold the security scope for the process before any scan/read touches the
                 // folder; `restoreAccessibleRoots` keeps it alive across launches.
-                self.startAccessLocked(rootId: rootId, url: url)
+                self.startAccessLocked(rootId: rootId, url: url, alreadyScoped: scoped)
                 return (rootId, true)
             }
             let folder = Self.folderPrefix + rootId
             if !isNew {
+                if scoped { url.stopAccessingSecurityScopedResource() }
                 if !granted.contains(folder) { granted.append(folder) }
                 continue
             }
+            let readable = Self.isReadableDirectory(url)
             do {
-                let data = try url.bookmarkData(
-                    options: .minimalBookmark,
-                    includingResourceValuesForKeys: nil,
-                    relativeTo: nil
-                )
+                let data = try Self.makeBookmark(for: url)
                 withLock { self.updateBookmarksLocked { $0[rootId] = data } }
                 granted.append(folder)
-                let readable = FileManager.default.isReadableFile(atPath: url.path)
-                IosDiagnostics.note("music folders: added one, readable=\(readable)")
+                IosDiagnostics.note("music folders: added one, scoped=\(scoped) readable=\(readable) bookmark=ok")
             } catch {
-                IosDiagnostics.note("music folders: iOS refused lasting access, \(IosDiagnostics.describe(error))")
-                withLock { self.stopAccessLocked(rootId: rootId) }
+                if readable {
+                    // The folder is readable in this run even though iOS refused a lasting
+                    // bookmark (common with some providers or sideloaded profiles): let the user
+                    // scan and play it now rather than blocking import completely.
+                    granted.append(folder)
+                    IosDiagnostics.note(
+                        "music folders: lasting bookmark refused (\(IosDiagnostics.describe(error))), "
+                            + "scoped=\(scoped) readable=true, kept access for this session only"
+                    )
+                } else {
+                    IosDiagnostics.note(
+                        "music folders: iOS refused access, scoped=\(scoped) readable=false, "
+                            + "\(IosDiagnostics.describe(error))"
+                    )
+                    withLock { self.stopAccessLocked(rootId: rootId) }
+                }
             }
         }
         return granted.isEmpty ? .failure(.accessDenied) : .success(granted)
+    }
+
+    private static func makeBookmark(for url: URL) throws -> Data {
+        do {
+            return try url.bookmarkData(
+                options: .minimalBookmark,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+        } catch {
+            return try url.bookmarkData(
+                options: [],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+        }
     }
 
     /// Gives up a folder the user removed from the library: its access and its bookmark. The
@@ -437,14 +478,17 @@ final class IosLibraryRoots: @unchecked Sendable {
         }
     }
 
-    private func startAccessLocked(rootId: String, url: URL) {
+    private func startAccessLocked(rootId: String, url: URL, alreadyScoped: Bool? = nil) {
         if let existing = activeScopes[rootId] {
             if existing.url.standardizedFileURL.path == url.standardizedFileURL.path {
+                if alreadyScoped == true {
+                    url.stopAccessingSecurityScopedResource()
+                }
                 return // already holding this scope for the process
             }
             stopAccessLocked(rootId: rootId)
         }
-        let scoped = url.startAccessingSecurityScopedResource()
+        let scoped = alreadyScoped ?? url.startAccessingSecurityScopedResource()
         if !scoped {
             // URLs inside the app container (often the provider's own file) can be readable
             // without a scope; remember not to call stop for access we never started.

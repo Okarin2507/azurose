@@ -6,6 +6,8 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/platform/ios_documents.dart';
+import 'package:azurose/core/platform/ios_platform.dart';
+import 'package:flutter/services.dart';
 import 'package:azurose/features/settings/application/settings_search_controller.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/application/settings_catalog_controller.dart';
@@ -112,6 +114,7 @@ class LibrarySection extends ConsumerWidget {
         showSettingsPickerFailure(
           context,
           () => _addFromIos(context, ref, folders: folders),
+          detail: IosPlatform.pickerErrorCode(error),
         );
       }
       return;
@@ -123,6 +126,25 @@ class LibrarySection extends ConsumerWidget {
       context,
       () => folders ? actions.addFolders(paths) : actions.addIosDocuments(),
     );
+  }
+
+  Future<void> _copyIosLog(BuildContext context) async {
+    final String? logText = await IosPlatform.iosDiagnosticsLog();
+    if (!context.mounted) {
+      return;
+    }
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    if (logText == null || logText.trim().isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.settingsIosLogEmpty)));
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: logText));
+    if (!context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(l10n.settingsIosLogCopied)));
   }
 
   Future<void> _requestAndroidAccess(
@@ -223,6 +245,11 @@ class LibrarySection extends ConsumerWidget {
                       : _addPaths(context, ref, folders: false),
                   child: Text(l10n.settingsAddFiles),
                 ),
+                if (ios)
+                  OutlinedButton(
+                    onPressed: () => _copyIosLog(context),
+                    child: Text(l10n.settingsIosCopyLog),
+                  ),
               ],
             ),
           ),

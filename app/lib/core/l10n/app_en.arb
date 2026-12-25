@@ -1323,6 +1323,18 @@
   "@settingsIosChooseFolder": {
     "description": "iOS Settings → Library action: open the document picker for music folders (WP9.7)."
   },
+  "settingsIosCopyLog": "Copy import log",
+  "@settingsIosCopyLog": {
+    "description": "iOS Settings → Library action: copy the sanitized iOS picker/import diagnostics log to the clipboard."
+  },
+  "settingsIosLogCopied": "Import log copied.",
+  "@settingsIosLogCopied": {
+    "description": "Snackbar after copying the iOS import diagnostics log."
+  },
+  "settingsIosLogEmpty": "No import log yet.",
+  "@settingsIosLogEmpty": {
+    "description": "Snackbar when the iOS import diagnostics log is empty or unavailable."
+  },
   "settingsAddFolders": "Add folders…",
   "@settingsAddFolders": {
     "description": "Library action: add folders to scan (UX_SPEC §6.2 group 4)."

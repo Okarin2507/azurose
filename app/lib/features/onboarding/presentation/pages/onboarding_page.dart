@@ -38,7 +38,7 @@ class OnboardingPage extends ConsumerWidget {
         : ios
         ? l10n.onboardingIosTitle
         : l10n.onboardingTitle;
-    final String body = android
+    final String rawBody = android
         ? (state.androidDenied
               ? l10n.onboardingAndroidDeniedBody
               : state.androidRefreshFailed
@@ -53,6 +53,12 @@ class OnboardingPage extends ConsumerWidget {
         : ios
         ? l10n.onboardingIosBody
         : l10n.onboardingBody;
+    final String body =
+        (state.pickFailed || state.filesFailed) &&
+            state.pickErrorCode != null &&
+            state.pickErrorCode!.isNotEmpty
+        ? '$rawBody (${state.pickErrorCode})'
+        : rawBody;
     final VoidCallback? onChooseFolders = state.pickUnavailable
         ? null
         : controller.pickFolders;

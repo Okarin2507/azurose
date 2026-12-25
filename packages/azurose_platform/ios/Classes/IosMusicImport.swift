@@ -29,7 +29,9 @@ enum IosMusicImport {
             do {
                 imported.append(try store(url, as: name, in: documents).path)
             } catch {
-                IosDiagnostics.note("\(label): one copy failed, \(IosDiagnostics.describe(error))")
+                IosDiagnostics.note(
+                    "\(label): one copy failed (scoped=\(scoped)), \(IosDiagnostics.describe(error))"
+                )
             }
         }
         IosDiagnostics.note(
@@ -96,6 +98,16 @@ enum IosMusicImport {
         }
         if let error = coordinationError ?? copyError {
             try? FileManager.default.removeItem(at: target) // half a file is worse than none
+            // Some file providers refuse coordinated reads on sideloaded builds even when direct
+            // access works under the security scope.
+            if coordinationError != nil {
+                do {
+                    try FileManager.default.copyItem(at: url, to: target)
+                    return
+                } catch {
+                    try? FileManager.default.removeItem(at: target)
+                }
+            }
             throw error
         }
     }

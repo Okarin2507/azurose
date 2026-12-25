@@ -172,7 +172,13 @@ final class LibraryPlaybackController {
         '${formatBridgeError(error)}',
       );
       final bool unavailable = isFolderPickerUnavailable(error);
-      _showError(unavailable ? unavailableText : failureText);
+      final String? code = IosPlatform.pickerErrorCode(error);
+      final String message = unavailable
+          ? unavailableText
+          : code == null
+          ? failureText
+          : '$failureText ($code)';
+      _showError(message);
       return unavailable ? AddMusicOutcome.unavailable : AddMusicOutcome.failed;
     } finally {
       _pickingMusic = false;

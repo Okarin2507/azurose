@@ -39,6 +39,30 @@ enum IosDiagnostics {
             "--- Azurose \(version) (\(build)), iOS \(ProcessInfo.processInfo.operatingSystemVersionString), "
                 + "\(deviceModel()), bundle ID \(renamed ? "changed by the signing tool" : "unchanged")"
         )
+        let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+            .flatMap { try? Data(contentsOf: $0) }
+        note("signing: \(describeSigning(profile: profile, bundleId: Bundle.main.bundleIdentifier))")
+    }
+
+    /// Whether the provisioning profile was made for this app. A sideloaded app signed with another
+    /// app's profile looks fine, but the iOS file picker hands it nothing. No ID is written.
+    static func describeSigning(profile: Data?, bundleId: String?) -> String {
+        guard let profile,
+              let start = profile.range(of: Data("<?xml".utf8)),
+              let end = profile.range(of: Data("</plist>".utf8), in: start.upperBound..<profile.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(
+                  from: profile.subdata(in: start.lowerBound..<end.upperBound),
+                  format: nil
+              ) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let appId = entitlements["application-identifier"] as? String,
+              let dot = appId.firstIndex(of: "."),
+              let bundleId
+        else { return "no readable provisioning profile" }
+        let signed = appId[appId.index(after: dot)...]
+        if signed == bundleId { return "profile made for this bundle ID" }
+        if signed.hasSuffix("*"), bundleId.hasPrefix(signed.dropLast()) { return "wildcard profile" }
+        return "profile made for another app ID, the file picker may return nothing"
     }
 
     static func note(_ message: String) {
@@ -46,6 +70,18 @@ enum IosDiagnostics {
         let now = Date()
         queue.async {
             append("\(ISO8601DateFormatter().string(from: now)) \(message)\n")
+        }
+    }
+
+    /// Reads the current diagnostics log after waiting for any pending writes. Never contains file
+    /// names, folder names or paths.
+    static func readLog() -> String {
+        queue.sync {
+            guard let url = fileURL(),
+                  let data = try? Data(contentsOf: url),
+                  let text = String(data: data, encoding: .utf8)
+            else { return "" }
+            return text
         }
     }
 

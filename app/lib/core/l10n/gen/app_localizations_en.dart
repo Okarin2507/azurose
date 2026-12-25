@@ -926,6 +926,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsIosChooseFolder => 'Choose folder…';
 
   @override
+  String get settingsIosCopyLog => 'Copy import log';
+
+  @override
+  String get settingsIosLogCopied => 'Import log copied.';
+
+  @override
+  String get settingsIosLogEmpty => 'No import log yet.';
+
+  @override
   String get settingsAddFolders => 'Add folders…';
 
   @override

@@ -89,12 +89,13 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
   roots, configures Now Playing, parks the backend, calls uniffi `engineInit` with
   `Application Support/Azurose` (keeping settings/backups out of `Documents/`), serves
   `ensureEngine`, `engineInstanceId`, `pickIosMusicFolders`, `forgetIosMusicFolder`,
-  `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`, `takeIosSharedFiles` and
-  `iosAccessibleRoots`, and tears down on detach. `ensureEngine` waits at
+  `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`, `takeIosSharedFiles`,
+  `iosAccessibleRoots` and `iosDiagnosticsLog`, and tears down on detach. `ensureEngine` waits at
   most 5 s for the saved folders.
-- `IosMusicImport.swift` — audio files picked with `asCopy: true` or shared from another app are
-  stored in `Documents/`: the same content is reused, a name clash gets a number, `.aif` becomes
-  `.aiff`, and formats the library never scans are left out.
+- `IosMusicImport.swift` — audio files picked in place (`asCopy: false`) or shared from another app
+  are copied into `Documents/` (with a direct security-scoped copy fallback if coordinated read
+  fails): the same content is reused, a name clash gets a number, `.aif` becomes `.aiff`, and
+  formats the library never scans are left out.
 - **Share → Azurose.** The plugin is a Flutter scene delegate: audio files another app opens in
   Azurose are copied into `Documents/` (the original is never moved), then Dart is told with
   `iosSharedFilesImported` and fetches the paths with `takeIosSharedFiles`.
@@ -118,7 +119,7 @@ App-side requirements (Runner `Info.plist`, owned by the iOS app target, not thi
 Android methods are unchanged (`ensureEngine`, `engineInstanceId`, `refreshLibraryFeed`,
 `checkPermissions`, `requestPermissions`, `signInYtm`). The iOS helpers share the same
 channel: `pickIosMusicFolders()`, `forgetIosMusicFolder()`, `pickIosMusicFiles()`,
-`pickIosDocuments()`, `pickIosExportFile()` and `iosAccessibleRoots()`. Shared files are handled by
+`pickIosDocuments()`, `pickIosExportFile()`, `iosAccessibleRoots()` and `iosDiagnosticsLog()`. Shared files are handled by
 the app's own facade (`app/lib/core/platform/ios_platform.dart`).
 
 Deliberately not ported (WP6.3, engine-side): `PlaybackCoordinator`, `CrossfadeFsm`,

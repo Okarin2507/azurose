@@ -144,6 +144,8 @@ final class _IosPlatformCalls {
       '/var/mobile/Containers/Data/Application/Azurose/Documents/song.flac',
     ],
     'iosAccessibleRoots': <String>['root:documents', 'root:bookmarked-music'],
+    'iosDiagnosticsLog':
+        '--- Azurose 1.0.0 (1)\nsigning: profile made for this bundle ID\n',
   };
 
   /// Method names that throw instead of returning a response.
@@ -1006,7 +1008,9 @@ void main() {
       expect(platform.methods, contains('pickIosMusicFolders'));
       expect(find.byType(OnboardingPage), findsOneWidget);
       expect(
-        find.text("Azurose couldn't open the folder picker. Try again."),
+        find.text(
+          "Azurose couldn't open the folder picker. Try again. (transient)",
+        ),
         findsOneWidget,
       );
       expect(find.text('Choose folder…'), findsOneWidget);
@@ -1048,7 +1052,9 @@ void main() {
       await tester.tap(find.text('Add files…'));
       await tester.pumpAndSettle();
       expect(
-        find.text("Azurose couldn't add those files. Try again."),
+        find.text(
+          "Azurose couldn't add those files. Try again. (import_failed)",
+        ),
         findsOneWidget,
       );
       expect(scans(), isEmpty);
@@ -1162,7 +1168,9 @@ void main() {
       await tester.tap(find.text('Add files…'));
       await tester.pumpAndSettle();
       expect(
-        find.text("Azurose couldn't add those files. Try again."),
+        find.text(
+          "Azurose couldn't add those files. Try again. (import_failed)",
+        ),
         findsOneWidget,
       );
       expect(scans(), isEmpty);
@@ -1367,6 +1375,29 @@ void main() {
         'folder': 'root:bookmarked-music',
       });
       expect(find.byTooltip('Remove folder'), findsNothing);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied =
+                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      expect(find.text('Copy import log'), findsOneWidget);
+      await tester.tap(find.text('Copy import log'));
+      await tester.pumpAndSettle();
+      expect(platform.methods, contains('iosDiagnosticsLog'));
+      expect(copied, contains('profile made for this bundle ID'));
+      expect(find.text('Import log copied.'), findsOneWidget);
     });
 
     testWidgets('desktop Library settings keep the desktop folder buttons', (
@@ -1382,6 +1413,7 @@ void main() {
       await _go(tester, SettingsRoutes.group('library'));
       expect(find.text('Add folders…'), findsOneWidget);
       expect(find.text('Add files…'), findsOneWidget);
+      expect(find.text('Copy import log'), findsNothing);
       expect(find.textContaining('On My iPhone'), findsNothing);
       expect(platform.calls, isEmpty);
     });

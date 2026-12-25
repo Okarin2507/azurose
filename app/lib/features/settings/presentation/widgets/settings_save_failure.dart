@@ -13,12 +13,16 @@ import 'package:material_ui/material_ui.dart';
 /// surface says so and offers to run the picker flow again.
 void showSettingsPickerFailure(
   BuildContext context,
-  Future<void> Function() retry,
-) {
+  Future<void> Function() retry, {
+  String? detail,
+}) {
   final AppLocalizations l10n = AppLocalizations.of(context);
+  final String text = detail == null || detail.isEmpty
+      ? l10n.settingsPickerFailed
+      : '${l10n.settingsPickerFailed} ($detail)';
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
-      content: Text(l10n.settingsPickerFailed),
+      content: Text(text),
       action: SnackBarAction(
         label: l10n.libraryRetry,
         onPressed: () => unawaited(retry()),

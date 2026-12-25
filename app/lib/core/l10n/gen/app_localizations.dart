@@ -1667,6 +1667,24 @@ abstract class AppLocalizations {
   /// **'Choose folder…'**
   String get settingsIosChooseFolder;
 
+  /// iOS Settings → Library action: copy the sanitized iOS picker/import diagnostics log to the clipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy import log'**
+  String get settingsIosCopyLog;
+
+  /// Snackbar after copying the iOS import diagnostics log.
+  ///
+  /// In en, this message translates to:
+  /// **'Import log copied.'**
+  String get settingsIosLogCopied;
+
+  /// Snackbar when the iOS import diagnostics log is empty or unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'No import log yet.'**
+  String get settingsIosLogEmpty;
+
   /// Library action: add folders to scan (UX_SPEC §6.2 group 4).
   ///
   /// In en, this message translates to:

@@ -21,8 +21,8 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-plugin"
 ///    `nowPlaying` subscribes to engine events.
 /// 3. The `dev.okarin.azurose/platform` channel serves `ensureEngine`, `engineInstanceId`,
 ///    `pickIosMusicFolders`, `forgetIosMusicFolder`, `pickIosMusicFiles`, `pickIosDocuments`,
-///    `pickIosExportFile`, `takeIosSharedFiles` and `iosAccessibleRoots`, and tells Dart about
-///    files shared from other apps with `iosSharedFilesImported`.
+///    `pickIosExportFile`, `takeIosSharedFiles`, `iosAccessibleRoots` and `iosDiagnosticsLog`,
+///    and tells Dart about files shared from other apps with `iosSharedFilesImported`.
 ///
 /// The Swift side stays thin: all queue/shuffle/repeat/crossfade policy is in the Rust
 /// engine. Remote commands call the engine directly through uniffi, never Dart.
@@ -189,6 +189,13 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
                 let roots = IosLibraryRoots.shared.restoreAccessibleRoots()
                 DispatchQueue.main.async {
                     result(roots)
+                }
+            }
+        case "iosDiagnosticsLog":
+            DispatchQueue.global(qos: .utility).async {
+                let text = IosDiagnostics.readLog()
+                DispatchQueue.main.async {
+                    result(text)
                 }
             }
         default:

@@ -128,6 +128,11 @@ class AzurosePlatform {
   static Future<List<String>?> iosAccessibleRoots() =>
       _strings('iosAccessibleRoots');
 
+  /// Reads the iOS import/picker diagnostics log (`azurose-ios-log.txt`), which never contains
+  /// file names or paths. Returns null when the plugin is absent.
+  static Future<String?> iosDiagnosticsLog() =>
+      _callSoft<String>('iosDiagnosticsLog');
+
   static Future<T?> _callSoft<T>(String method) async {
     try {
       return await channel.invokeMethod<T>(method);

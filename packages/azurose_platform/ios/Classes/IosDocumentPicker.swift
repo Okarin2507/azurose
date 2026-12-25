@@ -59,14 +59,14 @@ enum IosPickerError: Error {
 
 /// Presents `UIDocumentPickerViewController` and ends every pick exactly once (WP9.6).
 ///
-/// UIKit can lose the end of a pick: a fast swipe may skip `presentationControllerDidDismiss`,
-/// and a picker process that crashes sends nothing at all. Dart would then wait forever, so an
-/// open pick also checks once a second whether its picker is still on screen.
+/// UIKit can lose the end of a pick when the out-of-process document browser crashes or drops a
+/// swipe dismissal. Dart would then wait forever, so an open pick also checks once a second
+/// whether its picker is still on screen. Never overwrite `picker.presentationController?.delegate`:
+/// `UIDocumentPickerViewController` relies on its own presentation delegate to coordinate the
+/// remote document browser, and replacing it can freeze the sheet or swallow `didPickDocumentsAt`.
 ///
 /// Main thread only.
-final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate,
-    UIAdaptivePresentationControllerDelegate, @unchecked Sendable
-{
+final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate, @unchecked Sendable {
     static let shared = IosDocumentPicker()
 
     /// Receives the picked URLs, empty when the user cancelled.
@@ -100,13 +100,12 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate,
     private static let checkInterval: TimeInterval = 1
     /// A picker that has not appeared after this many checks is closed.
     private static let notShownChecks = 5
-    /// A picker that left the screen may still be copying the picked files, which takes minutes
-    /// for a large album from a slow provider.
+    /// A picker that left the screen may still be copying the picked files when `asCopy` is true,
+    /// which takes minutes for a large album from a slow provider.
     private static let copyChecks = 900
-    /// A folder pick copies nothing, so its answer comes at once.
-    private static let folderChecks = 10
-    /// Lets files that are already on their way win over the end of a swipe.
-    private static let swipeGrace: TimeInterval = 0.5
+    /// An in-place pick (`asCopy == false`) copies nothing inside the picker, so its answer comes
+    /// right away; waiting only a few seconds frees the button if iOS dropped the callback.
+    private static let inPlaceChecks = 4
     /// The picker runs in another process that can answer after its sheet closed; releasing the
     /// controller before that crashes the app on iOS 18 and older.
     private static let retention: TimeInterval = 30
@@ -143,11 +142,14 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate,
         )
         picker.allowsMultipleSelection = request.multiple
         picker.delegate = self
-        picker.presentationController?.delegate = self
         let pick = Pick(request: request, picker: picker, completion: completion)
         picks.append(pick)
         let label = request.label
-        IosDiagnostics.note("\(label): opening")
+        let presenterName = String(describing: type(of: presenter))
+        IosDiagnostics.note(
+            "\(label): opening (asCopy=\(request.asCopy), multiple=\(request.multiple), "
+                + "types=\(request.types.count), presenter=\(presenterName))"
+        )
         presenter.present(picker, animated: true) {
             pick.reachedScreen = true
             IosDiagnostics.note("\(label): shown")
@@ -190,7 +192,7 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate,
             if pick.missedChecks == 1 {
                 IosDiagnostics.note("\(pick.request.label): closed, waiting for its answer")
             }
-            if pick.missedChecks >= (pick.request.asCopy ? Self.copyChecks : Self.folderChecks) {
+            if pick.missedChecks >= (pick.request.asCopy ? Self.copyChecks : Self.inPlaceChecks) {
                 end(pick, .failure(.noAnswer))
                 return
             }
@@ -219,12 +221,6 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate,
         completion(outcome)
     }
 
-    private func endAfterSwipe(_ pick: Pick) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.swipeGrace) { [weak self] in
-            self?.end(pick, .success([]))
-        }
-    }
-
     // MARK: - UIDocumentPickerDelegate
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
@@ -238,24 +234,5 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate,
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         guard let pick = openPick(for: controller) else { return }
         end(pick, .success([]))
-    }
-
-    // MARK: - UIAdaptivePresentationControllerDelegate
-
-    func presentationControllerWillDismiss(_ presentationController: UIPresentationController) {
-        // A fast swipe may never reach `presentationControllerDidDismiss`.
-        guard let pick = openPick(for: presentationController.presentedViewController),
-              let transition = pick.picker.transitionCoordinator
-        else { return }
-        transition.animate(alongsideTransition: nil) { [weak self] context in
-            if !context.isCancelled {
-                self?.endAfterSwipe(pick)
-            }
-        }
-    }
-
-    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        guard let pick = openPick(for: presentationController.presentedViewController) else { return }
-        endAfterSwipe(pick)
     }
 }

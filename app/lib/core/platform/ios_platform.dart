@@ -80,11 +80,20 @@ abstract final class IosPlatform {
   static bool isPickerBusy(Object error) =>
       error is PlatformException && error.code == 'picker_busy';
 
+  /// The native picker error code when [error] is a [PlatformException], or null otherwise.
+  static String? pickerErrorCode(Object error) =>
+      error is PlatformException && error.code.isNotEmpty ? error.code : null;
+
   /// The library folders iOS lets the app read now (`root:<rootId>`): the
   /// Documents folder and every picked folder that opened. Null when the plugin
   /// is absent.
   static Future<List<String>?> iosAccessibleRoots() =>
       _callList('iosAccessibleRoots');
+
+  /// Reads the iOS diagnostics log (`azurose-ios-log.txt`), which never contains file names or
+  /// paths; null when the plugin is absent.
+  static Future<String?> iosDiagnosticsLog() =>
+      _callSoft<String>('iosDiagnosticsLog');
 
   static Future<T?> _callSoft<T>(String method) async {
     try {

@@ -930,6 +930,15 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsIosChooseFolder => 'Chọn thư mục…';
 
   @override
+  String get settingsIosCopyLog => 'Sao chép nhật ký nhập';
+
+  @override
+  String get settingsIosLogCopied => 'Đã sao chép nhật ký nhập.';
+
+  @override
+  String get settingsIosLogEmpty => 'Chưa có nhật ký nhập.';
+
+  @override
   String get settingsAddFolders => 'Thêm thư mục…';
 
   @override
