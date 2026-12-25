@@ -26,11 +26,24 @@ enum IosYtmSignInPolicy {
     }
 
     static func buildYoutubeCookieHeader(from cookies: [HTTPCookie]) -> String {
+        // Order broader domains (`.youtube.com`) before more specific ones (`music.youtube.com`)
+        // so host-specific cookies win on duplicate names, matching RFC 6265 / CookieManager.
+        let eligible = cookies.filter { cookie in
+            guard matchesYoutubeMusicDomain(cookie.domain) else { return false }
+            if let expires = cookie.expiresDate, expires < Date() { return false }
+            guard cookie.path.isEmpty || cookie.path == "/" else { return false }
+            guard !cookie.name.isEmpty, !cookie.value.isEmpty else { return false }
+            let hasControl = cookie.name.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+                || cookie.value.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+            return !hasControl
+        }.sorted { lhs, rhs in
+            let lLen = lhs.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).count
+            let rLen = rhs.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).count
+            return lLen < rLen
+        }
         var latestByName: [String: String] = [:]
         var order: [String] = []
-        for cookie in cookies {
-            guard matchesYoutubeMusicDomain(cookie.domain) else { continue }
-            if let expires = cookie.expiresDate, expires < Date() { continue }
+        for cookie in eligible {
             if latestByName[cookie.name] == nil {
                 order.append(cookie.name)
             }
@@ -43,7 +56,9 @@ enum IosYtmSignInPolicy {
     }
 
     static func hasSignedInCookie(_ header: String) -> Bool {
-        header.contains("SAPISID=") || header.contains("__Secure-3PAPISID=")
+        header.contains("SAPISID=")
+            || header.contains("__Secure-3PAPISID=")
+            || header.contains("__Secure-1PAPISID=")
     }
 }
 
@@ -56,7 +71,9 @@ enum IosYtmSignInPolicy {
 /// returned through the completion callback and are never logged.
 ///
 /// Main thread only.
-final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUIDelegate,
+    UIAdaptivePresentationControllerDelegate
+{
     private static let startURL = URL(
         string: "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&hl=en&continue=https%3A%2F%2Fmusic.youtube.com%2F"
     )!
@@ -192,6 +209,10 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUI
         }
     }
 
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finish(with: nil)
+    }
+
     @objc private func handleCancel() {
         dismissAndFinish(with: nil)
     }
@@ -212,9 +233,6 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUI
             decisionHandler(.cancel)
             return
         }
-        // If Google just redirected back to music.youtube.com after SetSID, check cookies
-        // immediately as well as loading inline without triggering the YouTube Music app.
-        checkForCapture(url)
         decisionHandler(Self.allowWithoutUniversalLink)
     }
 
@@ -223,7 +241,6 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUI
         didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!
     ) {
         updateHost(webView.url)
-        checkForCapture(webView.url)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -238,6 +255,14 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUI
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         updateHost(webView.url)
         checkForCapture(webView.url)
+        // WebKit's Network Process occasionally flushes cookies into WKHTTPCookieStore a beat
+        // after `didFinish`; run one delayed check if still on a YouTube Music host.
+        if let url = webView.url {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard let self = self, !self.finished else { return }
+                self.checkForCapture(url)
+            }
+        }
     }
 
     func webView(
@@ -296,6 +321,7 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUI
                 guard let self = self, !self.finished else { return }
                 let header = Self.buildYoutubeCookieHeader(from: cookies)
                 if Self.hasSignedInCookie(header) {
+                    IosDiagnostics.note("ytm-signin: captured signed-in cookies (len=\(header.count))")
                     self.dismissAndFinish(with: header)
                 } else {
                     self.capturing = false
@@ -310,19 +336,21 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUI
 
     private func dismissAndFinish(with cookieHeader: String?) {
         guard !finished else { return }
+        // Deliver the result BEFORE dismissing: UIKit invokes `viewDidDisappear`
+        // (with `isBeingDismissed == true`) before the `dismiss(animated:completion:)`
+        // callback runs, which previously caused `viewDidDisappear` to call `finish(with: nil)`
+        // first and drop the captured cookies.
+        finish(with: cookieHeader)
         let dismissTarget = navigationController ?? self
-        dismissTarget.dismiss(animated: true) { [weak self] in
-            self?.finish(with: cookieHeader)
-        }
-        // Fallback if a wrapper container dismisses asynchronously or without completion.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            self?.finish(with: cookieHeader)
-        }
+        dismissTarget.dismiss(animated: true, completion: nil)
     }
 
     private func finish(with cookieHeader: String?) {
         guard !finished else { return }
         finished = true
+        if cookieHeader == nil {
+            IosDiagnostics.note("ytm-signin: dismissed without cookies")
+        }
         wipeSession()
         completion(cookieHeader)
     }
@@ -355,6 +383,7 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUI
         let controller = IosYtmSignInController(completion: completion)
         let nav = UINavigationController(rootViewController: controller)
         nav.modalPresentationStyle = .pageSheet
+        nav.presentationController?.delegate = controller
         presenter.present(nav, animated: true, completion: nil)
     }
 }

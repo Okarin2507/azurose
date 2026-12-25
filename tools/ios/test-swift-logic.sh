@@ -159,8 +159,24 @@ let expiredCookie = HTTPCookie(properties: [
 ])!
 let header = IosYtmSignInPolicy.buildYoutubeCookieHeader(from: [goodCookie, otherCookie, expiredCookie])
 check(header == "SAPISID=abc123", "cookie header filters domain and expiry (got: \(header))")
+
+let specificCookie = HTTPCookie(properties: [
+    .domain: "music.youtube.com",
+    .path: "/",
+    .name: "SAPISID",
+    .value: "host_specific",
+])!
+let subPathCookie = HTTPCookie(properties: [
+    .domain: ".youtube.com",
+    .path: "/embed",
+    .name: "EMBED_ONLY",
+    .value: "skip_me",
+])!
+let prioritized = IosYtmSignInPolicy.buildYoutubeCookieHeader(from: [specificCookie, goodCookie, subPathCookie])
+check(prioritized == "SAPISID=host_specific", "host-specific cookie wins and non-root path skipped (got: \(prioritized))")
 check(IosYtmSignInPolicy.hasSignedInCookie(header), "SAPISID detected")
 check(IosYtmSignInPolicy.hasSignedInCookie("foo=1; __Secure-3PAPISID=xyz"), "__Secure-3PAPISID detected")
+check(IosYtmSignInPolicy.hasSignedInCookie("foo=1; __Secure-1PAPISID=xyz"), "__Secure-1PAPISID detected")
 check(!IosYtmSignInPolicy.hasSignedInCookie("CONSENT=YES"), "unsigned header rejected")
 
 #if HAS_GOOGLEVIDEO
