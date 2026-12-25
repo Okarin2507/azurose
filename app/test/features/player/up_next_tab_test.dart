@@ -754,4 +754,54 @@ void main() {
       );
     },
   );
+
+  testWidgets('upcoming queue rows load and display track cover thumbnails', (
+    WidgetTester tester,
+  ) async {
+    final (FakeBridge bridge, _) = await _pumpUpNext(tester);
+    bridge.coverPaths[_playNextTracks[0].key] = '/cache/user-one.jpg';
+    bridge.coverPaths[_sourceTracks[2].key] = '/cache/source-three.jpg';
+
+    // Re-pump with a fresh container so the cover cache fetches the stubbed paths.
+    final ProviderContainer container = ProviderContainer(
+      overrides: [bridgeProvider.overrideWithValue(bridge)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF6750A4),
+            ),
+            useMaterial3: true,
+          ),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SizedBox(width: 360, child: UpNextTab())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder userRow = find.byKey(
+      const ValueKey<QueueRef>(
+        QueueRef(section: QueueSection.playNext, index: 0),
+      ),
+    );
+    final Finder sourceRow = find.byKey(
+      const ValueKey<QueueRef>(
+        QueueRef(section: QueueSection.source, index: 2),
+      ),
+    );
+    expect(
+      find.descendant(of: userRow, matching: find.byType(Image)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sourceRow, matching: find.byType(Image)),
+      findsOneWidget,
+    );
+  });
 }

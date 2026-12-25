@@ -5,9 +5,10 @@
 /// lives beside the row in the tab (it needs the row's flat index for
 /// `ReorderableDragStartListener`). Click and Enter are the caller's
 /// callbacks (jump, or selection when modified); Space/long-press toggles
-/// selection through the row's own handling. Queue rows carry no cover
-/// path (the playback `TrackRef` has none), so the leading cell is the
-/// source position number, or the music-note fallback in "Play next".
+/// selection through the row's own handling. Each row resolves its thumbnail
+/// lazily via `queueCoverCacheProvider` (falling back to the source position
+/// number, or the music-note glyph in "Play next", while loading or when a
+/// track has no cover).
 library;
 
 import 'dart:async';
@@ -22,6 +23,7 @@ import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/library/library.dart';
+import 'package:azurose/features/player/application/queue_cover_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -72,12 +74,29 @@ class QueueRowTile extends ConsumerStatefulWidget {
 class _QueueRowTileState extends ConsumerState<QueueRowTile> {
   final ActionMenuController _menuController = ActionMenuController();
 
+  void _scheduleCoverRequest(String trackKey) {
+    scheduleMicrotask(() {
+      if (mounted) {
+        ref.read(queueCoverCacheProvider.notifier).request(trackKey);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PlatformCapabilities caps = ref.watch(capabilitiesProvider);
     final QueueRef rowRef = widget.item.ref;
     final Track track = widget.item.track;
+    final (bool coverKnown, String? coverPath) = ref.watch(
+      queueCoverCacheProvider.select(
+        (Map<String, String?> cache) =>
+            (cache.containsKey(track.key), cache[track.key]),
+      ),
+    );
+    if (!coverKnown) {
+      _scheduleCoverRequest(track.key);
+    }
     final bool unsupported = isIosUnsupportedFormat(
       caps,
       key: track.key,
@@ -101,6 +120,8 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
               ) ??
               track.artist,
           number: widget.number,
+          coverPath: coverPath,
+          coverLetter: track.album,
           durationLabel: track.durationS > 0
               ? formatDuration(track.durationS)
               : '',
