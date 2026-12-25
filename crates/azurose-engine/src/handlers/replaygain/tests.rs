@@ -108,6 +108,29 @@ fn in_process_scan_writes_gains_through_the_apply_pipeline() {
     );
 }
 
+/// An iOS `root:` ID (ADR 0002) is measured and tagged through the file it names.
+#[test]
+fn a_root_id_is_measured_and_tagged_through_its_file() {
+    let (_guard, dir) = app_dir("rg-root");
+    let path = synth(dir.path(), "tone.wav", 0.3);
+    assert!(azurose_core::TrackLocator::open_root("rg-root", dir.path()));
+    let id = Path::new("root:rg-root/tone.wav");
+    save_library(&[("Album", id)]);
+
+    let run = || {
+        run_replay_gain_batches(&[batch(&[id], true)], &AtomicBool::new(false), HashSet::new, |_, _| {})
+    };
+    let first = run();
+    assert_eq!((first.tagged, first.failed), (1, 0), "{:?}", first.errors);
+    assert_eq!(first.modified_paths, [id]);
+    assert!(read_replaygain_tags(&path).album_gain_db.is_some());
+    let raw = LibraryStore::load_raw().unwrap();
+    let stored = &raw["Album"].tracks.as_ref().unwrap()[0];
+    assert!(stored.size.is_some(), "the stamp of the written file is kept");
+    assert_eq!(run().skipped, 1, "the tags are found again");
+    azurose_core::TrackLocator::close_root("rg-root");
+}
+
 // ---- batch pipeline: album/track mode, cancel, deferral and the write gate -------------------
 
 fn synth(dir: &Path, name: &str, amplitude: f64) -> PathBuf {

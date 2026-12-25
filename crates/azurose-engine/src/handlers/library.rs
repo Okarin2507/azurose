@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use azurose_core::scanner::PrunePolicy;
 use azurose_core::{
-    Album, FolderWatcher, LibraryStore, PlayableTrack, ScanResult, Scanner, Track,
+    Album, FolderWatcher, LibraryStore, PlayableTrack, ScanResult, Scanner, Track, TrackLocator,
     build_track_map, nearest_watched_ancestor,
 };
 use tokio::sync::mpsc;
@@ -21,6 +21,7 @@ pub(crate) mod external;
 mod entry;
 mod maintenance;
 pub(crate) mod online;
+mod roots;
 mod scan;
 
 pub(crate) use online::OnlineMsg;
@@ -170,14 +171,15 @@ pub(crate) fn reconcile_queue_with_library(
     (q_changed, cur_removed)
 }
 
-/// The rescan root for a missing track: its album folder, else the covering library root.
+/// The rescan root for a missing track: its album folder, else the covering library root. On iOS the
+/// answer is the `root:` ID of that folder, which is what a scan stores.
 pub(crate) fn failed_track_rescan_target(
     file_path: &Path,
     library_folders: &[String],
 ) -> Option<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::with_capacity(library_folders.len() * 2);
     for folder in library_folders {
-        let p = PathBuf::from(folder);
+        let p = TrackLocator::path(folder);
         if let Ok(canon) = std::fs::canonicalize(&p)
             && !roots.contains(&canon)
         {
@@ -187,7 +189,8 @@ pub(crate) fn failed_track_rescan_target(
             roots.push(p);
         }
     }
-    nearest_watched_ancestor(file_path, &roots)
+    let target = nearest_watched_ancestor(file_path, &roots)?;
+    Some(TrackLocator::id_for(&target.to_string_lossy()).map_or(target, PathBuf::from))
 }
 
 const WATCH_SUPPRESS_TTL: Duration = Duration::from_secs(5);
@@ -206,6 +209,7 @@ impl Coordinator {
                     Box::new(self.settings.clone()),
                 )));
                 self.sync_folder_watcher().await;
+                self.drop_removed_root(&folder);
             }
             LibraryCommand::Rescan => self.rescan_library(),
             LibraryCommand::ResyncCovers => self.resync_covers(),
@@ -385,7 +389,7 @@ impl Coordinator {
                         }
                         tp.file_name() == file_name
                             && canon.is_some()
-                            && std::fs::canonicalize(tp).ok() == canon
+                            && std::fs::canonicalize(t.local_path()).ok() == canon
                     })
                     .cloned()
             })
