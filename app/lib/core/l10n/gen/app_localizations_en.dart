@@ -920,6 +920,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Add music through the Files app (On My iPhone → Azurose), or choose a folder below.';
 
   @override
+  String get settingsIosDocumentsFolder => 'Azurose folder in the Files app';
+
+  @override
   String get settingsIosChooseFolder => 'Choose folder…';
 
   @override

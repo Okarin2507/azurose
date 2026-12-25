@@ -143,9 +143,7 @@ final class _IosPlatformCalls {
     'pickIosMusicFiles': <String>[
       '/var/mobile/Containers/Data/Application/Azurose/Documents/song.flac',
     ],
-    'iosDocumentsPath':
-        '/var/mobile/Containers/Data/Application/Azurose/Documents',
-    'iosAccessibleRoots': <String>['root:bookmarked-music', 'root:documents'],
+    'iosAccessibleRoots': <String>['root:documents', 'root:bookmarked-music'],
   };
 
   /// Method names that throw instead of returning a response.
@@ -926,18 +924,18 @@ void main() {
         expect(await IosPlatform.pickIosMusicFolders(), <String>[
           'root:bookmarked-music',
         ]);
-        expect(
-          await IosPlatform.iosDocumentsPath(),
-          '/var/mobile/Containers/Data/Application/Azurose/Documents',
-        );
+        await IosPlatform.forgetIosMusicFolder('root:bookmarked-music');
+        expect(platform.calls.last.arguments, <String, Object>{
+          'folder': 'root:bookmarked-music',
+        });
         expect(await IosPlatform.iosAccessibleRoots(), <String>[
-          'root:bookmarked-music',
           'root:documents',
+          'root:bookmarked-music',
         ]);
         expect(platform.methods, <String>[
           'ensureEngine',
           'pickIosMusicFolders',
-          'iosDocumentsPath',
+          'forgetIosMusicFolder',
           'iosAccessibleRoots',
         ]);
 
@@ -947,7 +945,7 @@ void main() {
         );
         expect(await IosPlatform.ensureEngine(), isNull);
         expect(await IosPlatform.pickIosMusicFolders(), isNull);
-        expect(await IosPlatform.iosDocumentsPath(), isNull);
+        await IosPlatform.forgetIosMusicFolder('root:bookmarked-music');
         expect(await IosPlatform.iosAccessibleRoots(), isNull);
       });
     });
@@ -1058,9 +1056,7 @@ void main() {
       platform.errors.clear();
       await tester.tap(find.text('Add files…'));
       await tester.pumpAndSettle();
-      expect(scans().single.argument, <String>[
-        '/var/mobile/Containers/Data/Application/Azurose/Documents',
-      ]);
+      expect(scans().single.argument, <String>['root:documents']);
       expect(find.byType(OnboardingPage), findsNothing);
     });
 
@@ -1176,9 +1172,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add files…'));
       await tester.pumpAndSettle();
-      expect(scans().single.argument, <String>[
-        '/var/mobile/Containers/Data/Application/Azurose/Documents',
-      ]);
+      expect(scans().single.argument, <String>['root:documents']);
     });
 
     testWidgets('a pick iOS never answered does not block Add files', (
@@ -1343,10 +1337,7 @@ void main() {
       await tester.tap(find.text('Add files…'));
       await tester.pumpAndSettle();
       expect(platform.methods, contains('pickIosMusicFiles'));
-      expect(
-        find.text('/var/mobile/Containers/Data/Application/Azurose/Documents'),
-        findsOneWidget,
-      );
+      expect(find.text('Azurose folder in the Files app'), findsOneWidget);
 
       await tester.tap(find.text('Choose folder…'));
       await tester.pumpAndSettle();
@@ -1360,7 +1351,22 @@ void main() {
         ),
         isTrue,
       );
-      expect(find.text('root:bookmarked-music'), findsOneWidget);
+      expect(find.text('bookmarked-music'), findsOneWidget);
+
+      // Only the picked folder can be removed, and iOS then gives up its access too.
+      expect(bridge.appSettings.libraryFolders, <String>[
+        'root:documents',
+        'root:bookmarked-music',
+      ]);
+      await tester.tap(find.byTooltip('Remove folder'));
+      await tester.pumpAndSettle();
+      expect(find.text('bookmarked-music'), findsNothing);
+      expect(bridge.appSettings.libraryFolders, <String>['root:documents']);
+      expect(platform.calls.last.method, 'forgetIosMusicFolder');
+      expect(platform.calls.last.arguments, <String, Object>{
+        'folder': 'root:bookmarked-music',
+      });
+      expect(find.byTooltip('Remove folder'), findsNothing);
     });
 
     testWidgets('desktop Library settings keep the desktop folder buttons', (

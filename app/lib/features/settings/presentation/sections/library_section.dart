@@ -5,6 +5,7 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/platform/ios_documents.dart';
 import 'package:azurose/features/settings/application/settings_search_controller.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/application/settings_catalog_controller.dart';
@@ -187,15 +188,18 @@ class LibrarySection extends ConsumerWidget {
           ),
           for (final String folder in settings.libraryFolders)
             ListTile(
-              title: Text(folder),
-              trailing: IconButton(
-                icon: const Icon(AzuroseIcons.close),
-                tooltip: l10n.settingsRemoveFolder,
-                onPressed: () => runSettingsSave(
-                  context,
-                  () => actions.removeFolder(folder),
-                ),
-              ),
+              title: Text(libraryFolderLabel(l10n, folder)),
+              // The app's own folder on iOS always belongs to the library.
+              trailing: folder == iosDocumentsFolder
+                  ? null
+                  : IconButton(
+                      icon: const Icon(AzuroseIcons.close),
+                      tooltip: l10n.settingsRemoveFolder,
+                      onPressed: () => runSettingsSave(
+                        context,
+                        () => actions.removeFolder(folder),
+                      ),
+                    ),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -208,7 +212,9 @@ class LibrarySection extends ConsumerWidget {
                       ? _addFromIos(context, ref, folders: true)
                       : _addPaths(context, ref, folders: true),
                   child: Text(
-                    ios ? l10n.settingsIosChooseFolder : l10n.settingsAddFolders,
+                    ios
+                        ? l10n.settingsIosChooseFolder
+                        : l10n.settingsAddFolders,
                   ),
                 ),
                 FilledButton.tonal(

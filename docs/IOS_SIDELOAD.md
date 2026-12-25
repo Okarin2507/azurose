@@ -331,9 +331,12 @@ The available caps must show the sample-rate-matched wording, not a bit-perfect 
       listening-history import, PEQ import. Exports (backup, playlist M3U8/ZIP, history, PEQ) ask
       for a folder, appear in it, and a second export with the same name gets a number.
 - [ ] In Azurose, choose a folder via the document picker (`UIDocumentPicker`). The folder
-      is kept as a security-scoped bookmark: scan finds the files, track IDs use the
-      `root:<rootId>/<relPath>` scheme (O-02), and the library appears after a relaunch
-      without re-picking the folder.
+      is kept as a security-scoped bookmark: scan finds the files, Settings → Library lists the
+      folder by its name, and the library appears after a relaunch without re-picking the folder.
+- [ ] Install a new build over the old one without deleting the app: the library, favourites and
+      playlists are still there (track IDs are `root:<rootId>/<relPath>`, ADR 0002, not paths).
+- [ ] Remove a chosen folder in Settings → Library: its tracks leave the library; the Azurose
+      folder has no remove button.
 - [ ] Relaunch the app and rescan; bookmarks still resolve, missing files are handled
       without crashing, and a file added inside the chosen folder is discovered on rescan.
 - [ ] Choose a folder with a few hundred files: the scan starts at once and the app stays

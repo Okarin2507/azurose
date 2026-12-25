@@ -315,8 +315,8 @@ flowchart LR
     beside the file (`LyricsSaveTarget::Sidecar`, desktop) or the app-private `lyrics_cache/`
     entry (`Cache`, mobile — the host picks, the engine never guesses) and re-emits
     `Lyrics::Updated` when the track is playing. The sidecar target accepts only an existing
-    local audio file — SAF (`/saf/…`), `root:…`, `content:` URIs, relative paths and missing
-    files are rejected without writing — and the lyrics load path checks the cache first
+    local audio file — SAF (`/saf/…`), `root:…` of a closed root, `content:` URIs, relative
+    paths and missing files are rejected without writing — and the lyrics load path checks the cache first
     (`LyricsLoader::load_cached`, the Android `lyrics()` precedence), so a cache-applied entry
     survives `ReloadCurrent`, replays and restarts ahead of sidecar/tag lyrics.
     `Library::SetAlbumCoverFromUrls { album_key,
@@ -522,6 +522,9 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   `BridgeErrorCode::FolderPickerUnavailable`, empty elsewhere until P6/P8). On iOS the Dart bridge
   never calls these Rust pickers: `FrbPickersBridge` and `pickMusicFolders` ask the Swift document
   picker through `core/platform/ios_pickers.dart` (WP9.6), so every screen keeps one picker API.
+  An iOS folder is a `root:<rootId>` library folder (ADR 0002): the plugin hands the IDs out and
+  tells core where each one is in this run (`engine_open_library_root` /
+  `engine_close_library_root`, uniffi), and removing one (`forgetIosMusicFolder`) drops its tracks.
   Audio files shared from another iOS app are copied into `Documents/` by the Swift plugin;
   `app/ios_shared_files.dart` then sends `scan_folders` for that folder.
   `clear_queue` takes the `Upcoming` scope and `undo(token)` names the engine's single undo slot;
@@ -640,8 +643,9 @@ engine start exactly like the backend (parked, adopted by the winning init into
 `EngineOptions::with_uri_opener`; after start it replaces the engine's opener), and
 `engine_set_library_feed` pushing the gathered snapshot. Engine side
 (`handlers/library/{scan,external}.rs`): the snapshot is stored as core's `ExternalFeed`
-and folded into every scan as a second `TrackSource` next to the folder walker (SAF/`root:`
-ids filtered out of the walker); volume-root memory (`remember_volume_roots`, ADR 0001 C2.6)
+and folded into every scan as a second `TrackSource` next to the folder walker (SAF ids
+filtered out of the walker; `root:` folders go to core's `RootWalker`, and iOS, which declares a
+feed and never pushes one, scans only those and real folders); volume-root memory (`remember_volume_roots`, ADR 0001 C2.6)
 runs on each successful MediaStore snapshot. Tag writes and platform-measured ReplayGain
 (`engine_apply_replay_gain`, carrying R128 block energies so the engine re-pools album gain
 exactly) route SAF logical ids and MediaStore rows through the opener's read-write
@@ -1011,9 +1015,15 @@ flowchart LR
 
 **Scanner sources (ADR 0001 C2, ADR 0002).** A scan runs through `scanner::TrackSource`s and core never probes a
 track ID itself:
-- `DirectoryWalker` (Linux, Windows, iOS bookmark roots) wraps the 1.x discovery rules: symlinked roots keep their
+- `DirectoryWalker` (Linux, Windows) wraps the 1.x discovery rules: symlinked roots keep their
   stored IDs, hidden files are scanned, symlink loops are skipped, unreadable sub-folders make the root partial, and
   an empty folder that looks like an unmounted mount point (mountinfo/fstab) is empty-suspect.
+- `RootWalker` (iOS) walks the `root:<rootId>` library folders through `DirectoryWalker` and reports `root:` IDs.
+  `TrackLocator` (`scanner/source/roots.rs`) is the only code that turns such an ID into a path: a
+  process-wide table of the roots that are open now. A folder that does not open is unreadable, so its
+  tracks stay; a folder the user removed is decisive (`engine/handlers/library/roots.rs`), so its tracks
+  go. Absolute paths stored by earlier iOS builds are renamed in place on the next scan
+  (`scanner/adopt.rs`), which also keeps playlists, favourites and stats.
 - `ExternalFeed` is the Android platform feed: explicit MediaStore files, their volume roots, SAF documents with the
   frozen path-shaped `/saf/<documentId>` ID (the `content://` URI goes to the track's `src`) and a `UriOpener` for tag
   and cover reads. A revoked SAF grant is *unreadable*, not absent.
@@ -1075,5 +1085,5 @@ Desktop and Android ([`azurose-android`](https://github.com/Okarin2507/azurose-a
 | **Settings Round-Trip** | Unknown platform-specific keys round-trip through `extra`; never rename existing keys. `native-settings.json` is a superset of both 1.x apps; Android 1.0.1 PEQ keys and profiles are dropped on load (ADR 0001 C1), device-local keys (`backup::DEVICE_LOCAL_SETTINGS_KEYS` and every `ui.*` key, GAP-U1) never travel in a backup. |
 | **Artist Pictures & Cover Hashing** | Shared `artists/a_<hash>.jpg`, `c_<hash>.jpg`, `misses.json` layout and `CoverPaths::hash_name` (UTF-16 code-unit base36 hash). |
 | **Library JSON** | `camelCase` keys; unknown keys survive `extra`. Per-track `replayGain` is the shared gain cache (ADR 0003 R4); `scanSchema` is 2 and an entry whose value differs is re-parsed once. The scanner overwrites `scanSchema` always and `replayGain` only when the file carries a tag, so a cached computed gain survives an untagged re-parse; while `replayGainWriteFailed` is true it keeps the cache even over a tag, because the last write to the file failed. |
-| **Track IDs** | ADR 0002. Linux, Windows and Android IDs are absolute paths (Windows: one spelling per file, checked in P8); Android SAF documents use the frozen path-shaped `/saf/<documentId>` logical ID (the `content://` URI is the track's `src`); iOS uses `root:<rootId>/<relPath>` (P9). Core treats IDs as opaque and resolves keys, opening and existence through `scanner::TrackSource` (ADR 0002 `TrackLocator`); identity comparison is verbatim on Linux and iOS and case-insensitive on Windows and Android (ADR 0001 C2.3). `TrackPathMapper` is case-insensitive everywhere and remaps foreign IDs (Unix, `/saf/`, Windows, `root:`) by trailing segments on import and after a scan. No synthetic IDs for local tracks. |
+| **Track IDs** | ADR 0002. Linux, Windows and Android IDs are absolute paths (Windows: one spelling per file, checked in P8); Android SAF documents use the frozen path-shaped `/saf/<documentId>` logical ID (the `content://` URI is the track's `src`); iOS uses `root:<rootId>/<relPath>` (P9), where `rootId` is the folder's name (`documents` for the app's own). Core treats IDs as opaque and resolves keys, opening and existence through `scanner::TrackSource`; `scanner::TrackLocator` (ADR 0002) turns a `root:` ID into the path it has in this run, and `Track::local_path()` is what every file access uses; identity comparison is verbatim on Linux and iOS and case-insensitive on Windows and Android (ADR 0001 C2.3). `TrackPathMapper` is case-insensitive everywhere and remaps foreign IDs (Unix, `/saf/`, Windows, `root:`) by trailing segments on import and after a scan. No synthetic IDs for local tracks. |
 | **Missing tracks** | ADR 0001 C2: a track is removed only when its root was walked completely and its source confirms it gone (MediaStore and real paths: file absent on disk; `/saf/`: not listed by a complete walk). Absent or empty-looking roots (unmounted disks, ejected SD cards, remembered Android volumes) make tracks *suspect*; unreadable or partial roots never prune. `PrunePolicy {Never, Safe, ForceAll}` on every platform. |

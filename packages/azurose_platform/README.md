@@ -73,13 +73,12 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
   once: files, cancel, swipe, or an answer iOS never sent (checked once a second against what is
   on screen). Only a picker the user can still see refuses the next one (`picker_busy`).
 - `IosLibraryRoots.swift` — the app's Files-visible `Documents/` folder plus folders picked
-  with `forOpeningContentTypes: [.folder], asCopy: false`;
-  security-scoped bookmarks are stored in `UserDefaults`
-  (`dev.okarin.azurose.ios.bookmarks`) keyed by a stable `rootId` (O-02). Access is restored
-  at plugin attach and balanced on teardown. Picked/accessible roots are returned as
-  resolved absolute paths for the engine's `DirectoryWalker`. Audio files are picked with
-  `asCopy: true` and moved into `Documents/` (same content is reused, a name clash gets a number,
-  `.aif` becomes `.aiff`, formats the library never scans are left out). It also serves the other
+  with `forOpeningContentTypes: [.folder], asCopy: false`. The library stores them as
+  `root:<rootId>` (ADR 0002), never as paths: `rootId` is the folder's name (numbered when two
+  share it, `documents` for the app's own folder), security-scoped bookmarks are stored in
+  `UserDefaults` (`dev.okarin.azurose.ios.bookmarks`) under it, and `engineOpenLibraryRoot` tells
+  core where it is in this run. Access is restored at plugin attach and ends when the user removes
+  the folder or on teardown. It also serves the other
   documents (`IosDocumentKind`: covers, playlists and backups, listening history, PEQ profiles) as
   temporary copies, and exports: the user picks a **folder**, because some exports are written
   through a temporary file beside the target; access to it lasts until the next export.
@@ -89,10 +88,13 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
 - `AzurosePlatformPlugin.swift` — Flutter plugin (`dev.okarin.azurose/platform`): restores
   roots, configures Now Playing, parks the backend, calls uniffi `engineInit` with
   `Application Support/Azurose` (keeping settings/backups out of `Documents/`), serves
-  `ensureEngine`, `engineInstanceId`, `pickIosMusicFolders`,
-  `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`, `takeIosSharedFiles`,
-  `iosDocumentsPath` and `iosAccessibleRoots`, and tears down on detach. `ensureEngine` waits at
+  `ensureEngine`, `engineInstanceId`, `pickIosMusicFolders`, `forgetIosMusicFolder`,
+  `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`, `takeIosSharedFiles` and
+  `iosAccessibleRoots`, and tears down on detach. `ensureEngine` waits at
   most 5 s for the saved folders.
+- `IosMusicImport.swift` — audio files picked with `asCopy: true` or shared from another app are
+  stored in `Documents/`: the same content is reused, a name clash gets a number, `.aif` becomes
+  `.aiff`, and formats the library never scans are left out.
 - **Share → Azurose.** The plugin is a Flutter scene delegate: audio files another app opens in
   Azurose are copied into `Documents/` (the original is never moved), then Dart is told with
   `iosSharedFilesImported` and fetches the paths with `takeIosSharedFiles`.
@@ -115,8 +117,8 @@ App-side requirements (Runner `Info.plist`, owned by the iOS app target, not thi
 
 Android methods are unchanged (`ensureEngine`, `engineInstanceId`, `refreshLibraryFeed`,
 `checkPermissions`, `requestPermissions`, `signInYtm`). The iOS helpers share the same
-channel: `pickIosMusicFolders()`, `pickIosMusicFiles()`, `pickIosDocuments()`,
-`pickIosExportFile()`, `iosDocumentsPath()` and `iosAccessibleRoots()`. Shared files are handled by
+channel: `pickIosMusicFolders()`, `forgetIosMusicFolder()`, `pickIosMusicFiles()`,
+`pickIosDocuments()`, `pickIosExportFile()` and `iosAccessibleRoots()`. Shared files are handled by
 the app's own facade (`app/lib/core/platform/ios_platform.dart`).
 
 Deliberately not ported (WP6.3, engine-side): `PlaybackCoordinator`, `CrossfadeFsm`,

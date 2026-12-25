@@ -1315,6 +1315,10 @@
   "@settingsIosDocumentsHint": {
     "description": "iOS library guidance: the app Documents folder is exposed in the Files app and folders can be chosen with the document picker (WP9.6/WP9.7)."
   },
+  "settingsIosDocumentsFolder": "Azurose folder in the Files app",
+  "@settingsIosDocumentsFolder": {
+    "description": "iOS Settings → Library: the name of the app's own Documents folder in the list of library folders (WP9.6)."
+  },
   "settingsIosChooseFolder": "Choose folder…",
   "@settingsIosChooseFolder": {
     "description": "iOS Settings → Library action: open the document picker for music folders (WP9.7)."

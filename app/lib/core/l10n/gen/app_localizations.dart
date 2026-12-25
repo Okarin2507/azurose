@@ -1655,6 +1655,12 @@ abstract class AppLocalizations {
   /// **'Add music through the Files app (On My iPhone → Azurose), or choose a folder below.'**
   String get settingsIosDocumentsHint;
 
+  /// iOS Settings → Library: the name of the app's own Documents folder in the list of library folders (WP9.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose folder in the Files app'**
+  String get settingsIosDocumentsFolder;
+
   /// iOS Settings → Library action: open the document picker for music folders (WP9.7).
   ///
   /// In en, this message translates to:

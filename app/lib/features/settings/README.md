@@ -13,7 +13,7 @@ backup and history import/export/clear — all through `Bridge`. File choices us
 portal pickers (WP5.8), or the iOS document picker behind the same bridge calls (WP9.6), with
 the typed-path dialog as the no-portal fallback
 (`PickerUnavailable`); iOS Library uses `IosPlatform.pickIosMusicFolders` and
-`pickIosMusicFiles` (files land in Documents, which is then scanned) with Files-app guidance (WP9.7). The Language row is UI state, not a Settings field: it patches
+`pickIosMusicFiles` (files land in Documents, which is then scanned) with Files-app guidance (WP9.7). iOS lists the folders by name (`libraryFolderLabel`), the Azurose folder cannot be removed, and removing another also calls `forgetIosMusicFolder` (ADR 0002). The Language row is UI state, not a Settings field: it patches
 `ui.locale` through `setUiState` (GAP-U1, WP5.17), in Appearance.
 
 **Events read.** `Settings::Saved` (a settings-generation bump in the projection store)

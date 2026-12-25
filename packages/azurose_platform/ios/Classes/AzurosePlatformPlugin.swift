@@ -15,12 +15,13 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-plugin"
 ///    with `Application Support/Azurose` (so backups/settings stay out of the user-visible
 ///    `Documents/` folder while music lives there). Dart's first bridge `init` then reuses
 ///    this engine instance (`reused = true`).
-/// 2. Security-scoped bookmarks are restored asynchronously off the main thread so slow
-///    cloud/file providers never stall launch; `ensureEngine` waits for initial restore off
-///    main before returning to Dart, and `nowPlaying` subscribes to engine events.
+/// 2. The engine learns where `Documents/` is before it starts. Security-scoped bookmarks are
+///    restored asynchronously off the main thread so slow cloud/file providers never stall
+///    launch; `ensureEngine` waits for initial restore off main before returning to Dart, and
+///    `nowPlaying` subscribes to engine events.
 /// 3. The `dev.okarin.azurose/platform` channel serves `ensureEngine`, `engineInstanceId`,
-///    `pickIosMusicFolders`, `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`,
-///    `takeIosSharedFiles`, `iosDocumentsPath` and `iosAccessibleRoots`, and tells Dart about
+///    `pickIosMusicFolders`, `forgetIosMusicFolder`, `pickIosMusicFiles`, `pickIosDocuments`,
+///    `pickIosExportFile`, `takeIosSharedFiles` and `iosAccessibleRoots`, and tells Dart about
 ///    files shared from other apps with `iosSharedFilesImported`.
 ///
 /// The Swift side stays thin: all queue/shuffle/repeat/crossfade policy is in the Rust
@@ -58,6 +59,7 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
 
     private func bootstrap() {
         IosDiagnostics.start()
+        libraryRoots.openDocuments()
 
         // Restore security-scoped roots asynchronously off the main thread so slow cloud
         // or file-provider bookmarks never stall launch or trigger a watchdog timeout.
@@ -149,6 +151,13 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
             pick(call.method, result: result) { roots, presenter, completion in
                 roots.pickFolders(from: presenter, completion: completion)
             }
+        case "forgetIosMusicFolder":
+            guard let folder = (call.arguments as? [String: Any])?["folder"] as? String else {
+                result(FlutterError(code: "bad_arguments", message: "Missing folder.", details: nil))
+                return
+            }
+            libraryRoots.forgetFolder(folder)
+            result(nil)
         case "pickIosMusicFiles":
             pick(call.method, result: result) { roots, presenter, completion in
                 roots.pickFiles(from: presenter, completion: completion)
@@ -175,8 +184,6 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
             }
         case "takeIosSharedFiles":
             takeSharedFiles(result)
-        case "iosDocumentsPath":
-            result(libraryRoots.documentsPath())
         case "iosAccessibleRoots":
             DispatchQueue.global(qos: .userInitiated).async {
                 let roots = IosLibraryRoots.shared.restoreAccessibleRoots()

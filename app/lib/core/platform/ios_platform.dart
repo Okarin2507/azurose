@@ -1,8 +1,8 @@
 /// The app's typed facade over the iOS platform plugin (WP9.6/WP9.7).
 ///
 /// Uses the same `dev.okarin.azurose/platform` method channel as the Android
-/// plugin, with iOS-only methods for the document picker, the app Documents
-/// folder and the accessible library roots. Every call is soft on a missing
+/// plugin, with iOS-only methods for the document picker and the library
+/// folders the user picked. Every call is soft on a missing
 /// plugin (desktop, or a test without the channel): it returns `null` instead
 /// of throwing `MissingPluginException`, matching the Android facade.
 /// `ensureEngine()` is also soft on `PlatformException` (matching Android
@@ -27,10 +27,15 @@ abstract final class IosPlatform {
   /// returns a platform error so `main()` can still fall through to `FrbBridge`.
   static Future<bool?> ensureEngine() => _callSoft<bool>('ensureEngine');
 
-  /// Opens the iOS document picker for music folders and returns the selected
-  /// security-scoped roots; null when the plugin is absent, empty when cancelled.
+  /// Opens the iOS document picker for music folders and returns them as library
+  /// folders (`root:<rootId>`, ADR 0002); null when the plugin is absent, empty
+  /// when cancelled.
   static Future<List<String>?> pickIosMusicFolders() =>
       _callList('pickIosMusicFolders');
+
+  /// Gives up the app's access to a library [folder] the user removed.
+  static Future<void> forgetIosMusicFolder(String folder) =>
+      _call<void>('forgetIosMusicFolder', <String, Object>{'folder': folder});
 
   /// Opens the iOS audio file picker, copies the picked files into the app's
   /// Documents folder and returns their paths there; null when the plugin is
@@ -75,13 +80,9 @@ abstract final class IosPlatform {
   static bool isPickerBusy(Object error) =>
       error is PlatformException && error.code == 'picker_busy';
 
-  /// The app's Documents folder (exposed in Files with `UIFileSharingEnabled`),
-  /// or null when the plugin is absent.
-  static Future<String?> iosDocumentsPath() =>
-      _call<String>('iosDocumentsPath');
-
-  /// The accessible library roots (bookmarked folders + the Documents folder),
-  /// or null when the plugin is absent.
+  /// The library folders iOS lets the app read now (`root:<rootId>`): the
+  /// Documents folder and every picked folder that opened. Null when the plugin
+  /// is absent.
   static Future<List<String>?> iosAccessibleRoots() =>
       _callList('iosAccessibleRoots');
 
@@ -95,9 +96,12 @@ abstract final class IosPlatform {
     }
   }
 
-  static Future<T?> _call<T>(String method) async {
+  static Future<T?> _call<T>(
+    String method, [
+    Map<String, Object>? arguments,
+  ]) async {
     try {
-      return await channel.invokeMethod<T>(method);
+      return await channel.invokeMethod<T>(method, arguments);
     } on MissingPluginException {
       return null;
     }

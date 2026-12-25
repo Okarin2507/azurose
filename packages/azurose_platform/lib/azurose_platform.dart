@@ -83,13 +83,19 @@ class AzurosePlatform {
   // ---- iOS (WP9.4–WP9.6) --------------------------------------------------------------
 
   /// Presents `UIDocumentPickerViewController` for folders (multi-select, iOS 15+),
-  /// persists a security-scoped bookmark per picked folder under a stable `rootId`
-  /// (O-02) and returns the granted roots as resolved absolute paths so the engine's
-  /// `DirectoryWalker` can scan them. Returns an empty list when cancelled, null when
-  /// the plugin is absent, and propagates `PlatformException` (e.g. `no_presenter` or
-  /// `picker_busy`) so the UI can distinguish transient failures and offer Retry.
+  /// persists a security-scoped bookmark per picked folder under a stable `rootId` and
+  /// returns the granted folders as `root:<rootId>` (ADR 0002), which is what the library
+  /// stores; the engine already knows where each one is. Returns an empty list when
+  /// cancelled, null when the plugin is absent, and propagates `PlatformException` (e.g.
+  /// `no_presenter` or `picker_busy`) so the UI can distinguish transient failures and
+  /// offer Retry.
   static Future<List<String>?> pickIosMusicFolders() =>
       _strings('pickIosMusicFolders');
+
+  /// Gives up a picked [folder] (`root:<rootId>`) after the user removed it from the
+  /// library: deletes its bookmark and ends the access. Propagates `PlatformException`.
+  static Future<void> forgetIosMusicFolder(String folder) =>
+      _call<void>('forgetIosMusicFolder', <String, Object>{'folder': folder});
 
   /// Presents the audio file picker (multi-select), moves the picked copies into the app's
   /// `Documents/` folder and returns their paths there. Empty when cancelled, null when the
@@ -114,17 +120,11 @@ class AzurosePlatform {
   static Future<List<String>?> pickIosExportFile(String name) =>
       _strings('pickIosExportFile', <String, Object>{'name': name});
 
-  /// The app's Files-visible `Documents/` path. iOS exposes this folder in Files when the
-  /// app declares `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`.
-  /// Returns null when the plugin is absent and propagates `PlatformException`.
-  static Future<String?> iosDocumentsPath() =>
-      _call<String>('iosDocumentsPath');
-
   /// Restores the active security-scoped bookmarks (calling
-  /// `startAccessingSecurityScopedResource()` on each) and returns the accessible roots:
-  /// the app's `Documents/` folder plus every resolved bookmark path. Use this to seed
-  /// `library_folders` on iOS after a restore or relaunch. Returns null when the plugin
-  /// is absent and propagates `PlatformException`.
+  /// `startAccessingSecurityScopedResource()` on each) and returns the library folders the
+  /// app can read now: `root:documents` (the app's Files-visible `Documents/` folder) plus
+  /// `root:<rootId>` for every bookmark that resolved. Returns null when the plugin is
+  /// absent and propagates `PlatformException`.
   static Future<List<String>?> iosAccessibleRoots() =>
       _strings('iosAccessibleRoots');
 

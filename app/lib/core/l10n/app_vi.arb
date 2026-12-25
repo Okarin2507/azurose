@@ -260,6 +260,7 @@
   "settingsAndroidMusicRefreshFailed": "Không làm mới được thư viện nhạc. Hãy thử lại.",
   "settingsLibraryFoldersDescription": "Các thư mục Azurose quét để tìm nhạc.",
   "settingsIosDocumentsHint": "Thêm nhạc qua ứng dụng Tệp (Trên iPhone của tôi → Azurose), hoặc chọn thư mục bên dưới.",
+  "settingsIosDocumentsFolder": "Thư mục Azurose trong ứng dụng Tệp",
   "settingsIosChooseFolder": "Chọn thư mục…",
   "settingsAddFolders": "Thêm thư mục…",
   "settingsAddFiles": "Thêm tệp…",

@@ -924,6 +924,9 @@ class AppLocalizationsVi extends AppLocalizations {
       'Thêm nhạc qua ứng dụng Tệp (Trên iPhone của tôi → Azurose), hoặc chọn thư mục bên dưới.';
 
   @override
+  String get settingsIosDocumentsFolder => 'Thư mục Azurose trong ứng dụng Tệp';
+
+  @override
   String get settingsIosChooseFolder => 'Chọn thư mục…';
 
   @override
