@@ -30,12 +30,6 @@ final class IosLibraryRoots: @unchecked Sendable {
     /// Receives the picked paths, empty when the user cancelled.
     typealias PathsCompletion = (Result<[String], IosPickerError>) -> Void
 
-    /// The files the library scans (`AUDIO_EXTENSIONS` in `azurose-core`). A copy of anything
-    /// else would sit in `Documents/` without ever showing up in the app.
-    private static let scannedExtensions: Set<String> = [
-        "flac", "mp3", "wav", "aac", "ogg", "m4a", "wma", "aiff", "alac", "opus", "dsf", "dff",
-    ]
-
     /// How long startup waits for the bookmarks; a file provider that is offline can take
     /// minutes to resolve one.
     private static let restoreTimeout: TimeInterval = 5
@@ -200,7 +194,7 @@ final class IosLibraryRoots: @unchecked Sendable {
     func pickFiles(from presenter: UIViewController, completion: @escaping PathsCompletion) {
         // `UTType.audio` already covers these; the explicit types keep a file selectable when
         // its provider reports a bare type. An extension iOS does not know has no usable type.
-        let types = Self.scannedExtensions.sorted()
+        let types = IosMusicImport.scannedExtensions.sorted()
             .compactMap { UTType(filenameExtension: $0) }
             .filter { !$0.isDynamic }
         pick(
@@ -212,7 +206,7 @@ final class IosLibraryRoots: @unchecked Sendable {
             ),
             from: presenter,
             completion: completion,
-            work: { self.importFiles($0, label: "music files") }
+            work: { IosMusicImport.run($0, into: self.documentsURL(), label: "music files") }
         )
     }
 
@@ -297,7 +291,7 @@ final class IosLibraryRoots: @unchecked Sendable {
         var target = folder.appendingPathComponent(fileName)
         var number = 2
         while FileManager.default.fileExists(atPath: target.path) {
-            target = folder.appendingPathComponent(Self.numbered(fileName, number))
+            target = folder.appendingPathComponent(IosMusicImport.numbered(fileName, number))
             number += 1
         }
         return .success([target.path])
@@ -310,113 +304,16 @@ final class IosLibraryRoots: @unchecked Sendable {
         exportScope = scope
     }
 
-    /// `song.flac` with number 2 is `song 2.flac`.
-    private static func numbered(_ fileName: String, _ number: Int) -> String {
-        let url = URL(fileURLWithPath: fileName)
-        let stem = url.deletingPathExtension().lastPathComponent
-        let ext = url.pathExtension
-        return ext.isEmpty ? "\(stem) \(number)" : "\(stem) \(number).\(ext)"
-    }
-
-    // MARK: - File import
+    // MARK: - Files shared from other apps
 
     /// Copies files another app shared with Azurose into `Documents/`, off the main thread. The
     /// completion runs on the main thread.
     func importSharedFiles(_ urls: [URL], completion: @escaping PathsCompletion) {
         importQueue.async {
-            let result = self.importFiles(urls, label: "shared files")
+            let result = IosMusicImport.run(urls, into: self.documentsURL(), label: "shared files")
             DispatchQueue.main.async {
                 completion(result)
             }
-        }
-    }
-
-    /// Stores `urls` in `Documents/`. A file that is already there with the same content is
-    /// reused; a different file under the same name gets a numbered name.
-    private func importFiles(_ urls: [URL], label: String) -> Result<[String], IosPickerError> {
-        let documents = documentsURL()
-        var imported: [String] = []
-        var unsupported = 0
-        for url in urls {
-            guard let name = Self.libraryName(for: url) else {
-                unsupported += 1
-                continue
-            }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer {
-                if scoped { url.stopAccessingSecurityScopedResource() }
-            }
-            do {
-                imported.append(try store(url, as: name, in: documents).path)
-            } catch {
-                IosDiagnostics.note("\(label): one copy failed, \(IosDiagnostics.describe(error))")
-            }
-        }
-        IosDiagnostics.note(
-            "\(label): imported \(imported.count) of \(urls.count), \(unsupported) unsupported"
-        )
-        if !imported.isEmpty { return .success(imported) }
-        return .failure(unsupported == urls.count ? .unsupportedFiles : .importFailed)
-    }
-
-    /// The name a picked file gets in the library, or nil when the library cannot scan it.
-    private static func libraryName(for url: URL) -> String? {
-        let ext = url.pathExtension.lowercased()
-        if ext == "aif" {
-            // The same format as `.aiff`, but the library only scans the long extension.
-            return url.deletingPathExtension().lastPathComponent + ".aiff"
-        }
-        return scannedExtensions.contains(ext) ? url.lastPathComponent : nil
-    }
-
-    private func store(_ url: URL, as name: String, in folder: URL) throws -> URL {
-        let fileManager = FileManager.default
-        let source = url.resolvingSymlinksInPath().path
-        let library = folder.resolvingSymlinksInPath().path + "/"
-        let isInboxCopy = source.hasPrefix(library + "Inbox/")
-        if source.hasPrefix(library) && !isInboxCopy {
-            return url // already in the library
-        }
-        // Only a copy iOS made for the app may be moved or removed. Everything else is the
-        // user's own file.
-        let isCopy = isInboxCopy
-            || source.hasPrefix(fileManager.temporaryDirectory.resolvingSymlinksInPath().path + "/")
-        var target = folder.appendingPathComponent(name)
-        var number = 2
-        while fileManager.fileExists(atPath: target.path) {
-            if fileManager.contentsEqual(atPath: url.path, andPath: target.path) {
-                if isCopy { try? fileManager.removeItem(at: url) }
-                return target
-            }
-            target = folder.appendingPathComponent(Self.numbered(name, number))
-            number += 1
-        }
-        if isCopy, (try? fileManager.moveItem(at: url, to: target)) != nil {
-            return target
-        }
-        try copy(url, to: target)
-        return target
-    }
-
-    /// Reads through a file coordinator, so a file that is still in the cloud is downloaded first
-    /// and its owner does not change it halfway.
-    private func copy(_ url: URL, to target: URL) throws {
-        var coordinationError: NSError?
-        var copyError: Error?
-        NSFileCoordinator().coordinate(
-            readingItemAt: url,
-            options: .withoutChanges,
-            error: &coordinationError
-        ) { readable in
-            do {
-                try FileManager.default.copyItem(at: readable, to: target)
-            } catch {
-                copyError = error
-            }
-        }
-        if let error = coordinationError ?? copyError {
-            try? FileManager.default.removeItem(at: target) // half a file is worse than none
-            throw error
         }
     }
 
