@@ -13,6 +13,12 @@ enum IosYtmSignInPolicy {
         scheme?.lowercased() == "https"
     }
 
+    static func isAllowedNavigation(_ url: URL?) -> Bool {
+        guard let url else { return false }
+        if isHttpsNavigable(url.scheme) { return true }
+        return url.absoluteString.lowercased() == "about:blank"
+    }
+
     static func matchesYoutubeMusicDomain(_ domain: String) -> Bool {
         let normalized = domain.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let bare = normalized.hasPrefix(".") ? String(normalized.dropFirst()) : normalized
@@ -50,10 +56,17 @@ enum IosYtmSignInPolicy {
 /// returned through the completion callback and are never logged.
 ///
 /// Main thread only.
-final class IosYtmSignInController: UIViewController, WKNavigationDelegate {
+final class IosYtmSignInController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private static let startURL = URL(
         string: "https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube&hl=en&continue=https%3A%2F%2Fmusic.youtube.com%2F"
     )!
+    private static let safariMobileUserAgent =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+    /// `_WKNavigationActionPolicyAllowWithoutTryingAppLink`: keeps HTTPS redirects like
+    /// `https://music.youtube.com/` inside the WebView instead of handing off to the installed
+    /// YouTube Music app via iOS Universal Links.
+    private static let allowWithoutUniversalLink: WKNavigationActionPolicy =
+        WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
     private static let musicHost = "music.youtube.com"
     private static let captureHosts: Set<String> = [
         "music.youtube.com",
@@ -130,11 +143,12 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = dataStore
         config.defaultWebpagePreferences.allowsContentJavaScript = true
-        // Use a clean Safari mobile user agent so Google sign-in does not reject an embedded view.
-        config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
 
         let web = WKWebView(frame: .zero, configuration: config)
+        // Set a clean Safari mobile User-Agent without duplicating `Mobile/15E148`.
+        web.customUserAgent = Self.safariMobileUserAgent
         web.navigationDelegate = self
+        web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         web.translatesAutoresizingMaskIntoConstraints = false
         self.webView = web
@@ -193,13 +207,23 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        guard let url = navigationAction.request.url,
-              Self.isHttpsNavigable(url.scheme)
-        else {
+        let url = navigationAction.request.url
+        guard IosYtmSignInPolicy.isAllowedNavigation(url) else {
             decisionHandler(.cancel)
             return
         }
-        decisionHandler(.allow)
+        // If Google just redirected back to music.youtube.com after SetSID, check cookies
+        // immediately as well as loading inline without triggering the YouTube Music app.
+        checkForCapture(url)
+        decisionHandler(Self.allowWithoutUniversalLink)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!
+    ) {
+        updateHost(webView.url)
+        checkForCapture(webView.url)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -214,6 +238,39 @@ final class IosYtmSignInController: UIViewController, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         updateHost(webView.url)
         checkForCapture(webView.url)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+            return
+        }
+        IosDiagnostics.note("ytm-signin: provisional load failed, \(IosDiagnostics.describe(error))")
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        IosDiagnostics.note("ytm-signin: web content process terminated, reloading")
+        webView.reload()
+    }
+
+    // MARK: - WKUIDelegate
+
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = navigationAction.request.url,
+           IosYtmSignInPolicy.isHttpsNavigable(url.scheme)
+        {
+            webView.load(navigationAction.request)
+        }
+        return nil
     }
 
     // MARK: - Cookie capture
