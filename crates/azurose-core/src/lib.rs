@@ -91,10 +91,10 @@ pub use replaygain::{
     parse_rsgain_version, probe_rsgain, probe_rsgain_cmd, run_replaygain_scan,
 };
 pub use scanner::{
-    DirectoryWalker, ExternalFeed, FeedRoot, Gone, KeyCase, PrunePolicy, RootEvidence, RootStatus,
-    SAF_PREFIX, SafFile, ScanOptions, ScanPhase, ScanProgress, ScanResult, Scanner, Sources,
-    TrackSource, UriOpener, Walk, WalkEntry, is_root_id, is_saf_path, known_volume_roots,
-    remember_volume_roots, saf_logical_path,
+    DirectoryWalker, ExternalFeed, FeedRoot, Gone, KeyCase, PrunePolicy, ROOT_PREFIX, RootEvidence,
+    RootStatus, RootWalker, SAF_PREFIX, SafFile, ScanOptions, ScanPhase, ScanProgress, ScanResult,
+    Scanner, Sources, TrackLocator, TrackSource, UriOpener, Walk, WalkEntry, is_root_id, is_saf_path,
+    known_volume_roots, remember_volume_roots, root_of, saf_logical_path,
 };
 pub use session::{SessionState, SessionStore};
 pub use settings::{

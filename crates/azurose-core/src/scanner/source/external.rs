@@ -10,7 +10,7 @@ use crate::settings::{AppSettings, KEY_KNOWN_VOLUME_ROOTS};
 
 use super::super::{Scanner, file_stamp};
 use super::dirs::folder_image_files;
-use super::{Gone, RootEvidence, RootStatus, TrackSource, Walk, WalkEntry};
+use super::{Gone, RootEvidence, RootStatus, TrackSource, Walk, WalkEntry, is_root_id};
 
 /// Prefix of the path-shaped identity given to tracks that come from the Storage Access Framework.
 /// The real `content://` URI is kept in [`SafFile::uri`] (and in the track's `src`).
@@ -25,12 +25,6 @@ pub fn saf_logical_path(document_id: &str) -> String {
 
 pub fn is_saf_path(id: &str) -> bool {
     id.starts_with(SAF_PREFIX)
-}
-
-/// iOS bookmark IDs (`root:<rootId>/<relPath>`). The future iOS source resolves them; the feed
-/// treats them as opaque and never probes them as paths.
-pub fn is_root_id(id: &str) -> bool {
-    id.starts_with("root:")
 }
 
 /// Opens a SAF document (`content://` URI) as an owned read-only file. On Android this is backed by

@@ -13,6 +13,7 @@ mod feed_prune;
 mod feed_scan;
 mod prune_flow;
 mod reparse;
+mod roots;
 
 fn quick() -> ScanOptions {
     ScanOptions {

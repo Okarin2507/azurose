@@ -41,6 +41,9 @@ pub struct ScanResult {
     /// empties the library).
     pub suspect_tracks: usize,
     pub merged_albums: usize,
+    /// Stored tracks that only got a new ID, because their source names them differently today (iOS
+    /// paths that became `root:` IDs, ADR 0002).
+    pub renamed_tracks: usize,
     /// IDs of the tracks this scan added. IDs are opaque (ADR 0002): a path, a `/saf/<id>` logical
     /// ID or a `root:<rootId>/<relPath>` ID.
     pub added_ids: Vec<String>,
@@ -60,6 +63,7 @@ impl ScanResult {
             || self.removed_tracks > 0
             || self.removed_albums > 0
             || self.merged_albums > 0
+            || self.renamed_tracks > 0
     }
 }
 

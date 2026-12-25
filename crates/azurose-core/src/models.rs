@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::scanner::TrackLocator;
+
 /// Fallback identities used across the scanner/library; the exact strings are stored data and
 /// must not change (smart rules and old libraries compare them).
 pub const UNKNOWN_ARTIST: &str = "Unknown Artist";
@@ -85,7 +87,8 @@ impl From<crate::replaygain::ReplayGainTags> for ReplayGain {
 
 #[derive(Debug, Clone, Default)]
 pub struct Track {
-    /// Track identity is the absolute file path.
+    /// Track identity (ADR 0002): the absolute file path, a `/saf/` ID on Android or a `root:` ID on
+    /// iOS. Compare it as text; [`Track::local_path`] is the file behind it.
     pub id: String,
     pub title: String,
     pub artist: String,
@@ -209,12 +212,18 @@ fn extension_label(ext: &str) -> Cow<'_, str> {
 }
 
 impl Track {
-    /// What a player opens: the stored `src` URI, else the `file://` URL of `file_path`.
+    /// What a player opens: the stored `src` URI, else the `file://` URL of [`Self::local_path`].
     pub fn play_uri(&self) -> String {
         match &self.src {
             Some(src) => src.clone(),
-            None => crate::paths::CoverPaths::to_file_url(Path::new(&self.file_path)),
+            None => crate::paths::CoverPaths::to_file_url(&self.local_path()),
         }
+    }
+
+    /// The file to open for this track in this run. The same as `file_path` everywhere but on iOS,
+    /// where a `root:` ID resolves through [`TrackLocator`].
+    pub fn local_path(&self) -> PathBuf {
+        TrackLocator::path(&self.file_path)
     }
 
     pub fn short_codec(&self) -> String {

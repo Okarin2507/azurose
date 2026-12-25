@@ -42,7 +42,7 @@ use crate::models::ReplayGain;
 use crate::r128::{
     R128TrackResult, album_gain_with_clip_prevention, track_gain_with_clip_prevention,
 };
-use crate::scanner::file_stamp;
+use crate::scanner::{TrackLocator, file_stamp};
 use crate::tag_writer::{TagEdit, TagWriter};
 
 use super::ReplayGainTags;
@@ -83,7 +83,7 @@ pub trait RgWriteAccess {
     /// ids (SAF, iOS security scope) can override it; the fd backend first tries the written
     /// descriptor's own metadata and falls back to this method.
     fn stamp_after_write(&self, id: &str) -> Option<(i64, i64)> {
-        file_stamp(Path::new(id))
+        file_stamp(&TrackLocator::path(id))
     }
 }
 
@@ -293,7 +293,7 @@ pub fn apply_replay_gain_results(
                 .file_path
                 .as_deref()
                 .filter(|path| !path.is_empty())
-                .map(PathBuf::from)
+                .map(TrackLocator::path)
             else {
                 report.record(
                     track.id.clone(),

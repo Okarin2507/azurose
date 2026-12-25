@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::models::Album;
+use crate::scanner::TrackLocator;
 
 use super::SAF_PREFIX;
 
@@ -121,7 +122,8 @@ impl TrackPathMapper {
         if let Some(Some(local)) = self.ci_exact.get(&raw_id.to_lowercase()) {
             return Some(local.clone());
         }
-        None
+        // An absolute path inside an open iOS root names the track the library knows by `root:` ID.
+        self.exact.get(&TrackLocator::id_for(raw_id)?).cloned()
     }
 
     pub fn map_suffix(&self, raw_id: &str) -> Option<String> {
