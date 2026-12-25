@@ -7,7 +7,7 @@ name: Flutter
 
 on:
   push:
-    branches: [main, dev, "phase/**"]
+    branches: [main, dev, "phase/**", "wip/**", "ci/**", "fix/**", "feat/**"]
     paths:
       - "app/**"
       - "packages/**"
@@ -43,7 +43,7 @@ env:
 
 concurrency:
   group: flutter-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
 
 jobs:
   # WP4.7: GitHub has no per-job path filter. The frb bindings mirror types from azurose-bridge,

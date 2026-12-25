@@ -1,0 +1,107 @@
+name: Update Goldens
+
+# Offloads Flutter golden PNG regeneration (`flutter test --update-goldens`) to
+# GitHub's Linux runner so local machines avoid heavy test/render writes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Test path under app/ (default: test/goldens/)"
+        required: false
+        default: "test/goldens/"
+        type: string
+      include_ui_package:
+        description: "Also update packages/azurose_ui goldens"
+        required: false
+        default: false
+        type: boolean
+      commit:
+        description: "Commit updated golden PNGs back to this branch"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-goldens-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update-goldens:
+    name: Regenerate Flutter goldens (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+
+      - name: Cache pub
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('app/pubspec.lock', 'packages/azurose_ui/pubspec.yaml', 'packages/azurose_ui/pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
+
+      - name: Pub get
+        run: |
+          (cd app && flutter pub get)
+          (cd packages/azurose_ui && flutter pub get)
+
+      - name: Update goldens
+        env:
+          TARGET: ${{ inputs.target }}
+          INCLUDE_UI: ${{ inputs.include_ui_package }}
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET" == *".."* || "$TARGET" == /* || ! "$TARGET" =~ ^[A-Za-z0-9_./-]+$ ]]; then
+            echo "Invalid target path: $TARGET" >&2
+            exit 1
+          fi
+          (cd app && flutter test --update-goldens -- "$TARGET")
+          if [[ "$INCLUDE_UI" == "true" ]]; then
+            (cd packages/azurose_ui && flutter test --update-goldens test/goldens/)
+          fi
+
+      - name: Check changed goldens
+        id: diff
+        run: |
+          set -euo pipefail
+          changed=$(git status --porcelain -- 'app/test/goldens/**/*.png' 'packages/azurose_ui/test/goldens/**/*.png')
+          if [[ -n "$changed" ]]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            echo "Updated golden files:"
+            echo "$changed"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No golden changes."
+          fi
+
+      - name: Upload updated goldens artifact
+        if: steps.diff.outputs.has_changes == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: azurose-updated-goldens
+          path: |
+            app/test/goldens/**/*.png
+            packages/azurose_ui/test/goldens/**/*.png
+          retention-days: 7
+
+      - name: Commit updated goldens
+        if: inputs.commit == true && steps.diff.outputs.has_changes == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "${GITHUB_ACTOR}"
+          git config user.email "${GITHUB_ACTOR_ID}+${GITHUB_ACTOR}@users.noreply.github.com"
+          git add -- 'app/test/goldens/**/*.png' 'packages/azurose_ui/test/goldens/**/*.png'
+          git commit -m "test(goldens): update Linux golden snapshots"
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"

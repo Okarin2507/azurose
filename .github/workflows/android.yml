@@ -33,7 +33,7 @@ name: Android
 
 on:
   push:
-    branches: [main, dev, "phase/**"]
+    branches: [main, dev, "phase/**", "wip/**", "ci/**"]
     paths:
       - "app/**"
       - "packages/**"
@@ -72,7 +72,7 @@ env:
 
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
 
 jobs:
   # The bridge is the crate the Android app actually ships; rust.yml already
