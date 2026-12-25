@@ -15,6 +15,7 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
 {
     static let customScheme = "azurose-gv"
     static let chunkBytes: Int64 = 1 << 20 // 1 MiB
+    static let maxCachedStreamBytes: Int64 = IosStreamTempBuffer.maxCachedStreamBytes
 
     /// Must match `STREAM_PROBE_USER_AGENT` in `crates/azurose-online`.
     static let defaultUserAgent =
@@ -41,14 +42,51 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
 
     private let lock = NSLock()
     private var activeTasks: [ObjectIdentifier: URLSessionDataTask] = [:]
+    private var bgTask: URLSessionDataTask?
     private var cachedContentLength: Int64?
     private var cachedContentType: String?
+    private let tempBuffer: IosStreamTempBuffer?
+    private var fullyLoadedNotified = false
     private var cancelled = false
+    private var onFullyLoadedCallback: (() -> Void)?
+
+    /// Fired at most once (on the loader's serial queue) when an audio stream finishes downloading
+    /// into its local temporary buffer (`contiguousBytes == totalLength`).
+    var onFullyLoaded: (() -> Void)? {
+        get { withLock { onFullyLoadedCallback } }
+        set {
+            let alreadyComplete: Bool = withLock {
+                self.onFullyLoadedCallback = newValue
+                return self.fullyLoadedNotified && !self.cancelled
+            }
+            if alreadyComplete, let cb = newValue {
+                queue.async { cb() }
+            }
+        }
+    }
+
+    var isFullyLoaded: Bool {
+        withLock { fullyLoadedNotified && !cancelled }
+    }
 
     init(originalURL: URL, isVideo: Bool) {
         self.originalURL = originalURL
         self.isVideo = isVideo
+        self.tempBuffer = isVideo ? nil : IosStreamTempBuffer()
         super.init()
+    }
+
+    deinit {
+        tempBuffer?.closeAndRemove()
+    }
+
+    /// Starts sequentially downloading an audio stream into a temporary file ahead of playback
+    /// (used for the next queued track once the current track is fully loaded).
+    func startPreload() {
+        guard !isVideo else { return }
+        queue.async { [weak self] in
+            self?.scheduleBackgroundFillOnQueue()
+        }
     }
 
     /// Rewrites `https://...` to `azurose-gv://...` so `AVURLAsset` hands every request to this
@@ -65,8 +103,14 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
     func cancelAll() {
         let tasks: [URLSessionDataTask] = withLock {
             self.cancelled = true
-            let list = Array(self.activeTasks.values)
+            self.onFullyLoadedCallback = nil
+            var list = Array(self.activeTasks.values)
             self.activeTasks.removeAll()
+            if let bg = self.bgTask {
+                list.append(bg)
+                self.bgTask = nil
+            }
+            self.tempBuffer?.closeAndRemove()
             return list
         }
         for task in tasks {
@@ -166,6 +210,25 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
             return
         }
 
+        // Fast path: serve already-buffered prefix bytes straight from the temp file.
+        if let dataRequest = loadingRequest.dataRequest,
+           let cachedSlice = readCachedPrefix(offset: offset, requestedEnd: requestedEnd)
+        {
+            dataRequest.respond(with: cachedSlice)
+            let nextOffset = offset + Int64(cachedSlice.count)
+            let knownTotal = withLock { self.cachedContentLength }
+            if let knownTotal, nextOffset >= knownTotal {
+                loadingRequest.finishLoading()
+                return
+            }
+            if let requestedEnd, nextOffset >= requestedEnd {
+                loadingRequest.finishLoading()
+                return
+            }
+            fetchChunk(loadingRequest: loadingRequest, offset: nextOffset, requestedEnd: requestedEnd)
+            return
+        }
+
         let maxChunkEnd = offset + Self.chunkBytes - 1
         var endInclusive = maxChunkEnd
         if let requestedEnd {
@@ -261,6 +324,10 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
                 dataRequest.respond(with: delivered)
                 let nextOffset = offset + Int64(delivered.count)
                 let knownTotal = self.withLock { self.cachedContentLength }
+                if !self.isVideo, let knownTotal, knownTotal > 0 {
+                    self.appendContiguousCacheOnQueue(offset: offset, data: delivered, totalLength: knownTotal)
+                    self.scheduleBackgroundFillOnQueue()
+                }
                 if let knownTotal, nextOffset >= knownTotal {
                     loadingRequest.finishLoading()
                     return
@@ -274,6 +341,111 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
             }
         }
         withLock { self.activeTasks[key] = task }
+        task.resume()
+    }
+
+    // MARK: - Full-track temporary buffer & background prefill (audio only)
+
+    private func readCachedPrefix(offset: Int64, requestedEnd: Int64?) -> Data? {
+        guard let buffer = tempBuffer else { return nil }
+        return withLock {
+            guard !cancelled else { return nil }
+            return buffer.readPrefix(
+                offset: offset,
+                requestedEnd: requestedEnd,
+                maxChunkBytes: Self.chunkBytes
+            )
+        }
+    }
+
+    private func appendContiguousCacheOnQueue(offset: Int64, data: Data, totalLength: Int64) {
+        guard let buffer = tempBuffer, totalLength > 0, totalLength <= Self.maxCachedStreamBytes else {
+            return
+        }
+        let shouldNotify: (() -> Void)? = withLock {
+            guard !cancelled else { return nil }
+            let complete = buffer.append(offset: offset, data: data, totalLength: totalLength)
+            if complete && !fullyLoadedNotified {
+                fullyLoadedNotified = true
+                return onFullyLoadedCallback
+            }
+            return nil
+        }
+        shouldNotify?()
+    }
+
+    private func scheduleBackgroundFillOnQueue() {
+        guard let buffer = tempBuffer else { return }
+        let plan: (start: Int64, endInclusive: Int64)? = withLock {
+            guard !cancelled, bgTask == nil, !fullyLoadedNotified else { return nil }
+            if let total = cachedContentLength {
+                guard total > 0, total <= Self.maxCachedStreamBytes else { return nil }
+                let frontier = buffer.contiguousBytes
+                guard frontier < total else {
+                    fullyLoadedNotified = true
+                    return nil
+                }
+                let end = min(frontier + Self.chunkBytes - 1, total - 1)
+                return (frontier, end)
+            }
+            // Preload cold start: fetch the first 1 MiB chunk to learn Content-Range and warm moov.
+            return (0, Self.chunkBytes - 1)
+        }
+        if plan == nil {
+            let cb = withLock { fullyLoadedNotified && !cancelled ? onFullyLoadedCallback : nil }
+            cb?()
+            return
+        }
+        guard let plan else { return }
+
+        var request = URLRequest(url: originalURL)
+        request.httpMethod = "GET"
+        request.setValue("bytes=\(plan.start)-\(plan.endInclusive)", forHTTPHeaderField: "Range")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        for (key, value) in Self.headersForGooglevideoUrl(originalURL.absoluteString) {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+
+        let task = session.dataTask(with: request) { [weak self] data, response, error in
+            guard let self = self else { return }
+            self.queue.async {
+                self.withLock { self.bgTask = nil }
+                guard !self.withLock({ self.cancelled }) else { return }
+                guard error == nil,
+                      let http = response as? HTTPURLResponse,
+                      http.statusCode == 200 || http.statusCode == 206,
+                      let bytes = data, !bytes.isEmpty
+                else {
+                    // Best-effort background fill: never fail active AVPlayer requests.
+                    return
+                }
+                let totalLength = Self.parseTotalLength(http: http, fallbackDataCount: bytes.count, offset: plan.start)
+                let contentType = self.resolvedContentType(from: http)
+                self.withLock {
+                    if let totalLength, totalLength > 0 {
+                        self.cachedContentLength = totalLength
+                    }
+                    self.cachedContentType = contentType
+                }
+                guard let total = totalLength ?? self.withLock({ self.cachedContentLength }),
+                      total > 0, total <= Self.maxCachedStreamBytes
+                else {
+                    return
+                }
+                let delivered: Data
+                if http.statusCode == 200 && plan.start > 0 {
+                    let start = Int(min(plan.start, Int64(bytes.count)))
+                    delivered = bytes.subdata(in: start..<bytes.count)
+                } else {
+                    delivered = bytes
+                }
+                self.appendContiguousCacheOnQueue(offset: plan.start, data: delivered, totalLength: total)
+                if !self.isFullyLoaded {
+                    self.scheduleBackgroundFillOnQueue()
+                }
+            }
+        }
+        withLock { self.bgTask = task }
         task.resume()
     }
 

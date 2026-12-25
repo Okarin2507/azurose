@@ -57,14 +57,17 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
     (`.ogg`/`.oga`) decode through UniFFI `IosPcmDecoder` (`azurose-core::dsd_pcm` + `symphonia`)
     and stream float32 buffers into `AVAudioPlayerNode`, sharing PEQ, ReplayGain, crossfade and routing.
   - **YouTube Music streaming & video (`IosStreamPlayer.swift`, `IosStreamPeqTap.swift`,
-    `IosGooglevideoLoader.swift`, `IosVideoTextureChannel.swift`, `IosYtmSignIn.swift`):** Opt-in
-    on iOS (off by default, with a user-responsibility warning dialog in Settings → Online). Streams
-    MP4/AAC audio (with live 32-band PEQ via `MTAudioProcessingTap`) and optional synchronized H.264
-    music video over HTTPS (`azurose-gv://` resource loader with client-matching headers and 1 MiB
-    chunked Range requests), rendering video frames to Flutter via `FlutterTexture` +
-    `AVPlayerItemVideoOutput` on `dev.okarin.azurose/video`, automatically detaching video while
-    backgrounded so audio keeps playing smoothly with the screen locked. In-app Google sign-in runs
-    in a non-persistent `WKWebView` modal (`signInYtm`).
+    `IosGooglevideoLoader.swift`, `IosStreamTempBuffer.swift`, `IosVideoTextureChannel.swift`,
+    `IosYtmSignIn.swift`):** Opt-in on iOS (off by default, with a user-responsibility warning
+    dialog in Settings → Online). Streams MP4/AAC audio (with live 32-band PEQ via
+    `MTAudioProcessingTap`) and optional synchronized H.264 music video over HTTPS (`azurose-gv://`
+    resource loader with client-matching headers and 1 MiB chunked Range requests). Audio streams
+    up to 64 MiB sequentially buffer into a temporary file (`IosStreamTempBuffer`), and once the
+    active track finishes buffering, `IosStreamPlayer` preloads the next queued stream (`setNext`)
+    in the background for near-instant transitions and skips. Optional video renders via
+    `FlutterTexture` + `AVPlayerItemVideoOutput` on `dev.okarin.azurose/video`, automatically
+    detaching while backgrounded so audio keeps playing smoothly with the screen locked. In-app
+    Google sign-in runs in a non-persistent `WKWebView` modal (`signInYtm`).
   - Supported formats: FLAC, ALAC, AAC/M4A, MP3, WAV, AIFF (`AVAudioFile`), plus DSD
     (`.dsf`/`.dff`) and Ogg Vorbis (`.ogg`/`.oga`) via `IosPcmDecoder`.
   - Capabilities: `bitPerfect = .unverified`, `gapless = true`,

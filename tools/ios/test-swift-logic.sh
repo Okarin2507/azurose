@@ -253,6 +253,48 @@ stereoBuf.withUnsafeMutableBufferPointer { ptr in
 check(abs(stereoBuf[0] - 0.4) < 0.01 && abs(stereoBuf[1]) < 1e-6, "interleaved stereo preserves channel separation")
 check(abs(stereoBuf[2] - 0.2) < 0.01 && abs(stereoBuf[3] + 0.2) < 0.01, "interleaved stereo scales both channels")
 
+// 6. IosStreamTempBuffer (full-track audio buffering & next-track preloading)
+check(
+    IosStreamTempBuffer.cachedReadEnd(offset: 0, requestedEnd: 65536, contiguousBytes: 1_048_576, maxChunkBytes: 1_048_576) == 65536,
+    "cachedReadEnd clamps to requestedEnd"
+)
+check(
+    IosStreamTempBuffer.cachedReadEnd(offset: 500_000, requestedEnd: nil, contiguousBytes: 1_048_576, maxChunkBytes: 1_048_576) == 1_048_576,
+    "cachedReadEnd clamps to contiguous frontier"
+)
+check(
+    IosStreamTempBuffer.contiguousAppendSliceStart(chunkOffset: 0, chunkLength: 1024, contiguousBytes: 0) == 0,
+    "contiguousAppendSliceStart cold start"
+)
+check(
+    IosStreamTempBuffer.contiguousAppendSliceStart(chunkOffset: 512, chunkLength: 1024, contiguousBytes: 1024) == 512,
+    "contiguousAppendSliceStart overlapping advance"
+)
+check(
+    IosStreamTempBuffer.contiguousAppendSliceStart(chunkOffset: 2048, chunkLength: 1024, contiguousBytes: 1024) == nil,
+    "contiguousAppendSliceStart ignores non-contiguous gap"
+)
+check(
+    IosStreamTempBuffer.contiguousAppendSliceStart(chunkOffset: 0, chunkLength: 512, contiguousBytes: 1024) == nil,
+    "contiguousAppendSliceStart ignores already-cached chunk"
+)
+
+let tmpBufDir = FileManager.default.temporaryDirectory
+    .appendingPathComponent("azurose-test-buf-\(UUID().uuidString)", isDirectory: true)
+let streamBuf = IosStreamTempBuffer(baseDirectory: tmpBufDir, maxBytes: 1024)
+check(!streamBuf.append(offset: 0, data: Data("hello ".utf8), totalLength: 11), "partial write not complete yet")
+check(streamBuf.contiguousBytes == 6, "contiguousBytes updated after first chunk")
+// Overlapping chunk advances smoothly to completion
+check(streamBuf.append(offset: 4, data: Data("o world".utf8), totalLength: 11), "overlapping chunk reaches completion")
+check(streamBuf.contiguousBytes == 11, "contiguousBytes equals totalLength")
+let readBack = streamBuf.readPrefix(offset: 0, requestedEnd: 11, maxChunkBytes: 64)
+check(readBack == Data("hello world".utf8), "readPrefix returns intact cached bytes")
+let sliced = streamBuf.readPrefix(offset: 6, requestedEnd: 11, maxChunkBytes: 64)
+check(sliced == Data("world".utf8), "readPrefix supports random-access seek reads")
+streamBuf.closeAndRemove()
+check(streamBuf.readPrefix(offset: 0, requestedEnd: 5, maxChunkBytes: 64) == nil, "closed buffer returns nil")
+try? FileManager.default.removeItem(at: tmpBufDir)
+
 if failures > 0 {
     fputs("Swift logic tests failed: \(failures) failure(s)\n", stderr)
     exit(1)
@@ -267,6 +309,7 @@ if [[ "$HAS_GV" == "1" ]]; then
         "$CLASSES/IosMusicImport.swift" \
         "$CLASSES/IosYtmSignIn.swift" \
         "$CLASSES/IosStreamPeqTap.swift" \
+        "$CLASSES/IosStreamTempBuffer.swift" \
         "${EXTRA_SOURCES[@]}" \
         "$WORK_DIR/main.swift" \
         -o "$WORK_DIR/swift-logic-tests"
@@ -278,6 +321,7 @@ else
         "$CLASSES/IosMusicImport.swift" \
         "$WORK_DIR/IosYtmSignIn.swift" \
         "$CLASSES/IosStreamPeqTap.swift" \
+        "$CLASSES/IosStreamTempBuffer.swift" \
         "$WORK_DIR/main.swift" \
         -o "$WORK_DIR/swift-logic-tests"
 fi

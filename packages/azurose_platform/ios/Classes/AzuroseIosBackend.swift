@@ -1121,6 +1121,18 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         }
     }
 
+    private static func streamAudioURL(for item: MediaItemU) -> URL? {
+        switch item.source {
+        case .stream(let urlStr), .streamWithVideo(let urlStr, _):
+            guard let url = URL(string: urlStr), url.scheme?.lowercased() == "https" else {
+                return nil
+            }
+            return url
+        case .localFile(_), .uri(_):
+            return nil
+        }
+    }
+
     private func loadStreamLocked(
         item: MediaItemU,
         audioUrlString: String,
@@ -1175,6 +1187,12 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
             videoEnabled: videoEnabled && videoTextureAttached,
             linearVolume: Float(vol)
         )
+        if let existingNext = nextItem,
+           existingNext.key != item.key,
+           let nextURL = Self.streamAudioURL(for: existingNext)
+        {
+            streamPlayer.setNextStream(key: existingNext.key, audioURL: nextURL)
+        }
         log.info("loading stream \(item.key, privacy: .public) video=\(videoURL != nil) startMs=\(startMs) autoplay=\(autoplay)")
     }
 
@@ -1286,6 +1304,13 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     private func handleSetNextLocked(_ item: MediaItemU?) {
         guard !released else { return }
         nextItem = item
+        if let newItem = item, let nextStreamURL = Self.streamAudioURL(for: newItem) {
+            if streamPlayer.isActive {
+                streamPlayer.setNextStream(key: newItem.key, audioURL: nextStreamURL)
+            }
+        } else {
+            streamPlayer.clearNextStream()
+        }
         guard !fadeActive else {
             // Recorded only; the engine resyncs the slot after the fade ends or is cancelled.
             log.info("setNext recorded during crossfade")

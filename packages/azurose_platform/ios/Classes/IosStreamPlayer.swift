@@ -40,8 +40,23 @@ final class IosStreamPlayer: @unchecked Sendable {
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
 
+    private struct NextStreamSpec: Equatable {
+        let key: String
+        let url: URL
+    }
+
+    private struct PreloadedStream {
+        let key: String
+        let url: URL
+        let loader: IosGooglevideoLoader
+        let item: AVPlayerItem
+    }
+
     private let peqProcessor = IosStreamPeqProcessor()
     private var audioMixAttached = false
+    private var currentFullyLoaded = false
+    private var nextStreamSpec: NextStreamSpec?
+    private var preloadedNext: PreloadedStream?
 
     private var wantPlaying = false
     private var readySent = false
@@ -74,6 +89,23 @@ final class IosStreamPlayer: @unchecked Sendable {
         audioPlayer != nil
     }
 
+    func setNextStream(key: String, audioURL: URL) {
+        let spec = NextStreamSpec(key: key, url: audioURL)
+        if nextStreamSpec == spec {
+            return
+        }
+        nextStreamSpec = spec
+        if preloadedNext?.url != audioURL {
+            clearPreloadedNext()
+        }
+        startPreloadingNextIfEligible()
+    }
+
+    func clearNextStream() {
+        nextStreamSpec = nil
+        clearPreloadedNext()
+    }
+
     func load(
         epoch: UInt64,
         audioURL: URL,
@@ -83,7 +115,19 @@ final class IosStreamPlayer: @unchecked Sendable {
         videoEnabled: Bool,
         linearVolume: Float
     ) {
-        stop()
+        let reused: PreloadedStream?
+        if let pre = preloadedNext, pre.url == audioURL, pre.item.status != .failed {
+            reused = pre
+            preloadedNext = nil
+            if nextStreamSpec?.url == audioURL {
+                nextStreamSpec = nil
+            }
+        } else {
+            reused = nil
+            clearPreloadedNext()
+        }
+
+        stopActiveOnly()
         self.activeEpoch = epoch
         self.audioURL = audioURL
         self.videoURL = videoURL
@@ -92,13 +136,31 @@ final class IosStreamPlayer: @unchecked Sendable {
         self.pendingSeekS = Double(startMs) / 1000.0
         self.linearVolume = linearVolume
         self.videoEnabled = videoEnabled
-        self.lastBuffering = true
         self.audioMixAttached = false
 
-        let aLoader = IosGooglevideoLoader(originalURL: audioURL, isVideo: false)
-        let aAsset = aLoader.makeAsset()
-        let aItem = AVPlayerItem(asset: aAsset)
-        aItem.preferredForwardBufferDuration = 12
+        let aLoader: IosGooglevideoLoader
+        let aItem: AVPlayerItem
+        if let reused = reused {
+            aLoader = reused.loader
+            aItem = reused.item
+            self.currentFullyLoaded = aLoader.isFullyLoaded
+            streamLog.info("reused preloaded stream \(reused.key, privacy: .public) fullyLoaded=\(self.currentFullyLoaded)")
+        } else {
+            aLoader = IosGooglevideoLoader(originalURL: audioURL, isVideo: false)
+            let aAsset = aLoader.makeAsset()
+            aItem = AVPlayerItem(asset: aAsset)
+            aItem.preferredForwardBufferDuration = 12
+            self.currentFullyLoaded = false
+        }
+        aLoader.onFullyLoaded = { [weak self] in
+            guard let self = self else { return }
+            self.audioQueue.async {
+                guard self.activeEpoch == epoch else { return }
+                self.currentFullyLoaded = true
+                self.startPreloadingNextIfEligible()
+            }
+        }
+
         let aPlayer = AVPlayer(playerItem: aItem)
         aPlayer.automaticallyWaitsToMinimizeStalling = true
         aPlayer.volume = linearVolume
@@ -107,7 +169,11 @@ final class IosStreamPlayer: @unchecked Sendable {
         self.audioItem = aItem
         self.audioPlayer = aPlayer
 
-        callbacks.onBuffering(epoch, true)
+        let alreadyReady = (aItem.status == .readyToPlay && self.currentFullyLoaded)
+        self.lastBuffering = !alreadyReady
+        if !alreadyReady {
+            callbacks.onBuffering(epoch, true)
+        }
         observeAudioItem(aItem, player: aPlayer, epoch: epoch)
 
         if videoEnabled && !inBackground, let vURL = videoURL {
@@ -119,6 +185,9 @@ final class IosStreamPlayer: @unchecked Sendable {
         if autoplay {
             aPlayer.play()
             videoPlayer?.play()
+        }
+        if self.currentFullyLoaded {
+            startPreloadingNextIfEligible()
         }
     }
 
@@ -200,6 +269,11 @@ final class IosStreamPlayer: @unchecked Sendable {
     }
 
     func stop() {
+        stopActiveOnly()
+        clearNextStream()
+    }
+
+    private func stopActiveOnly() {
         statusObservation?.invalidate()
         statusObservation = nil
         timeControlObservation?.invalidate()
@@ -225,9 +299,38 @@ final class IosStreamPlayer: @unchecked Sendable {
         audioURL = nil
         videoURL = nil
         audioMixAttached = false
+        currentFullyLoaded = false
         wantPlaying = false
         readySent = false
         lastBuffering = false
+    }
+
+    private func clearPreloadedNext() {
+        if let pre = preloadedNext {
+            pre.loader.cancelAll()
+            preloadedNext = nil
+        }
+    }
+
+    /// Starts preloading the next queued audio stream only after the current track has completely
+    /// finished buffering so background traffic never competes with active playback.
+    private func startPreloadingNextIfEligible() {
+        guard audioPlayer != nil,
+              currentFullyLoaded,
+              preloadedNext == nil,
+              let spec = nextStreamSpec,
+              spec.url != audioURL
+        else {
+            return
+        }
+        let loader = IosGooglevideoLoader(originalURL: spec.url, isVideo: false)
+        loader.startPreload()
+        let asset = loader.makeAsset()
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 12
+        asset.loadValuesAsynchronously(forKeys: ["playable", "duration", "tracks"]) {}
+        preloadedNext = PreloadedStream(key: spec.key, url: spec.url, loader: loader, item: item)
+        streamLog.info("preloading next stream \(spec.key, privacy: .public) after current track buffered")
     }
 
     // MARK: - Internals
