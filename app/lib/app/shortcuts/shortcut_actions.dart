@@ -89,6 +89,14 @@ Map<Type, Action<Intent>> buildShortcutActions(
         return null;
       },
     ),
+    ToggleVideoPanelIntent: _GuardedAction<ToggleVideoPanelIntent>(
+      enabled: (ToggleVideoPanelIntent intent) =>
+          handlers.videoPanelToggleEnabled(),
+      onInvoke: (ToggleVideoPanelIntent intent) {
+        handlers.toggleVideoPanel();
+        return null;
+      },
+    ),
     ToggleMiniPlayerIntent: _GuardedAction<ToggleMiniPlayerIntent>(
       enabled: (ToggleMiniPlayerIntent intent) => handlers.miniPlayerEnabled(),
       onInvoke: (ToggleMiniPlayerIntent intent) {

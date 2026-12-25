@@ -129,6 +129,13 @@ is_patched_engine() {
   grep -a -q 'AZUROSE_DISABLE_HIGH_HZ_VSYNC' "$1" 2>/dev/null
 }
 
+has_fontconfig() {
+  if command -v readelf >/dev/null 2>&1; then
+    readelf -d "$1" 2>/dev/null | grep -q 'libfontconfig\.so\.1' || return 1
+  fi
+  grep -a -q 'SkFontMgr_fontconfig' "$1" 2>/dev/null
+}
+
 cache_dir_for_pin() {
   echo "${XDG_CACHE_HOME:-${HOME}/.cache}/azurose/linux-engine/${FLUTTER_ENGINE_SHA}"
 }
@@ -138,6 +145,7 @@ cache_is_valid() {
   [[ -f "${dir}/libflutter_linux_gtk.so" && -f "${dir}/SHA256SUMS" ]] || return 1
   verify_sha256 "${dir}/libflutter_linux_gtk.so" "${dir}/SHA256SUMS" >/dev/null 2>&1 || return 1
   is_patched_engine "${dir}/libflutter_linux_gtk.so" || return 1
+  has_fontconfig "${dir}/libflutter_linux_gtk.so" || return 1
 }
 
 resolve_repo() {
@@ -190,6 +198,11 @@ download_to_cache() {
   fi
   if ! is_patched_engine "${tmp}/libflutter_linux_gtk.so"; then
     echo "Downloaded engine does not contain the high-Hz VSync patch marker" >&2
+    rm -rf "$tmp"
+    return 1
+  fi
+  if ! has_fontconfig "${tmp}/libflutter_linux_gtk.so"; then
+    echo "Downloaded engine was built without --enable-fontconfig (CJK/non-Latin text would render blank)" >&2
     rm -rf "$tmp"
     return 1
   fi
@@ -250,6 +263,11 @@ fi
 
 if [[ -n "$SHA_ARG" ]]; then
   verify_sha256 "$SRC" "$SHA_ARG"
+fi
+
+if ! has_fontconfig "$SRC"; then
+  echo "Refusing to install ${SRC}: built without --enable-fontconfig (non-Latin/CJK scripts would render blank)." >&2
+  exit 1
 fi
 
 # Verify the binary exports the standard FlView/FlEngine symbols before replacing.

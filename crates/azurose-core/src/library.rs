@@ -709,12 +709,6 @@ impl<'a> TrackLookup<'a> {
     pub fn contains(&self, id: &str) -> bool {
         self.index.contains_key(id)
     }
-
-    /// The album holding the track `id`.
-    pub fn album_of(&self, id: &str) -> Option<&'a Album> {
-        let &(ai, _) = self.index.get(id)?;
-        self.albums.get(ai)
-    }
 }
 
 pub fn build_track_map(albums: &[Album]) -> HashMap<&str, &Track> {

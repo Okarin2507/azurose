@@ -988,6 +988,9 @@
   "playerVideoModeVideo": "Video",
   "playerVideoLoading": "Đang tải video…",
   "playerVideoUnavailable": "Bài này không có video nhạc",
+  "playerVideoHidePanel": "Ẩn lời & danh sách phát (T)",
+  "playerVideoShowPanel": "Hiện lời & danh sách phát (T)",
+  "playerVideoPanelHint": "Mẹo: nhấp đúp vào video hoặc nhấn T để ẩn lời & danh sách phát",
   "ytmCloseDialog": "Đóng hộp thoại đăng nhập",
   "librarySortBy": "Sắp xếp: {field}",
   "playlistsCounts": "{custom} tùy chỉnh · {smart} thông minh"

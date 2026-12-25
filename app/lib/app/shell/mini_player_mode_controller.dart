@@ -26,10 +26,6 @@ import 'package:go_router/go_router.dart';
 const String miniXUiKey = 'ui.mini_x';
 const String miniYUiKey = 'ui.mini_y';
 
-/// Default mini-card size matching legacy iced (`400x122`).
-const int miniWindowDefaultWidth = 400;
-const int miniWindowDefaultHeight = 122;
-
 /// Toggles the desktop mini-player mode and persists its window position.
 final class MiniPlayerModeController extends Notifier<bool> {
   Future<void>? _inFlight;

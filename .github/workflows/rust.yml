@@ -5,7 +5,7 @@ name: Rust
 
 on:
   push:
-    branches: [main, dev, "phase/**", "wip/**", "ci/**", "fix/**", "feat/**"]
+    branches: [main, dev]
     paths:
       - "**"
       - "!legacy/**"
@@ -32,6 +32,43 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
 
 jobs:
+  # Per-job path filter: cross-OS runners (Windows/macOS) only need to run when azurose-core,
+  # azurose-usb, workspace manifests, or this workflow changed.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      core_or_usb: ${{ steps.filter.outputs.core_or_usb }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: filter
+        name: Check cross-target paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cross_paths='^(crates/azurose-(core|usb)/|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$|\.github/workflows/rust\.yml$)'
+          if [[ $EVENT_NAME == workflow_dispatch ]]; then
+            files="crates/azurose-core"
+          elif [[ -n ${BASE_SHA:-} ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          elif git rev-parse --verify --quiet "${HEAD_SHA}^^{commit}" >/dev/null; then
+            files=$(git diff --name-only "${HEAD_SHA}^" "$HEAD_SHA")
+          else
+            files="crates/azurose-core"
+          fi
+          if printf '%s\n' "$files" | grep -Eq "$cross_paths"; then
+            echo "core_or_usb=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "core_or_usb=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -57,16 +94,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Test
-        run: |
-          cargo test --workspace --locked
-          cargo test --workspace --locked --all-features
-
-      - name: Test azurose-core feature matrix
-        run: |
-          cargo test -p azurose-core --locked --all-features
-          cargo test -p azurose-core --locked --no-default-features
-
+      # Run clippy before the full test suite so lint/compile errors fail fast (~1-2 min).
       - name: Clippy
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -78,6 +106,16 @@ jobs:
           cargo clippy -p azurose-core --all-targets --locked --all-features -- -D warnings
           cargo clippy -p azurose-core --all-targets --locked --no-default-features -- -D warnings
 
+      - name: Test
+        run: |
+          cargo test --workspace --locked
+          cargo test --workspace --locked --all-features
+
+      - name: Test azurose-core feature matrix
+        run: |
+          cargo test -p azurose-core --locked --all-features
+          cargo test -p azurose-core --locked --no-default-features
+
       # The iced app (release build, Linux packages, tag releases) moved to legacy/desktop-iced at G1
       # and is no longer built here; packaging returns with the Flutter app in P7.
 
@@ -87,6 +125,8 @@ jobs:
   # WP2.9: azurose-core must compile for every 2.0 target. Android is checked from Linux; Windows
   # (MSVC) and iOS need their own runners. Default (lean) and all-features builds both.
   core-cross-android:
+    needs: [changes, build]
+    if: needs.changes.outputs.core_or_usb == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -114,6 +154,8 @@ jobs:
           done
 
   core-cross-windows:
+    needs: [changes, build]
+    if: needs.changes.outputs.core_or_usb == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -127,6 +169,8 @@ jobs:
           cargo clippy -p azurose-core --locked --all-features --lib -- -D warnings
 
   core-cross-ios:
+    needs: [changes, build]
+    if: needs.changes.outputs.core_or_usb == 'true'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:

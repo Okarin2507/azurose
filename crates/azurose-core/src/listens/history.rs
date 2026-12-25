@@ -90,20 +90,10 @@ impl ListenHistory {
         &self.shared.dir
     }
 
-    /// Whether new local listens are recorded.
-    pub fn is_enabled(&self) -> bool {
-        self.shared.enabled()
-    }
-
     pub fn set_enabled(&self, on: bool) {
         self.shared
             .enabled
             .store(if on { 1 } else { 2 }, Ordering::SeqCst);
-    }
-
-    /// Forget the cached setting (the settings file was replaced, e.g. by a backup restore).
-    pub fn reload_enabled(&self) {
-        self.shared.enabled.store(0, Ordering::SeqCst);
     }
 
     /// Changes whenever the history changes (for the UI to know a summary is stale).

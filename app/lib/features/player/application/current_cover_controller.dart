@@ -37,6 +37,25 @@ final class CurrentCoverController extends Notifier<String?> {
       ),
       _onTrackKey,
     );
+    ref.listen<String?>(
+      projectionProvider.select(
+        (ProjectionState s) => s.snapshot?.platform.accent?.trackId,
+      ),
+      (String? previous, String? next) {
+        if (next == null || !next.startsWith('ytm:')) {
+          return;
+        }
+        final String? currentKey = ref
+            .read(snapshotProvider)
+            ?.playback
+            .current
+            ?.key;
+        if (currentKey == next && state == null && _requestedKey != next) {
+          _cache.remove(next);
+          _onTrackKey(null, next);
+        }
+      },
+    );
     ref.listen<int>(libraryGenerationProvider, (int? previous, int next) {
       if (previous != null && next != previous) {
         // A rescan can replace an album's cover: drop every cached path and
@@ -116,7 +135,9 @@ final class CurrentCoverController extends Notifier<String?> {
     if (!fetched) {
       return;
     }
-    _cache[key] = path;
+    if (path != null || !key.startsWith('ytm:')) {
+      _cache[key] = path;
+    }
     // Publish only when this track is still current (a fast skip must not
     // flash the previous track's cover).
     if (ref.read(snapshotProvider)?.playback.current?.key == key &&

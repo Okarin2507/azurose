@@ -427,6 +427,52 @@ impl Engine {
         ]))
     }
 
+    /// Resolves (and caches on demand into `ytm-art/`) the local cover path for a `ytm:<videoId>`
+    /// track key. Returns `Ok(None)` if the key is invalid or artwork could not be fetched.
+    #[cfg(feature = "ytm")]
+    pub async fn ytm_track_cover_path(
+        &self,
+        track_key: &str,
+    ) -> Result<Option<String>, YtmQueryError> {
+        let Some(video_id) = track_key.strip_prefix("ytm:") else {
+            return Ok(None);
+        };
+        if !azurose_core::is_valid_video_id(video_id) {
+            return Ok(None);
+        }
+        let video_id = video_id.to_owned();
+        let cached_vid = video_id.clone();
+        let cached = self
+            .handle
+            .spawn_blocking(move || azurose_online::ytm::resolve_ytm_art_path(&cached_vid, true))
+            .await
+            .map_err(|_| YtmQueryError::Failed)?;
+        if let Some(path) = cached {
+            return Ok(Some(path.to_string_lossy().into_owned()));
+        }
+        let (reply, rx) = tokio::sync::oneshot::channel();
+        let artwork_url = if self
+            .queries
+            .send(QueryRequest::YtmArtworkUrl {
+                track_key: track_key.to_owned(),
+                reply,
+            })
+            .is_ok()
+        {
+            rx.await.ok().flatten()
+        } else {
+            None
+        };
+        let path = self
+            .handle
+            .spawn_blocking(move || {
+                crate::handlers::ytm::download_and_cache_ytm_art(&video_id, artwork_url.as_deref())
+            })
+            .await
+            .map_err(|_| YtmQueryError::Failed)?;
+        Ok(path.map(|p| p.to_string_lossy().into_owned()))
+    }
+
     #[cfg(feature = "ytm")]
     fn send_ytm_transport(&self, command: TransportCommand) -> Result<(), YtmQueryError> {
         if self.send(Command::Transport(command)) {
@@ -517,5 +563,12 @@ impl Engine {
 
     pub async fn ytm_add_to_queue(&self, _track: YtmTrack) -> Result<(), YtmQueryError> {
         Err(YtmQueryError::Disabled)
+    }
+
+    pub async fn ytm_track_cover_path(
+        &self,
+        _track_key: &str,
+    ) -> Result<Option<String>, YtmQueryError> {
+        Ok(None)
     }
 }

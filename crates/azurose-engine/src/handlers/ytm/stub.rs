@@ -145,6 +145,8 @@ impl Coordinator {
     ) {
     }
 
+    pub(crate) fn ensure_ytm_track_art(&mut self, _ytm: &YtmTrack) {}
+
     pub(crate) fn emit_ytm_stream_info(
         &self,
         _key: &str,

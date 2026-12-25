@@ -11,8 +11,8 @@ use azurose_core::{PlayableTrack, YtmTrack};
 use crate::backend::{MediaItem, MediaSource};
 
 use super::state::{
-    ResolveOutcomeAction, YtmPendingResolve, YtmResolveDone, classify_resolve_outcome,
-    is_premature_http_eof, prepare_ytm_playback_failure_retry,
+    ResolveOutcomeAction, YtmMsg, YtmPendingResolve, YtmResolveDone, classify_resolve_outcome,
+    download_and_cache_ytm_art, is_premature_http_eof, prepare_ytm_playback_failure_retry,
 };
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
@@ -101,6 +101,42 @@ impl Coordinator {
         true
     }
 
+    pub(crate) fn ensure_ytm_track_art(&mut self, ytm: &YtmTrack) {
+        if azurose_online::ytm::resolve_ytm_art_path(&ytm.video_id, true).is_some() {
+            return;
+        }
+        if !self.ytm.art_in_flight.insert(ytm.video_id.clone()) {
+            return;
+        }
+        let tx = self.ytm.sender();
+        let track_key = ytm.key.to_string();
+        let video_id = ytm.video_id.clone();
+        let artwork_url = ytm.artwork_url.clone();
+        tokio::task::spawn_blocking(move || {
+            let cached = download_and_cache_ytm_art(&video_id, artwork_url.as_deref()).is_some();
+            let _ = tx.send(YtmMsg::ArtCached {
+                track_key,
+                video_id,
+                cached,
+            });
+        });
+    }
+
+    pub(crate) fn handle_ytm_art_cached(&mut self, track_key: String, video_id: String, cached: bool) {
+        self.ytm.art_in_flight.remove(&video_id);
+        if !cached {
+            return;
+        }
+        let Some(current) = self.queue.current().cloned() else {
+            return;
+        };
+        if current.runtime_key() != track_key {
+            return;
+        }
+        self.load_accent_async(Some(&current));
+        self.sync_mpris();
+    }
+
     pub(crate) async fn start_ytm_track(
         &mut self,
         ytm: YtmTrack,
@@ -118,6 +154,7 @@ impl Coordinator {
 
         self.ytm.current_file_loaded = false;
         self.on_ytm_video_track_changed();
+        self.ensure_ytm_track_art(&ytm);
 
         if let Some(stream) = self
             .ytm
@@ -402,12 +439,16 @@ impl Coordinator {
         if self.backend.is_stream()
             && self.position_s.is_finite()
             && self.position_s < self.duration_s - 3.0
-            && let Some(resume_pos) = self.take_ytm_music_video_fallback(&ytm.key)
         {
-            let resume_tracker = self.play_tracker.snapshot_for_resume(&ytm.key);
-            self.start_ytm_track(ytm, resume_pos, false, resume_tracker)
-                .await;
-            return true;
+            if self.try_ytm_music_video_retry(&ytm.key) {
+                return true;
+            }
+            if let Some(resume_pos) = self.take_ytm_music_video_fallback(&ytm.key) {
+                let resume_tracker = self.play_tracker.snapshot_for_resume(&ytm.key);
+                self.start_ytm_track(ytm, resume_pos, false, resume_tracker)
+                    .await;
+                return true;
+            }
         }
         if !is_premature_http_eof(
             self.backend.is_stream(),
@@ -431,6 +472,9 @@ impl Coordinator {
         let Some(ytm) = track.ytm_track().cloned() else {
             return false;
         };
+        if self.try_ytm_music_video_retry(&ytm.key) {
+            return true;
+        }
         if let Some(resume_pos) = self.take_ytm_music_video_fallback(&ytm.key) {
             let resume_tracker = self.play_tracker.snapshot_for_resume(&ytm.key);
             self.start_ytm_track(ytm, resume_pos, false, resume_tracker)

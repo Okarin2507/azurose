@@ -16,7 +16,7 @@ using GenerationFn = uint64_t (*)();
 using CopyRgbaFn = int32_t (*)(uint8_t*, size_t, uint32_t*, uint32_t*, uint64_t*);
 using SetSurfaceSizeFn = void (*)(uint32_t, uint32_t);
 
-constexpr uint32_t kFramePumpMs = 16;
+constexpr uint32_t kFramePumpMs = 8;
 // Hard cap on a single RGBA frame allocation (16384x16384 is already far beyond video use).
 constexpr size_t kMaxFrameBytes = size_t{512} * 1024 * 1024;
 
@@ -102,6 +102,8 @@ struct _AzuroseVideoTexture {
   GMutex mutex;
   uint8_t* pixels;
   size_t capacity;
+  uint32_t last_width;
+  uint32_t last_height;
   gboolean active;
 };
 
@@ -130,6 +132,8 @@ static gboolean azurose_video_texture_copy_pixels(FlPixelBufferTexture* texture,
                                            &frame_width, &frame_height, &generation);
       if (result > 0 && self->pixels != nullptr &&
           static_cast<size_t>(result) <= self->capacity) {
+        self->last_width = frame_width;
+        self->last_height = frame_height;
         *out_buffer = self->pixels;
         *width = frame_width;
         *height = frame_height;
@@ -194,6 +198,8 @@ static void azurose_video_texture_init(AzuroseVideoTexture* self) {
   g_mutex_init(&self->mutex);
   self->pixels = nullptr;
   self->capacity = 0;
+  self->last_width = 0;
+  self->last_height = 0;
   self->active = TRUE;
 }
 
@@ -210,6 +216,8 @@ void azurose_video_texture_clear(AzuroseVideoTexture* texture) {
   // Only stop publishing frames here: the pixel buffer may still be read by Flutter's
   // raster thread and is freed in finalize once the registrar drops its reference.
   texture->active = FALSE;
+  texture->last_width = 0;
+  texture->last_height = 0;
   g_mutex_unlock(&texture->mutex);
 }
 
@@ -219,9 +227,31 @@ struct _AzuroseVideoSession {
   AzuroseVideoTexture* texture;
   guint timer_id;
   uint64_t last_generation;
+  uint32_t reported_width;
+  uint32_t reported_height;
 };
 
 namespace {
+
+void emit_frame_metrics(AzuroseVideoSession* self,
+                        uint32_t width,
+                        uint32_t height) {
+  if (self->channel == nullptr) {
+    return;
+  }
+  if (self->reported_width == width && self->reported_height == height) {
+    return;
+  }
+  self->reported_width = width;
+  self->reported_height = height;
+  g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_string_take(args, "width",
+                           fl_value_new_int(static_cast<int64_t>(width)));
+  fl_value_set_string_take(args, "height",
+                           fl_value_new_int(static_cast<int64_t>(height)));
+  fl_method_channel_invoke_method(self->channel, "frameMetrics", args, nullptr,
+                                  nullptr, nullptr);
+}
 
 void stop_timer(AzuroseVideoSession* self) {
   if (self->timer_id != 0) {
@@ -233,6 +263,8 @@ void stop_timer(AzuroseVideoSession* self) {
 void drop_texture(AzuroseVideoSession* self) {
   stop_timer(self);
   self->last_generation = 0;
+  self->reported_width = 0;
+  self->reported_height = 0;
   if (self->texture == nullptr) {
     return;
   }
@@ -263,8 +295,14 @@ gboolean pump_frame(gpointer user_data) {
   }
   const uint64_t generation = api.generation();
   if (generation == 0) {
-    // Hidden/pending: reset so showing the same frame again marks it once.
+    // Hidden/pending: reset so showing the same frame again marks it once and Dart
+    // restores the glass loading placeholder until the next real frame lands.
     self->last_generation = 0;
+    g_mutex_lock(&self->texture->mutex);
+    self->texture->last_width = 0;
+    self->texture->last_height = 0;
+    g_mutex_unlock(&self->texture->mutex);
+    emit_frame_metrics(self, 0, 0);
     return G_SOURCE_CONTINUE;
   }
   if (generation != self->last_generation && self->registrar != nullptr) {
@@ -272,6 +310,15 @@ gboolean pump_frame(gpointer user_data) {
             self->registrar, FL_TEXTURE(self->texture))) {
       self->last_generation = generation;
     }
+  }
+  uint32_t frame_width = 0;
+  uint32_t frame_height = 0;
+  g_mutex_lock(&self->texture->mutex);
+  frame_width = self->texture->last_width;
+  frame_height = self->texture->last_height;
+  g_mutex_unlock(&self->texture->mutex);
+  if (frame_width > 0 && frame_height > 0) {
+    emit_frame_metrics(self, frame_width, frame_height);
   }
   return G_SOURCE_CONTINUE;
 }
@@ -311,6 +358,8 @@ void video_method_call(FlMethodChannel* channel,
       } else {
         self->texture = texture;
         self->last_generation = 0;
+        self->reported_width = UINT32_MAX;
+        self->reported_height = UINT32_MAX;
         stop_timer(self);
         self->timer_id = g_timeout_add(kFramePumpMs, pump_frame, self);
         result = fl_value_new_int(

@@ -64,7 +64,8 @@ class DesktopPlayerBar extends ConsumerWidget {
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final bool playing = playback.playing;
     final Track? track = playback.current;
-    final bool liked = track == null
+    final bool canModifyLocal = track != null && track.isLocal;
+    final bool liked = !canModifyLocal
         ? false
         : ref.watch(likedTrackProvider(track.key)).value ?? false;
     final VoidCallback? onMiniPlayer = PlayerOverflowMenu.miniPlayerToggleOf(
@@ -297,7 +298,7 @@ class DesktopPlayerBar extends ConsumerWidget {
             iconButton(
               AzuroseIcons.playlistAdd,
               l10n.actionAddToPlaylist,
-              track == null ? null : showPlaylistPicker,
+              canModifyLocal ? showPlaylistPicker : null,
               size: rightBtnSize,
             ),
           if (!narrow)
@@ -346,7 +347,7 @@ class DesktopPlayerBar extends ConsumerWidget {
               onRepeat: () => controller.cycleRepeat().ignore(),
               onMute: () => controller.toggleMute().ignore(),
               onLyrics: onLyricsPressed,
-              onAddToPlaylist: track == null ? null : showPlaylistPicker,
+              onAddToPlaylist: canModifyLocal ? showPlaylistPicker : null,
               onAudio: () => showAudioPanel(context),
             ),
         ];
@@ -390,30 +391,33 @@ class DesktopPlayerBar extends ConsumerWidget {
                                 onTap: onCoverTap,
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            IconButton(
-                              icon: ExpressiveHeartIcon(
-                                liked: liked,
-                                color: liked
-                                    ? scheme.tertiary
-                                    : scheme.onSurfaceVariant,
+                            if (track == null || track.isLocal) ...<Widget>[
+                              const SizedBox(width: 4),
+                              IconButton(
+                                icon: ExpressiveHeartIcon(
+                                  liked: liked,
+                                  color: liked
+                                      ? scheme.tertiary
+                                      : scheme.onSurfaceVariant,
+                                ),
+                                isSelected: liked,
+                                tooltip: liked
+                                    ? l10n.actionRemoveFromFavorites
+                                    : l10n.actionAddToFavorites,
+                                onPressed: !canModifyLocal
+                                    ? null
+                                    : () => commands.toggleLikeTracks(<String>[
+                                        track.key,
+                                      ]).ignore(),
+                                style: IconButton.styleFrom(
+                                  minimumSize: const Size(40, 40),
+                                  maximumSize: const Size(40, 40),
+                                  padding: EdgeInsets.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
                               ),
-                              isSelected: liked,
-                              tooltip: liked
-                                  ? l10n.actionRemoveFromFavorites
-                                  : l10n.actionAddToFavorites,
-                              onPressed: track == null
-                                  ? null
-                                  : () => commands.toggleLikeTracks(<String>[
-                                      track.key,
-                                    ]).ignore(),
-                              style: IconButton.styleFrom(
-                                minimumSize: const Size(40, 40),
-                                maximumSize: const Size(40, 40),
-                                padding: EdgeInsets.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                            ),
+                            ],
                           ],
                         ),
                       ),

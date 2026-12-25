@@ -9,7 +9,7 @@ This directory keeps the fix as **one small, removable patch** instead of a cust
   - **Wayland:** attaches a `wl_surface_frame` callback on a private `wl_event_queue` (via `wl_proxy_create_wrapper`) right before `eglSwapBuffers` on the subsurface, dispatching it directly on the GTK main thread right after GDK reads the Wayland socket (zero thread hop, zero `wl_display_read_events` contention) at the compositor's exact hardware refresh rate (144 Hz / 360 Hz / VRR, including across multi-monitor drags), with commit/occlusion watchdogs and zero idle CPU.
   - **X11 / headless fallback:** paces the `GSource` ready time at `gdk_monitor_get_refresh_rate` (`fl_engine_notify_display_update`).
   - **Kill switch:** setting `AZUROSE_DISABLE_HIGH_HZ_VSYNC=1` disables the custom VSync callback and reverts to stock 60 Hz for A/B comparison.
-- `install-patched-engine.sh` — drops the CI-built `libflutter_linux_gtk.so` into a release bundle (default `~/.local/opt/azurose-dev`), verifying SHA-256 and the Dart snapshot hash, caching it under `${XDG_CACHE_HOME:-~/.cache}/azurose/linux-engine/<engine-sha>/`, and backing up the stock `.so` for `--restore`.
+- `install-patched-engine.sh` — drops the CI-built `libflutter_linux_gtk.so` into a release bundle (default `~/.local/opt/azurose-dev`), verifying SHA-256, the Dart snapshot hash, and `libfontconfig.so.1` / `SkFontMgr_fontconfig` linkage (`.github/workflows/linux-engine.yml` builds with `--enable-fontconfig` so CJK/non-Latin system fonts resolve through `azurose-fonts.conf`), caching it under `${XDG_CACHE_HOME:-~/.cache}/azurose/linux-engine/<engine-sha>/`, and backing up the stock `.so` for `--restore`.
 
 ## Installing and Re-applying Automatically
 

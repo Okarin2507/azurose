@@ -24,8 +24,6 @@ editor while direct output is active (D-28); Discord status the integrations.
 `peqControllerProvider` (draft, profiles, Rust curve), `appLanguageProvider` (the live
 `ui.locale`), `capabilitiesProvider` and `snapshotProvider` drive visibility and search.
 
-**Structure.** `application/` holds the row catalogue + search, the settings controller,
-the PEQ controller with its pure state (D-28) and About data; `presentation/` holds the
-page, layouts, sections and row/graph/dialog widgets.
+**Structure.** `application/` holds the row catalogue, search, settings/PEQ controllers and About data; `presentation/` holds the page, layouts, sections and widgets.
 
 **P5 TODO.** O6 batch-lyrics/O9 missing-tracks dialogs (WP5.6), Android USB rows (P6), YTM (P10). The `?` sheet and About table share `aboutShortcutRows` (WP5.9).

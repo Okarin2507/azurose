@@ -223,7 +223,6 @@ final class FakeBridge implements Bridge {
   );
 
   /// YouTube Music query results served by the fake (WP10.2 tests).
-  bool ytmCompiledValue = true;
   YtmFeed ytmFeedResult = const YtmFeed(shelves: <YtmShelf>[]);
   YtmFeed ytmExploreResult = const YtmFeed(shelves: <YtmShelf>[]);
   YtmLibrary ytmLibraryResult = const YtmLibrary(
@@ -1185,17 +1184,6 @@ final class FakeBridge implements Bridge {
     if (error != null) {
       throw error;
     }
-  }
-
-  @override
-  Future<bool> ytmCompiled() async {
-    calls.add(const BridgeCall('ytmCompiled'));
-    return ytmCompiledValue;
-  }
-
-  @override
-  Future<void> ytmProbeTools() async {
-    calls.add(const BridgeCall('ytmProbeTools'));
   }
 
   @override

@@ -11,12 +11,6 @@ import 'package:azurose/src/rust/api/ytm/dto.dart' as rust_ytm_dto;
 /// The YouTube Music methods of `FrbBridge`.
 mixin FrbYtmBridge implements Bridge {
   @override
-  Future<bool> ytmCompiled() => rust_ytm.ytmCompiled();
-
-  @override
-  Future<void> ytmProbeTools() => rust_ytm.ytmProbeTools();
-
-  @override
   Future<void> ytmImportCookiesFile(String path) =>
       rust_ytm.ytmImportCookiesFile(path: path);
 

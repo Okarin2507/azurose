@@ -20,10 +20,7 @@ pub use palette::{
     CoverPalette, MIN_ACCENT_LUMINANCE, extract_cover_palette, extract_cover_palette_from_rgb,
     relative_luminance,
 };
-pub use store::{
-    PlaylistCovers, PreparedCover, SavedCover, blurred_backdrop, prepare_cover_bytes,
-    save_cover_bytes, write_prepared_cover,
-};
+pub use store::{PlaylistCovers, blurred_backdrop, save_cover_bytes};
 
 #[cfg(test)]
 mod tests;

@@ -109,19 +109,20 @@ class FullPlayerHeadSection extends StatelessWidget {
                 ],
               ),
             ),
-            IconButton(
-              icon: ExpressiveHeartIcon(
-                liked: liked,
-                color: liked
-                    ? scheme.tertiary
-                    : (mediaForeground ?? scheme.onSurfaceVariant),
+            if (track.isLocal)
+              IconButton(
+                icon: ExpressiveHeartIcon(
+                  liked: liked,
+                  color: liked
+                      ? scheme.tertiary
+                      : (mediaForeground ?? scheme.onSurfaceVariant),
+                ),
+                isSelected: liked,
+                tooltip: liked
+                    ? l10n.actionRemoveFromFavorites
+                    : l10n.actionAddToFavorites,
+                onPressed: onLikePressed,
               ),
-              isSelected: liked,
-              tooltip: liked
-                  ? l10n.actionRemoveFromFavorites
-                  : l10n.actionAddToFavorites,
-              onPressed: onLikePressed,
-            ),
           ],
         ),
         const SizedBox(height: 10),

@@ -7,7 +7,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::backend::VideoSurface;
 use azurose_core::{PlayableTrack, YtmTrack};
-use azurose_online::ytm::{InnertubeClient, ResolvedVideoStream, YtmError, resolve_music_video};
+use azurose_online::ytm::{
+    InnertubeClient, ResolvedVideoStream, YtmError, resolve_music_video,
+    resolve_music_video_fallback,
+};
 use tokio::sync::mpsc;
 use tracing::debug;
 
@@ -78,6 +81,8 @@ pub(crate) struct YtmVideoState {
     play_pending: bool,
     /// While mpv plays a music video: its id, the song's duration and the video's.
     playing: Option<(String, f64, Option<f64>)>,
+    /// Music video id already retried with the signed-in fallback after playback failed/truncated.
+    fail_retried_mv_id: Option<String>,
     /// When the video was hidden behind Cover (still decoding).
     hidden_at: Option<Instant>,
     /// When Video was clicked, for load timing logs.
@@ -107,6 +112,7 @@ impl YtmVideoState {
             resolve_for: None,
             play_pending: false,
             playing: None,
+            fail_retried_mv_id: None,
             hidden_at: None,
             clicked_at: None,
             want_video: autoplay,
@@ -211,7 +217,7 @@ impl Coordinator {
         {
             return;
         }
-        self.start_ytm_video_resolve(ytm, mv_id, false);
+        self.start_ytm_video_resolve(ytm, mv_id, false, false);
     }
 
     /// mpv opened the current file: the song is playing, so a music video found for it can
@@ -226,7 +232,13 @@ impl Coordinator {
         }
     }
 
-    fn start_ytm_video_resolve(&mut self, ytm: &YtmTrack, mv_id: String, play: bool) {
+    fn start_ytm_video_resolve(
+        &mut self,
+        ytm: &YtmTrack,
+        mv_id: String,
+        play: bool,
+        fallback: bool,
+    ) {
         self.ytm_video.cancel_resolve();
         let generation = self.ytm_video.resolve_gen;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -240,7 +252,11 @@ impl Coordinator {
         let key = Arc::clone(&ytm.key);
         tokio::task::spawn_blocking(move || {
             let started = Instant::now();
-            let mut result = resolve_music_video(&mv_id, max_height, auth.as_ref(), &cancel);
+            let mut result = if fallback {
+                resolve_music_video_fallback(&mv_id, max_height, auth.as_ref(), &cancel)
+            } else {
+                resolve_music_video(&mv_id, max_height, auth.as_ref(), &cancel)
+            };
             if let Ok(stream) = &mut result {
                 stream.auth_epoch = auth_epoch;
             }

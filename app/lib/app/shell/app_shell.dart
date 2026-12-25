@@ -183,25 +183,11 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     final Widget scaffold = AdaptiveScaffold(
       destinations: buildDestinations(l10n, ytmEnabled: ytmEnabled),
-      railDestinations: isDesktop
-          ? buildRailDestinations(l10n, ytmEnabled: ytmEnabled)
-          : null,
-      railSelectedIndex: isDesktop
-          ? railDestinationIndexFor(widget.location, ytmEnabled: ytmEnabled)
-          : null,
       selectedIndex: selected,
       onDestinationSelected: (int index) {
         ref.read(fullPlayerProvider.notifier).closeLayer();
         context.go(destinationPathsFor(ytmEnabled: ytmEnabled)[index]);
       },
-      onRailDestinationSelected: isDesktop
-          ? (int index) {
-              ref.read(fullPlayerProvider.notifier).closeLayer();
-              context.go(
-                railDestinationPathsFor(ytmEnabled: ytmEnabled)[index],
-              );
-            }
-          : null,
       useRail: !isDesktop,
       railCollapsed: true,
       showRailToggle: false,
@@ -251,10 +237,6 @@ class _AppShellState extends ConsumerState<AppShell> {
                   )
                 : TitleBar(
                     showWindowButtons: ref.watch(titleBarWindowButtonsProvider),
-                    showSearchField: false,
-                    isSearchActive:
-                        widget.location == '/search' ||
-                        widget.location.startsWith('/search/'),
                   ),
           ),
         Expanded(child: scaffold),

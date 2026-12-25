@@ -482,12 +482,6 @@ impl PeqProfile {
             .find(|p| p.name.eq_ignore_ascii_case(name))
     }
 
-    pub fn is_builtin_name(name: &str) -> bool {
-        Self::builtin_presets()
-            .iter()
-            .any(|p| p.name.eq_ignore_ascii_case(name))
-    }
-
     /// True when this profile was written by Android 1.0.1 (`PreampDb`, or a band with `FreqHz` /
     /// `GainDb`), which the desktop shape cannot read. ADR 0001 C1 drops such profiles; serde alone
     /// would accept one with no bands, filling desktop defaults.

@@ -285,3 +285,35 @@
         assert!(calls.contains(&"remix".to_owned()));
     }
 
+    #[test]
+    fn video_fallback_prefers_signed_in_web_remix_ahead_of_visionos() {
+        let raw = video_player(json!([
+            fmt(136, "video/mp4; codecs=\"avc1.4D401F\"", Some(720), 30),
+            fmt(251, "audio/webm; codecs=\"opus\"", None, 0),
+        ]));
+        let mock = Arc::new(MockVideoTransport {
+            visionos: Ok(raw.clone()),
+            remix: Ok(raw),
+            watch: Ok(watch_html()),
+            js: Ok(crate::ytm::solver::FAKE_PLAYER_JS.to_owned()),
+            calls: Mutex::new(Vec::new()),
+        });
+        let resolver = PureRustResolver::with_transport(mock.clone());
+        let auth = YtmAuthContext {
+            cookies_file: None,
+            cookie_header: Some("SAPISID=test".to_owned()),
+            sapisid: Some("test".to_owned()),
+            auth_user: Some("0".to_owned()),
+            account_hint: None,
+            auth_epoch: 2,
+        };
+        let cancel = AtomicBool::new(false);
+        let stream = resolver
+            .resolve_video_fallback("dQw4w9WgXcQ", 720, Some(&auth), &cancel)
+            .unwrap();
+        assert_eq!(stream.auth_epoch, 2);
+        let calls = mock.calls.lock().unwrap().clone();
+        assert!(calls.contains(&"remix".to_owned()));
+        assert!(!calls.contains(&"visionos".to_owned()));
+    }
+

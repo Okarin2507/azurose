@@ -4,7 +4,7 @@
 //! by the coordinator; workers only send [`LyricsMsg`]s.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -383,7 +383,3 @@ impl Coordinator {
         self.notice_coded(kind, msg, Some(code), batch_params);
     }
 }
-
-/// Keeps the unused-import checker honest when the feature matrix drops `scanner`.
-#[allow(dead_code)]
-fn _path(_: &Path) {}

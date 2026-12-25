@@ -3,13 +3,15 @@
 //! Port of `legacy/desktop-iced/src/controller/ytm.rs` (the state/helper half).
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use azurose_core::{LyricsDoc, LyricsLoader, YtmTrack};
+use azurose_core::{LyricsDoc, LyricsLoader, YtmTrack, is_valid_video_id};
 use azurose_online::ytm::{
     InnertubeClient, LoadedYtmAuth, PureRustResolver, ResolvedStream, StreamResolver,
     StreamUrlCache, YtmAuthContext, YtmError, YtmRadioPage, YtmToolStatus,
+    download_ytm_artwork_bytes, resolve_ytm_art_path, save_ytm_art,
 };
 use tokio::sync::mpsc;
 
@@ -74,6 +76,11 @@ pub(crate) enum YtmMsg {
     Auth(YtmAuthTaskDone),
     ToolProbe(Option<YtmToolStatus>),
     ListenLink(Option<(String, i64, Option<String>)>),
+    ArtCached {
+        track_key: String,
+        video_id: String,
+        cached: bool,
+    },
 }
 
 pub(crate) struct YtmState {
@@ -99,6 +106,7 @@ pub(crate) struct YtmState {
     pub current_file_loaded: bool,
     pub eof_retried_key: Option<String>,
     pub fail_retried_key: Option<String>,
+    pub art_in_flight: HashSet<String>,
     pub msg_rx: Option<mpsc::UnboundedReceiver<YtmMsg>>,
     msg_tx: mpsc::UnboundedSender<YtmMsg>,
 }
@@ -148,6 +156,7 @@ impl YtmState {
             current_file_loaded: false,
             eof_retried_key: None,
             fail_retried_key: None,
+            art_in_flight: HashSet::new(),
             msg_rx: Some(msg_rx),
             msg_tx,
         }
@@ -306,4 +315,33 @@ pub(crate) fn cache_resolved_stream_for_epoch(
     stream.auth_epoch = pending_epoch;
     cache.insert(stream);
     true
+}
+
+/// Resolves or downloads + caches square 512 px artwork for a YTM `video_id` into `ytm-art/`.
+/// Tries the track's Innertube `artwork_url` first, then falls back to `i.ytimg.com` (`hqdefault`)
+/// so restored queue entries or thumbnail-less tracks still get a cover and dynamic accent.
+pub(crate) fn download_and_cache_ytm_art(
+    video_id: &str,
+    artwork_url: Option<&str>,
+) -> Option<PathBuf> {
+    if !is_valid_video_id(video_id) {
+        return None;
+    }
+    if let Some(existing) = resolve_ytm_art_path(video_id, true) {
+        return Some(existing);
+    }
+    if let Some(url) = artwork_url
+        && let Ok(bytes) = download_ytm_artwork_bytes(url)
+        && let Ok(path) = save_ytm_art(video_id, true, &bytes)
+    {
+        return Some(path);
+    }
+    let fallback = format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg");
+    if artwork_url != Some(fallback.as_str())
+        && let Ok(bytes) = download_ytm_artwork_bytes(&fallback)
+        && let Ok(path) = save_ytm_art(video_id, true, &bytes)
+    {
+        return Some(path);
+    }
+    None
 }

@@ -94,13 +94,6 @@ impl ExternalFeed {
         Self::default()
     }
 
-    pub fn with_opener(opener: Arc<dyn UriOpener>) -> Self {
-        Self {
-            opener: Some(opener),
-            ..Self::default()
-        }
-    }
-
     pub fn set_opener(&mut self, opener: Arc<dyn UriOpener>) -> &mut Self {
         self.opener = Some(opener);
         self

@@ -25,6 +25,8 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
     private var videoOutput: AVPlayerItemVideoOutput?
     private weak var attachedItem: AVPlayerItem?
     private var displayLink: CADisplayLink?
+    private var lastReportedWidth: Int = 0
+    private var lastReportedHeight: Int = 0
 
     init(
         messenger: FlutterBinaryMessenger,
@@ -103,6 +105,8 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
         }
         attachedItem = nil
         videoOutput = nil
+        lastReportedWidth = 0
+        lastReportedHeight = 0
         clearPixelBuffer()
 
         guard let item else { return }
@@ -138,6 +142,8 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
         }
         attachedItem = nil
         videoOutput = nil
+        lastReportedWidth = 0
+        lastReportedHeight = 0
         clearPixelBuffer()
         if let id = textureId {
             textureId = nil
@@ -164,6 +170,13 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
         bufferLock.lock()
         latestPixelBuffer = buffer
         bufferLock.unlock()
+        let width = CVPixelBufferGetWidth(buffer)
+        let height = CVPixelBufferGetHeight(buffer)
+        if width > 0 && height > 0 && (width != lastReportedWidth || height != lastReportedHeight) {
+            lastReportedWidth = width
+            lastReportedHeight = height
+            channel?.invokeMethod("frameMetrics", arguments: ["width": width, "height": height])
+        }
         textureRegistry?.textureFrameAvailable(id)
     }
 

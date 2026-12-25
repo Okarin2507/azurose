@@ -33,11 +33,18 @@ name: Android
 
 on:
   push:
-    branches: [main, dev, "phase/**", "wip/**", "ci/**"]
+    branches: [main, dev]
     paths:
       - "app/**"
+      - "!app/linux/**"
+      - "!app/ios/**"
       - "packages/**"
+      - "!packages/azurose_platform/ios/**"
       - "crates/**"
+      - "!crates/azurose-audio-mpv/**"
+      - "!crates/azurose-audio-linux/**"
+      - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-cli/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -48,8 +55,15 @@ on:
     branches: [main, dev, "phase/**"]
     paths:
       - "app/**"
+      - "!app/linux/**"
+      - "!app/ios/**"
       - "packages/**"
+      - "!packages/azurose_platform/ios/**"
       - "crates/**"
+      - "!crates/azurose-audio-mpv/**"
+      - "!crates/azurose-audio-linux/**"
+      - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-cli/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -75,12 +89,58 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
 
 jobs:
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      plugin: ${{ steps.filter.outputs.plugin }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - id: filter
+        name: Check Android-relevant paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          rust_paths='^(crates/azurose-(bridge|engine|core|online|usb)/|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$|\.github/workflows/android\.yml$)'
+          plugin_paths='^(packages/azurose_platform/android/|packages/azurose_platform/pubspec\.(yaml|lock)$|\.github/workflows/android\.yml$)'
+          if [[ $EVENT_NAME == workflow_dispatch ]]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "plugin=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [[ -n ${BASE_SHA:-} ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          elif git rev-parse --verify --quiet "${HEAD_SHA}^^{commit}" >/dev/null; then
+            files=$(git diff --name-only "${HEAD_SHA}^" "$HEAD_SHA")
+          else
+            files="crates/azurose-bridge packages/azurose_platform/android"
+          fi
+          if printf '%s\n' "$files" | grep -Eq "$rust_paths"; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "$files" | grep -Eq "$plugin_paths"; then
+            echo "plugin=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "plugin=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # The bridge is the crate the Android app actually ships; rust.yml already
   # check/clippies azurose-core and azurose-usb for the Android targets on the host.
   # The bridge's C dependencies need the NDK clang wrappers, which cargo-ndk sets up
   # (the same reason tools/android/generate-uniffi-bindings.sh uses it).
   rust-android:
     name: Rust (Android targets)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -127,6 +187,8 @@ jobs:
   # app build below compiles it too, but these tests only run standalone.
   plugin-tests:
     name: Platform plugin unit tests
+    needs: changes
+    if: needs.changes.outputs.plugin == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -160,6 +222,13 @@ jobs:
 
   apk:
     name: APKs (split per ABI)
+    # Fail-fast gate: wait for Android Rust clippy and Kotlin plugin tests (skipped jobs are allowed).
+    needs: [changes, rust-android, plugin-tests]
+    if: >-
+      always() &&
+      needs.changes.result == 'success' &&
+      (needs.rust-android.result == 'success' || needs.rust-android.result == 'skipped') &&
+      (needs.plugin-tests.result == 'success' || needs.plugin-tests.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -213,8 +282,7 @@ jobs:
       - name: Pub get
         run: (cd app && flutter pub get)
 
-      - name: Flutter tests
-        run: (cd app && flutter test)
+      # Flutter unit/widget/golden tests already run in flutter.yml; skip duplicating them here.
 
       # Signing is workflow_dispatch only. On a dispatch, the secret set is
       # all-or-nothing (a partial set is a typo, not a fallback): no secrets at

@@ -12,9 +12,6 @@ import 'package:flutter/services.dart';
 export 'package:azurose_platform/azurose_platform.dart'
     show AndroidPermissions, AzurosePlatform;
 
-/// Channel shared with `AzurosePlatformPlugin.kt`.
-const String androidPlatformChannelName = AzurosePlatform.channelName;
-
 /// Small typed wrapper over the platform channel.
 abstract final class AndroidPlatform {
   static const MethodChannel channel = AzurosePlatform.channel;

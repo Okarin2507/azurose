@@ -68,11 +68,6 @@ impl PlayStats {
         self.ci_index.take();
     }
 
-    /// Desktop name for [`Self::invalidate_index`]: the index is rebuilt lazily on the next miss.
-    pub fn rebuild_index(&mut self) {
-        self.invalidate_index();
-    }
-
     fn ci_lookup(&self, id: &str) -> Option<&String> {
         let len = self.tracks.len();
         let (built_for, index) = self
@@ -161,12 +156,6 @@ impl PlayStats {
         let _guard = RMW_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let mut stats = Self::load();
         f(&mut stats)
-    }
-
-    /// Loads `native-stats.json` serialized against a concurrent [`Self::update`].
-    pub fn load_locked() -> Self {
-        let _guard = RMW_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        Self::load()
     }
 }
 
