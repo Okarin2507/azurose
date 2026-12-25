@@ -49,12 +49,23 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
     the outgoing volume. All queue/shuffle/repeat/crossfade policy stays in Rust.
   - **PEQ** via `AVAudioUnitEQ`, **ReplayGain** + app volume folded into the player node's
     clip-safe linear `volume` (`pow(10, dB / 20)`), **position polling** on the engine's
-    interval, **configuration-change** graph rebuild and unsupported-format errors
-    (`ogg`/`opus`/`dsf`/`dff`/`ape`/`wv` fail cleanly).
-  - Supported formats: FLAC, ALAC, AAC/M4A, MP3, WAV, AIFF (`AVAudioFile`).
+    interval, **configuration-change** graph rebuild (for both `AVAudioFile` and Rust PCM tracks),
+    and unsupported-format errors (`opus`/`ape`/`wv`/`mpc` fail cleanly).
+  - **Rust PCM decoding (`IosRustPcmPump.swift`):** DSD (`.dsf`/`.dff`) and Ogg Vorbis
+    (`.ogg`/`.oga`) decode through UniFFI `IosPcmDecoder` (`azurose-core::dsd_pcm` + `symphonia`)
+    and stream float32 buffers into `AVAudioPlayerNode`, sharing PEQ, ReplayGain and routing.
+  - **YouTube Music streaming & video (`IosStreamPlayer.swift`, `IosGooglevideoLoader.swift`,
+    `IosVideoTextureChannel.swift`, `IosYtmSignIn.swift`):** Opt-in on iOS (off by default, with a
+    user-responsibility warning dialog in Settings → Online). Streams MP4/AAC audio and optional
+    synchronized H.264 music video over HTTPS (`azurose-gv://` resource loader with client-matching
+    headers and 1 MiB chunked Range requests), rendering video frames to Flutter via
+    `FlutterTexture` + `AVPlayerItemVideoOutput` on `dev.okarin.azurose/video`. In-app Google
+    sign-in runs in a non-persistent `WKWebView` modal (`signInYtm`).
+  - Supported formats: FLAC, ALAC, AAC/M4A, MP3, WAV, AIFF (`AVAudioFile`), plus DSD
+    (`.dsf`/`.dff`) and Ogg Vorbis (`.ogg`/`.oga`) via `IosPcmDecoder`.
   - Capabilities: `bitPerfect = .unverified`, `gapless = true`,
-    `crossfade = .backendDriven`, `peqStage = .backend`, `dsd = .none`,
-    `hwVolume = false`, `video = false` (YTM is default-off on iOS per WP10.3).
+    `crossfade = .backendDriven`, `peqStage = .backend`, `dsd = .pcmConvert`,
+    `hwVolume = false`, `video = true`.
   - **Never bit-perfect:** status reports `"Sample-rate matched"` only when
     `AVAudioSession.sampleRate` equals the file rate, otherwise `"Shared output"`.
 - `IosAudioSession.swift` — `AVAudioSession` category `.playback`, activation,
@@ -85,13 +96,13 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
 - `IosDiagnostics.swift` — `Documents/azurose-ios-log.txt`, a small log of picks and startup
   problems without any file names. It also keeps the app's folder visible in Files, which hides
   an empty one.
-- `AzurosePlatformPlugin.swift` — Flutter plugin (`dev.okarin.azurose/platform`): restores
-  roots, configures Now Playing, parks the backend, calls uniffi `engineInit` with
-  `Application Support/Azurose` (keeping settings/backups out of `Documents/`), serves
-  `ensureEngine`, `engineInstanceId`, `pickIosMusicFolders`, `forgetIosMusicFolder`,
-  `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`, `takeIosSharedFiles`,
-  `iosAccessibleRoots` and `iosDiagnosticsLog`, and tears down on detach. `ensureEngine` waits at
-  most 5 s for the saved folders.
+- `AzurosePlatformPlugin.swift` — Flutter plugin (`dev.okarin.azurose/platform` +
+  `dev.okarin.azurose/video`): restores roots, configures Now Playing, parks the backend, calls
+  uniffi `engineInit` with `Application Support/Azurose` (keeping settings/backups out of
+  `Documents/`), serves `ensureEngine`, `engineInstanceId`, `pickIosMusicFolders`,
+  `forgetIosMusicFolder`, `pickIosMusicFiles`, `pickIosDocuments`, `pickIosExportFile`,
+  `takeIosSharedFiles`, `iosAccessibleRoots`, `iosLostRoots`, `iosDiagnosticsLog`, and
+  `signInYtm`, and tears down on detach. `ensureEngine` waits at most 5 s for the saved folders.
 - `IosMusicImport.swift` — audio files picked in place (`asCopy: false`) or shared from another app
   are copied into `Documents/` (with a direct security-scoped copy fallback if coordinated read
   fails): the same content is reused, a name clash gets a number, `.aif` becomes `.aiff`, and
@@ -118,12 +129,15 @@ App-side requirements (Runner `Info.plist`, owned by the iOS app target, not thi
 
 Android methods are unchanged (`ensureEngine`, `engineInstanceId`, `refreshLibraryFeed`,
 `checkPermissions`, `requestPermissions`, `signInYtm`). The iOS helpers share the same
-channel: `pickIosMusicFolders()`, `forgetIosMusicFolder()`, `pickIosMusicFiles()`,
-`pickIosDocuments()`, `pickIosExportFile()`, `iosAccessibleRoots()` and `iosDiagnosticsLog()`. Shared files are handled by
-the app's own facade (`app/lib/core/platform/ios_platform.dart`).
+channel: `signInYtm()`, `pickIosMusicFolders()`, `forgetIosMusicFolder()`, `pickIosMusicFiles()`,
+`pickIosDocuments()`, `pickIosExportFile()`, `iosAccessibleRoots()`, `iosLostRoots()` and
+`iosDiagnosticsLog()`. Shared files are handled by the app's own facade
+(`app/lib/core/platform/ios_platform.dart`).
 
 Deliberately not ported (WP6.3, engine-side): `PlaybackCoordinator`, `CrossfadeFsm`,
-`WindowReconciler` queue-window logic. YouTube Music stays default-off on iOS (WP10.3).
+`WindowReconciler` queue-window logic. YouTube Music is compiled into iOS for sideloaded parity,
+remains off by default (`ytm_enabled = false`), and requires user acknowledgement of an iOS
+disclaimer dialog before enabling.
 
 ## Build & test
 

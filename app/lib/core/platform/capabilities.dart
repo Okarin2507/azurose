@@ -54,9 +54,10 @@ enum HostOs {
   }
 }
 
-/// Formats the iOS backend (`packages/azurose_platform/ios`, WP9.4) can decode through
-/// `AVAudioEngine`: FLAC, ALAC, AAC/M4A, MP3, WAV and AIFF. Ogg Vorbis, Opus, DSD, APE,
-/// WavPack and Musepack are not supported and the library greys those rows out (WP9.7).
+/// Formats the iOS backend (`packages/azurose_platform/ios`, WP9.4 + Rust PCM decoder) can play:
+/// CoreAudio handles FLAC, ALAC, AAC/M4A, MP3, WAV and AIFF natively, while Rust `IosPcmDecoder`
+/// streams DSD (`.dsf`/`.dff`) and Ogg Vorbis (`.ogg`/`.oga`) into `AVAudioEngine`. Opus, APE,
+/// WavPack and Musepack are not supported yet and the library greys those rows out.
 const Set<String> _iosSupportedFormats = <String>{
   'flac',
   'alac',
@@ -66,19 +67,14 @@ const Set<String> _iosSupportedFormats = <String>{
   'wav',
   'aiff',
   'aif',
-};
-
-const Set<String> _iosUnsupportedFormats = <String>{
   'ogg',
   'oga',
-  'opus',
   'dsf',
   'dff',
   'dsd',
-  'ape',
-  'wv',
-  'mpc',
 };
+
+const Set<String> _iosUnsupportedFormats = <String>{'opus', 'ape', 'wv', 'mpc'};
 
 /// What the current host can do.
 final class PlatformCapabilities {

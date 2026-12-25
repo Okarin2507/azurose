@@ -21,81 +21,52 @@ branches, and every remaining item before merging into `dev`.
 | High | App icon on iOS still used the default Flutter template icon. | Fixed | `b4d7cac` (replaced `AppIcon.appiconset` with the Azurose icon). |
 | High | Fallback import paths when the iOS document picker misbehaves (welcome-screen file pick and Share → Azurose from Files). | Fixed | `9b678a2`, `8cf95f6` (added "Add files…" on onboarding and `FlutterSceneLifeCycleDelegate` handling for incoming shared audio files). |
 | Medium | Slow or offline cloud file providers could stall app launch while restoring saved folder bookmarks. | Fixed | `8147100` (`ensureEngine` waits at most 5 s for initial bookmark restore, then continues in the background). |
-| Medium | **Evicted iCloud / cloud-provider files trigger synchronous downloads during library scan, making the scan appear hung.** | **Open** | See §2.1 below. |
-| Medium | **Lost folder access (`lostRoots`) is logged but not surfaced in the UI.** (Removing a folder and dropping its tracks is done.) | **Open** | See §2.2 below. |
+| Medium | Evicted iCloud / cloud-provider files triggered synchronous downloads during library scan, making the scan appear hung. | Fixed | `azurose-core` (`scanner/source/dirs.rs`) skips `.icloud` placeholders and `SF_DATALESS` APFS/FileProvider files via `libc::lstat` on iOS/macOS. |
+| Medium | Lost folder access (`lostRoots`) was logged but not surfaced in the UI. | Fixed | Exposed `iosLostRoots` on `dev.okarin.azurose/platform`; Settings → Library flags affected folders and offers a one-tap **Reconnect** button. |
 | Low | `.aif` and unsupported extensions (e.g. `.m4b`) were copied into `Documents/` without showing up in the library. | Fixed | `8147100` (`.aif` normalized to `.aiff`; unsupported extensions skipped and reported). |
 | Low | Subpage `AppBar` titles centered on iOS instead of aligning left like Android/Compose. | Fixed | `dc73f7a` (`appBarTheme: const AppBarTheme(centerTitle: false)`). |
-| Low | **iOS launch screen (`LaunchScreen.storyboard`) is still the default blank white screen.** | **Open** | See §2.3 below. |
+| Low | iOS launch screen (`LaunchScreen.storyboard`) was the default blank white screen. | Fixed | Updated `LaunchScreen.storyboard` (adaptive `systemBackgroundColor`) and generated 1x/2x/3x rounded Azurose `LaunchImage` PNGs. |
+| Parity | YouTube Music (streaming, embedded `WKWebView` sign-in, library/history sync, Music Video via `FlutterTexture`) was disabled on iOS. | Fixed | Enabled `ytm` in `azurose-bridge` on iOS (kept **off by default** with an explicit user-responsibility warning dialog when enabled), added `IosYtmSignIn`, `IosGooglevideoLoader`, `IosStreamPlayer`, `IosVideoTextureChannel`, and iOS MP4/AAC/H.264 format selection in `azurose-online`. |
+| Parity | DSD (`.dsf`/`.dff`) and Ogg Vorbis (`.ogg`/`.oga`) were unplayable on iOS (CoreAudio lacks decoders). | Fixed | Added UniFFI `IosPcmDecoder` (`azurose-core::dsd_pcm` + `symphonia`) and `IosRustPcmPump` streaming float32 PCM through `AVAudioEngine` (PEQ, ReplayGain, volume, route recovery). |
+| Tooling | No automated Swift unit tests ran in `.github/workflows/ios.yml`. | Fixed | Added `tools/ios/test-swift-logic.sh` covering `IosDiagnostics.describeSigning`, `IosMusicImport`, `IosYtmSignInPolicy`, and `IosGooglevideoLoader` helpers, wired into `ios.yml`. |
 
 ---
 
-## 2. Remaining Work (Not Yet Fixed)
+## 2. Remaining Work (On-Device Verification & Review)
 
-### 2.1 Evicted iCloud / Cloud-Provider Files During Scan
-- **Problem:** When a user picks a folder backed by iCloud Drive or another remote file provider,
-  files that are not downloaded locally (`.icloud` placeholders or ubiquitous items with
-  `ubiquitousItemDownloadingStatus != .current`) can trigger blocking downloads while the Rust
-  directory walker reads metadata/tags. On a large cloud folder this looks like a hang.
-- **Target fix:**
-  - Detect evicted/non-local items before reading tags, or skip/defer them cleanly with a clear
-    user notice instead of blocking the scan thread indefinitely.
-  - Ensure `Documents/` local files and already-downloaded cloud files scan immediately without
-    waiting on evicted siblings.
+Items §2.1–§2.4 (evicted iCloud skip, `lostRoots` UI notice, Azurose launch screen, Swift logic tests in CI) plus full iOS feature parity (opt-in YouTube Music with user-responsibility warning, Music Video texture, and DSD/Ogg Vorbis Rust PCM decoding) have been implemented on `p9/ios-full-parity`.
 
-### 2.2 Surface Lost Folder Access in the UI
-- **Problem:** `IosLibraryRoots` already tracks `lostRoots` when a saved security-scoped bookmark
-  fails to resolve at launch (so re-picking the same folder can reclaim its `rootId` and keep
-  favourites/playlists intact), and logs it to `azurose-ios-log.txt`, but the user sees no UI
-  prompt explaining why a folder's tracks are unavailable.
-- **Target fix:**
-  - Expose lost/unavailable root IDs from the Swift plugin to Dart (e.g. via `dev.okarin.azurose/platform`).
-  - Show a concise status badge or action row in **Settings → Library** next to affected folders
-    offering **Reconnect / Choose folder…** so the user can re-grant access in one tap.
-
-### 2.3 iOS Launch Screen Branding
-- **Problem:** `app/ios/Runner/Base.lproj/LaunchScreen.storyboard` is still the stock blank Flutter
-  launch screen.
-- **Target fix:** Update `LaunchScreen.storyboard` / `LaunchImage.imageset` to display the Azurose
-  mark cleanly on light and dark backgrounds.
-
-### 2.4 Automated Swift Tests in CI
-- **Problem:** Swift picker/roots/import logic is currently verified locally via Linux Swift
-  type-checking + UIKit stubs and only compiled for real iOS inside the `ipa` job. There are no
-  automated Swift unit tests running in `.github/workflows/ios.yml`.
-- **Target fix:** Add unit tests under `app/ios/RunnerTests/` (or a SwiftPM test target for pure
-  logic such as `IosMusicImport`, `IosDiagnostics.describeSigning`, and root-ID settlement) and
-  run them in `.github/workflows/ios.yml`.
-
-### 2.5 Cross-Review & PR Coordination
-- **Cross-review:** Per `AGENTS.md`, run a read-only cross-model review on the full iOS diff before
+### 2.1 Cross-Review & PR Coordination
+- **Cross-review:** Per `AGENTS.md`, run a read-only cross-model review on the full iOS parity diff before
   merging into `dev`.
-- **Engine review:** The `root:` track-ID work (`6e00a62` → `1def4d8`) modifies `azurose-core`,
-  `azurose-engine`, and `azurose-bridge`; coordinate review with the engine owner before opening/merging
-  the PR into `dev`.
+- **Engine/Online review:** Coordinate review with the owner/Okarin for the `azurose-core`, `azurose-online`,
+  and `azurose-bridge` changes (`SF_DATALESS`, iOS MP4 format filter, `IosPcmDecoder`).
 
-### 2.6 On-Device Verification Checklist (Real iPhone)
-Static analysis and Linux simulations cannot verify iOS sandbox/audio behavior. Verify on a physical
+### 2.2 On-Device Verification Checklist (Real iPhone)
+Static analysis and Linux simulations cannot verify iOS sandbox/audio/WebKit behavior. Verify on a physical
 iPhone after sideloading the latest unsigned IPA:
 
 - [ ] **Onboarding → Choose folder…**: picker opens, Open button is visible, selected folder scans
       and tracks appear in Library.
-- [ ] **Onboarding / Library / Settings → Add files…**: `.flac`, `.mp3`, `.m4a`, `.wav`, `.aiff`
-      (and non-standard audio extensions) are selectable, copy into `Documents/`, and scan.
+- [ ] **Onboarding / Library / Settings → Add files…**: `.flac`, `.mp3`, `.m4a`, `.wav`, `.aiff`,
+      `.ogg`, `.dsf`, `.dff` are selectable, copy into `Documents/`, and scan.
 - [ ] **Files app → Share → Azurose**: works both when the app is closed and when already running;
       original file in Files is not moved or deleted.
 - [ ] **Reinstall over existing IPA (do not uninstall first)**: library, favourites, playlists, and
-      covers survive the upgrade via `root:` IDs.
+      covers survive the upgrade via `root:` IDs; expired bookmarks show a warning + **Reconnect**
+      in Settings → Library.
 - [ ] **Folder removal**: removing a picked folder in Settings → Library drops its tracks; the
       built-in Azurose folder cannot be removed.
 - [ ] **Diagnostics**: if any picker fails, confirm the error code is shown inline/in snackbar and
-      **Settings → Library → Copy import log** copies `azurose-ios-log.txt` (including the
-      `signing:` line verifying whether the provisioning profile matches the bundle ID).
+      **Settings → Library → Copy import log** copies `azurose-ios-log.txt`.
 - [ ] **Playback & audio session**: background playback with screen locked, Lock Screen / Control
-      Center Now Playing controls, gapless transitions, parametric EQ, phone call / Siri
-      interruption pause & resume, and Bluetooth/headphone disconnect pause.
-- [ ] **UI parity with latest `dev`**: Library header (Search / Refresh / Sort), bottom bar
-      (`Library / Playlists / Stats / Settings`, YTM hidden), left-aligned subpage titles, mini
-      player, and floating scan/missing notices.
+      Center Now Playing controls, gapless transitions, parametric EQ, DSD/Ogg playback + seeking
+      + headphone disconnect recovery, phone call / Siri interruption pause & resume.
+- [ ] **YouTube Music (opt-in)**: starts OFF by default; enabling in Settings → Online shows the
+      responsibility disclaimer dialog; in-app Google `WKWebView` sign-in captures session cookies;
+      AAC audio streaming and Cover/Video toggle (`FlutterTexture`) play and sync cleanly.
+- [ ] **Launch screen & UI parity**: Azurose launch icon renders cleanly on light/dark themes,
+      left-aligned subpage titles, mini player, and floating scan/missing notices.
 
 ---
 
@@ -105,7 +76,8 @@ iPhone after sideloading the latest unsigned IPA:
 - [x] Harden iOS document picker, folder selection, file import, bookmark fallback, and in-app log copy (`8147100` → `d247f6c`).
 - [x] Implement ADR 0002 `root:<rootId>/<relPath>` track IDs, cover lookup across reinstalls, and folder removal (`6e00a62` → `1def4d8`).
 - [x] Add iOS Azurose app icon, onboarding "Add files…", and Share → Azurose (`b4d7cac`, `9b678a2`, `8cf95f6`).
-- [ ] Test latest IPA on a physical iPhone; if picker issues persist, inspect the copied `azurose-ios-log.txt` (especially `signing:` and picker error codes).
-- [ ] Implement §2.1 (evicted iCloud files) and §2.2 (lost folder access UI notice).
-- [ ] Implement §2.3 (launch screen) and §2.4 (Swift tests in CI).
-- [ ] Run cross-model review and coordinate PR into `dev` (including engine review for `root:` IDs).
+- [x] Fix LiveContainer deferred/proxy presentation (`e511ca7`) and merge into `dev` (`86eb9aa`).
+- [x] Implement evicted iCloud skip (`SF_DATALESS`), `iosLostRoots` Reconnect UI, Azurose LaunchScreen, and Swift logic tests in CI (`p9/ios-full-parity`).
+- [x] Implement opt-in YouTube Music (default-off with responsibility warning), Music Video (`FlutterTexture`), and Rust PCM decoding for DSD/Ogg Vorbis (`p9/ios-full-parity`).
+- [ ] Test latest IPA on a physical iPhone (checklist §2.2).
+- [ ] Run cross-model review and merge PR into `dev`.

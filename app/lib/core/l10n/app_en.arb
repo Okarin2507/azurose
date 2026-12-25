@@ -1335,6 +1335,14 @@
   "@settingsIosLogEmpty": {
     "description": "Snackbar when the iOS import diagnostics log is empty or unavailable."
   },
+  "settingsIosFolderAccessLost": "Access expired — choose this folder again to reconnect.",
+  "@settingsIosFolderAccessLost": {
+    "description": "Warning shown under an iOS library folder whose saved security-scoped bookmark failed to open."
+  },
+  "settingsIosReconnectFolder": "Reconnect",
+  "@settingsIosReconnectFolder": {
+    "description": "Button to re-pick an iOS library folder whose bookmark lost access."
+  },
   "settingsAddFolders": "Add folders…",
   "@settingsAddFolders": {
     "description": "Library action: add folders to scan (UX_SPEC §6.2 group 4)."
@@ -4140,6 +4148,18 @@
   "@settingsYtmEnable": {"description": "YouTube Music UI (WP10.2c)."},
   "settingsYtmEnableDescription": "Show the YT Music destination and allow streaming YouTube Music. Replaces Stats in the mobile bar; Stats stays in the Library header.",
   "@settingsYtmEnableDescription": {"description": "YouTube Music UI (WP10.2c)."},
+  "settingsYtmIosWarningTitle": "Enable YouTube Music?",
+  "@settingsYtmIosWarningTitle": {
+    "description": "Warning dialog title shown before enabling YouTube Music on iOS."
+  },
+  "settingsYtmIosWarningBody": "YouTube Music in Azurose is an unofficial integration and is off by default. Using it may conflict with YouTube's Terms of Service or stop working at any time. By enabling it, you accept full responsibility for your account and usage.",
+  "@settingsYtmIosWarningBody": {
+    "description": "Warning dialog body shifting responsibility to the user when enabling YouTube Music on iOS."
+  },
+  "settingsYtmIosWarningConfirm": "I understand, enable",
+  "@settingsYtmIosWarningConfirm": {
+    "description": "Confirm button on the YouTube Music disclaimer dialog."
+  },
   "settingsYtmAccount": "Account",
   "@settingsYtmAccount": {"description": "YouTube Music UI (WP10.2c)."},
   "settingsYtmAccountDescription": "Manage your YouTube Music sign-in.",

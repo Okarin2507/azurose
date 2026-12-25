@@ -939,6 +939,13 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsIosLogEmpty => 'Chưa có nhật ký nhập.';
 
   @override
+  String get settingsIosFolderAccessLost =>
+      'Đã mất quyền truy cập — chọn lại thư mục này để kết nối lại.';
+
+  @override
+  String get settingsIosReconnectFolder => 'Kết nối lại';
+
+  @override
   String get settingsAddFolders => 'Thêm thư mục…';
 
   @override
@@ -3128,6 +3135,16 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String get settingsYtmEnableDescription =>
       'Hiện mục YT Music và cho phép phát YouTube Music. Thay thế Thống kê trên thanh di động; Thống kê vẫn nằm ở đầu trang Thư viện.';
+
+  @override
+  String get settingsYtmIosWarningTitle => 'Bật YouTube Music?';
+
+  @override
+  String get settingsYtmIosWarningBody =>
+      'YouTube Music trong Azurose là tích hợp không chính thức và mặc định bị tắt. Việc sử dụng có thể trái với Điều khoản Dịch vụ của YouTube hoặc ngừng hoạt động bất kỳ lúc nào. Khi bật lên, bạn hoàn toàn tự chịu trách nhiệm về tài khoản và quá trình sử dụng của mình.';
+
+  @override
+  String get settingsYtmIosWarningConfirm => 'Tôi hiểu, bật lên';
 
   @override
   String get settingsYtmAccount => 'Tài khoản';

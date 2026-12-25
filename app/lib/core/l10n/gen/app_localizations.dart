@@ -1685,6 +1685,18 @@ abstract class AppLocalizations {
   /// **'No import log yet.'**
   String get settingsIosLogEmpty;
 
+  /// Warning shown under an iOS library folder whose saved security-scoped bookmark failed to open.
+  ///
+  /// In en, this message translates to:
+  /// **'Access expired — choose this folder again to reconnect.'**
+  String get settingsIosFolderAccessLost;
+
+  /// Button to re-pick an iOS library folder whose bookmark lost access.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnect'**
+  String get settingsIosReconnectFolder;
+
   /// Library action: add folders to scan (UX_SPEC §6.2 group 4).
   ///
   /// In en, this message translates to:
@@ -5347,6 +5359,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show the YT Music destination and allow streaming YouTube Music. Replaces Stats in the mobile bar; Stats stays in the Library header.'**
   String get settingsYtmEnableDescription;
+
+  /// Warning dialog title shown before enabling YouTube Music on iOS.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable YouTube Music?'**
+  String get settingsYtmIosWarningTitle;
+
+  /// Warning dialog body shifting responsibility to the user when enabling YouTube Music on iOS.
+  ///
+  /// In en, this message translates to:
+  /// **'YouTube Music in Azurose is an unofficial integration and is off by default. Using it may conflict with YouTube\'s Terms of Service or stop working at any time. By enabling it, you accept full responsibility for your account and usage.'**
+  String get settingsYtmIosWarningBody;
+
+  /// Confirm button on the YouTube Music disclaimer dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'I understand, enable'**
+  String get settingsYtmIosWarningConfirm;
 
   /// YouTube Music UI (WP10.2c).
   ///

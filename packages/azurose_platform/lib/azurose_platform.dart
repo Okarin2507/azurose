@@ -128,6 +128,10 @@ class AzurosePlatform {
   static Future<List<String>?> iosAccessibleRoots() =>
       _strings('iosAccessibleRoots');
 
+  /// The `root:<rootId>` folders whose saved security-scoped bookmark could not be resolved in
+  /// this launch so Settings → Library can warn the user and offer to reconnect them.
+  static Future<List<String>?> iosLostRoots() => _strings('iosLostRoots');
+
   /// Reads the iOS import/picker diagnostics log (`azurose-ios-log.txt`), which never contains
   /// file names or paths. Returns null when the plugin is absent.
   static Future<String?> iosDiagnosticsLog() =>

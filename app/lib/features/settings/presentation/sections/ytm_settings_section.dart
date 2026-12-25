@@ -8,6 +8,7 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_control_row.dart';
@@ -76,6 +77,45 @@ class _YtmSettingsSectionState extends ConsumerState<YtmSettingsSection> {
         .ytmDismissReauthNotice();
   }
 
+  Future<void> _setYtmEnabled(
+    BuildContext context,
+    SettingsController actions,
+    bool value,
+  ) async {
+    if (value && ref.read(capabilitiesProvider).isIos) {
+      final AppLocalizations l10n = AppLocalizations.of(context);
+      final bool? confirmed = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext dialogContext) => AlertDialog(
+          title: Text(l10n.settingsYtmIosWarningTitle),
+          content: Text(l10n.settingsYtmIosWarningBody),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.dialogCancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(l10n.settingsYtmIosWarningConfirm),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) {
+        return;
+      }
+    }
+    if (!context.mounted) {
+      return;
+    }
+    await runSettingsSave(
+      context,
+      () => actions.apply(
+        (AppSettings current) => current.copyWith(ytmEnabled: value),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool ytmCompiled = ref.watch(
@@ -117,12 +157,8 @@ class _YtmSettingsSectionState extends ConsumerState<YtmSettingsSection> {
             title: l10n.settingsYtmEnable,
             description: l10n.settingsYtmEnableDescription,
             value: s.ytmEnabled,
-            onChanged: (bool value) => runSettingsSave(
-              context,
-              () => actions.apply(
-                (AppSettings current) => current.copyWith(ytmEnabled: value),
-              ),
-            ),
+            onChanged: (bool value) =>
+                unawaited(_setYtmEnabled(context, actions, value)),
           ),
         if (_show('ytmAccount')) ...<Widget>[
           ListTile(

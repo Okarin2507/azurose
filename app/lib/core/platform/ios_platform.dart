@@ -90,6 +90,10 @@ abstract final class IosPlatform {
   static Future<List<String>?> iosAccessibleRoots() =>
       _callList('iosAccessibleRoots');
 
+  /// The `root:<rootId>` folders whose saved bookmark could not be opened on this launch; null
+  /// when the plugin is absent.
+  static Future<List<String>?> iosLostRoots() => _callList('iosLostRoots');
+
   /// Reads the iOS diagnostics log (`azurose-ios-log.txt`), which never contains file names or
   /// paths; null when the plugin is absent.
   static Future<String?> iosDiagnosticsLog() =>
