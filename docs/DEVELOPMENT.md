@@ -162,6 +162,18 @@ cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
   suffix as legacy, the split versionCode formula and 2.0.0 codes against the legacy floor 22,
   the V-13 override, `Context.filesDir` / `app_dir` wiring, on-disk store names, and signing
   secret / CI dispatch-only signing hygiene. The manual 1.0.1 → 2.0.0 upgrade runbook is below.
+- **Automated real-device smoke test (`tools/android/test-on-device.sh`):** downloads the
+  matching-ABI APK from `android.yml` CI (or installs a local `--apk`), mutes `STREAM_MUSIC`
+  to `0` before waking, wakes/dismisses a non-secure lockscreen, installs via `adb install -r -t`,
+  runs a cold-start + logcat crash check + screenshot (or a custom command after `--`, or `--perf`
+  for `tools/perf/android-measure.sh`), and always force-stops the app, keeps media muted, and puts
+  the screen back to sleep (`KEYCODE_SLEEP`) in an `EXIT` trap:
+  ```bash
+  tools/android/test-on-device.sh --self-test               # offline helper check
+  tools/android/test-on-device.sh                           # CI APK -> mute -> wake -> smoke -> sleep
+  tools/android/test-on-device.sh --apk path/to/app.apk     # local APK instead of CI
+  tools/android/test-on-device.sh --no-install --perf       # re-test installed app + measure cold start/PSS
+  ```
 - **Plugin unit tests alone** (no app build): `./gradlew testDebugUnitTest` in
   `packages/azurose_platform/android` (standalone project; needs `FLUTTER_ROOT` for the
   embedding compile classpath).
