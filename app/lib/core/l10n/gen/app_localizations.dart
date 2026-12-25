@@ -575,6 +575,12 @@ abstract class AppLocalizations {
   /// **'Nothing in the queue'**
   String get queueEmptyTitle;
 
+  /// Placeholder in the full player's Up next list when no upcoming tracks remain.
+  ///
+  /// In en, this message translates to:
+  /// **'End of queue'**
+  String get queueEndOfQueue;
+
   /// Call to action of the empty queue state, opening the Library (UX_SPEC §8.1 S9).
   ///
   /// In en, this message translates to:

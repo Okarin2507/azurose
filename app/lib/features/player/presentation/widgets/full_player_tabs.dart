@@ -9,6 +9,7 @@ library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
+import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
 import 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,6 +58,8 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
     // Q/L (or the routes beside this layer) can switch the tab under us.
     ref.listen<FullPlayerState>(fullPlayerProvider, (
       FullPlayerState? previous,
@@ -66,20 +69,66 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
         _tabs.animateTo(fullPlayerWideIndex(next.tab));
       }
     });
+    final bool onUpNext =
+        ref.watch(fullPlayerProvider.select((FullPlayerState s) => s.tab)) !=
+        FullPlayerTab.lyrics;
+    final int upcoming = ref.watch(
+      queuePaneProvider.select((AsyncValue<QueuePaneState> async) {
+        final QueuePaneState? pane = async.value;
+        return pane == null ? 0 : pane.playNextTotal + pane.sourceTotal;
+      }),
+    );
+    final TextStyle? tabLabel = text.labelLarge?.copyWith(
+      fontWeight: FontWeight.w700,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        TabBar(
-          controller: _tabs,
-          tabs: <Widget>[
-            Tab(text: l10n.paneUpNext),
-            Tab(text: l10n.paneLyrics),
-          ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: TabBar(
+                  controller: _tabs,
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  indicatorSize: TabBarIndicatorSize.label,
+                  indicatorWeight: 3,
+                  dividerHeight: 0,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 10),
+                  labelStyle: tabLabel,
+                  unselectedLabelStyle: tabLabel,
+                  tabs: <Widget>[
+                    Tab(text: l10n.paneUpNext),
+                    Tab(text: l10n.paneLyrics),
+                  ],
+                ),
+              ),
+              if (onUpNext && upcoming > 0)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Text(
+                    l10n.queueFooterTracks(upcoming),
+                    style: text.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Divider(
+          height: 1,
+          thickness: 1,
+          color:
+              Theme.of(context).tabBarTheme.dividerColor ??
+              scheme.outlineVariant.withValues(alpha: 0.35),
         ),
         Expanded(
           child: TabBarView(
             controller: _tabs,
-            children: const <Widget>[UpNextTab(), LyricsTab()],
+            children: const <Widget>[UpNextTab(minimal: true), LyricsTab()],
           ),
         ),
       ],

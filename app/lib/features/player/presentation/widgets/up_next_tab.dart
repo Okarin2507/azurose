@@ -26,6 +26,7 @@ import 'package:azurose/features/player/presentation/sections/queue_overflow_sec
 import 'package:azurose/features/player/presentation/sections/queue_selection_section.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_entries_view.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
+import 'package:azurose/features/player/presentation/widgets/queue_minimal_list.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_row_actions.dart';
 import 'package:azurose/features/player/presentation/widgets/save_queue_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -36,12 +37,21 @@ import 'package:material_ui/material_ui.dart';
 
 /// The queue tab: Now playing, Play next, Next from {source}.
 class UpNextTab extends ConsumerStatefulWidget {
-  const UpNextTab({this.swipeToDismiss = false, super.key});
+  const UpNextTab({
+    this.swipeToDismiss = false,
+    this.minimal = false,
+    super.key,
+  });
 
   /// Compact/Medium full-player tabs (UX_SPEC §4.6): rows dismiss by
   /// swipe (WP5.3 review round 1, fix 11) in addition to the remove
   /// button; wide pane/layer rows keep the button only.
   final bool swipeToDismiss;
+
+  /// Legacy-iced-style simplified upcoming list for the full player glass card:
+  /// hides the duplicate Now playing row, section headers, drag handles,
+  /// durations, overflow menus and bottom footer.
+  final bool minimal;
 
   @override
   ConsumerState<UpNextTab> createState() => _UpNextTabState();
@@ -84,9 +94,36 @@ class _UpNextTabState extends ConsumerState<UpNextTab> {
 
   @override
   Widget build(BuildContext context) {
-    _syncBackLayer();
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AsyncValue<QueuePaneState> async = ref.watch(queuePaneProvider);
+    final QueuePaneState? pane = async.value;
+    if (widget.minimal) {
+      if (async.hasError && pane == null) {
+        return StateMessage(
+          icon: AzuroseIcons.queueMusic,
+          title: l10n.queueLoadError,
+          actionLabel: l10n.libraryRetry,
+          onAction: () => ref.read(queuePaneProvider.notifier).retry(),
+        );
+      }
+      if (pane == null) {
+        return const _LoadingBar();
+      }
+      return QueueMinimalList(
+        pane: pane,
+        scrollController: _scrollController,
+        onJump: (QueueRef target) => unawaited(
+          ref
+              .read(catalogueCommandsProvider)
+              .jumpToQueue(section: target.section, index: target.index),
+        ),
+        onRemove: (QueueRef rowRef, String title) =>
+            unawaited(_removeRow(rowRef, title, l10n)),
+        onShowMore: (QueueSection section) =>
+            unawaited(ref.read(queuePaneProvider.notifier).loadMore(section)),
+      );
+    }
+    _syncBackLayer();
     final (QueueState? queue, Track? current) = ref.watch(
       projectionProvider.select(
         (ProjectionState s) =>
@@ -100,7 +137,6 @@ class _UpNextTabState extends ConsumerState<UpNextTab> {
         setState(() {});
       }
     });
-    final QueuePaneState? pane = async.value;
     final bool canSave = current != null || (pane != null && !pane.isEmpty);
     final List<QueueFlatEntry> entries = pane != null && queue != null
         ? buildQueueFlatEntries(queue, current, pane)

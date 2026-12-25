@@ -43,6 +43,20 @@ pub extern "C" fn azurose_video_generation() -> u64 {
     catch_unwind(|| active_surface().map_or(0, |surface| surface.frame_generation())).unwrap_or(0)
 }
 
+/// Surface-independent aspect ratio (`width / height`) of the active video picture after black-bar
+/// cropping, or `0.0` when unavailable. Decoupled from `azurose_video_set_surface_size` so UI
+/// layout never oscillates against rendered pixel rounding.
+#[unsafe(no_mangle)]
+pub extern "C" fn azurose_video_aspect() -> f32 {
+    catch_unwind(|| {
+        active_surface()
+            .and_then(|surface| surface.aspect())
+            .filter(|a| a.is_finite() && *a > 0.0)
+            .unwrap_or(0.0)
+    })
+    .unwrap_or(0.0)
+}
+
 /// Reports the on-screen surface size (physical pixels) to the renderer. Passing a zero width or
 /// height clears it.
 #[unsafe(no_mangle)]
@@ -197,6 +211,21 @@ mod tests {
             if state.hidden { 0 } else { state.generation }
         }
 
+        fn aspect(&self) -> Option<f32> {
+            let state = self.state.lock().unwrap();
+            if state.panic {
+                panic!("fake aspect panic");
+            }
+            if state.hidden {
+                return None;
+            }
+            state
+                .frame
+                .as_ref()
+                .filter(|(w, h, _)| *w > 0 && *h > 0)
+                .map(|(w, h, _)| *w as f32 / *h as f32)
+        }
+
         fn copy_rgba_frame(&self, dst: &mut [u8]) -> CopyRgbaResult {
             let state = self.state.lock().unwrap();
             if state.panic {
@@ -307,6 +336,7 @@ mod tests {
 
         azurose_video_set_surface_size(640, 360);
         assert_eq!(surface.state.lock().unwrap().size, Some((640, 360)));
+        assert!((azurose_video_aspect() - 2.0).abs() < 1e-6);
     }
 
     #[test]
@@ -349,6 +379,7 @@ mod tests {
         let handle: Arc<dyn VideoSurface> = FakeSurface::panicking();
         let _override = OverrideGuard::set(Some(handle));
         assert_eq!(azurose_video_generation(), 0);
+        assert_eq!(azurose_video_aspect(), 0.0);
         let mut dst = [0u8; 4];
         let (mut width, mut height, mut generation) = out_ptrs();
         assert_eq!(

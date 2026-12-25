@@ -15,14 +15,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Live decoded-frame dimensions reported by the native video texture pump
-/// (`frameMetrics` method call from Linux `azurose_video_texture.cc`).
+/// Live decoded-frame readiness and surface-independent aspect ratio reported
+/// by the native video texture pump (`frameMetrics` from Linux
+/// `azurose_video_texture.cc`).
 @immutable
 final class VideoFrameMetrics {
   const VideoFrameMetrics({
     required this.width,
     required this.height,
     required this.reported,
+    this.reportedAspect,
+    this.hasFrameOverride,
   });
 
   static const VideoFrameMetrics empty = VideoFrameMetrics(
@@ -33,14 +36,25 @@ final class VideoFrameMetrics {
 
   final int width;
   final int height;
+  final double? reportedAspect;
+  final bool? hasFrameOverride;
 
   /// True once the native side has reported at least one metrics update for
-  /// the attached session (including `0x0` while waiting for the first frame).
+  /// the attached session (including `hasFrame: false` while waiting).
   final bool reported;
 
-  bool get hasFrame => width > 0 && height > 0;
+  bool get hasFrame => hasFrameOverride ?? (width > 0 && height > 0);
 
-  double? get aspect => hasFrame ? width / height : null;
+  double? get aspect {
+    if (!hasFrame) {
+      return null;
+    }
+    final double? explicit = reportedAspect;
+    if (explicit != null && explicit.isFinite && explicit > 0) {
+      return explicit;
+    }
+    return width > 0 && height > 0 ? width / height : null;
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -48,26 +62,47 @@ final class VideoFrameMetrics {
       other is VideoFrameMetrics &&
           other.width == width &&
           other.height == height &&
-          other.reported == reported;
+          other.reported == reported &&
+          other.reportedAspect == reportedAspect &&
+          other.hasFrameOverride == hasFrameOverride;
 
   @override
-  int get hashCode => Object.hash(width, height, reported);
+  int get hashCode =>
+      Object.hash(width, height, reported, reportedAspect, hasFrameOverride);
 }
 
-/// Notifier holding the latest native video frame dimensions.
+/// Notifier holding the latest native video frame readiness and aspect ratio.
 final class VideoFrameMetricsNotifier extends Notifier<VideoFrameMetrics> {
+  /// Ignore sub-1.5% aspect jitter so rounding never triggers layout oscillation.
+  static const double _aspectEpsilon = 0.015;
+
   @override
   VideoFrameMetrics build() => VideoFrameMetrics.empty;
 
-  void update(int width, int height) {
-    final VideoFrameMetrics next = VideoFrameMetrics(
-      width: width > 0 ? width : 0,
-      height: height > 0 ? height : 0,
-      reported: true,
-    );
-    if (state != next) {
-      state = next;
+  void update(int width, int height, {bool? hasFrame, double? aspect}) {
+    final bool ready = hasFrame ?? (width > 0 && height > 0);
+    final double? cleanAspect =
+        ready && aspect != null && aspect.isFinite && aspect > 0
+        ? aspect
+        : (ready && width > 0 && height > 0 ? width / height : null);
+    if (state.reported && state.hasFrame == ready) {
+      if (!ready) {
+        return;
+      }
+      final double? prevAspect = state.aspect;
+      if (cleanAspect == null ||
+          (prevAspect != null &&
+              (prevAspect - cleanAspect).abs() <= _aspectEpsilon)) {
+        return;
+      }
     }
+    state = VideoFrameMetrics(
+      width: ready && width > 0 ? width : 0,
+      height: ready && height > 0 ? height : 0,
+      reported: true,
+      reportedAspect: cleanAspect,
+      hasFrameOverride: ready,
+    );
   }
 
   void reset() {
@@ -150,7 +185,11 @@ final class VideoTextureController extends Notifier<int?> {
     if (args is Map<Object?, Object?>) {
       final int width = (args['width'] as num?)?.toInt() ?? 0;
       final int height = (args['height'] as num?)?.toInt() ?? 0;
-      ref.read(videoFrameMetricsProvider.notifier).update(width, height);
+      final bool? hasFrame = args['hasFrame'] as bool?;
+      final double? aspect = (args['aspect'] as num?)?.toDouble();
+      ref
+          .read(videoFrameMetricsProvider.notifier)
+          .update(width, height, hasFrame: hasFrame, aspect: aspect);
     }
     return null;
   }
@@ -275,13 +314,14 @@ final class VideoTextureController extends Notifier<int?> {
     }
   }
 
-  /// Reports the physical pixel size of the texture to the native renderer.
+  /// Reports the physical pixel size of the texture to the native renderer,
+  /// quantized to 8 px steps so tiny layout/DPI rounding never spams mpv.
   Future<void> setSize(int width, int height) async {
     if (width <= 0 || height <= 0) {
       return;
     }
-    final int clampedWidth = width.clamp(1, 16384);
-    final int clampedHeight = height.clamp(1, 16384);
+    final int clampedWidth = (((width + 4) ~/ 8) * 8).clamp(16, 16384);
+    final int clampedHeight = (((height + 4) ~/ 8) * 8).clamp(16, 16384);
     if (_width == clampedWidth && _height == clampedHeight) {
       return;
     }

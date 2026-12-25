@@ -101,7 +101,9 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
               ) ??
               track.artist,
           number: widget.number,
-          durationLabel: formatDuration(track.durationS),
+          durationLabel: track.durationS > 0
+              ? formatDuration(track.durationS)
+              : '',
           isSelected: widget.isSelected,
           playingSemanticLabel: l10n.trackPlaying,
           onTap: unsupported ? null : widget.onTap,

@@ -515,4 +515,70 @@ void main() {
     expect(videoCalls, isEmpty);
     expect(find.byType(FullPlayerCover), findsOneWidget);
   });
+
+  testWidgets(
+    'frame metrics hysteresis ignores minor rounding jitter and setSize quantizes to 8px',
+    (WidgetTester tester) async {
+      final List<MethodCall> videoCalls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        _videoChannel,
+        (MethodCall call) async {
+          videoCalls.add(call);
+          return call.method == 'attach' ? 21 : null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          _videoChannel,
+          null,
+        ),
+      );
+      await pumpApp(
+        tester,
+        size: const Size(1440, 900),
+        snapshot: _snapshot(
+          video: const YtmVideoInfo(
+            key: 'ytm:one',
+            available: true,
+            shown: true,
+            aspect: 16 / 9,
+          ),
+        ),
+      );
+      await _openWideLayer(tester);
+      final VideoFrameMetricsNotifier metrics = containerOf(tester)
+          .read(videoFrameMetricsProvider.notifier);
+      metrics.update(900, 376, hasFrame: true, aspect: 2.39);
+      expect(
+        containerOf(tester).read(videoFrameMetricsProvider).aspect,
+        closeTo(2.39, 1e-6),
+      );
+      // Sub-1.5% jitter is ignored so layout cannot enter a resize loop.
+      metrics.update(898, 376, hasFrame: true, aspect: 2.40);
+      expect(
+        containerOf(tester).read(videoFrameMetricsProvider).aspect,
+        closeTo(2.39, 1e-6),
+      );
+      // Genuine aspect change (>1.5%) updates cleanly.
+      metrics.update(900, 506, hasFrame: true, aspect: 16 / 9);
+      expect(
+        containerOf(tester).read(videoFrameMetricsProvider).aspect,
+        closeTo(16 / 9, 1e-6),
+      );
+
+      videoCalls.clear();
+      final VideoTextureController controller = containerOf(tester)
+          .read(videoTextureControllerProvider.notifier);
+      await controller.setSize(641, 361);
+      await controller.setSize(643, 362);
+      final List<MethodCall> sizeCalls = videoCalls
+          .where((MethodCall c) => c.method == 'setSize')
+          .toList();
+      expect(sizeCalls, hasLength(1));
+      final Map<Object?, Object?> args =
+          sizeCalls.single.arguments as Map<Object?, Object?>;
+      expect(args['width'], 640);
+      expect(args['height'], 360);
+    },
+  );
 }
