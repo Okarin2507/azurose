@@ -196,7 +196,7 @@ went. The log holds no file names, folder names or paths and starts over at 64 K
 |---|---|
 | `opening`, never `shown` | iOS did not show the picker. After 5 s the app gives up (`picker_not_shown`) and stays usable. |
 | `shown`, then `cancelled` although a file was chosen | The picker closed without handing over the files; suspect the signing tool or its "fix file picker" option. |
-| `closed, waiting for its answer`, then `iOS never answered` | The picker process died. The next tap opens a new picker. |
+| `closed, waiting for its answer`, then `failed, picker_no_answer` | iOS never said what was picked (after 10 s for a folder, 15 min for files, which may still be copying). The next tap opens a new picker right away. |
 | `iOS refused lasting access` | The folder could not be bookmarked, so it would be lost at the next launch. |
 | `imported 0 of N, N unsupported` | None of the files has a format the library scans. |
 

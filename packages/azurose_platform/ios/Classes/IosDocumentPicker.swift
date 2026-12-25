@@ -9,6 +9,8 @@ enum IosPickerError: Error {
     case noPresenter(String)
     /// The picker was presented but never reached the screen.
     case notShown
+    /// The picker closed, but iOS never said what was picked.
+    case noAnswer
     /// Folders were picked, but iOS granted access to none of them.
     case accessDenied
     /// Files were picked, but none could be stored in `Documents/`.
@@ -24,6 +26,8 @@ enum IosPickerError: Error {
             return "no_presenter"
         case .notShown:
             return "picker_not_shown"
+        case .noAnswer:
+            return "picker_no_answer"
         case .accessDenied:
             return "access_denied"
         case .importFailed:
@@ -41,6 +45,8 @@ enum IosPickerError: Error {
             return detail
         case .notShown:
             return "iOS did not show the document picker."
+        case .noAnswer:
+            return "The document picker closed without an answer."
         case .accessDenied:
             return "iOS did not grant access to the picked folder."
         case .importFailed:
@@ -94,8 +100,9 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate,
     private static let checkInterval: TimeInterval = 1
     /// A picker that has not appeared after this many checks is closed.
     private static let notShownChecks = 5
-    /// A picker that left the screen may still be copying the picked files.
-    private static let copyChecks = 120
+    /// A picker that left the screen may still be copying the picked files, which takes minutes
+    /// for a large album from a slow provider.
+    private static let copyChecks = 900
     /// A folder pick copies nothing, so its answer comes at once.
     private static let folderChecks = 10
     /// Lets files that are already on their way win over the end of a swipe.
@@ -184,8 +191,7 @@ final class IosDocumentPicker: NSObject, UIDocumentPickerDelegate,
                 IosDiagnostics.note("\(pick.request.label): closed, waiting for its answer")
             }
             if pick.missedChecks >= (pick.request.asCopy ? Self.copyChecks : Self.folderChecks) {
-                IosDiagnostics.note("\(pick.request.label): iOS never answered")
-                end(pick, .success([]))
+                end(pick, .failure(.noAnswer))
                 return
             }
         }
