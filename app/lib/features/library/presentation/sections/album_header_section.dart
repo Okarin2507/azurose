@@ -61,236 +61,243 @@ class AlbumHeaderSection extends StatelessWidget {
     final ColorScheme scheme = theme.colorScheme;
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String meta = metaSuffix.trim().replaceFirst(RegExp(r'^·\s*'), '');
-    return Card.filled(
-      margin: EdgeInsets.zero,
-      color: scheme.surfaceContainerLow,
-      clipBehavior: Clip.antiAlias,
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) {
-          final bool compact = constraints.maxWidth < 600;
-          final double coverSize = compact ? 160 : 220;
-          final Widget cover = SizedBox.square(
-            dimension: coverSize,
-            child: Card.filled(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              child: CoverImage(
-                path: coverPath,
-                letter: title,
-                semanticLabel: title,
-                decodeExtent: coverSize,
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool compact = constraints.maxWidth < 600;
+        final double coverSize = compact ? 160 : 220;
+        final Widget cover = SizedBox.square(
+          dimension: coverSize,
+          child: Card.filled(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: CoverImage(
+              path: coverPath,
+              letter: title,
+              semanticLabel: title,
+              decodeExtent: coverSize,
+            ),
+          ),
+        );
+        final TargetPlatform platform = theme.platform;
+        final bool isDesktopPlatform =
+            platform == TargetPlatform.linux ||
+            platform == TargetPlatform.macOS ||
+            platform == TargetPlatform.windows;
+        final Widget artistLine = onArtistTap != null
+            ? Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: onArtistTap,
+                  style: isDesktopPlatform
+                      ? TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
+                        )
+                      : null,
+                  child: Text(
+                    artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.titleMedium?.copyWith(color: scheme.primary),
+                  ),
+                ),
+              )
+            : Text(
+                artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleMedium,
+              );
+        final Widget metaLine = Wrap(
+          alignment: WrapAlignment.start,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 6,
+          children: <Widget>[
+            if (meta.isNotEmpty)
+              Text(
+                meta,
+                style: text.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            if (quality != null && quality!.isNotEmpty)
+              Chip(
+                label: Text(quality!),
+                visualDensity: VisualDensity.compact,
+                backgroundColor: scheme.secondaryContainer,
+                labelStyle: text.labelMedium?.copyWith(
+                  color: scheme.onSecondaryContainer,
+                ),
+                side: BorderSide.none,
+              ),
+          ],
+        );
+        final Widget actions = Wrap(
+          alignment: WrapAlignment.start,
+          spacing: 10,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            FilledButton.icon(
+              onPressed: playEnabled ? onPlay : null,
+              icon: const Icon(AzuroseIcons.playArrow),
+              label: Text(l10n.playerPlay),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: playEnabled ? onShuffle : null,
+              icon: const Icon(AzuroseIcons.shuffle),
+              label: Text(l10n.playerShuffle),
+            ),
+            if (!compact && onQueue != null)
+              IconButton(
+                tooltip: l10n.actionAddToQueue,
+                icon: const Icon(AzuroseIcons.queueMusic),
+                onPressed: playEnabled ? onQueue : null,
+              ),
+            if (!compact && onEditTags != null)
+              IconButton(
+                tooltip: l10n.actionEditAlbumTags,
+                icon: const Icon(AzuroseIcons.tune),
+                onPressed: onEditTags,
+              ),
+            ?menu,
+          ],
+        );
+        if (compact) {
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: <Color>[
+                  scheme.primaryContainer.withValues(alpha: 0.38),
+                  scheme.surface,
+                ],
               ),
             ),
-          );
-          final TargetPlatform platform = theme.platform;
-          final bool isDesktopPlatform =
-              platform == TargetPlatform.linux ||
-              platform == TargetPlatform.macOS ||
-              platform == TargetPlatform.windows;
-          final Widget artistLine = onArtistTap != null
-              ? Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: onArtistTap,
-                    style: isDesktopPlatform
-                        ? TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            visualDensity: VisualDensity.compact,
-                          )
-                        : null,
-                    child: Text(
-                      artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.titleMedium?.copyWith(color: scheme.primary),
-                    ),
-                  ),
-                )
-              : Text(
-                  artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.titleMedium,
-                );
-          final Widget metaLine = Wrap(
-            alignment: WrapAlignment.start,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 6,
-            children: <Widget>[
-              if (meta.isNotEmpty)
-                Text(
-                  meta,
-                  style: text.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              if (quality != null && quality!.isNotEmpty)
-                Chip(
-                  label: Text(quality!),
-                  visualDensity: VisualDensity.compact,
-                  backgroundColor: scheme.secondaryContainer,
-                  labelStyle: text.labelMedium?.copyWith(
-                    color: scheme.onSecondaryContainer,
-                  ),
-                  side: BorderSide.none,
-                ),
-            ],
-          );
-          final Widget actions = Wrap(
-            alignment: WrapAlignment.start,
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              FilledButton.icon(
-                onPressed: playEnabled ? onPlay : null,
-                icon: const Icon(AzuroseIcons.playArrow),
-                label: Text(l10n.playerPlay),
-              ),
-              FilledButton.tonalIcon(
-                onPressed: playEnabled ? onShuffle : null,
-                icon: const Icon(AzuroseIcons.shuffle),
-                label: Text(l10n.playerShuffle),
-              ),
-              if (!compact && onQueue != null)
-                IconButton(
-                  tooltip: l10n.actionAddToQueue,
-                  icon: const Icon(AzuroseIcons.queueMusic),
-                  onPressed: playEnabled ? onQueue : null,
-                ),
-              if (!compact && onEditTags != null)
-                IconButton(
-                  tooltip: l10n.actionEditAlbumTags,
-                  icon: const Icon(AzuroseIcons.tune),
-                  onPressed: onEditTags,
-                ),
-              ?menu,
-            ],
-          );
-          if (compact) {
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: <Color>[
-                    scheme.primaryContainer.withValues(alpha: 0.45),
-                    scheme.surface,
-                  ],
-                ),
-              ),
-              child: Stack(
-                children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: <Widget>[
-                        SizedBox.square(
-                          dimension: 192,
-                          child: Card.filled(
-                            margin: EdgeInsets.zero,
-                            clipBehavior: Clip.antiAlias,
-                            child: CoverImage(
-                              path: coverPath,
-                              letter: title,
-                              semanticLabel: title,
-                            ),
+            child: Stack(
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      SizedBox.square(
+                        dimension: 196,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: CoverImage(
+                            path: coverPath,
+                            letter: title,
+                            semanticLabel: title,
+                            decodeExtent: 196,
                           ),
                         ),
-                        const SizedBox(height: 16),
-                        Text(
-                          title,
-                          style: text.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        title,
+                        style: text.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
-                        const SizedBox(height: 4),
-                        if (onArtistTap != null)
-                          TextButton(
-                            onPressed: onArtistTap,
-                            child: Text(
-                              artist,
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.titleMedium,
-                            ),
-                          )
-                        else
-                          Text(
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      if (onArtistTap != null)
+                        TextButton(
+                          onPressed: onArtistTap,
+                          child: Text(
                             artist,
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: text.titleMedium,
-                          ),
-                        if (meta.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Text(
-                              meta,
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.bodyMedium?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
+                            style: text.titleMedium?.copyWith(
+                              color: scheme.primary,
                             ),
                           ),
-                        if (quality != null && quality!.isNotEmpty) ...<Widget>[
-                          const SizedBox(height: 8),
-                          Chip(
-                            label: Text(quality!),
-                            visualDensity: VisualDensity.compact,
+                        )
+                      else
+                        Text(
+                          artist,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleMedium,
+                        ),
+                      if (meta.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            meta,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
-                        ],
-                        const SizedBox(height: 16),
-                        Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: FilledButton.icon(
-                                onPressed: playEnabled ? onPlay : null,
-                                icon: const Icon(AzuroseIcons.playArrow),
-                                label: Text(
-                                  l10n.playerPlay,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: FilledButton.tonalIcon(
-                                onPressed: playEnabled ? onShuffle : null,
-                                icon: const Icon(AzuroseIcons.shuffle),
-                                label: Text(
-                                  l10n.playerShuffle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                          ],
+                        ),
+                      if (quality != null && quality!.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 8),
+                        Chip(
+                          label: Text(quality!),
+                          visualDensity: VisualDensity.compact,
+                          backgroundColor: scheme.secondaryContainer,
+                          labelStyle: text.labelMedium?.copyWith(
+                            color: scheme.onSecondaryContainer,
+                          ),
+                          side: BorderSide.none,
                         ),
                       ],
-                    ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: playEnabled ? onPlay : null,
+                              icon: const Icon(AzuroseIcons.playArrow),
+                              label: Text(
+                                l10n.playerPlay,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton.tonalIcon(
+                              onPressed: playEnabled ? onShuffle : null,
+                              icon: const Icon(AzuroseIcons.shuffle),
+                              label: Text(
+                                l10n.playerShuffle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  if (menu != null) Positioned(top: 0, right: 0, child: menu!),
-                ],
-              ),
-            );
-          }
-          return Column(
+                ),
+                if (menu != null) Positioned(top: 4, right: 4, child: menu!),
+              ],
+            ),
+          );
+        }
+        return Card.filled(
+          margin: EdgeInsets.zero,
+          color: scheme.surfaceContainerLow,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Padding(
@@ -326,9 +333,9 @@ class AlbumHeaderSection extends StatelessWidget {
               ),
               Divider(height: 1, thickness: 1, color: scheme.outlineVariant),
             ],
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }

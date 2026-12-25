@@ -19,14 +19,24 @@ class ActionSnackBarHost extends ConsumerStatefulWidget {
   const ActionSnackBarHost({
     required this.child,
     this.bottomInset = 8,
+    this.rightInset = 16,
+    this.floatingNotices = const <Widget>[],
     super.key,
   });
 
   final Widget child;
 
-  /// Space kept free at the bottom so the bar sits above the player bar or
+  /// Space kept free at the bottom so the popup sits above the player bar or
   /// mini player, never over it (UX_SPEC §10.4 rule 2).
   final double bottomInset;
+
+  /// Space kept free on the right on desktop (shifts left of an open inline
+  /// Queue/Lyrics supporting pane).
+  final double rightInset;
+
+  /// Persistent floating corner cards (scan progress, missing tracks, batch
+  /// lyrics) stacked cleanly above any active snackbar.
+  final List<Widget> floatingNotices;
 
   @override
   ConsumerState<ActionSnackBarHost> createState() => _ActionSnackBarHostState();
@@ -148,79 +158,104 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
   @override
   Widget build(BuildContext context) {
     final SnackMessage? message = _showing;
+    final bool wide = MediaQuery.sizeOf(context).width >= 600;
+    final double maxWidth = wide ? 360 : 420;
     return Stack(
       children: <Widget>[
         widget.child,
-        if (message != null)
+        if (message != null || widget.floatingNotices.isNotEmpty)
           Positioned(
-            left: 16,
-            right: 16,
+            left: wide ? null : 12,
+            right: wide ? widget.rightInset : 12,
             bottom: widget.bottomInset,
             child: SafeArea(
               top: false,
               child: Align(
-                alignment: Alignment.bottomCenter,
+                alignment: wide
+                    ? Alignment.bottomRight
+                    : Alignment.bottomCenter,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: MouseRegion(
-                    onEnter: (_) {
-                      _hovered = true;
-                      _applyPause();
-                    },
-                    onExit: (_) {
-                      _hovered = false;
-                      _applyPause();
-                    },
-                    child: Focus(
-                      onFocusChange: (bool focused) {
-                        _focused = focused;
-                        _applyPause();
-                      },
-                      // WP5.1 (WP5.0 carry-over): the bar animates in with a
-                      // short fade-and-rise instead of popping. The SnackBar's
-                      // own animation stays stopped (the host owns timing);
-                      // the wrapper is keyed by message so each new bar
-                      // animates once. Reduced-motion users get no travel.
-                      child: TweenAnimationBuilder<double>(
-                        key: ObjectKey(message),
-                        tween: Tween<double>(begin: 0, end: 1),
-                        duration: MediaQuery.disableAnimationsOf(context)
-                            ? Duration.zero
-                            : const Duration(milliseconds: 200),
-                        curve: Curves.easeOut,
-                        builder:
-                            (BuildContext context, double t, Widget? child) =>
-                                Opacity(
-                                  opacity: t.clamp(0.0, 1.0).toDouble(),
-                                  child: Transform.translate(
-                                    offset: Offset(0, 8 * (1 - t)),
-                                    child: child,
+                  constraints: BoxConstraints(maxWidth: maxWidth),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: wide
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: <Widget>[
+                      for (final Widget notice in widget.floatingNotices)
+                        notice,
+                      if (message != null)
+                        MouseRegion(
+                          onEnter: (_) {
+                            _hovered = true;
+                            _applyPause();
+                          },
+                          onExit: (_) {
+                            _hovered = false;
+                            _applyPause();
+                          },
+                          child: Focus(
+                            onFocusChange: (bool focused) {
+                              _focused = focused;
+                              _applyPause();
+                            },
+                            child: TweenAnimationBuilder<double>(
+                              key: ObjectKey(message),
+                              tween: Tween<double>(begin: 0, end: 1),
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 260),
+                              curve: Curves.easeOutBack,
+                              builder:
+                                  (
+                                    BuildContext context,
+                                    double t,
+                                    Widget? child,
+                                  ) => Opacity(
+                                    opacity: t.clamp(0.0, 1.0).toDouble(),
+                                    child: Transform.translate(
+                                      offset: Offset(
+                                        wide ? 18 * (1 - t) : 0,
+                                        wide ? 0 : 12 * (1 - t),
+                                      ),
+                                      child: Transform.scale(
+                                        scale: 0.94 + 0.06 * t,
+                                        alignment: wide
+                                            ? Alignment.bottomRight
+                                            : Alignment.bottomCenter,
+                                        child: child,
+                                      ),
+                                    ),
                                   ),
+                              child: SnackBar(
+                                // The host owns dismissal; the default Dismissible
+                                // needs a ScaffoldMessenger this widget does not use.
+                                dismissDirection: DismissDirection.none,
+                                // material_ui 1.13 persists an action bar by default;
+                                // the host timer is the only thing that dismisses it.
+                                persist: true,
+                                duration: _durationFor(message),
+                                animation: const AlwaysStoppedAnimation<double>(
+                                  1,
                                 ),
-                        child: SnackBar(
-                          // The host owns dismissal; the default Dismissible
-                          // needs a ScaffoldMessenger this widget does not use.
-                          dismissDirection: DismissDirection.none,
-                          // material_ui 1.13 persists an action bar by default;
-                          // the host timer is the only thing that dismisses it.
-                          persist: true,
-                          duration: _durationFor(message),
-                          animation: const AlwaysStoppedAnimation<double>(1),
-                          behavior: SnackBarBehavior.floating,
-                          margin: EdgeInsets.zero,
-                          content: Text(message.text),
-                          action: message.actionLabel == null
-                              ? null
-                              : SnackBarAction(
-                                  label: message.actionLabel!,
-                                  onPressed: () {
-                                    message.onAction?.call();
-                                    _dismiss();
-                                  },
-                                ),
+                                behavior: SnackBarBehavior.floating,
+                                margin: EdgeInsets.zero,
+                                content: Text(message.text),
+                                action: message.actionLabel == null
+                                    ? null
+                                    : SnackBarAction(
+                                        label: message.actionLabel!,
+                                        onPressed: () {
+                                          message.onAction?.call();
+                                          _dismiss();
+                                        },
+                                      ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
                 ),
               ),

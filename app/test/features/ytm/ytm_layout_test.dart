@@ -47,7 +47,7 @@ Future<void> _sweepYtm(
   // Library with all four sections.
   await tester.tap(
     find.descendant(
-      of: find.byWidgetPredicate((Widget w) => w is SegmentedButton),
+      of: find.byType(YtmPage),
       matching: find.text(locale == 'vi' ? 'Thư viện' : 'Library'),
     ),
   );
@@ -131,5 +131,24 @@ void main() {
         );
       });
     }
+  }
+
+  for (final bool signedIn in <bool>[false, true]) {
+    testWidgets(
+      'non-compact 600x800 header has no overflow (signedIn=$signedIn)',
+      (WidgetTester tester) async {
+        await pumpYtm(
+          tester,
+          size: const Size(600, 800),
+          signedIn: signedIn,
+          configure: (FakeBridge b) {
+            b.ytmFeedResult = ytmHomeFeed;
+            b.ytmExploreResult = ytmExploreFeed;
+            b.ytmLibraryResult = ytmLibraryFixture;
+          },
+        );
+        _expectNoOverflow(tester, '600x800 signedIn=$signedIn');
+      },
+    );
   }
 }

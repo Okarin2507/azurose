@@ -1,5 +1,7 @@
-// Fade + subtle vertical slide when the wide Settings detail switches groups;
-// snaps instantly when `MediaQuery.disableAnimations` is set.
+// Crisp fade-through transition when the wide Settings detail switches groups:
+// outgoing fades out completely (0 -> 35%) before incoming fades in (35% -> 100%)
+// with a subtle vertical slide, eliminating overlapping ghost/afterimages.
+// Snaps instantly when `MediaQuery.disableAnimations` is set.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -17,9 +19,12 @@ class SettingsPaneSwitcher extends StatelessWidget {
       return child;
     }
     return AnimatedSwitcher(
-      duration: Durations.medium1,
-      switchInCurve: Easing.emphasizedDecelerate,
-      switchOutCurve: Easing.standard,
+      duration: Durations.short4,
+      reverseDuration: Durations.short4,
+      switchInCurve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
+      // On reverse, CurvedAnimation evaluates `1 - reverseCurve.transform(1 - t)`,
+      // so [0, 0.35] fades the outgoing pane out during the first 35% of the exit.
+      switchOutCurve: const Interval(0.0, 0.35, curve: Curves.easeIn),
       layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) =>
           Stack(
             alignment: Alignment.topCenter,
@@ -34,16 +39,24 @@ class SettingsPaneSwitcher extends StatelessWidget {
               ?currentChild,
             ],
           ),
-      transitionBuilder: (Widget child, Animation<double> animation) {
-        final Animation<Offset> slide = Tween<Offset>(
-          begin: const Offset(0, 0.015),
-          end: Offset.zero,
-        ).animate(animation);
-        return FadeTransition(
-          opacity: animation,
-          child: SlideTransition(position: slide, child: child),
-        );
-      },
+      transitionBuilder: (Widget pane, Animation<double> animation) =>
+          FadeTransition(
+            opacity: animation,
+            child: AnimatedBuilder(
+              animation: animation,
+              child: pane,
+              builder: (BuildContext context, Widget? child) {
+                final bool outgoing =
+                    animation.status == AnimationStatus.reverse ||
+                    animation.status == AnimationStatus.dismissed;
+                final double dy = outgoing ? 0 : 0.015 * (1 - animation.value);
+                return FractionalTranslation(
+                  translation: Offset(0, dy),
+                  child: child,
+                );
+              },
+            ),
+          ),
       child: child,
     );
   }

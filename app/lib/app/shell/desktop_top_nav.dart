@@ -10,11 +10,9 @@ library;
 import 'dart:async';
 
 import 'package:azurose/app/shell/desktop_top_search.dart';
-import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/window_close.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/widgets/add_music.dart';
@@ -98,21 +96,29 @@ class DesktopTopNav extends ConsumerWidget {
         onPressed: () => showShortcutsDialog(context),
         style: TextButton.styleFrom(
           foregroundColor: scheme.onSurface,
-          minimumSize: const Size(0, 40),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          visualDensity: VisualDensity.standard,
+          minimumSize: const Size(0, 38),
+          maximumSize: const Size(double.infinity, 38),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          alignment: Alignment.center,
           shape: const StadiumBorder(),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
-            const AzuroseLogo(size: 26),
+            const AzuroseLogo(size: 24),
             if (!compact) ...<Widget>[
               const SizedBox(width: 10),
               Text(
                 l10n.appTitle,
+                maxLines: 1,
+                softWrap: false,
                 style: text.titleMedium?.copyWith(
                   color: scheme.onSurface,
                   fontWeight: FontWeight.w700,
+                  height: 1.0,
                 ),
               ),
             ],
@@ -130,9 +136,7 @@ class DesktopTopNav extends ConsumerWidget {
     final int libraryTab = ref.watch(libraryTabProvider).index;
     final bool libraryRoute =
         location == '/library' || location.startsWith('/library/');
-    final bool showMini = ref.watch(capabilitiesProvider).supportsMiniPlayerWindow;
-    final bool fullButtons =
-        width >= (ytmEnabled ? (showMini ? 1360 : 1240) : (showMini ? 1240 : 1140));
+    final bool fullButtons = width >= (ytmEnabled ? 1320 : 1220);
     final bool compactBrand = width < 820;
     final bool settingsOn =
         location == '/settings' || location.startsWith('/settings/');
@@ -148,8 +152,7 @@ class DesktopTopNav extends ConsumerWidget {
 
     final bool playlistsOn =
         location == '/playlists' || location.startsWith('/playlists/');
-    final bool statsOn =
-        location == '/stats' || location.startsWith('/stats/');
+    final bool statsOn = location == '/stats' || location.startsWith('/stats/');
     final bool ytmOn = location == '/ytm' || location.startsWith('/ytm/');
     final List<SlidingPillItem> navItems = <SlidingPillItem>[
       SlidingPillItem(
@@ -199,6 +202,13 @@ class DesktopTopNav extends ConsumerWidget {
               onPressed: () => _addMusic(context, ref),
               icon: const Icon(AzuroseIcons.folderOpen, size: 18),
               label: Text(l10n.libraryAddMusic),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.standard,
+                minimumSize: const Size(0, 38),
+                maximumSize: const Size(double.infinity, 38),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
             ),
           )
         : _iconButton(
@@ -214,11 +224,25 @@ class DesktopTopNav extends ConsumerWidget {
                     onPressed: () => _navigate(context, ref, '/settings'),
                     icon: const Icon(AzuroseIcons.settings, size: 18),
                     label: Text(l10n.navSettings),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.standard,
+                      minimumSize: const Size(0, 38),
+                      maximumSize: const Size(double.infinity, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                   )
                 : TextButton.icon(
                     onPressed: () => _navigate(context, ref, '/settings'),
                     icon: const Icon(AzuroseIcons.settings, size: 18),
                     label: Text(l10n.navSettings),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.standard,
+                      minimumSize: const Size(0, 38),
+                      maximumSize: const Size(double.infinity, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                   ),
           )
         : _iconButton(
@@ -288,9 +312,11 @@ class DesktopTopNav extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 10, 0),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
                     Expanded(
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: <Widget>[
                           _brand(context, l10n, compactBrand),
                           const SizedBox(width: 6),
@@ -316,17 +342,6 @@ class DesktopTopNav extends ConsumerWidget {
                     addMusic,
                     const SizedBox(width: 2),
                     settings,
-                    if (showMini) ...<Widget>[
-                      const SizedBox(width: 2),
-                      _iconButton(
-                        icon: AzuroseIcons.subtitles,
-                        tooltip: l10n.playerMiniPlayerTooltip,
-                        onPressed: () => ref
-                            .read(miniPlayerModeProvider.notifier)
-                            .toggle()
-                            .ignore(),
-                      ),
-                    ],
                     if (showWindowButtons) ...<Widget>[
                       const SizedBox(width: 4),
                       windowButtons,

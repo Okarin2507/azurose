@@ -242,6 +242,7 @@ class _YtmPageState extends ConsumerState<YtmPage> {
                 unawaited(_feed.loadExplore(refresh: false)),
             onRetryExplore: () => unawaited(_feed.loadExplore(refresh: true)),
             onRetryLibrary: () => unawaited(_feed.loadLibrary(refresh: true)),
+            onRefresh: _reload,
           ),
         ),
       ],

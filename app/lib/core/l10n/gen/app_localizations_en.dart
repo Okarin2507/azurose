@@ -1600,6 +1600,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get librarySortDescending => 'Sort descending';
 
   @override
+  String get librarySortOrderOldest => 'Oldest';
+
+  @override
+  String get librarySortOrderNewest => 'Newest';
+
+  @override
+  String get librarySortOrderFewest => 'Fewest';
+
+  @override
+  String get librarySortOrderMost => 'Most';
+
+  @override
+  String get librarySortOrderAZ => 'A–Z';
+
+  @override
+  String get librarySortOrderZA => 'Z–A';
+
+  @override
   String get libraryViewGrid => 'Grid';
 
   @override

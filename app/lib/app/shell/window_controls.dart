@@ -118,7 +118,7 @@ final class WindowControls {
     int? x,
     int? y,
     int width = 380,
-    int height = 148,
+    int height = 128,
   }) async {
     try {
       final bool? entered = await _channel.invokeMethod<bool>(

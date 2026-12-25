@@ -1,8 +1,11 @@
-/// One titled YouTube Music shelf: a horizontal row on compact widths and a
-/// responsive multi-column grid on medium/expanded/desktop screens (D-30).
+/// One titled YouTube Music shelf: a horizontal row on compact widths and the
+/// legacy iced 1.0 layout on desktop (tracks in a 2–3 column compact tile
+/// grid, albums/artists/playlists in a responsive card grid; D-30).
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/util/format.dart';
+import 'package:azurose/features/ytm/presentation/widgets/ytm_artwork.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_shelf_card.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -38,17 +41,21 @@ class YtmShelfSection extends StatelessWidget {
     }
     final TextTheme text = Theme.of(context).textTheme;
     final List<YtmTrack> tracks = <YtmTrack>[];
+    final List<YtmShelfItem> cardItems = <YtmShelfItem>[];
     for (final YtmShelfItem item in shelf.items) {
-      if (item.kind != YtmShelfItemKind.track) {
-        continue;
-      }
-      final YtmTrack? track = item.track;
-      if (track != null) {
-        tracks.add(track);
+      if (item.kind == YtmShelfItemKind.track) {
+        final YtmTrack? track = item.track;
+        if (track != null) {
+          tracks.add(track);
+        }
+      } else {
+        cardItems.add(item);
       }
     }
     final bool compact = MediaQuery.sizeOf(context).width < 600;
     final double gutter = compact ? 16 : 24;
+    final String sourceTitle = shelf.title.trim();
+
     Widget card(YtmShelfItem item, double width) {
       switch (item.kind) {
         case YtmShelfItemKind.track:
@@ -66,7 +73,7 @@ class YtmShelfSection extends StatelessWidget {
               onPlayTracks(
                 tracks,
                 index < 0 ? 0 : index,
-                shelf.title.isEmpty ? track.artist : shelf.title,
+                sourceTitle.isEmpty ? track.artist : sourceTitle,
               );
             },
           );
@@ -120,7 +127,7 @@ class YtmShelfSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          if (shelf.title.trim().isNotEmpty)
+          if (sourceTitle.isNotEmpty)
             Padding(
               padding: EdgeInsets.fromLTRB(gutter, 10, gutter, 8),
               child: Text(
@@ -153,7 +160,7 @@ class YtmShelfSection extends StatelessWidget {
                   height: cardHeight,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
-                    scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(256),
                     padding: EdgeInsets.symmetric(horizontal: gutter),
                     itemCount: shelf.items.length,
                     separatorBuilder: (BuildContext context, int index) =>
@@ -163,29 +170,153 @@ class YtmShelfSection extends StatelessWidget {
                   ),
                 );
               }
-              final int columns =
+              final int cardCols =
                   (((width - gutter * 2) + _gap) / (_gridCardWidth + _gap))
                       .floor()
-                      .clamp(2, 6);
+                      .clamp(2, 7);
               final double cardWidth =
-                  ((width - gutter * 2 - _gap * (columns - 1)) / columns).clamp(
-                    _gridCardWidth,
-                    _maxCardWidth,
-                  );
+                  ((width - gutter * 2 - _gap * (cardCols - 1)) / cardCols)
+                      .clamp(_gridCardWidth, _maxCardWidth);
+              final int trackCols = width >= 1400
+                  ? 3
+                  : width >= 920
+                  ? 2
+                  : 1;
+              final double trackTileWidth =
+                  ((width - gutter * 2 - _gap * (trackCols - 1)) / trackCols)
+                      .floorToDouble();
               return Padding(
                 padding: EdgeInsets.symmetric(horizontal: gutter),
-                child: Wrap(
-                  spacing: _gap,
-                  runSpacing: _gap,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    for (final YtmShelfItem item in shelf.items)
-                      card(item, cardWidth),
+                    if (tracks.isNotEmpty)
+                      Wrap(
+                        spacing: _gap,
+                        runSpacing: 6,
+                        children: <Widget>[
+                          for (int i = 0; i < tracks.length; i++)
+                            _DesktopTrackTile(
+                              width: trackTileWidth,
+                              track: tracks[i],
+                              onTap: () => onPlayTracks(
+                                tracks,
+                                i,
+                                sourceTitle.isEmpty
+                                    ? tracks[i].artist
+                                    : sourceTitle,
+                              ),
+                            ),
+                        ],
+                      ),
+                    if (tracks.isNotEmpty && cardItems.isNotEmpty)
+                      const SizedBox(height: 12),
+                    if (cardItems.isNotEmpty)
+                      Wrap(
+                        spacing: _gap,
+                        runSpacing: _gap,
+                        children: <Widget>[
+                          for (final YtmShelfItem item in cardItems)
+                            card(item, cardWidth),
+                        ],
+                      ),
                   ],
                 ),
               );
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Compact horizontal track tile matching legacy iced `shelf_track_tile`.
+class _DesktopTrackTile extends StatelessWidget {
+  const _DesktopTrackTile({
+    required this.width,
+    required this.track,
+    required this.onTap,
+  });
+
+  final double width;
+  final YtmTrack track;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final String subtitle = track.album.trim().isEmpty
+        ? track.artist
+        : '${track.artist} · ${track.album}';
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minWidth: width,
+        maxWidth: width,
+        minHeight: 58,
+      ),
+      child: Material(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              children: <Widget>[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: YtmArtwork(
+                    url: track.artworkUrl,
+                    size: 42,
+                    semanticLabel: track.title,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      if (subtitle.trim().isNotEmpty)
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (track.durationS > 0) ...<Widget>[
+                  const SizedBox(width: 8),
+                  Text(
+                    formatDuration(track.durationS),
+                    style: text.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

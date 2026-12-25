@@ -46,6 +46,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/sections/album_detail_header_section.dart';
+import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
 import 'package:azurose/features/library/presentation/widgets/artist_detail_header.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
@@ -1153,15 +1154,16 @@ void main() {
       bridge = await _restart(tester, playing: false);
       await tester.tap(find.text('Artists'));
       await tester.pumpAndSettle();
-      final Finder artistRow = find.byType(ListTile).first;
+      final Finder artistCard = find
+          .descendant(
+            of: find.byType(ArtistListSection),
+            matching: find.byType(AlbumCard),
+          )
+          .first;
       await _expectSurfaceMenu(
         tester,
-        'Artist list row',
-        item: artistRow,
-        anchor: find.descendant(
-          of: artistRow,
-          matching: find.byTooltip(_l10n(tester).actionMoreOptions),
-        ),
+        'Artist grid card',
+        item: artistCard,
         definitions: ArtistActions.definitions,
         expected: _artistListMenu,
         covered: covered,

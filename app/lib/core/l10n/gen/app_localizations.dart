@@ -2871,6 +2871,42 @@ abstract class AppLocalizations {
   /// **'Sort descending'**
   String get librarySortDescending;
 
+  /// Short label for ascending date/year sort order.
+  ///
+  /// In en, this message translates to:
+  /// **'Oldest'**
+  String get librarySortOrderOldest;
+
+  /// Short label for descending date/year sort order.
+  ///
+  /// In en, this message translates to:
+  /// **'Newest'**
+  String get librarySortOrderNewest;
+
+  /// Short label for ascending play count sort order.
+  ///
+  /// In en, this message translates to:
+  /// **'Fewest'**
+  String get librarySortOrderFewest;
+
+  /// Short label for descending play count sort order.
+  ///
+  /// In en, this message translates to:
+  /// **'Most'**
+  String get librarySortOrderMost;
+
+  /// Short label for ascending alphabetical sort order.
+  ///
+  /// In en, this message translates to:
+  /// **'A–Z'**
+  String get librarySortOrderAZ;
+
+  /// Short label for descending alphabetical sort order.
+  ///
+  /// In en, this message translates to:
+  /// **'Z–A'**
+  String get librarySortOrderZA;
+
   /// Segment of the Albums view toggle (UX_SPEC §4.2).
   ///
   /// In en, this message translates to:

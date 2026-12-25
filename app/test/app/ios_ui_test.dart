@@ -890,7 +890,7 @@ void main() {
         );
         expect(find.text('YT Music'), findsNothing);
         final NavigationBar bar = tester.widget(find.byType(NavigationBar));
-        expect(bar.destinations, hasLength(5));
+        expect(bar.destinations, hasLength(4));
         expect(
           find.descendant(
             of: find.byType(NavigationBar),

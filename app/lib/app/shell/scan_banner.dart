@@ -41,41 +41,79 @@ class ScanBanner extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
     return Material(
-      color: scheme.surfaceContainerHighest,
+      color: scheme.surfaceContainerHigh,
+      elevation: 6,
+      shadowColor: scheme.shadow.withValues(alpha: 0.35),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.65)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-        child: Row(
-          children: <Widget>[
-            if (progress != null) ...<Widget>[
-              Expanded(
-                child: LinearProgressIndicator(
-                  value: progress.total > 0
-                      ? progress.scanned / progress.total
-                      : null,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Text(
-                l10n.scanScanning(
-                  progress.phase,
-                  progress.scanned,
-                  progress.total,
-                ),
-              ),
-              TextButton(
-                onPressed: () =>
-                    ref.read(libraryPlaybackProvider).cancelScan().ignore(),
-                child: Text(l10n.libraryCancelScan),
-              ),
-            ] else
-              Text(
+        padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+        child: progress != null
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: progress.total > 0
+                              ? progress.scanned / progress.total
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          l10n.scanScanning(
+                            progress.phase,
+                            progress.scanned,
+                            progress.total,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => ref
+                            .read(libraryPlaybackProvider)
+                            .cancelScan()
+                            .ignore(),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        child: Text(l10n.libraryCancelScan),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: progress.total > 0
+                          ? progress.scanned / progress.total
+                          : null,
+                    ),
+                  ),
+                ],
+              )
+            : Text(
                 finishedCancelled!
                     ? l10n.scanCancelled
                     : l10n.scanUpToDate(trackCount),
+                style: text.bodyMedium,
               ),
-          ],
-        ),
       ),
     );
   }

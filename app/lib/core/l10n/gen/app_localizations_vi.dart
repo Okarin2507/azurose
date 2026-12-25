@@ -1600,6 +1600,24 @@ class AppLocalizationsVi extends AppLocalizations {
   String get librarySortDescending => 'Sắp xếp giảm dần';
 
   @override
+  String get librarySortOrderOldest => 'Cũ nhất';
+
+  @override
+  String get librarySortOrderNewest => 'Mới nhất';
+
+  @override
+  String get librarySortOrderFewest => 'Ít nhất';
+
+  @override
+  String get librarySortOrderMost => 'Nhiều nhất';
+
+  @override
+  String get librarySortOrderAZ => 'A–Z';
+
+  @override
+  String get librarySortOrderZA => 'Z–A';
+
+  @override
   String get libraryViewGrid => 'Lưới';
 
   @override

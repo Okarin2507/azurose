@@ -47,6 +47,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   String _query = '';
 
   @override
+  void didUpdateWidget(covariant SettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.group != widget.group && _query.trim().isNotEmpty) {
+      _queryController.clear();
+      _query = '';
+    }
+  }
+
+  @override
   void dispose() {
     _queryController.dispose();
     _searchFocus.dispose();

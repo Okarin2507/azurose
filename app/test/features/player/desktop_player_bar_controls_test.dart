@@ -1,5 +1,5 @@
 /// DesktopPlayerBar WP-DESK-1 polish: 94 dp height, 48 dp play button,
-/// volume slider geometry (110/88 dp, visible from 1050 dp), volume tooltip
+/// volume slider geometry (96/80 dp, visible from 1140 dp), volume tooltip
 /// and mouse-wheel volume adjustments.
 library;
 
@@ -45,11 +45,7 @@ void main() {
   testWidgets('bar is 94 dp with a 48 dp filled play button', (
     WidgetTester tester,
   ) async {
-    await pumpApp(
-      tester,
-      size: const Size(1440, 900),
-      snapshot: _playing(),
-    );
+    await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
 
     expect(tester.getSize(find.byType(DesktopPlayerBar)).height, 94);
     expect(PlayerBar.barHeight, 94);
@@ -62,43 +58,33 @@ void main() {
     expect(playSize, const Size(48, 48));
   });
 
-  testWidgets('wide volume slider is 110 dp and carries the percentage tooltip', (
-    WidgetTester tester,
-  ) async {
-    await pumpApp(
-      tester,
-      size: const Size(1440, 900),
-      snapshot: _playing(),
-    );
+  testWidgets(
+    'wide volume slider is 96 dp and carries the percentage tooltip',
+    (WidgetTester tester) async {
+      await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
 
-    final Finder sliders = _bar(find.byType(Slider));
-    expect(sliders, findsNWidgets(2));
-    final Size volumeSize = tester.getSize(sliders.at(1));
-    expect(volumeSize.width, inInclusiveRange(108, 112));
-    expect(find.byTooltip('Volume 80%'), findsOneWidget);
-  });
+      final Finder sliders = _bar(find.byType(Slider));
+      expect(sliders, findsNWidgets(2));
+      final Size volumeSize = tester.getSize(sliders.at(1));
+      expect(volumeSize.width, inInclusiveRange(94, 98));
+      expect(find.byTooltip('Volume 80%'), findsOneWidget);
+    },
+  );
 
-  testWidgets('condensed volume slider is 88 dp from 1050 dp and hidden below it', (
-    WidgetTester tester,
-  ) async {
-    await pumpApp(
-      tester,
-      size: const Size(1100, 900),
-      snapshot: _playing(),
-    );
-    final Finder sliders = _bar(find.byType(Slider));
-    expect(sliders, findsNWidgets(2));
-    expect(tester.getSize(sliders.at(1)).width, greaterThanOrEqualTo(88));
-    expect(find.byTooltip('Volume 80%'), findsOneWidget);
+  testWidgets(
+    'condensed volume slider is 80 dp from 1140 dp and hidden below it',
+    (WidgetTester tester) async {
+      await pumpApp(tester, size: const Size(1140, 900), snapshot: _playing());
+      final Finder sliders = _bar(find.byType(Slider));
+      expect(sliders, findsNWidgets(2));
+      expect(tester.getSize(sliders.at(1)).width, inInclusiveRange(78, 82));
+      expect(find.byTooltip('Volume 80%'), findsOneWidget);
 
-    await pumpApp(
-      tester,
-      size: const Size(1040, 900),
-      snapshot: _playing(),
-    );
-    expect(_bar(find.byType(Slider)), findsOneWidget);
-    expect(find.byTooltip('Volume 80%'), findsNothing);
-  });
+      await pumpApp(tester, size: const Size(1139, 900), snapshot: _playing());
+      expect(_bar(find.byType(Slider)), findsOneWidget);
+      expect(find.byTooltip('Volume 80%'), findsNothing);
+    },
+  );
 
   testWidgets('mouse wheel over the volume cluster adjusts by 5 percent', (
     WidgetTester tester,

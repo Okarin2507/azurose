@@ -1,13 +1,13 @@
 /// The top-level destinations, in UX_SPEC §2.1 order, and the location ↔ index mapping.
 ///
-/// The compact `NavigationBar` keeps five destinations, Search included. When
-/// YouTube Music is enabled (D-30, P10 `WP10.2c`) slot 4 swaps from Stats to
-/// **YT Music**; Stats stays reachable through the Library compact header
-/// action button (Compose `Navigation.kt` parity). Desktop uses the horizontal
-/// top bar (D-33, WP5.22) with Albums / Tracks / Artists / Playlists / Stats /
-/// YT Music pills; [railDestinationPaths] remains the touch-platform rail set
-/// (no Search: the chrome search field owns it), and with YouTube Music
-/// enabled the rail gains a dedicated YT Music item alongside Stats (D-30).
+/// On compact mobile, Search is a simple icon button in the Library top bar,
+/// so the bottom `NavigationBar` carries Library / Playlists / Stats / Settings
+/// (and YT Music between Stats and Settings when enabled, D-30). Desktop uses
+/// the horizontal top bar (D-33, WP5.22) with Albums / Tracks / Artists /
+/// Playlists / Stats / YT Music pills; [railDestinationPaths] remains the
+/// touch-platform rail set (no Search: the chrome search field owns it), and
+/// with YouTube Music enabled the rail gains a dedicated YT Music item
+/// alongside Stats (D-30).
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
@@ -16,16 +16,15 @@ import 'package:azurose_ui/adaptive/adaptive_scaffold.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The route of each compact-bar destination with YTM off, in the same order
-/// as [buildDestinations]. Shortcuts (`Ctrl+1…5`) index into this list.
+/// as [buildDestinations]. Search lives as a top-bar icon on compact mobile.
 const List<String> destinationPaths = <String>[
   '/library',
   '/playlists',
-  '/search',
   '/stats',
   '/settings',
 ];
 
-/// The YouTube Music destination route (replaces slot 4 when enabled, P10).
+/// The YouTube Music destination route (added before Settings when enabled, P10).
 const String ytmDestinationPath = '/ytm';
 
 /// The compact-bar paths for the active feature set.
@@ -33,7 +32,7 @@ List<String> destinationPathsFor({required bool ytmEnabled}) => ytmEnabled
     ? const <String>[
         '/library',
         '/playlists',
-        '/search',
+        '/stats',
         ytmDestinationPath,
         '/settings',
       ]
@@ -69,18 +68,16 @@ AdaptiveDestination _destination(IconData icon, String label) =>
       label: label,
     );
 
-/// The five destinations for the compact bar, localised. With [ytmEnabled]
-/// slot 4 is YT Music instead of Stats (D-30).
+/// The compact-bar destinations, localised. Search lives in the top bar;
+/// with [ytmEnabled] YT Music joins alongside Stats before Settings.
 List<AdaptiveDestination> buildDestinations(
   AppLocalizations l10n, {
   bool ytmEnabled = false,
 }) => <AdaptiveDestination>[
   _destination(AzuroseIcons.libraryMusic, l10n.navLibrary),
   _destination(AzuroseIcons.queueMusic, l10n.navPlaylists),
-  _destination(AzuroseIcons.search, l10n.navSearch),
-  ytmEnabled
-      ? _destination(AzuroseIcons.musicNote, l10n.navYtMusic)
-      : _destination(AzuroseIcons.history, l10n.navStats),
+  _destination(AzuroseIcons.history, l10n.navStats),
+  if (ytmEnabled) _destination(AzuroseIcons.musicNote, l10n.navYtMusic),
   _destination(AzuroseIcons.settings, l10n.navSettings),
 ];
 

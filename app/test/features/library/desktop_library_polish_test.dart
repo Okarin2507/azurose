@@ -115,50 +115,49 @@ Future<FakeBridge> _pumpDesktop(
 );
 
 void main() {
-  testWidgets(
-    'desktop tabs cross-fade, settle, and preserve scroll state',
-    (WidgetTester tester) async {
-      await _pumpDesktop(tester, albums: _albums(60));
-      final ScrollableState scrollable = tester.state<ScrollableState>(
-        find.descendant(
-          of: find.byType(GridView),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      scrollable.position.jumpTo(240);
-      await tester.pumpAndSettle();
-      final double offset = scrollable.position.pixels;
-      expect(offset, greaterThan(0));
+  testWidgets('desktop tabs cross-fade, settle, and preserve scroll state', (
+    WidgetTester tester,
+  ) async {
+    await _pumpDesktop(tester, albums: _albums(60));
+    final ScrollableState scrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(GridView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    scrollable.position.jumpTo(240);
+    await tester.pumpAndSettle();
+    final double offset = scrollable.position.pixels;
+    expect(offset, greaterThan(0));
 
-      await tester.tap(_inTopBar(find.text('Artists')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(
-        find.byType(ArtistListSection),
-        findsOneWidget,
-        reason: 'incoming tab is already built during the transition',
-      );
-      expect(
-        find.byType(AlbumGridSection),
-        findsOneWidget,
-        reason: 'outgoing tab stays visible while the spring plays',
-      );
+    await tester.tap(_inTopBar(find.text('Artists')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(
+      find.byType(ArtistListSection),
+      findsOneWidget,
+      reason: 'incoming tab is already built during the transition',
+    );
+    expect(
+      find.byType(AlbumGridSection),
+      findsOneWidget,
+      reason: 'outgoing tab stays visible while the spring plays',
+    );
 
-      await tester.pumpAndSettle();
-      expect(find.byType(ArtistListSection), findsOneWidget);
-      expect(find.byType(AlbumGridSection), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.byType(ArtistListSection), findsOneWidget);
+    expect(find.byType(AlbumGridSection), findsNothing);
 
-      await tester.tap(_inTopBar(find.text('Albums')));
-      await tester.pumpAndSettle();
-      final ScrollableState restored = tester.state<ScrollableState>(
-        find.descendant(
-          of: find.byType(GridView),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      expect(restored.position.pixels, closeTo(offset, 0.5));
-    },
-  );
+    await tester.tap(_inTopBar(find.text('Albums')));
+    await tester.pumpAndSettle();
+    final ScrollableState restored = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(GridView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(restored.position.pixels, closeTo(offset, 0.5));
+  });
 
   testWidgets('desktop tab switcher obeys disableAnimations', (
     WidgetTester tester,
@@ -168,7 +167,9 @@ void main() {
       settings: AppSettings.defaults().copyWith(enableAnimations: false),
     );
     expect(
-      MediaQuery.disableAnimationsOf(tester.element(find.byType(LibraryLayout))),
+      MediaQuery.disableAnimationsOf(
+        tester.element(find.byType(LibraryLayout)),
+      ),
       isTrue,
     );
 
@@ -178,72 +179,23 @@ void main() {
     expect(find.byType(AlbumGridSection), findsNothing);
   });
 
-  testWidgets('DesktopLibraryHeader animates its collapsible panel', (
+  testWidgets('DesktopLibraryHeader omits filter controls on desktop', (
     WidgetTester tester,
   ) async {
     await _pumpDesktop(tester);
     final Finder header = find.byType(DesktopLibraryHeader);
-    final double closedHeight = tester.getSize(header).height;
-    final AnimatedSize size = tester.widget<AnimatedSize>(
-      find.descendant(of: header, matching: find.byType(AnimatedSize)),
-    );
-    expect(size.duration, const Duration(milliseconds: 320));
-    Finder headerField() => find.descendant(
-      of: header,
-      matching: find.byType(TextField),
-    );
-    expect(headerField(), findsNothing);
-
-    await tester.tap(find.byTooltip('Filters and sorting'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    final double midHeight = tester.getSize(header).height;
-    expect(headerField(), findsOneWidget);
-    expect(midHeight, greaterThan(closedHeight));
-    await tester.pumpAndSettle();
-    final double openHeight = tester.getSize(header).height;
-    expect(openHeight, greaterThan(midHeight));
-    expect(find.text('Filter albums'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Filters and sorting'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byTooltip('Filters and sorting'), findsNothing);
     expect(
-      headerField(),
-      findsOneWidget,
-      reason: 'the panel stays mounted while its collapse animation plays',
-    );
-    await tester.pumpAndSettle();
-    expect(headerField(), findsNothing);
-  });
-
-  testWidgets('DesktopLibraryHeader panel snaps when animations are disabled', (
-    WidgetTester tester,
-  ) async {
-    await _pumpDesktop(
-      tester,
-      settings: AppSettings.defaults().copyWith(enableAnimations: false),
-    );
-    final Finder header = find.byType(DesktopLibraryHeader);
-    expect(
-      find.descendant(of: header, matching: find.byType(AnimatedSize)),
+      find.descendant(of: header, matching: find.byType(TextField)),
       findsNothing,
-      reason: 'reduce motion renders the panel without animation wrappers',
     );
-    Finder headerField() => find.descendant(
-      of: header,
-      matching: find.byType(TextField),
+    expect(
+      find.descendant(of: header, matching: find.byType(FilterChip)),
+      findsNothing,
     );
-
-    await tester.tap(find.byTooltip('Filters and sorting'));
-    await tester.pump();
-    expect(headerField(), findsOneWidget);
-    await tester.tap(find.byTooltip('Filters and sorting'));
-    await tester.pump();
-    expect(headerField(), findsNothing);
   });
 
-  testWidgets('wide desktop artists render as tonal cards in list-detail', (
+  testWidgets('wide desktop artists render as tonal grid cards', (
     WidgetTester tester,
   ) async {
     await _pumpDesktop(tester, size: const Size(1000, 800));
@@ -251,28 +203,26 @@ void main() {
     await tester.pumpAndSettle();
 
     final Finder section = find.byType(ArtistListSection);
-    final Finder list = find.descendant(
+    final Finder grid = find.descendant(
       of: section,
-      matching: find.byType(ListView),
+      matching: find.byType(GridView),
     );
-    expect(list, findsOneWidget);
+    expect(grid, findsOneWidget);
     final List<Card> cards = tester
         .widgetList<Card>(
-          find.descendant(of: list, matching: find.byType(Card)),
+          find.descendant(of: grid, matching: find.byType(Card)),
         )
         .toList();
     expect(cards, hasLength(3));
-    final ColorScheme scheme = Theme.of(
-      tester.element(section),
-    ).colorScheme;
+    final ColorScheme scheme = Theme.of(tester.element(section)).colorScheme;
     expect(cards.first.color, scheme.surfaceContainerLow);
     final List<CoverImage> covers = tester
         .widgetList<CoverImage>(
-          find.descendant(of: list, matching: find.byType(CoverImage)),
+          find.descendant(of: grid, matching: find.byType(CoverImage)),
         )
         .toList();
     expect(covers, isNotEmpty);
-    expect(covers.every((CoverImage c) => c.decodeExtent == 48), isTrue);
+    expect(covers.every((CoverImage c) => (c.decodeExtent ?? 0) > 48), isTrue);
   });
 
   testWidgets('compact mobile artists stay list rows', (
@@ -307,9 +257,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final Finder header = find.byType(AlbumHeaderSection);
-    final ColorScheme scheme = Theme.of(
-      tester.element(header),
-    ).colorScheme;
+    final ColorScheme scheme = Theme.of(tester.element(header)).colorScheme;
     final TextTheme text = Theme.of(tester.element(header)).textTheme;
     final Text title = tester.widget<Text>(
       find.descendant(of: header, matching: find.text('Album')).first,
@@ -348,9 +296,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await _pumpDesktop(tester);
-    containerOf(tester)
-        .read(routerProvider)
-        .go(LibraryRoutes.artist('artist'));
+    containerOf(tester).read(routerProvider).go(LibraryRoutes.artist('artist'));
     await tester.pumpAndSettle();
 
     final Finder header = find.byType(ArtistDetailHeader);
@@ -363,10 +309,7 @@ void main() {
     );
     expect(name.style?.fontWeight, FontWeight.w700);
     expect(
-      find.descendant(
-        of: header,
-        matching: find.text('1 album · 2 tracks'),
-      ),
+      find.descendant(of: header, matching: find.text('1 album · 2 tracks')),
       findsOneWidget,
     );
     expect(
@@ -394,9 +337,7 @@ void main() {
       ),
       findsNothing,
     );
-    containerOf(tester)
-        .read(routerProvider)
-        .go(LibraryRoutes.artist('artist'));
+    containerOf(tester).read(routerProvider).go(LibraryRoutes.artist('artist'));
     await tester.pumpAndSettle();
     expect(
       find.descendant(
@@ -421,30 +362,21 @@ void main() {
     expect(widget.padding, const EdgeInsets.fromLTRB(8, 8, 8, 24));
   });
 
-  testWidgets('albums filter state survives a desktop tab round trip', (
+  testWidgets('albums sort state survives a desktop tab round trip', (
     WidgetTester tester,
   ) async {
     await _pumpDesktop(tester);
-    await tester.tap(find.byTooltip('Filters and sorting'));
+    await tester.tap(find.textContaining('Sort:'));
     await tester.pumpAndSettle();
-    final Finder headerField = find.descendant(
-      of: find.byType(DesktopLibraryHeader),
-      matching: find.byType(TextField),
-    );
-    await tester.enterText(headerField, 'Album');
+    await tester.tap(find.text('Name'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('Sort: Name'), findsOneWidget);
 
     await tester.tap(_inTopBar(find.text('Artists')));
     await tester.pumpAndSettle();
     await tester.tap(_inTopBar(find.text('Albums')));
     await tester.pumpAndSettle();
 
-    final TextField restored = tester.widget<TextField>(
-      find.descendant(
-        of: find.byType(DesktopLibraryHeader),
-        matching: find.byType(TextField),
-      ),
-    );
-    expect(restored.controller?.text, 'Album');
+    expect(find.textContaining('Sort: Name'), findsOneWidget);
   });
 }

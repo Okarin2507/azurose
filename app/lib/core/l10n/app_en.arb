@@ -2183,6 +2183,30 @@
   "@librarySortDescending": {
     "description": "Tooltip of the sort direction button while the list sorts descending."
   },
+  "librarySortOrderOldest": "Oldest",
+  "@librarySortOrderOldest": {
+    "description": "Short label for ascending date/year sort order."
+  },
+  "librarySortOrderNewest": "Newest",
+  "@librarySortOrderNewest": {
+    "description": "Short label for descending date/year sort order."
+  },
+  "librarySortOrderFewest": "Fewest",
+  "@librarySortOrderFewest": {
+    "description": "Short label for ascending play count sort order."
+  },
+  "librarySortOrderMost": "Most",
+  "@librarySortOrderMost": {
+    "description": "Short label for descending play count sort order."
+  },
+  "librarySortOrderAZ": "A–Z",
+  "@librarySortOrderAZ": {
+    "description": "Short label for ascending alphabetical sort order."
+  },
+  "librarySortOrderZA": "Z–A",
+  "@librarySortOrderZA": {
+    "description": "Short label for descending alphabetical sort order."
+  },
   "libraryViewGrid": "Grid",
   "@libraryViewGrid": {
     "description": "Segment of the Albums view toggle (UX_SPEC §4.2)."

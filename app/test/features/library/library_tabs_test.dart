@@ -6,12 +6,14 @@ library;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_section.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
 import 'package:azurose/features/library/presentation/sections/artist_list_section.dart';
 import 'package:azurose/features/library/presentation/widgets/selection_bar.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/album_card.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -111,7 +113,7 @@ BridgeCall _call(FakeBridge bridge, String name) =>
     bridge.calls.where((BridgeCall call) => call.name == name).single;
 
 void main() {
-  testWidgets('the Artists tab shows the master list and its detail pane', (
+  testWidgets('the Artists tab shows the iced-style artist card grid', (
     WidgetTester tester,
   ) async {
     await _pumpLibrary(tester);
@@ -120,15 +122,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Second Artist'), findsWidgets);
-    // The detail pane follows the first row by default.
-    expect(find.text('Most played'), findsOneWidget);
-    expect(find.text('One'), findsWidgets);
-    expect(find.text('Album'), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byType(ArtistListSection),
+        matching: find.byType(GridView),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('2 albums · 5 tracks'), findsOneWidget);
 
-    // Selecting another master row switches the pane.
-    await tester.tap(find.text('Second Artist').first);
+    // Tapping an artist card opens its detail page.
+    await tester.tap(find.text('Artist').first);
     await tester.pumpAndSettle();
-    expect(find.text('2 albums'), findsWidgets);
+    expect(find.text('Most played'), findsOneWidget);
   });
 
   testWidgets('the Tracks tab shows quality and plays from a double tap', (
@@ -191,31 +197,14 @@ void main() {
   ) async {
     final FakeBridge bridge = await _pumpLibrary(tester);
 
-    // D-33: the desktop header's filter field opens from the tune button.
-    await tester.tap(find.byTooltip('Filters and sorting'));
-    await tester.pumpAndSettle();
-    final Finder filterField = find.ancestor(
-      of: find.text('Filter albums'),
-      matching: find.byType(TextField),
-    );
-    await tester.enterText(filterField, 'zzz-no-match');
+    containerOf(tester)
+        .read(albumsProvider.notifier)
+        .setQuery(filter: const AlbumFilter(text: 'zzz-no-match'));
     await tester.pumpAndSettle();
 
     expect(find.text('No albums match these filters'), findsOneWidget);
     expect(find.text('Clear filters'), findsOneWidget);
-    // The toolbar stays mounted above the message: chips and the (disabled)
-    // Play button remain, and the filter field keeps its text and focus.
-    expect(find.text('Favorites'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, 'Play'), findsOneWidget);
-    await tester.enterText(filterField, 'Album');
-    await tester.pumpAndSettle();
-    expect(find.text('No albums match these filters'), findsNothing);
-    expect(find.text('Album'), findsWidgets);
-
-    // Back to no matches, then Clear filters restores the grid.
-    await tester.enterText(filterField, 'zzz-no-match');
-    await tester.pumpAndSettle();
-    expect(find.text('No albums match these filters'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Shuffle'), findsOneWidget);
     final List<BridgeCall> albumCalls = bridge.calls
         .where((BridgeCall call) => call.name == 'albumsPage')
         .toList(growable: false);
@@ -229,30 +218,25 @@ void main() {
     expect(find.text('Album'), findsWidgets);
   });
 
-  testWidgets('Albums Play/Shuffle send the shown scope, never track keys', (
+  testWidgets('Albums Shuffle sends the shown scope, never track keys', (
     WidgetTester tester,
   ) async {
     final FakeBridge bridge = await _pumpLibrary(tester);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Play'));
-    await tester.pumpAndSettle();
-    BridgeCall play = _call(bridge, 'playScope');
-    Map<String, Object?> argument = play.argument! as Map<String, Object?>;
-    TrackScope scope = argument['scope']! as TrackScope;
-    expect(scope.kind, TrackScopeKind.albums);
-    expect(scope.sort, LibrarySort.addedDesc);
-    expect(argument['shuffle'], isNull);
-
-    bridge.calls.clear();
+    expect(find.widgetWithText(FilledButton, 'Play'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Shuffle'));
     await tester.pumpAndSettle();
-    play = _call(bridge, 'playScope');
-    argument = play.argument! as Map<String, Object?>;
+    final BridgeCall play = _call(bridge, 'playScope');
+    final Map<String, Object?> argument =
+        play.argument! as Map<String, Object?>;
+    final TrackScope scope = argument['scope']! as TrackScope;
+    expect(scope.kind, TrackScopeKind.albums);
+    expect(scope.sort, LibrarySort.addedDesc);
     expect(argument['shuffle'], isTrue);
     expect(
       bridge.calls.where((BridgeCall call) => call.name == 'playTracks'),
       isEmpty,
-      reason: 'no track-key list crosses to the bridge for Play all',
+      reason: 'no track-key list crosses to the bridge for Shuffle',
     );
   });
 
@@ -391,17 +375,12 @@ void main() {
     );
   });
 
-  testWidgets('Ctrl+A in the filter field selects text, not albums', (
+  testWidgets('Ctrl+A in the top search field selects text, not albums', (
     WidgetTester tester,
   ) async {
     await _pumpLibrary(tester);
-    await tester.tap(find.byTooltip('Filters and sorting'));
-    await tester.pumpAndSettle();
-    final Finder filterField = find.ancestor(
-      of: find.text('Filter albums'),
-      matching: find.byType(TextField),
-    );
-    await tester.tap(filterField);
+    final Finder searchField = find.byType(TextField).first;
+    await tester.tap(searchField);
     await tester.pump();
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -414,7 +393,9 @@ void main() {
       reason: 'Ctrl+A belongs to the text field while it is focused',
     );
 
-    // Outside a text field, Ctrl+A selects every shown album.
+    // Back on Library outside a text field, Ctrl+A selects every shown album.
+    await tester.tap(find.text('Albums'));
+    await tester.pumpAndSettle();
     Focus.of(tester.element(find.text('Album').first)).requestFocus();
     await tester.pump();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -495,15 +476,19 @@ void main() {
     await tester.tap(find.text('Artists'));
     await tester.pumpAndSettle();
 
-    // The row's overflow menu is the Artist catalogue for that artist.
-    await tester.tap(
-      find
-          .descendant(
+    // The card's context menu is the Artist catalogue for that artist.
+    final Finder firstArtistCard = find
+        .descendant(
+          of: find.descendant(
             of: find.byType(ArtistListSection),
-            matching: find.byIcon(AzuroseIcons.moreVert),
-          )
-          .first,
-    );
+            matching: find.byType(AlbumCard),
+          ),
+          matching: find.byType(InkWell),
+        )
+        .first;
+    tester.widget<InkWell>(firstArtistCard).focusNode!.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
     await tester.pumpAndSettle();
     expect(find.text('Play next'), findsWidgets);
     await tester.tap(find.text('Play next').first);

@@ -148,7 +148,7 @@ void main() {
   ) async {
     final FakeBridge bridge = await _pumpArtist(tester);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Play'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Shuffle'));
     await tester.pumpAndSettle();
     BridgeCall play = _call(bridge, 'playScope');
     Map<String, Object?> argument = play.argument! as Map<String, Object?>;
@@ -156,14 +156,17 @@ void main() {
     expect(scope.kind, TrackScopeKind.artist);
     expect(scope.key, 'artist');
     expect(argument['sort'], isNull, reason: 'natural order (sort: null)');
-    expect(argument['shuffle'], isNull);
+    expect(argument['shuffle'], isTrue);
 
     bridge.calls.clear();
-    await tester.tap(find.widgetWithText(FilledButton, 'Shuffle'));
+    await tester.tap(find.byTooltip('More options').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Play').last);
     await tester.pumpAndSettle();
     play = _call(bridge, 'playScope');
     argument = play.argument! as Map<String, Object?>;
-    expect(argument['shuffle'], isTrue);
+    expect(argument['sort'], isNull, reason: 'natural order (sort: null)');
+    expect(argument['shuffle'], isNull);
   });
 
   testWidgets('the header picture follows the query, then the live event', (

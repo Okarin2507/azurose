@@ -312,6 +312,71 @@ void main() {
     expect(find.text('Menu action'), findsOneWidget);
   });
 
+  testWidgets(
+    'external focusNode returning ignored falls through to defaults',
+    (WidgetTester tester) async {
+      final FocusNode cardFocus = FocusNode();
+      cardFocus.onKeyEvent = (FocusNode _, KeyEvent _) =>
+          KeyEventResult.ignored;
+      addTearDown(cardFocus.dispose);
+      int played = 0;
+      int opened = 0;
+      int selected = 0;
+      await tester.pumpWidget(
+        _host(
+          AlbumCard(
+            title: 'Afterglow',
+            focusNode: cardFocus,
+            onPlay: () => played++,
+            onOpen: () => opened++,
+            onSelectionChanged: (bool _) => selected++,
+          ),
+        ),
+      );
+      cardFocus.requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(played, 1);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      expect(opened, 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      expect(selected, 1);
+    },
+  );
+
+  testWidgets('contextMenu mounts and opens an initially unmounted menu', (
+    WidgetTester tester,
+  ) async {
+    final ActionMenuController menuController = ActionMenuController();
+    final FocusNode cardFocus = FocusNode();
+    addTearDown(cardFocus.dispose);
+    await tester.pumpWidget(
+      _host(
+        AlbumCard(
+          title: 'Afterglow',
+          focusNode: cardFocus,
+          menuController: menuController,
+          menu: ActionMenuButton(
+            controller: menuController,
+            tooltip: 'More options',
+            sections: _menuSections(),
+          ),
+        ),
+      ),
+    );
+    expect(find.byIcon(AzuroseIcons.moreVert), findsNothing);
+    cardFocus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await tester.pumpAndSettle();
+    expect(find.text('Menu action'), findsOneWidget);
+  });
+
   testWidgets('long-press opens the menu when selection is not active', (
     WidgetTester tester,
   ) async {

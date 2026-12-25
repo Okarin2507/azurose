@@ -57,6 +57,7 @@ class AlbumCard extends StatefulWidget {
 
 class _AlbumCardState extends State<AlbumCard> {
   late FocusNode _focusNode;
+  KeyEventResult Function(FocusNode, KeyEvent)? _externalOnKeyEvent;
   bool _ownsFocusNode = false;
   bool _hovered = false;
   bool _focused = false;
@@ -79,15 +80,19 @@ class _AlbumCardState extends State<AlbumCard> {
 
   void _attach(FocusNode? node) {
     _ownsFocusNode = node == null;
-    _focusNode = node ?? FocusNode(debugLabel: 'AlbumCard')
-      ..addListener(_onFocusChanged)
-      ..onKeyEvent = _onKeyEvent;
+    _focusNode = node ?? FocusNode(debugLabel: 'AlbumCard');
+    _externalOnKeyEvent = _ownsFocusNode ? null : _focusNode.onKeyEvent;
+    _focusNode.addListener(_onFocusChanged);
+    _focusNode.onKeyEvent = _onKeyEvent;
   }
 
   void _detach() {
     _focusNode.removeListener(_onFocusChanged);
-    _focusNode.onKeyEvent = null;
-    if (_ownsFocusNode) _focusNode.dispose();
+    _focusNode.onKeyEvent = _externalOnKeyEvent;
+    _externalOnKeyEvent = null;
+    if (_ownsFocusNode) {
+      _focusNode.dispose();
+    }
   }
 
   /// Only the card itself, never a focused child button, owns these keys.
@@ -100,6 +105,20 @@ class _AlbumCardState extends State<AlbumCard> {
     final bool control = keyboard.isControlPressed;
     final bool shift = keyboard.isShiftPressed;
     final LogicalKeyboardKey key = event.logicalKey;
+    if ((key == LogicalKeyboardKey.contextMenu ||
+            (key == LogicalKeyboardKey.f10 && shift)) &&
+        widget.menuController != null) {
+      _openMenu();
+      return KeyEventResult.handled;
+    }
+    final KeyEventResult Function(FocusNode, KeyEvent)? external =
+        _externalOnKeyEvent;
+    if (external != null) {
+      final KeyEventResult result = external(node, event);
+      if (result != KeyEventResult.ignored) {
+        return result;
+      }
+    }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
       if (alt && widget.onOpen != null) {
@@ -118,12 +137,6 @@ class _AlbumCardState extends State<AlbumCard> {
       _toggleSelection();
       return KeyEventResult.handled;
     }
-    if ((key == LogicalKeyboardKey.contextMenu ||
-            (key == LogicalKeyboardKey.f10 && shift)) &&
-        widget.menuController != null) {
-      _openMenu();
-      return KeyEventResult.handled;
-    }
     return KeyEventResult.ignored;
   }
 
@@ -136,11 +149,13 @@ class _AlbumCardState extends State<AlbumCard> {
     _detach();
     super.dispose();
   }
+
   bool get _showActions => _hovered || _focused || widget.selected;
   void _updateHover(bool value) {
     if (!mounted || (value && ScrollGlideScope.isScrollingOf(context))) return;
     if (_hovered != value) setState(() => _hovered = value);
   }
+
   void _toggleSelection() => widget.onSelectionChanged?.call(!widget.selected);
 
   void _openMenu({Offset? position}) {
@@ -152,6 +167,7 @@ class _AlbumCardState extends State<AlbumCard> {
       if (mounted) widget.menuController?.open(position: position);
     });
   }
+
   ShapeBorder? _cardShape(BuildContext context) {
     if (!widget.selected) return null;
     final ShapeBorder base =
@@ -271,9 +287,8 @@ class _AlbumCardState extends State<AlbumCard> {
                   else
                     SizedBox(
                       height:
-                          MediaQuery.textScalerOf(context).scale(
-                            titleStyle?.fontSize ?? 14,
-                          ) *
+                          MediaQuery.textScalerOf(context)
+                              .scale(titleStyle?.fontSize ?? 14) *
                           (titleStyle?.height ?? 1.43) *
                           widget.titleMaxLines,
                       child: Align(
@@ -291,10 +306,18 @@ class _AlbumCardState extends State<AlbumCard> {
       ),
     );
 
+    final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
     return MouseRegion(
       onEnter: (_) => _updateHover(true),
       onExit: (_) => _updateHover(false),
-      child: card,
+      child: disableAnimations
+          ? card
+          : AnimatedScale(
+              scale: _hovered ? 1.018 : 1.0,
+              duration: Durations.short3,
+              curve: Curves.easeOutCubic,
+              child: card,
+            ),
     );
   }
 }

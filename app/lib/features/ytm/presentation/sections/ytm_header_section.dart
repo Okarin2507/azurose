@@ -48,69 +48,138 @@ class YtmHeaderSection extends StatelessWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final bool compact = MediaQuery.sizeOf(context).width < 600;
     final double gutter = compact ? 16 : 24;
+    final Widget searchBar = SearchBar(
+      controller: searchController,
+      hintText: l10n.ytmSearchHint,
+      leading: const Icon(AzuroseIcons.search),
+      trailing: <Widget>[
+        if (feed.search.query.isNotEmpty)
+          IconButton(
+            icon: const Icon(AzuroseIcons.close),
+            tooltip: l10n.ytmSearchClear,
+            onPressed: onClearSearch,
+          ),
+      ],
+      constraints: compact
+          ? null
+          : const BoxConstraints(minHeight: 40, maxHeight: 40),
+      padding: compact
+          ? null
+          : const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+              EdgeInsets.symmetric(horizontal: 14),
+            ),
+      onChanged: onQueryChanged,
+      onSubmitted: (_) => onSubmitSearch(),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Padding(
-          padding: EdgeInsets.fromLTRB(gutter, 8, compact ? 4 : gutter, 4),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      l10n.ytmTitle,
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (account.signedIn)
+        if (compact) ...<Widget>[
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 8, 4, 4),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
                       Text(
-                        l10n.settingsYtmAccountSignedInGeneric,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
+                        l10n.ytmTitle,
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                  ],
+                      if (account.signedIn)
+                        Text(
+                          l10n.settingsYtmAccountSignedInGeneric,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              IconButton(
-                icon: const Icon(AzuroseIcons.refresh),
-                tooltip: l10n.ytmReload,
-                onPressed: onRefresh,
-              ),
-              IconButton(
-                icon: const Icon(AzuroseIcons.person),
-                tooltip: account.signedIn ? l10n.ytmAccount : l10n.ytmSignIn,
-                onPressed: onAccountTap,
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 8),
-          child: SearchBar(
-            controller: searchController,
-            hintText: l10n.ytmSearchHint,
-            leading: const Icon(AzuroseIcons.search),
-            trailing: <Widget>[
-              if (feed.search.query.isNotEmpty)
                 IconButton(
-                  icon: const Icon(AzuroseIcons.close),
-                  tooltip: l10n.ytmSearchClear,
-                  onPressed: onClearSearch,
+                  icon: const Icon(AzuroseIcons.refresh),
+                  tooltip: l10n.ytmReload,
+                  onPressed: onRefresh,
                 ),
-            ],
-            onChanged: onQueryChanged,
-            onSubmitted: (_) => onSubmitSearch(),
+                IconButton(
+                  icon: const Icon(AzuroseIcons.person),
+                  tooltip: account.signedIn ? l10n.ytmAccount : l10n.ytmSignIn,
+                  onPressed: onAccountTap,
+                ),
+              ],
+            ),
           ),
-        ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 8),
+            child: searchBar,
+          ),
+        ] else
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 8),
+            child: Row(
+              children: <Widget>[
+                Flexible(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          l10n.ytmTitle,
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (account.signedIn) ...<Widget>[
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            l10n.settingsYtmAccountSignedInGeneric,
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(
+                                  color: Theme.of(context).colorScheme.primary,
+                                ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 360,
+                        minHeight: 40,
+                        maxHeight: 40,
+                      ),
+                      child: searchBar,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
+                  icon: const Icon(AzuroseIcons.person),
+                  tooltip: account.signedIn ? l10n.ytmAccount : l10n.ytmSignIn,
+                  onPressed: onAccountTap,
+                ),
+              ],
+            ),
+          ),
         if (account.needsReauth != null)
           YtmBanner(
             message: l10n.ytmReauthBanner,

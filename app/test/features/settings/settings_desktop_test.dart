@@ -58,8 +58,7 @@ void main() {
       find.descendant(
         of: find.byType(SettingsPaneSwitcher),
         matching: find.byWidgetPredicate(
-          (Widget w) =>
-              w is AnimatedSwitcher && w.duration == Durations.medium1,
+          (Widget w) => w is AnimatedSwitcher && w.duration == Durations.short4,
         ),
       ),
       findsOneWidget,
@@ -88,6 +87,44 @@ void main() {
     );
 
     await tester.tap(find.text('Appearance').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+
+    // Mid-transition, the outgoing Playback section must ignore pointer/focus
+    // and pause its TickerMode so it can never ghost or accept stray input.
+    final Finder outgoing = find.byWidgetPredicate(
+      (Widget w) =>
+          w is SettingsGroupSection && w.group == SettingsGroupId.playback,
+    );
+    expect(outgoing, findsOneWidget);
+    expect(
+      find.ancestor(
+        of: outgoing,
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is IgnorePointer && w.ignoring,
+        ),
+      ),
+      findsWidgets,
+    );
+    expect(
+      find.ancestor(
+        of: outgoing,
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is ExcludeFocus && w.excluding,
+        ),
+      ),
+      findsWidgets,
+    );
+    expect(
+      find.ancestor(
+        of: outgoing,
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is TickerMode && !w.enabled,
+        ),
+      ),
+      findsWidgets,
+    );
+
     await tester.pumpAndSettle();
     expect(
       tester
@@ -112,8 +149,7 @@ void main() {
       find.descendant(
         of: find.byType(SettingsPaneSwitcher),
         matching: find.byWidgetPredicate(
-          (Widget w) =>
-              w is AnimatedSwitcher && w.duration == Durations.medium1,
+          (Widget w) => w is AnimatedSwitcher && w.duration == Durations.short4,
         ),
       ),
       findsNothing,

@@ -19,6 +19,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose/features/player/presentation/widgets/expressive_icon_morph.dart';
 import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/volume_controls.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -207,10 +208,7 @@ class FullPlayerTransportSection extends ConsumerWidget {
                           dimension: 24,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Icon(
-                          playing ? AzuroseIcons.pause : AzuroseIcons.playArrow,
-                          fill: 1,
-                        ),
+                      : ExpressivePlayPauseIcon(playing: playing),
                   tooltip: playing
                       ? l10n.playerPauseTooltip
                       : l10n.playerPlayTooltip,

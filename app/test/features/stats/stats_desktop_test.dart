@@ -112,8 +112,7 @@ void main() {
       find.descendant(
         of: find.byType(StatsPaneSwitcher),
         matching: find.byWidgetPredicate(
-          (Widget w) =>
-              w is AnimatedSwitcher && w.duration == Durations.medium1,
+          (Widget w) => w is AnimatedSwitcher && w.duration == Durations.short4,
         ),
       ),
       findsOneWidget,
@@ -169,8 +168,7 @@ void main() {
       find.descendant(
         of: find.byType(StatsPaneSwitcher),
         matching: find.byWidgetPredicate(
-          (Widget w) =>
-              w is AnimatedSwitcher && w.duration == Durations.medium1,
+          (Widget w) => w is AnimatedSwitcher && w.duration == Durations.short4,
         ),
       ),
       findsNothing,
