@@ -57,8 +57,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # WP9.3/WP10.3: the Rust bridge must build for the iOS device and simulator, with YTM
-  # default-off (azurose-bridge enables azurose-engine/ytm only on non-iOS targets).
+  # WP9.3/WP10.3: the Rust bridge must build for the iOS device and simulator, with YouTube
+  # Music enabled (sideloaded iOS parity).
   rust-ios:
     name: Rust (iOS targets)
     runs-on: macos-latest
@@ -80,16 +80,18 @@ jobs:
       - name: Check azurose-bridge (aarch64-apple-ios-sim, simulator)
         run: cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
 
-      - name: Verify YouTube Music is default-off on iOS (D-24 / WP10.3)
+      - name: Verify YouTube Music is enabled on iOS
         run: |
           set -euo pipefail
           tree="$(cargo tree --locked -p azurose-bridge --target aarch64-apple-ios -e features)"
-          if printf '%s\n' "$tree" | grep -Eq 'azurose-online feature "ytm"|rquickjs'; then
-            echo "::error::azurose-bridge enables YouTube Music on iOS by default; D-24/WP10.3 requires it default-off" >&2
-            printf '%s\n' "$tree" | grep -E 'azurose-online feature "ytm"|rquickjs' >&2
+          if ! printf '%s\n' "$tree" | grep -Eq 'azurose-online feature "ytm"'; then
+            echo "::error::azurose-bridge must enable YouTube Music on iOS" >&2
             exit 1
           fi
-          echo "YTM is default-off on aarch64-apple-ios (no azurose-online/ytm or rquickjs)"
+          echo "YTM is enabled on aarch64-apple-ios"
+
+      - name: Run Swift plugin logic tests
+        run: bash tools/ios/test-swift-logic.sh
 
   # Verify the committed Swift uniffi bindings in packages/azurose_platform/ios/Classes/Generated/
   # match crates/azurose-bridge. Runs on ubuntu-latest to save macOS runner minutes.

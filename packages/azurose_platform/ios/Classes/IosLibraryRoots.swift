@@ -124,6 +124,12 @@ final class IosLibraryRoots: @unchecked Sendable {
         return ([Self.documentsRootId] + picked).map { Self.folderPrefix + $0 }
     }
 
+    /// The `root:<rootId>` folders whose saved security-scoped bookmark failed to open in this
+    /// run so the UI can warn the user and offer to reconnect them.
+    func lostRootFolders() -> [String] {
+        withLock { self.lostRoots.sorted().map { Self.folderPrefix + $0 } }
+    }
+
     /// Resolving can block for minutes while a provider is offline, so it happens without the
     /// lock: a folder the user picks meanwhile must not wait for it.
     private func restoreRoots(generation: UInt64) {

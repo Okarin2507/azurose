@@ -1,0 +1,320 @@
+import AVFoundation
+import CoreMedia
+import Foundation
+import os
+
+private let streamLog = Logger(subsystem: "dev.okarin.azurose", category: "ios-stream")
+
+/// Plays HTTPS audio streams (`.stream`) and paired music-video streams (`.streamWithVideo`) on
+/// iOS through `AVPlayer` + `IosGooglevideoLoader`.
+///
+/// All mutating calls run on the backend's serial `audioQueue`. Callbacks are dispatched back onto
+/// `audioQueue` so `AzuroseIosBackend` can treat stream playback identically to local-file playback.
+final class IosStreamPlayer: @unchecked Sendable {
+    struct Callbacks {
+        let onLoaded: (_ epoch: UInt64, _ durationS: Double, _ format: AudioFormatInfoU) -> Void
+        let onBuffering: (_ epoch: UInt64, _ buffering: Bool) -> Void
+        let onEnded: (_ epoch: UInt64) -> Void
+        let onError: (_ epoch: UInt64, _ reason: String) -> Void
+        let onVideoItemChanged: (_ item: AVPlayerItem?) -> Void
+    }
+
+    private let audioQueue: DispatchQueue
+    private let callbacks: Callbacks
+
+    private var activeEpoch: UInt64 = 0
+    private var audioURL: URL?
+    private var videoURL: URL?
+    private var audioLoader: IosGooglevideoLoader?
+    private var videoLoader: IosGooglevideoLoader?
+    private var audioPlayer: AVPlayer?
+    private var videoPlayer: AVPlayer?
+    private var audioItem: AVPlayerItem?
+    private var videoItem: AVPlayerItem?
+
+    private var statusObservation: NSKeyValueObservation?
+    private var timeControlObservation: NSKeyValueObservation?
+    private var endObserver: NSObjectProtocol?
+    private var failObserver: NSObjectProtocol?
+
+    private var wantPlaying = false
+    private var readySent = false
+    private var pendingSeekS: Double = 0
+    private var linearVolume: Float = 1.0
+    private var videoEnabled = false
+    private var lastBuffering = false
+
+    init(audioQueue: DispatchQueue, callbacks: Callbacks) {
+        self.audioQueue = audioQueue
+        self.callbacks = callbacks
+    }
+
+    var isActive: Bool {
+        audioPlayer != nil
+    }
+
+    func load(
+        epoch: UInt64,
+        audioURL: URL,
+        videoURL: URL?,
+        startMs: UInt64,
+        autoplay: Bool,
+        videoEnabled: Bool,
+        linearVolume: Float
+    ) {
+        stop()
+        self.activeEpoch = epoch
+        self.audioURL = audioURL
+        self.videoURL = videoURL
+        self.wantPlaying = autoplay
+        self.readySent = false
+        self.pendingSeekS = Double(startMs) / 1000.0
+        self.linearVolume = linearVolume
+        self.videoEnabled = videoEnabled
+        self.lastBuffering = true
+
+        let aLoader = IosGooglevideoLoader(originalURL: audioURL, isVideo: false)
+        let aAsset = aLoader.makeAsset()
+        let aItem = AVPlayerItem(asset: aAsset)
+        aItem.preferredForwardBufferDuration = 12
+        let aPlayer = AVPlayer(playerItem: aItem)
+        aPlayer.automaticallyWaitsToMinimizeStalling = true
+        aPlayer.volume = linearVolume
+
+        self.audioLoader = aLoader
+        self.audioItem = aItem
+        self.audioPlayer = aPlayer
+
+        callbacks.onBuffering(epoch, true)
+        observeAudioItem(aItem, player: aPlayer, epoch: epoch)
+
+        if videoEnabled, let vURL = videoURL {
+            attachVideoPlayer(url: vURL, startS: pendingSeekS)
+        } else {
+            callbacks.onVideoItemChanged(nil)
+        }
+
+        if autoplay {
+            aPlayer.play()
+            videoPlayer?.play()
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        wantPlaying = !paused
+        if paused {
+            audioPlayer?.pause()
+            videoPlayer?.pause()
+        } else {
+            audioPlayer?.play()
+            if let vPlayer = videoPlayer {
+                syncVideoToAudio(force: true)
+                vPlayer.play()
+            }
+        }
+    }
+
+    func seek(seconds: Double) {
+        let target = max(0, seconds)
+        pendingSeekS = target
+        let cm = CMTime(seconds: target, preferredTimescale: 1000)
+        audioPlayer?.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+        videoPlayer?.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func setVolume(_ linear: Float) {
+        linearVolume = linear
+        audioPlayer?.volume = linear
+    }
+
+    func setVideoEnabled(_ enabled: Bool) {
+        guard videoEnabled != enabled else { return }
+        videoEnabled = enabled
+        guard audioPlayer != nil else { return }
+        if enabled, let vURL = videoURL {
+            let pos = currentPositionSeconds() ?? pendingSeekS
+            attachVideoPlayer(url: vURL, startS: pos)
+            if wantPlaying {
+                videoPlayer?.play()
+            }
+        } else {
+            teardownVideoPlayer()
+        }
+    }
+
+    func currentPositionSeconds() -> Double? {
+        guard let player = audioPlayer else { return nil }
+        let t = player.currentTime()
+        guard t.isValid && !t.isIndefinite else { return nil }
+        let s = CMTimeGetSeconds(t)
+        return s.isFinite ? max(0, s) : nil
+    }
+
+    func currentDurationSeconds() -> Double? {
+        guard let item = audioItem else { return nil }
+        let d = item.duration
+        guard d.isValid && !d.isIndefinite else { return nil }
+        let s = CMTimeGetSeconds(d)
+        return (s.isFinite && s > 0) ? s : nil
+    }
+
+    func isPlayingNow() -> Bool {
+        guard let player = audioPlayer else { return false }
+        return wantPlaying && player.timeControlStatus == .playing
+    }
+
+    func syncVideoToAudio(force: Bool = false) {
+        guard let aPlayer = audioPlayer, let vPlayer = videoPlayer else { return }
+        let aTime = aPlayer.currentTime()
+        let vTime = vPlayer.currentTime()
+        guard aTime.isValid && !aTime.isIndefinite else { return }
+        if !force && vTime.isValid && !vTime.isIndefinite {
+            let drift = abs(CMTimeGetSeconds(aTime) - CMTimeGetSeconds(vTime))
+            if drift < 0.20 {
+                return
+            }
+        }
+        vPlayer.seek(to: aTime, toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    func stop() {
+        statusObservation?.invalidate()
+        statusObservation = nil
+        timeControlObservation?.invalidate()
+        timeControlObservation = nil
+        if let obs = endObserver {
+            NotificationCenter.default.removeObserver(obs)
+            endObserver = nil
+        }
+        if let obs = failObserver {
+            NotificationCenter.default.removeObserver(obs)
+            failObserver = nil
+        }
+
+        audioPlayer?.pause()
+        audioPlayer?.replaceCurrentItem(with: nil)
+        audioPlayer = nil
+        audioItem = nil
+        audioLoader?.cancelAll()
+        audioLoader = nil
+
+        teardownVideoPlayer()
+
+        audioURL = nil
+        videoURL = nil
+        wantPlaying = false
+        readySent = false
+        lastBuffering = false
+    }
+
+    // MARK: - Internals
+
+    private func attachVideoPlayer(url: URL, startS: Double) {
+        teardownVideoPlayer()
+        let vLoader = IosGooglevideoLoader(originalURL: url, isVideo: true)
+        let vAsset = vLoader.makeAsset()
+        let vItem = AVPlayerItem(asset: vAsset)
+        vItem.preferredForwardBufferDuration = 8
+        let vPlayer = AVPlayer(playerItem: vItem)
+        vPlayer.isMuted = true
+        vPlayer.automaticallyWaitsToMinimizeStalling = true
+        if startS > 0.1 {
+            let cm = CMTime(seconds: startS, preferredTimescale: 1000)
+            vPlayer.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        self.videoLoader = vLoader
+        self.videoItem = vItem
+        self.videoPlayer = vPlayer
+        callbacks.onVideoItemChanged(vItem)
+    }
+
+    private func teardownVideoPlayer() {
+        videoPlayer?.pause()
+        videoPlayer?.replaceCurrentItem(with: nil)
+        videoPlayer = nil
+        videoItem = nil
+        videoLoader?.cancelAll()
+        videoLoader = nil
+        callbacks.onVideoItemChanged(nil)
+    }
+
+    private func observeAudioItem(_ item: AVPlayerItem, player: AVPlayer, epoch: UInt64) {
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observed, _ in
+            guard let self = self else { return }
+            self.audioQueue.async {
+                guard self.activeEpoch == epoch else { return }
+                switch observed.status {
+                case .readyToPlay:
+                    guard !self.readySent else { return }
+                    self.readySent = true
+                    if self.pendingSeekS > 0.05 {
+                        let cm = CMTime(seconds: self.pendingSeekS, preferredTimescale: 1000)
+                        player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+                        self.videoPlayer?.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+                    }
+                    let durationS = self.currentDurationSeconds() ?? 0
+                    let format = AudioFormatInfoU(format: "AAC", rate: 44_100, channels: 2)
+                    self.callbacks.onLoaded(epoch, durationS, format)
+                    if self.wantPlaying {
+                        player.play()
+                        self.videoPlayer?.play()
+                    }
+                case .failed:
+                    let msg = observed.error?.localizedDescription ?? "Stream failed to load"
+                    streamLog.error("stream item failed: \(msg, privacy: .public)")
+                    self.callbacks.onError(epoch, msg)
+                case .unknown:
+                    break
+                @unknown default:
+                    break
+                }
+            }
+        }
+
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
+            guard let self = self else { return }
+            self.audioQueue.async {
+                guard self.activeEpoch == epoch else { return }
+                let buffering = self.wantPlaying && p.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                if buffering != self.lastBuffering {
+                    self.lastBuffering = buffering
+                    self.callbacks.onBuffering(epoch, buffering)
+                }
+                if p.timeControlStatus == .playing && self.videoPlayer != nil {
+                    self.syncVideoToAudio(force: false)
+                    self.videoPlayer?.play()
+                } else if p.timeControlStatus != .playing {
+                    self.videoPlayer?.pause()
+                }
+            }
+        }
+
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            self.audioQueue.async {
+                guard self.activeEpoch == epoch else { return }
+                self.wantPlaying = false
+                self.videoPlayer?.pause()
+                self.callbacks.onEnded(epoch)
+            }
+        }
+
+        failObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: nil
+        ) { [weak self] note in
+            guard let self = self else { return }
+            let err = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            let msg = err?.localizedDescription ?? "Stream interrupted"
+            self.audioQueue.async {
+                guard self.activeEpoch == epoch else { return }
+                self.callbacks.onError(epoch, msg)
+            }
+        }
+    }
+}
