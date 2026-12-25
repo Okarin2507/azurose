@@ -84,7 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           tree="$(cargo tree --locked -p azurose-bridge --target aarch64-apple-ios -e features)"
-          if ! printf '%s\n' "$tree" | grep -Eq 'azurose-online feature "ytm"'; then
+          if ! grep -Eq 'azurose-online feature "ytm"' <<< "$tree"; then
             echo "::error::azurose-bridge must enable YouTube Music on iOS" >&2
             exit 1
           fi
