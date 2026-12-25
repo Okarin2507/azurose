@@ -291,6 +291,12 @@ fn build_scored_audio(
     if !mime_full.starts_with("audio/") {
         return None;
     }
+    // AVPlayer on iOS decodes MP4/AAC natively (`audio/mp4`, itags 139/140/141) but does not
+    // open WebM/Opus streams directly.
+    #[cfg(target_os = "ios")]
+    if !mime_full.starts_with("audio/mp4") {
+        return None;
+    }
     let itag = itag_of(format)?;
 
     let mut url = None;

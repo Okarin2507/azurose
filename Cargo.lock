@@ -255,6 +255,7 @@ dependencies = [
  "azurose-usb",
  "flutter_rust_bridge",
  "serde_json",
+ "symphonia",
  "thiserror",
  "tokio",
  "tracing",

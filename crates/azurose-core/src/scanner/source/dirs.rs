@@ -231,6 +231,35 @@ pub(super) fn folder_image_files(folder: &str) -> Vec<PathBuf> {
     out
 }
 
+fn is_evicted_cloud_file(path: &Path) -> bool {
+    if path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('.') && n.ends_with(".icloud"))
+    {
+        return true;
+    }
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        // APFS / FileProvider flag `SF_DATALESS` (0x40000000): file exists only in the cloud and
+        // opening it would block the scan thread waiting for a network download.
+        const SF_DATALESS: u32 = 0x4000_0000;
+        if let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) {
+            let mut st = std::mem::MaybeUninit::<libc::stat>::zeroed();
+            // SAFETY: `c_path` is NUL-terminated and `st` points to writable `libc::stat` storage.
+            if unsafe { libc::lstat(c_path.as_ptr(), st.as_mut_ptr()) } == 0 {
+                let st = unsafe { st.assume_init() };
+                if (st.st_flags & SF_DATALESS) != 0 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 fn dir_identity(path: &Path) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
@@ -414,6 +443,9 @@ impl WalkState {
     }
 
     fn push_file(&mut self, path: &Path) {
+        if is_evicted_cloud_file(path) {
+            return;
+        }
         self.out.entries.push(WalkEntry {
             id: path.to_string_lossy().into_owned(),
             stamp: file_stamp(path),
@@ -499,5 +531,18 @@ impl WalkState {
             })
             .collect();
         self.out
+    }
+}
+
+#[cfg(test)]
+mod cloud_tests {
+    use super::is_evicted_cloud_file;
+    use std::path::Path;
+
+    #[test]
+    fn skips_icloud_placeholder_names() {
+        assert!(is_evicted_cloud_file(Path::new("/music/.song.flac.icloud")));
+        assert!(!is_evicted_cloud_file(Path::new("/music/song.flac")));
+        assert!(!is_evicted_cloud_file(Path::new("/music/track.icloud")));
     }
 }
