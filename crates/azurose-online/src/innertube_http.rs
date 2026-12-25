@@ -5,8 +5,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use thiserror::Error;
+use tracing::debug;
 
 pub(crate) const INNERTUBE_TIMEOUT: Duration = Duration::from_secs(15);
+const INNERTUBE_RETRY_BACKOFF_MS: [u64; 2] = [200, 500];
 pub(crate) const MAX_INNERTUBE_BODY_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ERR_BODY_BYTES: u64 = 64 * 1024;
 pub(crate) const INNERTUBE_BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -184,11 +186,17 @@ fn send_innertube_once(
         }
     }
 
-    let mut resp = req.send(&payload).map_err(|_| (0, InnertubeHttpError::Network))?;
+    let mut resp = req.send(&payload).map_err(|err| {
+        debug!(url, error = %err, "Innertube HTTP transport error");
+        (0, InnertubeHttpError::Network)
+    })?;
     let status = resp.status().as_u16();
     match status {
         200 => {}
-        400 => return Err((400, InnertubeHttpError::Parse)),
+        400 => {
+            debug!(url, client_version, "Innertube HTTP 400");
+            return Err((400, InnertubeHttpError::Parse));
+        }
         401 => return Err((401, InnertubeHttpError::AuthExpired)),
         403 => {
             if has_auth {
@@ -202,11 +210,18 @@ fn send_innertube_once(
                     return Err((403, InnertubeHttpError::AuthExpired));
                 }
             }
+            debug!(url, "Innertube HTTP 403");
             return Err((403, InnertubeHttpError::NotFoundOrPrivate));
         }
         404 => return Err((404, InnertubeHttpError::NotFoundOrPrivate)),
-        429 => return Err((429, InnertubeHttpError::RateLimited)),
-        _ => return Err((status, InnertubeHttpError::Network)),
+        429 => {
+            debug!(url, "Innertube HTTP 429 rate limited");
+            return Err((429, InnertubeHttpError::RateLimited));
+        }
+        _ => {
+            debug!(url, status, "Innertube HTTP unexpected status");
+            return Err((status, InnertubeHttpError::Network));
+        }
     }
 
     let header_visitor = resp
@@ -220,13 +235,63 @@ fn send_innertube_once(
         .with_config()
         .limit(MAX_INNERTUBE_BODY_BYTES)
         .read_to_vec()
-        .map_err(|_| (200, InnertubeHttpError::Network))?;
+        .map_err(|err| {
+            debug!(url, error = %err, "Innertube body read failed");
+            match err {
+                ureq::Error::BodyExceedsLimit(_) => (200, InnertubeHttpError::Parse),
+                _ => (200, InnertubeHttpError::Network),
+            }
+        })?;
     let parsed: Value = serde_json::from_slice(&bytes).map_err(|_| (200, InnertubeHttpError::Parse))?;
     let visitor = extract_visitor_id(&parsed, header_visitor.as_deref());
     Ok(InnertubeResponse {
         body: parsed,
         visitor_id: visitor,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn send_innertube_with_retry(
+    agent: &ureq::Agent,
+    host: &str,
+    url: &str,
+    client_name: &str,
+    client_version: &str,
+    visitor_id: Option<&str>,
+    auth: Option<&InnertubeAuthHeaders<'_>>,
+    extra: &Value,
+) -> Result<InnertubeResponse, (u16, InnertubeHttpError)> {
+    let mut attempt = 0usize;
+    loop {
+        match send_innertube_once(
+            agent,
+            host,
+            url,
+            client_name,
+            client_version,
+            visitor_id,
+            auth,
+            extra,
+        ) {
+            Ok(ok) => return Ok(ok),
+            Err((status, InnertubeHttpError::Network))
+                if attempt < INNERTUBE_RETRY_BACKOFF_MS.len()
+                    && (status == 0 || status == 200 || status >= 500) =>
+            {
+                let delay = INNERTUBE_RETRY_BACKOFF_MS[attempt];
+                attempt += 1;
+                debug!(
+                    url,
+                    status,
+                    attempt,
+                    delay_ms = delay,
+                    "Retrying transient Innertube network error"
+                );
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -243,7 +308,7 @@ pub(crate) fn post_innertube_request(
     let endpoint = endpoint.trim_start_matches('/');
     let url = format!("https://{host}/youtubei/v1/{endpoint}?prettyPrint=false");
 
-    match send_innertube_once(
+    match send_innertube_with_retry(
         agent,
         host,
         &url,
@@ -259,7 +324,7 @@ pub(crate) fn post_innertube_request(
             if client_version == fallback {
                 return Err(InnertubeHttpError::Parse);
             }
-            send_innertube_once(
+            send_innertube_with_retry(
                 agent,
                 host,
                 &url,

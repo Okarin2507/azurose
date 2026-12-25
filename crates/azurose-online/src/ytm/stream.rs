@@ -47,6 +47,10 @@ const MAX_PLAYER_ERROR_BYTES: u64 = 64 * 1024;
 const MAX_PAGE_BYTES: u64 = 8 * 1024 * 1024;
 const PLAYER_TTL: Duration = Duration::from_secs(60 * 60);
 const VISITOR_TTL: Duration = Duration::from_secs(30 * 60);
+/// After anonymous VISIONOS fails with a bot check / login-required prompt, prefer signed-in
+/// WEB_REMIX directly for this window instead of burning ~270 ms on every track.
+const VISIONOS_BOT_COOLDOWN: Duration = Duration::from_secs(15 * 60);
+const PLAYER_RETRY_DELAY: Duration = Duration::from_millis(250);
 
 static PLAYER_API_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
 static PLAYER_PAGE_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
@@ -164,7 +168,12 @@ fn read_small_body(
         .with_config()
         .limit(limit)
         .read_to_vec()
-        .map_err(|_| YtmError::Offline(offline_message.to_owned()))
+        .map_err(|err| match err {
+            ureq::Error::BodyExceedsLimit(_) => {
+                YtmError::Parse("YouTube response exceeded size limit".to_owned())
+            }
+            _ => YtmError::Offline(offline_message.to_owned()),
+        })
 }
 
 fn fetch_visitor_id(agent: &ureq::Agent, cancel: &AtomicBool) -> Option<String> {
@@ -397,9 +406,29 @@ fn web_remix_player_request(
     ))
 }
 
+fn retry_player_network<T, F>(cancel: &AtomicBool, label: &str, mut op: F) -> Result<T, YtmError>
+where
+    F: FnMut() -> Result<T, YtmError>,
+{
+    match op() {
+        Ok(val) => Ok(val),
+        Err(YtmError::Offline(msg)) if !cancel.load(Ordering::Relaxed) => {
+            debug!(label, error = %msg, "Retrying transient YTM player transport error");
+            std::thread::sleep(PLAYER_RETRY_DELAY);
+            if cancel.load(Ordering::Relaxed) {
+                return Err(YtmError::Cancelled);
+            }
+            op()
+        }
+        Err(err) => Err(err),
+    }
+}
+
 impl PlayerTransport for HttpPlayerTransport {
     fn visionos_player(&self, video_id: &str, cancel: &AtomicBool) -> Result<String, YtmError> {
-        visionos_player_request(video_id, cancel)
+        retry_player_network(cancel, "visionos_player", || {
+            visionos_player_request(video_id, cancel)
+        })
     }
 
     fn web_remix_player(
@@ -409,52 +438,68 @@ impl PlayerTransport for HttpPlayerTransport {
         signature_timestamp: u64,
         cancel: &AtomicBool,
     ) -> Result<String, YtmError> {
-        web_remix_player_request(video_id, auth, signature_timestamp, cancel)
+        retry_player_network(cancel, "web_remix_player", || {
+            web_remix_player_request(video_id, auth, signature_timestamp, cancel)
+        })
     }
 
     fn watch_page(&self, video_id: &str, cancel: &AtomicBool) -> Result<String, YtmError> {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(YtmError::Cancelled);
-        }
-        let url = format!("https://www.youtube.com/watch?v={video_id}&bpctr=9999999999");
-        let mut resp = player_page_agent()
-            .get(&url)
-            .header("User-Agent", WEB_USER_AGENT)
-            .header("Cookie", "SOCS=CAI")
-            .call()
-            .map_err(|_| YtmError::Offline("YouTube Music is unreachable".to_owned()))?;
-        if cancel.load(Ordering::Relaxed) {
-            return Err(YtmError::Cancelled);
-        }
-        if resp.status().as_u16() != 200 {
-            return Err(YtmError::Offline("YouTube Music is unreachable".to_owned()));
-        }
-        let bytes = read_small_body(&mut resp, MAX_PAGE_BYTES, "YouTube Music is unreachable")?;
-        String::from_utf8(bytes)
-            .map_err(|_| YtmError::Parse("watch page is not UTF-8".to_owned()))
+        retry_player_network(cancel, "watch_page", || {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(YtmError::Cancelled);
+            }
+            let url = format!("https://www.youtube.com/watch?v={video_id}&bpctr=9999999999");
+            let mut resp = player_page_agent()
+                .get(&url)
+                .header("User-Agent", WEB_USER_AGENT)
+                .header("Cookie", "SOCS=CAI")
+                .call()
+                .map_err(|_| YtmError::Offline("YouTube Music is unreachable".to_owned()))?;
+            if cancel.load(Ordering::Relaxed) {
+                return Err(YtmError::Cancelled);
+            }
+            let status = resp.status().as_u16();
+            if status != 200 {
+                return Err(if status == 429 || status >= 500 {
+                    YtmError::Offline("YouTube Music is unreachable".to_owned())
+                } else {
+                    YtmError::Permanent(format!("watch page HTTP {status}"))
+                });
+            }
+            let bytes = read_small_body(&mut resp, MAX_PAGE_BYTES, "YouTube Music is unreachable")?;
+            String::from_utf8(bytes)
+                .map_err(|_| YtmError::Parse("watch page is not UTF-8".to_owned()))
+        })
     }
 
     fn player_js(&self, url: &str, cancel: &AtomicBool) -> Result<String, YtmError> {
         if !url.starts_with("https://www.youtube.com/s/player/") {
             return Err(YtmError::Parse("invalid player script URL".to_owned()));
         }
-        if cancel.load(Ordering::Relaxed) {
-            return Err(YtmError::Cancelled);
-        }
-        let mut resp = player_page_agent()
-            .get(url)
-            .header("User-Agent", WEB_USER_AGENT)
-            .call()
-            .map_err(|_| YtmError::Offline("YouTube Music is unreachable".to_owned()))?;
-        if cancel.load(Ordering::Relaxed) {
-            return Err(YtmError::Cancelled);
-        }
-        if resp.status().as_u16() != 200 {
-            return Err(YtmError::Offline("YouTube Music is unreachable".to_owned()));
-        }
-        let bytes = read_small_body(&mut resp, MAX_PAGE_BYTES, "YouTube Music is unreachable")?;
-        String::from_utf8(bytes)
-            .map_err(|_| YtmError::Parse("player script is not UTF-8".to_owned()))
+        retry_player_network(cancel, "player_js", || {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(YtmError::Cancelled);
+            }
+            let mut resp = player_page_agent()
+                .get(url)
+                .header("User-Agent", WEB_USER_AGENT)
+                .call()
+                .map_err(|_| YtmError::Offline("YouTube Music is unreachable".to_owned()))?;
+            if cancel.load(Ordering::Relaxed) {
+                return Err(YtmError::Cancelled);
+            }
+            let status = resp.status().as_u16();
+            if status != 200 {
+                return Err(if status == 429 || status >= 500 {
+                    YtmError::Offline("YouTube Music is unreachable".to_owned())
+                } else {
+                    YtmError::Permanent(format!("player script HTTP {status}"))
+                });
+            }
+            let bytes = read_small_body(&mut resp, MAX_PAGE_BYTES, "YouTube Music is unreachable")?;
+            String::from_utf8(bytes)
+                .map_err(|_| YtmError::Parse("player script is not UTF-8".to_owned()))
+        })
     }
 }
 
@@ -684,6 +729,7 @@ enum ResolvePreference {
 pub struct PureRustResolver {
     transport: Arc<dyn PlayerTransport>,
     session: Arc<PlayerSession>,
+    visionos_bot_blocked_until: Arc<Mutex<Option<Instant>>>,
 }
 
 impl PureRustResolver {
@@ -691,6 +737,7 @@ impl PureRustResolver {
         Self {
             transport: Arc::new(HttpPlayerTransport),
             session: Arc::new(PlayerSession::new()),
+            visionos_bot_blocked_until: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -699,6 +746,7 @@ impl PureRustResolver {
         Self {
             transport,
             session: Arc::new(PlayerSession::new()),
+            visionos_bot_blocked_until: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -708,6 +756,33 @@ impl PureRustResolver {
 
     pub(crate) fn session(&self) -> &PlayerSession {
         self.session.as_ref()
+    }
+
+    pub(crate) fn visionos_recently_bot_blocked(&self) -> bool {
+        let guard = self
+            .visionos_bot_blocked_until
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        guard.is_some_and(|until| Instant::now() < until)
+    }
+
+    pub(crate) fn note_visionos_playability(&self, playability: &Playability) {
+        let is_bot_block = match playability {
+            Playability::BotCheck(_) => true,
+            // Do not match bare "confirm": age checks say "Sign in to confirm your age".
+            Playability::LoginRequired(reason) => {
+                reason.to_ascii_lowercase().contains("not a bot")
+            }
+            _ => false,
+        };
+        if is_bot_block {
+            debug!("VISIONOS flagged with bot-check; preferring signed-in WEB_REMIX during cooldown");
+            let mut guard = self
+                .visionos_bot_blocked_until
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            *guard = Some(Instant::now() + VISIONOS_BOT_COOLDOWN);
+        }
     }
 
     fn resolve_with(
@@ -726,8 +801,10 @@ impl PureRustResolver {
         }
         let signed_in = auth.is_some();
         let remix_first = match pref {
-            ResolvePreference::Standard => signed_in && quality == YtmQuality::High,
-            ResolvePreference::Fast => false,
+            ResolvePreference::Standard => {
+                signed_in && (quality == YtmQuality::High || self.visionos_recently_bot_blocked())
+            }
+            ResolvePreference::Fast => signed_in && self.visionos_recently_bot_blocked(),
             ResolvePreference::PreferSignedIn => signed_in,
         };
         let use_remix = signed_in;
@@ -793,6 +870,7 @@ impl PureRustResolver {
     ) -> Result<Option<ResolvedStream>, YtmError> {
         let raw = self.transport.visionos_player(video_id, cancel)?;
         let analysis = analyze_player_response(&raw, video_id, quality, false);
+        self.note_visionos_playability(&analysis.playability);
         if let Some(err) = playability_error(&analysis.playability) {
             return Err(err);
         }
@@ -2031,6 +2109,22 @@ mod tests {
             .unwrap();
         assert_eq!(guest.format_id, "251");
         assert_eq!(guest_mock.calls(), vec!["visionos"]);
+    }
+
+    #[test]
+    fn visionos_bot_cooldown_ignores_age_checks_and_activates_on_bot_block() {
+        let resolver = PureRustResolver::new();
+        assert!(!resolver.visionos_recently_bot_blocked());
+
+        resolver.note_visionos_playability(&Playability::LoginRequired(
+            "Sign in to confirm your age".to_owned(),
+        ));
+        assert!(!resolver.visionos_recently_bot_blocked());
+
+        resolver.note_visionos_playability(&Playability::BotCheck(
+            "Sign in to confirm you're not a bot".to_owned(),
+        ));
+        assert!(resolver.visionos_recently_bot_blocked());
     }
 
     #[test]

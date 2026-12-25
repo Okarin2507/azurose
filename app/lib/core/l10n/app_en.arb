@@ -472,6 +472,10 @@
   "@queueEmptyTitle": {
     "description": "Empty state of the Up next pane (UX_SPEC §8.1 S9)."
   },
+  "queueEndOfQueue": "End of queue",
+  "@queueEndOfQueue": {
+    "description": "Placeholder in the full player's Up next list when no upcoming tracks remain."
+  },
   "queueEmptyAction": "Play something from your library",
   "@queueEmptyAction": {
     "description": "Call to action of the empty queue state, opening the Library (UX_SPEC §8.1 S9)."

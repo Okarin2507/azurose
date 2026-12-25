@@ -13,10 +13,12 @@
 namespace {
 
 using GenerationFn = uint64_t (*)();
+using AspectFn = float (*)();
 using CopyRgbaFn = int32_t (*)(uint8_t*, size_t, uint32_t*, uint32_t*, uint64_t*);
 using SetSurfaceSizeFn = void (*)(uint32_t, uint32_t);
 
 constexpr uint32_t kFramePumpMs = 8;
+constexpr double kAspectChangeEpsilon = 0.015;
 // Hard cap on a single RGBA frame allocation (16384x16384 is already far beyond video use).
 constexpr size_t kMaxFrameBytes = size_t{512} * 1024 * 1024;
 
@@ -39,6 +41,7 @@ void* open_bridge_library() {
 
 struct VideoApi {
   GenerationFn generation = nullptr;
+  AspectFn aspect = nullptr;
   CopyRgbaFn copy_rgba = nullptr;
   SetSurfaceSizeFn set_surface_size = nullptr;
 
@@ -57,6 +60,7 @@ struct VideoApi {
       return symbol;
     };
     generation = reinterpret_cast<GenerationFn>(resolve("azurose_video_generation"));
+    aspect = reinterpret_cast<AspectFn>(resolve("azurose_video_aspect"));
     copy_rgba = reinterpret_cast<CopyRgbaFn>(resolve("azurose_video_copy_rgba"));
     set_surface_size =
         reinterpret_cast<SetSurfaceSizeFn>(resolve("azurose_video_set_surface_size"));
@@ -227,28 +231,43 @@ struct _AzuroseVideoSession {
   AzuroseVideoTexture* texture;
   guint timer_id;
   uint64_t last_generation;
-  uint32_t reported_width;
-  uint32_t reported_height;
+  gboolean metrics_initialized;
+  gboolean reported_has_frame;
+  double reported_aspect;
 };
 
 namespace {
 
 void emit_frame_metrics(AzuroseVideoSession* self,
+                        gboolean has_frame,
+                        double aspect,
                         uint32_t width,
                         uint32_t height) {
   if (self->channel == nullptr) {
     return;
   }
-  if (self->reported_width == width && self->reported_height == height) {
-    return;
+  const double clean_aspect =
+      (has_frame && std::isfinite(aspect) && aspect > 0.0) ? aspect : 0.0;
+  if (self->metrics_initialized && self->reported_has_frame == has_frame) {
+    if (!has_frame) {
+      return;
+    }
+    if (clean_aspect <= 0.0 ||
+        (self->reported_aspect > 0.0 &&
+         std::fabs(clean_aspect - self->reported_aspect) <= kAspectChangeEpsilon)) {
+      return;
+    }
   }
-  self->reported_width = width;
-  self->reported_height = height;
+  self->metrics_initialized = TRUE;
+  self->reported_has_frame = has_frame;
+  self->reported_aspect = clean_aspect;
   g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_string_take(args, "hasFrame", fl_value_new_bool(has_frame));
+  fl_value_set_string_take(args, "aspect", fl_value_new_float(clean_aspect));
   fl_value_set_string_take(args, "width",
-                           fl_value_new_int(static_cast<int64_t>(width)));
+                           fl_value_new_int(static_cast<int64_t>(has_frame ? width : 0)));
   fl_value_set_string_take(args, "height",
-                           fl_value_new_int(static_cast<int64_t>(height)));
+                           fl_value_new_int(static_cast<int64_t>(has_frame ? height : 0)));
   fl_method_channel_invoke_method(self->channel, "frameMetrics", args, nullptr,
                                   nullptr, nullptr);
 }
@@ -263,8 +282,9 @@ void stop_timer(AzuroseVideoSession* self) {
 void drop_texture(AzuroseVideoSession* self) {
   stop_timer(self);
   self->last_generation = 0;
-  self->reported_width = 0;
-  self->reported_height = 0;
+  self->metrics_initialized = FALSE;
+  self->reported_has_frame = FALSE;
+  self->reported_aspect = 0.0;
   if (self->texture == nullptr) {
     return;
   }
@@ -302,7 +322,7 @@ gboolean pump_frame(gpointer user_data) {
     self->texture->last_width = 0;
     self->texture->last_height = 0;
     g_mutex_unlock(&self->texture->mutex);
-    emit_frame_metrics(self, 0, 0);
+    emit_frame_metrics(self, FALSE, 0.0, 0, 0);
     return G_SOURCE_CONTINUE;
   }
   if (generation != self->last_generation && self->registrar != nullptr) {
@@ -318,7 +338,17 @@ gboolean pump_frame(gpointer user_data) {
   frame_height = self->texture->last_height;
   g_mutex_unlock(&self->texture->mutex);
   if (frame_width > 0 && frame_height > 0) {
-    emit_frame_metrics(self, frame_width, frame_height);
+    // Prefer the surface-size-independent source/cropped aspect from VideoFrameSlot::aspect()
+    // so Flutter's layout never oscillates against mpv's even-rounded render_size().
+    double aspect =
+        api.aspect != nullptr ? static_cast<double>(api.aspect()) : 0.0;
+    if (!(std::isfinite(aspect) && aspect > 0.0)) {
+      aspect = self->reported_aspect > 0.0
+                   ? self->reported_aspect
+                   : static_cast<double>(frame_width) /
+                         static_cast<double>(frame_height);
+    }
+    emit_frame_metrics(self, TRUE, aspect, frame_width, frame_height);
   }
   return G_SOURCE_CONTINUE;
 }
@@ -358,8 +388,9 @@ void video_method_call(FlMethodChannel* channel,
       } else {
         self->texture = texture;
         self->last_generation = 0;
-        self->reported_width = UINT32_MAX;
-        self->reported_height = UINT32_MAX;
+        self->metrics_initialized = FALSE;
+        self->reported_has_frame = FALSE;
+        self->reported_aspect = 0.0;
         stop_timer(self);
         self->timer_id = g_timeout_add(kFramePumpMs, pump_frame, self);
         result = fl_value_new_int(

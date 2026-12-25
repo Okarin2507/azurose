@@ -116,6 +116,35 @@ fn validates_artwork_urls_hosts_ports_mbid_and_lucene() {
         normalize_ytm_artwork_url("https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg").as_deref(),
         Some("https://i.ytimg.com/vi/dQw4w9WgXcQ/sddefault.jpg")
     );
+    assert_eq!(
+        validate_ytm_download_url("https://music.youtube.com/image/mixart?r=abc123").as_deref(),
+        Some("https://music.youtube.com/image/mixart?r=abc123")
+    );
+    assert!(validate_ytm_download_url("https://music.youtube.com/watch?v=dQw4w9WgXcQ").is_none());
+    assert!(validate_ytm_download_url("https://music.youtube.com?x=/image/mixart").is_none());
+    assert!(validate_ytm_download_url("https://music.youtube.com#/image/mixart").is_none());
+    assert!(
+        validate_ytm_download_url("https://music.youtube.com/image/../watch?v=dQw4w9WgXcQ")
+            .is_none()
+    );
+    assert!(
+        validate_ytm_download_url("https://music.youtube.com/image/%2e%2e/watch").is_none()
+    );
+    assert_eq!(
+        validate_ytm_download_url(
+            "https://www.gstatic.com/youtube/media/ytm/images/pbg/liked-songs-delhi-576.png"
+        )
+        .as_deref(),
+        Some("https://www.gstatic.com/youtube/media/ytm/images/pbg/liked-songs-delhi-576.png")
+    );
+    assert_eq!(
+        validate_ytm_download_url("https://www.gstatic.com/music/listening_review/recap.png")
+            .as_deref(),
+        Some("https://www.gstatic.com/music/listening_review/recap.png")
+    );
+    assert!(validate_ytm_download_url("https://www.gstatic.com/other/file.png").is_none());
+    assert!(validate_ytm_download_url("https://www.gstatic.com?x=/music/recap.png").is_none());
+    assert!(validate_ytm_download_url("https://www.gstatic.com/music/../other.png").is_none());
     assert!(normalize_ytm_artwork_url("https://evil.example.com/a=w60-h60").is_none());
     assert!(normalize_ytm_artwork_url("https://evil.googleusercontent.com/a=w60-h60").is_none());
     assert!(normalize_ytm_artwork_url("https://www.youtube.com/img/a.jpg").is_none());

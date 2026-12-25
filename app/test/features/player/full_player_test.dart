@@ -1401,20 +1401,19 @@ void main() {
     expect(containerOf(tester).read(supportingPaneProvider).isOpen, isTrue);
   });
 
-  testWidgets('nit: F does not close the layer under an open queue menu', (
+  testWidgets('nit: F does not close the layer under an open player menu', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
     await _pressKey(tester, LogicalKeyboardKey.keyF);
-    // WP5.6 adds a header overflow; target the queue pane's own menu.
     await tester.tap(
       find.descendant(
-        of: find.byType(UpNextTab),
-        matching: find.byTooltip('Queue options'),
+        of: find.byType(FullPlayerLayer),
+        matching: find.byTooltip('More options'),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Go to current track'), findsOneWidget);
+    expect(find.text('Add to playlist…'), findsOneWidget);
 
     await _pressKey(tester, LogicalKeyboardKey.keyF);
     expect(find.byType(FullPlayerLayer), findsOneWidget);

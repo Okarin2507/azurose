@@ -122,8 +122,9 @@ jobs:
   # The frb codegen freshness check runs in flutter.yml (WP4.7): regenerating the bindings shells
   # out to `dart`, so it belongs with the Flutter jobs. This workflow does not build or read app/.
 
-  # WP2.9: azurose-core must compile for every 2.0 target. Android is checked from Linux; Windows
-  # (MSVC) and iOS need their own runners. Default (lean) and all-features builds both.
+  # WP2.9: azurose-core must compile for every 2.0 target. Android is checked from Linux and
+  # Windows (MSVC) runs below; iOS checks run in ios.yml's single macOS job. Default (lean) and
+  # all-features builds both.
   core-cross-android:
     needs: [changes, build]
     if: needs.changes.outputs.core_or_usb == 'true'
@@ -168,19 +169,5 @@ jobs:
           cargo check -p azurose-core --locked
           cargo clippy -p azurose-core --locked --all-features --lib -- -D warnings
 
-  core-cross-ios:
-    needs: [changes, build]
-    if: needs.changes.outputs.core_or_usb == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Add the iOS target to the pinned toolchain
-        run: |
-          rustup toolchain install
-          rustup target add aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-      - name: Check and clippy azurose-core (aarch64-apple-ios)
-        run: |
-          cargo check -p azurose-core --locked --target aarch64-apple-ios
-          cargo clippy -p azurose-core --locked --target aarch64-apple-ios --all-features --lib -- -D warnings
+  # Note: azurose-core iOS checks (aarch64-apple-ios) run inside the single macOS job in
+  # ios.yml alongside azurose-bridge and the unsigned IPA so CI only ever requests one macOS runner.

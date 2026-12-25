@@ -80,6 +80,7 @@
   "queueSaveAction": "Lưu",
   "queuePlaylistNameLabel": "Tên danh sách phát",
   "queueEmptyTitle": "Hàng đợi trống",
+  "queueEndOfQueue": "Hết hàng phát",
   "queueEmptyAction": "Phát nội dung từ thư viện",
   "queueLoadError": "Không tải được hàng đợi",
   "queueSaveDefaultName": "Hàng đợi · {date}",

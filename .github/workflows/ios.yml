@@ -5,15 +5,17 @@ name: iOS
 # --no-codesign` produces an unsigned Runner.app, packaged as Azurose-<version>-ios-unsigned.ipa
 # for sideloading with a free Apple ID (docs/IOS_SIDELOAD.md).
 #
-# Rust cross-checks (device clippy, simulator check, YTM feature gate, Swift logic tests) and the
-# unsigned IPA build share a single macos-latest runner so each run only queues for macOS once.
+# The single macOS `ios` job first verifies the Rust bridge (and azurose-core) for iOS device
+# and simulator targets (with opt-in YouTube Music enabled) plus Swift plugin logic tests, then
+# builds the unsigned IPA on the same runner so CI only requests one macOS VM and shares Cargo
+# target/ cache.
 #
 # Every third-party action is pinned to a full commit SHA (tag in the trailing comment),
 # matching android.yml.
 
 on:
   push:
-    branches: [dev, "p9/**"]
+    branches: [main, dev]
     # Tag runs build and upload the unsigned IPA artifact; GitHub Release attachment lands at P7.
     tags: ["v*"]
     paths:
@@ -35,7 +37,7 @@ on:
       - "tools/ios/**"
       - ".github/workflows/ios.yml"
   pull_request:
-    branches: [dev, "phase/p9"]
+    branches: [main, dev, "phase/**"]
     paths:
       - "app/**"
       - "!app/linux/**"
@@ -155,10 +157,11 @@ jobs:
       - name: Check Swift uniffi bindings are current
         run: tools/ios/generate-uniffi-bindings.sh --check
 
-  # Single macOS job: runs iOS Rust/Swift checks first (fail-fast) and then builds the unsigned
-  # IPA on the same runner so we only acquire a macOS runner once per CI run.
-  ipa:
-    name: iOS Checks & Unsigned IPA
+  # Single macOS job combining Rust iOS checks (azurose-core + azurose-bridge + YTM + Swift tests)
+  # and the unsigned IPA build so CI only requests one macOS runner and shares target/ cache.
+  # Rust and Swift checks run first to fail fast before Flutter builds the IPA.
+  ios:
+    name: iOS (Rust & Unsigned IPA)
     needs: [changes, swift-bindings]
     if: >-
       always() &&
@@ -177,6 +180,12 @@ jobs:
           rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Check and clippy azurose-core (aarch64-apple-ios)
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          cargo check -p azurose-core --locked --target aarch64-apple-ios
+          cargo clippy -p azurose-core --locked --target aarch64-apple-ios --all-features --lib -- -D warnings
 
       - name: Clippy azurose-bridge (aarch64-apple-ios, device)
         if: needs.changes.outputs.rust == 'true'
