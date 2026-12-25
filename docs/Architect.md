@@ -67,7 +67,7 @@ flowchart TB
 | **`azurose-usb`** | Android/Linux userspace USB Audio Class 1.0/2.0 output (`descriptors`, `uac`, `format`, `stream`, `timing`, `usbfs`): descriptor parsing, exact-rate clock switching, bit-exact PCM packing, multi-URB isochronous transfers with async feedback, UAC hardware volume, native DSD and DoP. Talks to `usbdevfs` through `libc`; the Android service supplies the claimed file descriptor. Moved from `legacy/android/rust/azurose-usb` in WP6.1. | `iced`, `azurose-core`, `azurose-engine`, any non-Linux/Android OS |
 | **`azurose-bridge`** | The Flutter host (P4–P10): the frb v2 API the Dart app calls — `init` (builds the same `MpvBackend` + `LinuxPlatform` wiring as the CLI on Linux, `SilentBackend` + `NullPlatform` elsewhere unless a foreign backend is registered), `send`/transport/queue commands, `events` as a sequenced `StreamSink`, `snapshot`, paged library/queue/search/collections/stats/recap queries, the cover-palette seed, PEQ curve points with the effective preamp (`PeqCurve`) and the typed settings read/save (including persisted `ytm_video_autoplay`) — plus the WP5.5/WP5.16c/WP5.18 settings/online/playlist surfaces, the WP10.2b YouTube Music surface (`api/ytm.rs`: auth commands, `Engine::ytm_*` queries, `YtmQueryError` → dedicated `BridgeErrorCode`s), the WP10.4 Linux video texture C-ABI (`video_ffi.rs`: `azurose_video_generation`, `azurose_video_set_surface_size`, `azurose_video_copy_rgba` over the active `VideoSurface`, panic-guarded and dynamically resolved by the runner), and the uniffi face (`src/uniffi_api/`) for Android (Kotlin) and iOS (Swift, including `MobilePlaybackBackend::enable_video`/`disable_video` for ExoPlayer video output). Engine and core types are mirrored or projected into thin DTOs; paths (never image bytes) and pages (never whole libraries) cross the FFI. Holds no state of its own beyond the engine handle: settings and PEQ reads go through `Engine::settings()`, never a bridge-side cache. | `iced`, any UI type, `azurose-audio-linux`, `azurose-online`; changing engine state directly |
 | **`azurose-cli`** | The headless host and reference wiring for the engine: `play` (paths, `--start`, `--shuffle`, `--repeat`, `--crossfade`, `--direct`, `--device`, `--replaygain`, `--seek`, `--next-after`), `devices` (the backend's output menu), `--events` (one line per sequenced event), `--backend mpv\|silent` and `--platform null\|linux`. It owns no state: it builds the backend and platform, sends `Command`s and applies `Event`s. | `iced`, writing engine state directly |
-| **`packages/azurose_platform`** (Flutter plugin) | The mobile native platform plugin for Android (WP6.2–WP6.8) and iOS (WP9.4–WP9.6): `android/` hosts the Media3 foreground `AzuroseMediaService`, `AzuroseMobileBackend` (ExoPlayer + `GooglevideoDataSource` chunked 1 MiB range/client-header HTTP source for YTM + USB Direct bit-perfect/DSD + DSP), `CoverProvider`, permissions, embedded YTM WebView sign-in (`YtmSignInActivity`), and uniffi Kotlin bindings; `ios/` hosts the Swift `AzurosePlatformPlugin`, `AzuroseIosBackend` (`AVAudioEngine` gapless/crossfade/`AVAudioUnitEQ`/ReplayGain, never claiming bit-perfect), `IosAudioSession`, `IosNowPlaying` (`MPNowPlayingInfoCenter`/`MPRemoteCommandCenter`), `IosLibraryRoots` (`UIDocumentPicker` security-scoped folder bookmarks, picked audio files copied into `Documents/`), and committed Swift uniffi bindings (`Classes/Generated/`, checked in CI via `tools/ios/generate-uniffi-bindings.sh --check` and linked against the single `rust_lib_azurose` dynamic framework); `lib/azurose_platform.dart` exposes only the thin `dev.okarin.azurose/platform` method channel. | `iced`, queue/playback policy (owned by Rust engine), duplicate static `libazurose_bridge.a` copies |
+| **`packages/azurose_platform`** (Flutter plugin) | The mobile native platform plugin for Android (WP6.2–WP6.8) and iOS (WP9.4–WP9.6): `android/` hosts the Media3 foreground `AzuroseMediaService`, `AzuroseMobileBackend` (ExoPlayer + `GooglevideoDataSource` chunked 1 MiB range/client-header HTTP source for YTM + USB Direct bit-perfect/DSD + DSP), `CoverProvider`, permissions, embedded YTM WebView sign-in (`YtmSignInActivity`), and uniffi Kotlin bindings; `ios/` hosts the Swift `AzurosePlatformPlugin`, `AzuroseIosBackend` (`AVAudioEngine` gapless/crossfade/`AVAudioUnitEQ`/ReplayGain, never claiming bit-perfect), `IosAudioSession`, `IosNowPlaying` (`MPNowPlayingInfoCenter`/`MPRemoteCommandCenter`), `IosDocumentPicker` (one `UIDocumentPicker` at a time, every pick ends even when iOS never answers), `IosLibraryRoots` (security-scoped folder bookmarks, picked audio files copied into `Documents/`, other documents and export folders), `IosDiagnostics` (`Documents/azurose-ios-log.txt`), and committed Swift uniffi bindings (`Classes/Generated/`, checked in CI via `tools/ios/generate-uniffi-bindings.sh --check` and linked against the single `rust_lib_azurose` dynamic framework); `lib/azurose_platform.dart` exposes only the thin `dev.okarin.azurose/platform` method channel. | `iced`, queue/playback policy (owned by Rust engine), duplicate static `libazurose_bridge.a` copies |
 | **`packages/azurose_ui`** (Flutter) | The Flutter app's Material 3 Expressive theme layer (P4–P7): `buildTheme` (the Expressive `StyleVariant` on the official button themes, the Tonal Spot scheme from the Rust seed, bundled Roboto), the adaptive navigation scaffold by window size class (UX-D2), the shared composites from WP5.0 (`lib/widgets/`: `CoverImage`, `AlbumCard`, `TrackRow`, `NowPlayingSurface`, the lazy `ActionMenu` presenter), the Lenis-style smooth wheel/touchpad scroll (continuous `ScrollActivity`, 1:1 trackpad + kinetic coast, `ScrollGlideScope`) (`lib/scroll/`), the Material Symbols Rounded constants, and the committed Roboto / Material Symbols subsets with their pinned, reproducible tooling (`tool/subset_roboto.sh`, `tool/subset_symbols.sh`). | `iced`; any engine, bridge or platform type; a third-party component kit. It depends only on Flutter and `material_ui`. |
 | **`app/`** (Flutter) | The Flutter app on Linux (P4–P5), Android (WP6.9) and iOS (WP9.1/WP9.3): `main.dart` bootstraps the bridge and the theme; `app/` is the composition root (router, shell, shortcuts, lifecycle); `core/bridge/` wraps frb and is the **only** importer of `lib/src/rust/`, `core/state/` is the projection store (snapshot + events), `core/actions/` is the one action catalogue (player/app groups plus the Track/Album/Artist/Playlist/Queue/Selection item menus and the Undo snackbar queue; every surface renders it), and `features/<feature>/{application,presentation}` are the vertical slices. `linux/runner/` calls the Rust `azurose_preinit` before GTK and hosts the `dev.okarin.azurose/video` channel (`azurose_video_texture.{h,cc}`: `FlPixelBufferTexture` + 16 ms generation pump, active only while a music video is shown); `android/` is the Flutter Android runner (`MainActivity` registers `AndroidVideoTextureChannel`'s `SurfaceProducer`, plus the Gradle signing and multi-APK versionCode semantics carried from the legacy app); `ios/` is the Flutter iOS runner (`dev.okarin.azurose`, minimum iOS 15.0, `Info.plist` declaring `UIBackgroundModes = [audio]`, `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`; `ios.yml` builds the unsigned IPA for free-Apple-ID sideloading documented in `docs/IOS_SIDELOAD.md`); and `rust_builder/` builds `crates/azurose-bridge` with vendored Cargokit (release profile `release-ffi`) for Linux, Android and iOS (the iOS podspec force-loads the single static library carrying both the frb and uniffi faces into the Runner binary). | `dart:ffi` or generated types outside `core/bridge`; engine/Rust types in widgets; `legacy/` |
 
@@ -315,8 +315,8 @@ flowchart LR
     beside the file (`LyricsSaveTarget::Sidecar`, desktop) or the app-private `lyrics_cache/`
     entry (`Cache`, mobile — the host picks, the engine never guesses) and re-emits
     `Lyrics::Updated` when the track is playing. The sidecar target accepts only an existing
-    local audio file — SAF (`/saf/…`), `root:…`, `content:` URIs, relative paths and missing
-    files are rejected without writing — and the lyrics load path checks the cache first
+    local audio file — SAF (`/saf/…`), `root:…` of a closed root, `content:` URIs, relative
+    paths and missing files are rejected without writing — and the lyrics load path checks the cache first
     (`LyricsLoader::load_cached`, the Android `lyrics()` precedence), so a cache-applied entry
     survives `ReloadCurrent`, replays and restarts ahead of sidecar/tag lyrics.
     `Library::SetAlbumCoverFromUrls { album_key,
@@ -519,7 +519,14 @@ rejects a restart after `ShutdownComplete` with `EngineClosed`.
   full rescan behind a running scan instead of dropping the pick) and
   `pick_music_folders()` (Linux XDG FileChooser portal via
   `azurose-platform-linux`, empty list when cancelled; no portal answers with
-  `BridgeErrorCode::FolderPickerUnavailable`, empty elsewhere until P6/P8).
+  `BridgeErrorCode::FolderPickerUnavailable`, empty elsewhere until P6/P8). On iOS the Dart bridge
+  never calls these Rust pickers: `FrbPickersBridge` and `pickMusicFolders` ask the Swift document
+  picker through `core/platform/ios_pickers.dart` (WP9.6), so every screen keeps one picker API.
+  An iOS folder is a `root:<rootId>` library folder (ADR 0002): the plugin hands the IDs out and
+  tells core where each one is in this run (`engine_open_library_root` /
+  `engine_close_library_root`, uniffi), and removing one (`forgetIosMusicFolder`) drops its tracks.
+  Audio files shared from another iOS app are copied into `Documents/` by the Swift plugin;
+  `app/ios_shared_files.dart` then sends `scan_folders` for that folder.
   `clear_queue` takes the `Upcoming` scope and `undo(token)` names the engine's single undo slot;
   `EngineEventDto` carries `UndoAvailableDto { kind, token, expires_at_ms }` and the withdrawn
   token. Library, queue and stats pages are clamped to
@@ -636,8 +643,9 @@ engine start exactly like the backend (parked, adopted by the winning init into
 `EngineOptions::with_uri_opener`; after start it replaces the engine's opener), and
 `engine_set_library_feed` pushing the gathered snapshot. Engine side
 (`handlers/library/{scan,external}.rs`): the snapshot is stored as core's `ExternalFeed`
-and folded into every scan as a second `TrackSource` next to the folder walker (SAF/`root:`
-ids filtered out of the walker); volume-root memory (`remember_volume_roots`, ADR 0001 C2.6)
+and folded into every scan as a second `TrackSource` next to the folder walker (SAF ids
+filtered out of the walker; `root:` folders go to core's `RootWalker`, and iOS, which declares a
+feed and never pushes one, scans only those and real folders); volume-root memory (`remember_volume_roots`, ADR 0001 C2.6)
 runs on each successful MediaStore snapshot. Tag writes and platform-measured ReplayGain
 (`engine_apply_replay_gain`, carrying R128 block energies so the engine re-pools album gain
 exactly) route SAF logical ids and MediaStore rows through the opener's read-write
@@ -935,7 +943,8 @@ no scan running, skip flag loaded and false, no folders chosen this session — 
 back to Library once it ends; a router listener applies the flip when the
 requirement changes under a stationary location. First run is never a marker
 file: an upgraded install has folders configured, so it never gates. "Skip for
-now" persists as `ui.onboarding_skipped` in the settings `extra` map. On
+now" persists as `ui.onboarding_skipped` in the settings `extra` map. iOS
+offers a folder or single files, because its two system pickers are separate. On
 Android (WP6.5) the same gate asks for media access and persists completion as
 `ui.android_onboarded` only after the library feed refresh succeeds. The
 non-blocking scan banner (§8.4) is a shell-level global state since WP5.13:
@@ -1006,9 +1015,15 @@ flowchart LR
 
 **Scanner sources (ADR 0001 C2, ADR 0002).** A scan runs through `scanner::TrackSource`s and core never probes a
 track ID itself:
-- `DirectoryWalker` (Linux, Windows, iOS bookmark roots) wraps the 1.x discovery rules: symlinked roots keep their
+- `DirectoryWalker` (Linux, Windows) wraps the 1.x discovery rules: symlinked roots keep their
   stored IDs, hidden files are scanned, symlink loops are skipped, unreadable sub-folders make the root partial, and
   an empty folder that looks like an unmounted mount point (mountinfo/fstab) is empty-suspect.
+- `RootWalker` (iOS) walks the `root:<rootId>` library folders through `DirectoryWalker` and reports `root:` IDs.
+  `TrackLocator` (`scanner/source/roots.rs`) is the only code that turns such an ID into a path: a
+  process-wide table of the roots that are open now. A folder that does not open is unreadable, so its
+  tracks stay; a folder the user removed is decisive (`engine/handlers/library/roots.rs`), so its tracks
+  go. Absolute paths stored by earlier iOS builds are renamed in place on the next scan
+  (`scanner/adopt.rs`), which also keeps playlists, favourites and stats.
 - `ExternalFeed` is the Android platform feed: explicit MediaStore files, their volume roots, SAF documents with the
   frozen path-shaped `/saf/<documentId>` ID (the `content://` URI goes to the track's `src`) and a `UriOpener` for tag
   and cover reads. A revoked SAF grant is *unreadable*, not absent.
@@ -1045,6 +1060,7 @@ All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolv
 | `ytm-auth.json`, `ytm-cookies.txt` | Mode `0600` YTM auth metadata & Netscape cookie jar (excluded from backups) | `azurose_online::ytm::auth` |
 | `discord-art-cache.json`, `direct-default-sink.json` | Discord artwork URL cache; saved PipeWire default sink for crash recovery | `azurose_online::artwork_lookup`, `azurose-audio-mpv` (`backend/direct/bridge.rs`) |
 | `native-error.log` | Unexpected errors and panic backtraces | `core::error_log` |
+| `azurose-ios-log.txt` (iOS only, in the Files-visible `Documents/`, not the app dir) | One line per file pick and startup problem, no file names; starts over at 64 KiB | `IosDiagnostics.swift` |
 
 **Atomic `.bak` durability (`core::json_store`, which absorbed the Android `fsutil`):** Every store write writes a unique hidden sibling temp file, hard-links the current file to `<file>.bak`, and atomically renames the temp file into place. On load, a damaged or missing primary is restored from `.bak` (written back atomically, under the store's write lock so it never races a save) while the unreadable file is kept as `.corrupt`; `library.json` remembers that it was restored (`LibraryStore::restored_from_backup`).
 
@@ -1069,5 +1085,5 @@ Desktop and Android ([`azurose-android`](https://github.com/Okarin2507/azurose-a
 | **Settings Round-Trip** | Unknown platform-specific keys round-trip through `extra`; never rename existing keys. `native-settings.json` is a superset of both 1.x apps; Android 1.0.1 PEQ keys and profiles are dropped on load (ADR 0001 C1), device-local keys (`backup::DEVICE_LOCAL_SETTINGS_KEYS` and every `ui.*` key, GAP-U1) never travel in a backup. |
 | **Artist Pictures & Cover Hashing** | Shared `artists/a_<hash>.jpg`, `c_<hash>.jpg`, `misses.json` layout and `CoverPaths::hash_name` (UTF-16 code-unit base36 hash). |
 | **Library JSON** | `camelCase` keys; unknown keys survive `extra`. Per-track `replayGain` is the shared gain cache (ADR 0003 R4); `scanSchema` is 2 and an entry whose value differs is re-parsed once. The scanner overwrites `scanSchema` always and `replayGain` only when the file carries a tag, so a cached computed gain survives an untagged re-parse; while `replayGainWriteFailed` is true it keeps the cache even over a tag, because the last write to the file failed. |
-| **Track IDs** | ADR 0002. Linux, Windows and Android IDs are absolute paths (Windows: one spelling per file, checked in P8); Android SAF documents use the frozen path-shaped `/saf/<documentId>` logical ID (the `content://` URI is the track's `src`); iOS uses `root:<rootId>/<relPath>` (P9). Core treats IDs as opaque and resolves keys, opening and existence through `scanner::TrackSource` (ADR 0002 `TrackLocator`); identity comparison is verbatim on Linux and iOS and case-insensitive on Windows and Android (ADR 0001 C2.3). `TrackPathMapper` is case-insensitive everywhere and remaps foreign IDs (Unix, `/saf/`, Windows, `root:`) by trailing segments on import and after a scan. No synthetic IDs for local tracks. |
+| **Track IDs** | ADR 0002. Linux, Windows and Android IDs are absolute paths (Windows: one spelling per file, checked in P8); Android SAF documents use the frozen path-shaped `/saf/<documentId>` logical ID (the `content://` URI is the track's `src`); iOS uses `root:<rootId>/<relPath>` (P9), where `rootId` is the folder's name (`documents` for the app's own). Core treats IDs as opaque and resolves keys, opening and existence through `scanner::TrackSource`; `scanner::TrackLocator` (ADR 0002) turns a `root:` ID into the path it has in this run, and `Track::local_path()` is what every file access uses; identity comparison is verbatim on Linux and iOS and case-insensitive on Windows and Android (ADR 0001 C2.3). `TrackPathMapper` is case-insensitive everywhere and remaps foreign IDs (Unix, `/saf/`, Windows, `root:`) by trailing segments on import and after a scan. No synthetic IDs for local tracks. |
 | **Missing tracks** | ADR 0001 C2: a track is removed only when its root was walked completely and its source confirms it gone (MediaStore and real paths: file absent on disk; `/saf/`: not listed by a complete walk). Absent or empty-looking roots (unmounted disks, ejected SD cards, remembered Android volumes) make tracks *suspect*; unreadable or partial roots never prune. `PrunePolicy {Never, Safe, ForceAll}` on every platform. |

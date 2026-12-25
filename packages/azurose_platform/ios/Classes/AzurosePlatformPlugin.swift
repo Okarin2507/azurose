@@ -15,16 +15,21 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-plugin"
 ///    with `Application Support/Azurose` (so backups/settings stay out of the user-visible
 ///    `Documents/` folder while music lives there). Dart's first bridge `init` then reuses
 ///    this engine instance (`reused = true`).
-/// 2. Security-scoped bookmarks are restored asynchronously off the main thread so slow
-///    cloud/file providers never stall launch; `ensureEngine` waits for initial restore off
-///    main before returning to Dart, and `nowPlaying` subscribes to engine events.
+/// 2. The engine learns where `Documents/` is before it starts. Security-scoped bookmarks are
+///    restored asynchronously off the main thread so slow cloud/file providers never stall
+///    launch; `ensureEngine` waits for initial restore off main before returning to Dart, and
+///    `nowPlaying` subscribes to engine events.
 /// 3. The `dev.okarin.azurose/platform` channel serves `ensureEngine`, `engineInstanceId`,
-///    `pickIosMusicFolders`, `pickIosMusicFiles`, `iosDocumentsPath` and `iosAccessibleRoots`.
+///    `pickIosMusicFolders`, `forgetIosMusicFolder`, `pickIosMusicFiles`, `pickIosDocuments`,
+///    `pickIosExportFile`, `takeIosSharedFiles`, `iosAccessibleRoots` and `iosDiagnosticsLog`,
+///    and tells Dart about files shared from other apps with `iosSharedFilesImported`.
 ///
 /// The Swift side stays thin: all queue/shuffle/repeat/crossfade policy is in the Rust
 /// engine. Remote commands call the engine directly through uniffi, never Dart.
 @objc(AzurosePlatformPlugin)
-public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Sendable {
+public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate,
+    @unchecked Sendable
+{
     private static let channelName = "dev.okarin.azurose/platform"
 
     private let backend = AzuroseIosBackend.shared
@@ -35,6 +40,8 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
         qos: .userInitiated
     )
     private var channel: FlutterMethodChannel?
+    /// Imports of shared files Dart has not asked about yet. Main thread only.
+    private var sharedOutcomes: [Result<[String], IosPickerError>] = []
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(
@@ -44,12 +51,16 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
         let instance = AzurosePlatformPlugin()
         instance.channel = channel
         registrar.addMethodCallDelegate(instance, channel: channel)
+        registrar.addSceneDelegate(instance)
         instance.bootstrap()
     }
 
     // MARK: - Bootstrap
 
     private func bootstrap() {
+        IosDiagnostics.start()
+        libraryRoots.openDocuments()
+
         // Restore security-scoped roots asynchronously off the main thread so slow cloud
         // or file-provider bookmarks never stall launch or trigger a watchdog timeout.
         // `ensureEngine()` waits for initial restore off-main before returning to Dart.
@@ -71,6 +82,7 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
                 let info = try engineInit(appDir: supportDir, backend: backend)
                 initDescription = "appDir=\(info.appDir) backend=\(info.backend) reused=\(info.reused)"
             } catch {
+                IosDiagnostics.note("startup: the engine did not start, \(IosDiagnostics.describe(error))")
                 initDescription = "failed: \(String(describing: error))"
                 log.error("engineInit failed: \(String(describing: error), privacy: .public)")
             }
@@ -136,24 +148,54 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
         case "engineInstanceId":
             result(Int64(bitPattern: engineInstanceId()))
         case "pickIosMusicFolders":
-            DispatchQueue.main.async { [weak self] in
-                self?.pickMusic(call.method, result: result) { roots, presenter, completion in
-                    roots.pickFolders(from: presenter, completion: completion)
-                }
+            pick(call.method, result: result) { roots, presenter, completion in
+                roots.pickFolders(from: presenter, completion: completion)
             }
+        case "forgetIosMusicFolder":
+            guard let folder = (call.arguments as? [String: Any])?["folder"] as? String else {
+                result(FlutterError(code: "bad_arguments", message: "Missing folder.", details: nil))
+                return
+            }
+            libraryRoots.forgetFolder(folder)
+            result(nil)
         case "pickIosMusicFiles":
-            DispatchQueue.main.async { [weak self] in
-                self?.pickMusic(call.method, result: result) { roots, presenter, completion in
-                    roots.pickFiles(from: presenter, completion: completion)
-                }
+            pick(call.method, result: result) { roots, presenter, completion in
+                roots.pickFiles(from: presenter, completion: completion)
             }
-        case "iosDocumentsPath":
-            result(libraryRoots.documentsPath())
+        case "pickIosDocuments":
+            let arguments = call.arguments as? [String: Any]
+            guard let name = arguments?["kind"] as? String, let kind = IosDocumentKind(rawValue: name)
+            else {
+                result(FlutterError(code: "bad_arguments", message: "Unknown document kind.", details: nil))
+                return
+            }
+            let multiple = arguments?["multiple"] as? Bool ?? false
+            pick(call.method, result: result) { roots, presenter, completion in
+                roots.pickDocuments(kind, multiple: multiple, from: presenter, completion: completion)
+            }
+        case "pickIosExportFile":
+            guard let name = (call.arguments as? [String: Any])?["name"] as? String, !name.isEmpty
+            else {
+                result(FlutterError(code: "bad_arguments", message: "Missing file name.", details: nil))
+                return
+            }
+            pick(call.method, result: result) { roots, presenter, completion in
+                roots.pickExportFile(named: name, from: presenter, completion: completion)
+            }
+        case "takeIosSharedFiles":
+            takeSharedFiles(result)
         case "iosAccessibleRoots":
             DispatchQueue.global(qos: .userInitiated).async {
                 let roots = IosLibraryRoots.shared.restoreAccessibleRoots()
                 DispatchQueue.main.async {
                     result(roots)
+                }
+            }
+        case "iosDiagnosticsLog":
+            DispatchQueue.global(qos: .utility).async {
+                let text = IosDiagnostics.readLog()
+                DispatchQueue.main.async {
+                    result(text)
                 }
             }
         default:
@@ -169,20 +211,67 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, @unchecked Se
         log.info("plugin detached")
     }
 
+    // MARK: - Files shared from other apps
+
+    /// "Share → Azurose" while the app was not running.
+    public func scene(
+        _ scene: UIScene,
+        willConnectTo session: UISceneSession,
+        options connectionOptions: UIScene.ConnectionOptions?
+    ) -> Bool {
+        importShared(connectionOptions?.urlContexts ?? [])
+    }
+
+    /// "Share → Azurose" while the app was running.
+    public func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
+        importShared(URLContexts)
+    }
+
+    private func importShared(_ contexts: Set<UIOpenURLContext>) -> Bool {
+        let files = contexts.map { $0.url }.filter { $0.isFileURL }
+        if files.isEmpty { return false }
+        libraryRoots.importSharedFiles(files) { [weak self] outcome in
+            // Dart may not be running yet, so it fetches the outcome when it is ready.
+            self?.sharedOutcomes.append(outcome)
+            self?.channel?.invokeMethod("iosSharedFilesImported", arguments: nil)
+        }
+        return true
+    }
+
+    /// Answers with every file stored since the last call; an error only when none was.
+    private func takeSharedFiles(_ result: FlutterResult) {
+        let outcomes = sharedOutcomes
+        sharedOutcomes = []
+        let paths = outcomes.flatMap { (try? $0.get()) ?? [] }
+        if paths.isEmpty, case .failure(let error)? = outcomes.last {
+            result(FlutterError(code: error.code, message: error.message, details: nil))
+        } else {
+            result(paths)
+        }
+    }
+
     // MARK: - UIDocumentPicker presentation
 
-    private typealias PickCompletion = (Result<[String], IosPickerError>) -> Void
-
-    private func pickMusic(
+    private func pick(
         _ method: String,
         result: @escaping FlutterResult,
-        present: (IosLibraryRoots, UIViewController, @escaping PickCompletion) -> Void
+        present: @escaping (IosLibraryRoots, UIViewController, @escaping IosLibraryRoots.PathsCompletion) -> Void
+    ) {
+        DispatchQueue.main.async { [weak self] in
+            self?.presentPicker(method, result: result, present: present)
+        }
+    }
+
+    private func presentPicker(
+        _ method: String,
+        result: @escaping FlutterResult,
+        present: (IosLibraryRoots, UIViewController, @escaping IosLibraryRoots.PathsCompletion) -> Void
     ) {
         guard let presenter = Self.topViewController(),
               !presenter.isBeingDismissed,
               presenter.presentedViewController == nil
         else {
-            log.error("\(method, privacy: .public): no view controller available to present from")
+            IosDiagnostics.note("\(method): refused, no screen to present from")
             result(
                 FlutterError(
                     code: "no_presenter",

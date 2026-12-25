@@ -16,11 +16,13 @@
 //! confirms it is gone), **suspect-missing** (root absent or empty-suspect) or **kept**
 //! (unreadable or partial root), and `PrunePolicy` decides what is removed.
 //!
-//! Two sources ship today:
+//! Three sources ship today:
 //!
-//! - [`DirectoryWalker`]: real folders (Linux, Windows; iOS bookmark roots resolve to real paths
-//!   in the platform adapter). It owns the desktop discovery rules: symlinked roots, mount/fstab
-//!   empty-suspect detection, hidden files and unreadable directories.
+//! - [`DirectoryWalker`]: real folders (Linux, Windows). It owns the desktop discovery rules:
+//!   symlinked roots, mount/fstab empty-suspect detection, hidden files and unreadable directories.
+//! - [`RootWalker`]: iOS library roots. It walks the folders behind `root:<rootId>` with a
+//!   [`DirectoryWalker`] and reports `root:<rootId>/<relPath>` IDs, which [`TrackLocator`] turns
+//!   back into real paths.
 //! - [`ExternalFeed`]: a platform feed (Android MediaStore + SAF), with logical `/saf/<id>` IDs,
 //!   `content://` URIs and a [`UriOpener`] for reading documents.
 //!
@@ -30,6 +32,7 @@
 mod composite;
 mod dirs;
 mod external;
+mod roots;
 mod track_source;
 
 #[cfg(test)]
@@ -38,9 +41,10 @@ mod tests;
 pub use composite::Sources;
 pub use dirs::{DirectoryWalker, KeyCase};
 pub use external::{
-    ExternalFeed, FeedRoot, SAF_PREFIX, SafFile, UriOpener, is_root_id, is_saf_path,
-    known_volume_roots, remember_volume_roots, saf_logical_path,
+    ExternalFeed, FeedRoot, SAF_PREFIX, SafFile, UriOpener, is_saf_path, known_volume_roots,
+    remember_volume_roots, saf_logical_path,
 };
+pub use roots::{ROOT_PREFIX, RootWalker, TrackLocator, is_root_id, root_of};
 pub use track_source::{Gone, RootEvidence, RootStatus, TrackSource, Walk, WalkEntry};
 
 /// The source responsible for a stored ID, in scan order.

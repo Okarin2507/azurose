@@ -2,7 +2,7 @@
 //! the album detail, split from `types` (engine snapshot/settings/errors) for size.
 //! See `TrackDetailU` for why track rows carry play URIs the Dart rows do not.
 
-use azurose_core::{CoverPaths, PlayableTrack};
+use azurose_core::{CoverPaths, PlayableTrack, TrackLocator};
 
 /// One album row of a browse page. `key` is the engine's opaque album key
 /// (`name + U+001F + album artist`): send it back unchanged.
@@ -168,8 +168,8 @@ impl TrackDetailU {
     }
 
     /// A page row whose playable track vanished between the page and the enrichment lookup
-    /// (same generation, so this is a belt-and-braces fallback): the key is the file path for
-    /// a local track, which is all `play_uri` needs.
+    /// (same generation, so this is a belt-and-braces fallback): the key is the track ID of a local
+    /// track, which is all `play_uri` needs.
     pub(crate) fn from_summary(summary: &azurose_engine::protocol::query::TrackSummary) -> Self {
         Self {
             key: summary.key.clone(),
@@ -178,7 +178,7 @@ impl TrackDetailU {
             album: summary.album.clone(),
             duration_s: summary.duration_s,
             file_path: summary.key.clone(),
-            play_uri: CoverPaths::to_file_url(std::path::Path::new(&summary.key)),
+            play_uri: CoverPaths::to_file_url(&TrackLocator::path(&summary.key)),
             track_number: summary.track_number,
             disc_number: summary.disc_number,
             codec: summary.codec.clone(),
@@ -206,7 +206,7 @@ impl TrackDetailU {
             .map(|path| path.to_string_lossy().into_owned());
         let play_uri = match ytm_video_id {
             Some(vid) => format!("ytm://{vid}"),
-            None => CoverPaths::to_file_url(std::path::Path::new(&track.key)),
+            None => CoverPaths::to_file_url(&TrackLocator::path(&track.key)),
         };
         Self {
             key: track.key.clone(),

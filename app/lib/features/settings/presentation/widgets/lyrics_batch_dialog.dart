@@ -8,6 +8,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/platform/ios_documents.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/application/lyrics_batch_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_text_entry_dialog.dart';
@@ -168,7 +169,7 @@ class _LyricsBatchDialogState extends ConsumerState<LyricsBatchDialog> {
                         dense: true,
                         leading: const Icon(AzuroseIcons.folderOpen),
                         title: Text(
-                          target,
+                          libraryFolderLabel(l10n, target),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use azurose_core::{
     ReplayGainBatch, RgAccess, RgAlbumJob, RgApplyReport, RgOutcome as CoreRgOutcome,
-    RgTrackMeasure, RgWriteAccess, apply_replay_gain_results,
+    RgTrackMeasure, RgWriteAccess, TrackLocator, apply_replay_gain_results,
 };
 
 use super::{ReplayGainKind, ReplayGainOutcome, replay_gain_available};
@@ -22,7 +22,7 @@ struct EngineRgAccess;
 
 impl RgWriteAccess for EngineRgAccess {
     fn check(&self, id: &str) -> RgAccess {
-        match std::fs::metadata(id) {
+        match std::fs::metadata(TrackLocator::path(id)) {
             Ok(meta) if meta.permissions().readonly() => RgAccess::ReadOnly,
             _ => RgAccess::Writable,
         }
@@ -246,11 +246,10 @@ pub(crate) fn run_replay_gain_batches(
         // Album batches skip only when every file already carries the album tags (rsgain's
         // whole-batch `-S` check); otherwise the whole album is measured so the pool has every
         // track. Track-only batches are single `Unknown Album` files and skip an already tagged one.
-        if batch
-            .files
-            .iter()
-            .all(|path| azurose_core::has_replaygain_tags(path, batch.album_mode))
-        {
+        if batch.files.iter().all(|path| {
+            let file = TrackLocator::path(&path.to_string_lossy());
+            azurose_core::has_replaygain_tags(&file, batch.album_mode)
+        }) {
             completed += batch.files.len();
             outcome.skipped += batch.files.len();
             progress(completed, total);
@@ -265,7 +264,7 @@ pub(crate) fn run_replay_gain_batches(
                 break;
             }
             let id = path.to_string_lossy().into_owned();
-            match measure_file(path) {
+            match measure_file(&TrackLocator::path(&id)) {
                 Ok(result) => tracks.push(RgTrackMeasure::measured(id, result)),
                 Err(error) => {
                     decode_failed.insert(id.clone());

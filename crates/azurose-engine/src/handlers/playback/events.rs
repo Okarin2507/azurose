@@ -3,7 +3,6 @@
 //! Port of `legacy/desktop-iced/src/controller/playback.rs:762-1113`. The events now come from the
 //! `PlaybackBackend`; the engine maps them to protocol state exactly as it mapped mpv's events.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -388,7 +387,7 @@ impl Coordinator {
         holders: &[String],
     ) {
         let (missing, rescan_target) = if let Some(local) = track.local_track() {
-            let path = PathBuf::from(&local.file_path);
+            let path = local.local_path();
             let folders = self.settings.library_folders.clone();
             tokio::task::spawn_blocking(move || {
                 let exists = path.exists();

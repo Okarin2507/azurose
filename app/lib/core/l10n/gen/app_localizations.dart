@@ -1655,11 +1655,35 @@ abstract class AppLocalizations {
   /// **'Add music through the Files app (On My iPhone → Azurose), or choose a folder below.'**
   String get settingsIosDocumentsHint;
 
+  /// iOS Settings → Library: the name of the app's own Documents folder in the list of library folders (WP9.6).
+  ///
+  /// In en, this message translates to:
+  /// **'Azurose folder in the Files app'**
+  String get settingsIosDocumentsFolder;
+
   /// iOS Settings → Library action: open the document picker for music folders (WP9.7).
   ///
   /// In en, this message translates to:
   /// **'Choose folder…'**
   String get settingsIosChooseFolder;
+
+  /// iOS Settings → Library action: copy the sanitized iOS picker/import diagnostics log to the clipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy import log'**
+  String get settingsIosCopyLog;
+
+  /// Snackbar after copying the iOS import diagnostics log.
+  ///
+  /// In en, this message translates to:
+  /// **'Import log copied.'**
+  String get settingsIosLogCopied;
+
+  /// Snackbar when the iOS import diagnostics log is empty or unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'No import log yet.'**
+  String get settingsIosLogEmpty;
 
   /// Library action: add folders to scan (UX_SPEC §6.2 group 4).
   ///
@@ -3054,7 +3078,7 @@ abstract class AppLocalizations {
   /// First-run onboarding body on iOS explaining the Files app Documents folder, the folder picker and the supported AVFoundation formats (WP9.6/WP9.7).
   ///
   /// In en, this message translates to:
-  /// **'Put audio files in the Azurose folder in the Files app, or choose a folder. Supported formats: FLAC, ALAC, AAC, MP3, WAV and AIFF.'**
+  /// **'Choose a folder, add single files, or put them in the Azurose folder in the Files app. Supported formats: FLAC, ALAC, AAC, MP3, WAV and AIFF.'**
   String get onboardingIosBody;
 
   /// First-run onboarding primary action on iOS: open the document picker for music folders (WP9.7).

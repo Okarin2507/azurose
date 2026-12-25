@@ -8529,6 +8529,31 @@ public func engineSetLibraryFeed(feed: LibraryFeedU)throws   {try rustCallWithEr
     )
 }
 }
+/**
+ * Closes the library root `root_id`: its tracks stay in the library but cannot be played or
+ * scanned until it is opened again.
+ */
+public func engineCloseLibraryRoot(rootId: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_func_engine_close_library_root(
+        FfiConverterString.lower(rootId),uniffiCallStatus
+    )
+}
+}
+/**
+ * Opens the library root `root_id` at `path`, replacing its earlier location. Works before the
+ * engine starts. Returns `false` when `root_id` cannot be part of an ID (empty, or it holds a path
+ * separator).
+ */
+public func engineOpenLibraryRoot(rootId: String, path: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_func_engine_open_library_root(
+        FfiConverterString.lower(rootId),
+        FfiConverterString.lower(path),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -8630,6 +8655,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_azurose_bridge_checksum_func_engine_set_library_feed() != 52013) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_azurose_bridge_checksum_func_engine_close_library_root() != 19424) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_azurose_bridge_checksum_func_engine_open_library_root() != 11704) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_azurose_bridge_checksum_method_enginebackendeventsink_on_event() != 7432) {

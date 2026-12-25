@@ -162,3 +162,27 @@ fn failed_track_rescan_target_respects_library_roots_and_walks_up() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// iOS: the folder of a missing file is rescanned by its `root:` ID (ADR 0002).
+#[test]
+fn failed_track_rescan_target_names_an_ios_root() {
+    let base = std::env::temp_dir().join(format!("azurose-failed-root-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("Album")).unwrap();
+    assert!(TrackLocator::open_root("failed-root", &base));
+
+    let folders = vec!["root:failed-root".to_owned()];
+    let target = |id: &str| failed_track_rescan_target(&TrackLocator::path(id), &folders);
+    assert_eq!(
+        target("root:failed-root/Album/01.flac"),
+        Some(PathBuf::from("root:failed-root/Album"))
+    );
+    assert_eq!(
+        target("root:failed-root/Gone/01.flac"),
+        Some(PathBuf::from("root:failed-root"))
+    );
+
+    TrackLocator::close_root("failed-root");
+    assert_eq!(target("root:failed-root/Album/01.flac"), None, "nothing to scan");
+    let _ = std::fs::remove_dir_all(&base);
+}

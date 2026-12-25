@@ -22,6 +22,7 @@ impl Coordinator {
         // scan or ReplayGain pass is running must never be dropped (WP5.13
         // review). The scan itself then either starts now or queues behind
         // the running work as a full rescan over the updated folder list.
+        self.adopt_library_folders();
         for f in &folders {
             let s = f.to_string_lossy().into_owned();
             if !self.settings.library_folders.contains(&s) {

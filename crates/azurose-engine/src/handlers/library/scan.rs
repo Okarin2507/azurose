@@ -9,13 +9,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use azurose_core::scanner::{
-    DirectoryWalker, ExternalFeed, Gone, PrunePolicy, RootStatus, ScanOptions, ScanProgress, TrackSource, Walk,
-    is_root_id, is_saf_path,
+    DirectoryWalker, ExternalFeed, Gone, PrunePolicy, RootStatus, RootWalker, ScanOptions, ScanProgress,
+    TrackSource, Walk, is_root_id, is_saf_path,
 };
 use azurose_core::{Album, CoverPaths, ScanResult, Scanner, deduplicate_and_sweep_covers};
 use tokio::sync::mpsc;
 use tracing::warn;
 
+use super::roots::RemovedRoots;
 use super::{ScanJob, ScanKind, ScanMsg, ScanOutcome, album_cover_paths};
 use crate::coordinator::Coordinator;
 use crate::protocol::event::{self as event, EventKind};
@@ -65,18 +66,18 @@ pub(crate) fn library_roots(folders: &[String], albums: &[Album]) -> Vec<PathBuf
     roots
 }
 
-/// Feed-host folder walk (WP6.4 review fix 3): a configured folder that lists but shows
+/// Feed-host folder walk (WP6.4 review fix 3; iOS too): a configured folder that lists but shows
 /// no audio entries (Android 11+ without media permission hides the files) must never be
 /// decisive evidence — downgrade its `Complete` root to `EmptySuspect`, so `Safe` prune
 /// keeps the tracks. They count as suspect, and on a feed host a manual scan emits
 /// `MissingTracks` for suspect tracks, so the user can still remove them with a
 /// `PruneMissing` (ForceAll) confirmation. Desktop scans never wrap the walker, so
 /// desktop behaviour is unchanged.
-struct NonDecisiveEmptyWalker {
-    inner: DirectoryWalker,
+struct NonDecisiveEmptyWalker<S> {
+    inner: S,
 }
 
-impl TrackSource for NonDecisiveEmptyWalker {
+impl<S: TrackSource> TrackSource for NonDecisiveEmptyWalker<S> {
     fn walk(&self, cancel: &dyn Fn() -> bool) -> Walk {
         let mut walk = self.inner.walk(cancel);
         for evidence in &mut walk.roots {
@@ -116,6 +117,10 @@ impl TrackSource for NonDecisiveEmptyWalker {
         self.inner.folder_images(folder)
     }
 
+    fn adopt(&self, stored: &str) -> Option<String> {
+        self.inner.adopt(stored)
+    }
+
     fn owns(&self, id: &str) -> bool {
         self.inner.owns(id)
     }
@@ -125,8 +130,8 @@ impl TrackSource for NonDecisiveEmptyWalker {
     }
 }
 
-/// The roots the folder walker may walk when a platform feed is also scanning: SAF logical
-/// ids and `root:` ids are the feed's, never real folders (WP6.4).
+/// The roots the folder walker may walk on a feed host: SAF logical ids are the feed's and
+/// `root:` ids the [`RootWalker`]'s, never real folders (WP6.4).
 fn real_walker_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
     paths
         .iter()
@@ -171,8 +176,10 @@ impl Coordinator {
     /// prune on a revoked MediaStore permission (files look absent), downgrade a deleted
     /// album folder to suspect (walker `Absent` overriding the volume's `Complete`), and
     /// import files MediaStore excluded (WP6.4 review findings 1–3). Legacy Android
-    /// likewise passed only the settings folders to its walker.
-    pub(crate) fn scan_roots(&self) -> Vec<PathBuf> {
+    /// likewise passed only the settings folders to its walker. iOS declares a feed for the same
+    /// reason and never pushes one: its folders are the `root:` IDs in the settings.
+    pub(crate) fn scan_roots(&mut self) -> Vec<PathBuf> {
+        self.adopt_library_folders();
         if self.external_feed_expected() {
             self.settings
                 .library_folders
@@ -430,6 +437,7 @@ impl Coordinator {
             .as_ref()
             .map(|feed| feed_only_volume_roots(feed, &self.settings.library_folders))
             .unwrap_or_default();
+        let removed = RemovedRoots::find(&self.albums, &self.settings.library_folders);
 
         tokio::task::spawn_blocking(move || {
             let mut last = Instant::now();
@@ -478,13 +486,16 @@ impl Coordinator {
                 )
                 .map_err(|e| e.to_string())
             } else if feed_expected {
-                // Feed declared but no snapshot yet (start-up window): still never let
-                // an empty configured folder decide pruning (review fix 3).
+                // Feed declared but no snapshot: the start-up window on Android, always on iOS.
+                // Still never let an empty configured folder decide pruning (review fix 3).
+                let roots = NonDecisiveEmptyWalker {
+                    inner: RootWalker::new(&paths),
+                };
                 let walker = NonDecisiveEmptyWalker {
                     inner: DirectoryWalker::new(real_walker_paths(&paths)),
                 };
                 Scanner::scan_sources(
-                    &[&walker],
+                    &[&removed, &roots, &walker],
                     options,
                     Some(&cancel_worker),
                     Some(&mut cb),

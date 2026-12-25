@@ -6,7 +6,6 @@
 
 mod batch;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -123,7 +122,7 @@ impl Coordinator {
                     .iter()
                     .flat_map(|album| album.tracks.iter())
                     .find(|track| track.id == track_id)
-                    .map(|track| PathBuf::from(&track.file_path));
+                    .map(azurose_core::Track::local_path);
                 let Some(path) = found else {
                     self.notice_coded(
                         NoticeKind::Error,
@@ -171,7 +170,7 @@ impl Coordinator {
         let tx = self.lyrics.sender();
         match track {
             PlayableTrack::Local(local) => {
-                let path = PathBuf::from(&local.file_path);
+                let path = local.local_path();
                 tokio::task::spawn_blocking(move || {
                     // A picker-applied cache entry (GAP-B2 `Cache` target) wins over the
                     // sidecar/tag load below — the same precedence Android's `lyrics()` uses —
@@ -377,8 +376,8 @@ impl Coordinator {
 }
 
 /// Whether `path` may receive a sidecar `.lrc`: a real, existing local audio file. SAF
-/// documents (`/saf/…`), iOS bookmark ids (`root:…`), `content:` URIs, relative paths and
-/// missing files are rejected — `write_lrc` would otherwise create stray directories beside a
+/// documents (`/saf/…`), iOS IDs that resolve to nothing because their root is closed
+/// (`root:…`), `content:` URIs, relative paths and missing files are rejected — `write_lrc` would otherwise create stray directories beside a
 /// path that is not a file on this host.
 pub(crate) fn is_sidecar_target_path(path: &std::path::Path) -> bool {
     let raw = path.to_string_lossy();

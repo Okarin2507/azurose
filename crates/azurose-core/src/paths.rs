@@ -46,6 +46,26 @@ pub(crate) fn set_test_app_dir(dir: &Path) -> TestAppDirGuard {
     TestAppDirGuard(TEST_APP_DIR.with(|cell| cell.borrow_mut().replace(dir.to_path_buf())))
 }
 
+/// Where iOS keeps the data of every app: `<APP_CONTAINERS>/<UUID>/…`.
+const APP_CONTAINERS: &str = "Containers/Data/Application";
+
+/// `path` without the parts iOS changes on its own: the UUID of an app container, which is new after
+/// every install, and the `/private` alias of `/var`. Only for comparing two paths.
+pub(crate) fn without_container(path: &Path) -> PathBuf {
+    let (mut out, rest) = match path.strip_prefix("/private/var") {
+        Ok(rest) => (PathBuf::from("/var"), rest),
+        Err(_) => (PathBuf::new(), path),
+    };
+    let mut parts = rest.components();
+    while let Some(part) = parts.next() {
+        out.push(part);
+        if out.ends_with(APP_CONTAINERS) {
+            parts.next();
+        }
+    }
+    out
+}
+
 /// App-dir precedence: the host's [`CoverPaths::set_app_dir`], then `AZUROSE_APPDIR` (when
 /// non-empty), then the platform default.
 fn resolve_app_dir(
@@ -286,16 +306,15 @@ impl CoverPaths {
             })
     }
 
-    /// Turns `"file:///path/to/x.jpg?t=..."` or a plain path into a local `PathBuf`.
+    /// Turns `"file:///path/to/x.jpg?t=..."` or a plain path into a local `PathBuf`. A path into
+    /// the app dir of a previous iOS install is pointed at today's app dir.
     pub fn to_local_path(url_or_path: Option<&str>) -> Option<PathBuf> {
         let raw = url_or_path?.trim();
         if raw.is_empty() {
             return None;
         }
-        if let Some(decoded) = decode_file_uri(raw) {
-            return Some(PathBuf::from(decoded));
-        }
-        Some(PathBuf::from(raw))
+        let path = decode_file_uri(raw).map_or_else(|| PathBuf::from(raw), PathBuf::from);
+        Some(in_current_app_dir(path))
     }
 
     pub fn to_file_url(path: &Path) -> String {
@@ -306,6 +325,19 @@ impl CoverPaths {
             .collect::<Vec<_>>()
             .join("/");
         format!("file://{encoded}")
+    }
+}
+
+/// iOS gives the app a new container with every install, so a cover URL stored by the last build names
+/// a folder that is gone. The files moved along: the same place under today's app dir is right.
+fn in_current_app_dir(path: PathBuf) -> PathBuf {
+    if !path.to_str().is_some_and(|text| text.contains(APP_CONTAINERS)) {
+        return path;
+    }
+    let app_dir = CoverPaths::app_dir();
+    match without_container(&path).strip_prefix(without_container(&app_dir)) {
+        Ok(rel) => app_dir.join(rel),
+        Err(_) => path,
     }
 }
 
@@ -382,6 +414,28 @@ mod tests {
             CoverPaths::to_local_path(Some("file:///音楽/カバー.jpg?t=1")),
             Some(PathBuf::from("/音楽/カバー.jpg"))
         );
+    }
+
+    #[test]
+    fn to_local_path_follows_the_app_dir_into_a_new_ios_container() {
+        let old = "/var/mobile/Containers/Data/Application/AAAA/Library/Application Support/azurose";
+        let new = "/var/mobile/Containers/Data/Application/BBBB/Library/Application Support/azurose";
+        let cover = |dir: &str| Path::new(dir).join("covers/c_1.jpg");
+        with_test_app_dir(Path::new(new), || {
+            let stored = CoverPaths::to_file_url(&cover(old));
+            assert_eq!(CoverPaths::to_local_path(Some(&stored)), Some(cover(new)));
+            let aliased = format!("/private{}", cover(old).display());
+            assert_eq!(CoverPaths::to_local_path(Some(&aliased)), Some(cover(new)));
+            // Only the app dir moved along: a path to somewhere else in a container stays.
+            let music = "/var/mobile/Containers/Data/Application/AAAA/Documents/a.flac";
+            assert_eq!(CoverPaths::to_local_path(Some(music)), Some(PathBuf::from(music)));
+        });
+        with_test_app_dir(Path::new("/home/u/.azurose"), || {
+            assert_eq!(
+                CoverPaths::to_local_path(Some(&cover(old).to_string_lossy())),
+                Some(cover(old))
+            );
+        });
     }
 
     #[test]

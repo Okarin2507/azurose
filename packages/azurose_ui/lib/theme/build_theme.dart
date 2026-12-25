@@ -43,6 +43,9 @@ ThemeData buildTheme({
     colorScheme: colorScheme,
     // The asset-qualified family; non-Latin scripts reach the system fonts through fontconfig.
     fontFamily: AzuroseTypography.assetFamily,
+    // Titles sit beside the back button on every platform, as in the Compose 1.0.1 app (UX_SPEC
+    // §2.6b); Flutter would centre them on iOS.
+    appBarTheme: const AppBarTheme(centerTitle: false),
     iconButtonTheme: const IconButtonThemeData(variant: expressive),
     filledButtonTheme: const FilledButtonThemeData(variant: expressive),
     elevatedButtonTheme: const ElevatedButtonThemeData(variant: expressive),

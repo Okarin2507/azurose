@@ -2,8 +2,9 @@
 ///
 /// One shared state message (icon in a tonal surface, title, one sentence,
 /// one FilledButton, one TextButton — §8): on desktop "Choose folders" opens
-/// the picker and starts the scan; on Android (WP6.5) the same slot asks for
-/// media access and refreshes the MediaStore/SAF feed. "Skip for now" lands in
+/// the picker and starts the scan; iOS also offers "Add files…", because its
+/// folder and file pickers are separate; on Android (WP6.5) the same slot asks
+/// for media access and refreshes the MediaStore/SAF feed. "Skip for now" lands in
 /// Library's empty state and is not repeated. While the picker / prompt is
 /// open a thin progress line tops the screen (§8.2 rule 1); a failure swaps
 /// the body for its sentence and the same button retries, except when no
@@ -37,7 +38,7 @@ class OnboardingPage extends ConsumerWidget {
         : ios
         ? l10n.onboardingIosTitle
         : l10n.onboardingTitle;
-    final String body = android
+    final String rawBody = android
         ? (state.androidDenied
               ? l10n.onboardingAndroidDeniedBody
               : state.androidRefreshFailed
@@ -47,9 +48,17 @@ class OnboardingPage extends ConsumerWidget {
         ? l10n.onboardingPickerUnavailableBody
         : state.pickFailed
         ? l10n.onboardingPickFailedBody
+        : state.filesFailed
+        ? l10n.libraryAddFilesFailed
         : ios
         ? l10n.onboardingIosBody
         : l10n.onboardingBody;
+    final String body =
+        (state.pickFailed || state.filesFailed) &&
+            state.pickErrorCode != null &&
+            state.pickErrorCode!.isNotEmpty
+        ? '$rawBody (${state.pickErrorCode})'
+        : rawBody;
     final VoidCallback? onChooseFolders = state.pickUnavailable
         ? null
         : controller.pickFolders;
@@ -76,6 +85,10 @@ class OnboardingPage extends ConsumerWidget {
                 onAction: android
                     ? controller.requestAndroidAccess
                     : onChooseFolders,
+                alternativeLabel: ios ? l10n.settingsAddFiles : null,
+                onAlternative: ios && !state.pickUnavailable
+                    ? controller.pickIosFiles
+                    : null,
                 secondaryLabel: l10n.onboardingSkip,
                 onSecondary: controller.skip,
               ),

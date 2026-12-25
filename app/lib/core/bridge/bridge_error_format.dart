@@ -11,6 +11,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge_models.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
+import 'package:flutter/services.dart' show MissingPluginException;
 
 /// The library file path inside [info]'s app directory, or null without one.
 String? libraryPathFor(BridgeInfo? info) =>
@@ -34,10 +35,12 @@ String formatBridgeError(Object error, {String? libraryPath}) {
 }
 
 /// Whether [error] is the folder-picker-unavailable failure (no FileChooser
-/// portal), which the UI must not present as a retryable generic failure.
+/// portal, or no iOS plugin), which the UI must not present as a retryable
+/// generic failure.
 bool isFolderPickerUnavailable(Object error) =>
+    error is MissingPluginException ||
     error is rust_engine.BridgeError &&
-    error.code == rust_engine.BridgeErrorCode.folderPickerUnavailable;
+        error.code == rust_engine.BridgeErrorCode.folderPickerUnavailable;
 
 /// The YouTube Music bridge failure classes the UI can act on (WP10.2c).
 ///

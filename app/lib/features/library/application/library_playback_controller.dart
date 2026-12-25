@@ -146,7 +146,9 @@ final class LibraryPlaybackController {
     required String failureText,
     required String unavailableText,
   }) async {
-    if (_pickingMusic) {
+    // The iOS plugin refuses a second picker itself and knows whether the first one is still on
+    // screen, so an answer iOS never sent cannot block the button here.
+    if (_pickingMusic && !_ref.read(capabilitiesProvider).isIos) {
       return AddMusicOutcome.busy;
     }
     _pickingMusic = true;
@@ -162,12 +164,21 @@ final class LibraryPlaybackController {
       await scan(paths);
       return AddMusicOutcome.started;
     } on Object catch (error) {
+      if (IosPlatform.isPickerBusy(error)) {
+        return AddMusicOutcome.busy;
+      }
       debugPrint(
         'LibraryPlaybackController add music failed: '
         '${formatBridgeError(error)}',
       );
       final bool unavailable = isFolderPickerUnavailable(error);
-      _showError(unavailable ? unavailableText : failureText);
+      final String? code = IosPlatform.pickerErrorCode(error);
+      final String message = unavailable
+          ? unavailableText
+          : code == null
+          ? failureText
+          : '$failureText ($code)';
+      _showError(message);
       return unavailable ? AddMusicOutcome.unavailable : AddMusicOutcome.failed;
     } finally {
       _pickingMusic = false;

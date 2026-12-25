@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
 
+use super::adopt::adopt_stored_ids;
 use super::album_refresh::{AlbumObservations, refresh_album_metadata};
 use super::apply::{ApplyContext, apply_parsed};
 use super::cover_extract::{FolderImageCache, album_cover_missing, find_and_save_cover};
@@ -13,7 +14,7 @@ use super::grouping::merge_split_albums;
 use super::metadata::{ParseFailure, Parsed, parse_guarded};
 use super::paths::{AUDIO_EXTENSIONS, collect_album_cover_candidates};
 use super::prune::{collect_missing, prune_tracks};
-use super::source::{DirectoryWalker, TrackSource, Walk, key_of};
+use super::source::{DirectoryWalker, RootWalker, TrackSource, Walk, key_of};
 use super::types::{PrunePolicy, ScanOptions, ScanPhase, ScanProgress, ScanResult};
 use crate::collections::CollectionsStore;
 use crate::covers::delete_unreferenced_covers;
@@ -39,8 +40,8 @@ impl Scanner {
             .collect()
     }
 
-    /// Scans desktop/iOS folders. Kept as the 1.x entry point: it builds a [`DirectoryWalker`] and
-    /// scans it.
+    /// Scans real folders and iOS `root:` folders. Kept as the 1.x entry point: it builds the
+    /// walkers and scans them.
     pub fn scan(
         input_paths: &[PathBuf],
         options: ScanOptions,
@@ -48,8 +49,9 @@ impl Scanner {
         progress: Option<&mut (dyn FnMut(ScanProgress) + Send)>,
     ) -> Result<ScanResult, LibraryError> {
         let _span = tracing::debug_span!("scanner_scan", roots = input_paths.len()).entered();
+        let roots = RootWalker::new(input_paths);
         let walker = DirectoryWalker::new(input_paths.to_vec());
-        Self::scan_sources(&[&walker], options, cancel, progress)
+        Self::scan_sources(&[&roots, &walker], options, cancel, progress)
     }
 
     /// Scans any combination of [`TrackSource`]s into the library (Android: folders + MediaStore +
@@ -116,6 +118,7 @@ fn scan_locked(
     let mut detached_covers: Vec<PathBuf> = Vec::new();
     let mut removed_albums = 0usize;
 
+    let renamed = adopt_stored_ids(&mut library, sources, &mut touched);
     let merged = merge_split_albums(&mut library, &mut touched, &mut mixed, &mut detached_covers);
 
     let mut by_path: HashMap<String, (String, usize)> = HashMap::new();
@@ -498,6 +501,7 @@ fn scan_locked(
         missing_tracks: safe_count,
         suspect_tracks: suspect_count,
         merged_albums: merged,
+        renamed_tracks: renamed,
         added_ids: applied.added_ids,
         updated_ids: applied.updated_ids,
         cancelled: cancelled_in_covers,

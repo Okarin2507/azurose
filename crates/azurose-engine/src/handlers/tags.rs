@@ -3,12 +3,12 @@
 //! Port of `legacy/desktop-iced/src/controller/tags.rs`. The worker sends [`TagBatchResult`];
 //! the coordinator emits `TagsSaved` and reloads the library.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use azurose_core::scanner::{PrunePolicy, ScanOptions, is_saf_path};
-use azurose_core::{CoverPaths, LibraryStore, Scanner, TagEdit, TagWriter};
+use azurose_core::{CoverPaths, LibraryStore, Scanner, TagEdit, TagWriter, TrackLocator};
 use tokio::sync::mpsc;
 
 use crate::coordinator::Coordinator;
@@ -44,6 +44,22 @@ impl TagState {
             in_flight: false,
         }
     }
+}
+
+/// [`TagWriter::write_batch`] for track IDs: an iOS `root:` ID is written through the file it names,
+/// and a failure names the ID again.
+fn write_tags_by_id(ids: &[PathBuf], edit: &TagEdit) -> (usize, Vec<(PathBuf, String)>) {
+    let files: Vec<PathBuf> = ids
+        .iter()
+        .map(|id| TrackLocator::path(&id.to_string_lossy()))
+        .collect();
+    let (written, failed) = TagWriter::write_batch(&files, edit);
+    let id_of: HashMap<&PathBuf, &PathBuf> = files.iter().zip(ids).collect();
+    let failed = failed
+        .into_iter()
+        .map(|(file, error)| (id_of.get(&file).map_or(file.clone(), |id| (*id).clone()), error))
+        .collect();
+    (written, failed)
 }
 
 fn push_unique_path(out: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>, path: PathBuf) {
@@ -210,7 +226,7 @@ impl Coordinator {
                 }
                 (ok, list)
             } else {
-                TagWriter::write_batch(&paths, &edit)
+                write_tags_by_id(&paths, &edit)
             };
             let err_paths: HashSet<PathBuf> = errs.iter().map(|(p, _)| p.clone()).collect();
             let ok_paths: Vec<PathBuf> = paths

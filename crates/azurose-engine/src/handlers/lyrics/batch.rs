@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use azurose_core::{LyricsLoader, Scanner};
+use azurose_core::{LyricsLoader, Scanner, Track, TrackLocator};
 use azurose_online::lyrics_lookup::{
     FetchLyricsError, LyricProviders as OnlineLyricProviders, LyricQuery, OnlineLyricsResolver,
 };
@@ -79,12 +79,17 @@ impl Coordinator {
         let cancel = Arc::new(AtomicBool::new(false));
         self.lyrics.batch_cancel = Some(Arc::clone(&cancel));
 
+        // The batch works on files, so everything below is a real path, never a `root:` ID.
+        let targets: Vec<PathBuf> = targets
+            .iter()
+            .map(|target| TrackLocator::path(&target.to_string_lossy()))
+            .collect();
         let mut meta_map: HashMap<PathBuf, (String, String, String, Option<f64>)> = HashMap::new();
         for album in self.albums.iter() {
             for t in &album.tracks {
                 let dur = (t.duration.is_finite() && t.duration > 0.0).then_some(t.duration);
                 meta_map.insert(
-                    PathBuf::from(&t.file_path),
+                    t.local_path(),
                     (t.title.clone(), t.artist.clone(), t.album.clone(), dur),
                 );
             }
@@ -96,11 +101,16 @@ impl Coordinator {
                 self.queue
                     .current()
                     .and_then(|t| t.local_track())
-                    .map(|t| PathBuf::from(&t.file_path))
+                    .map(Track::local_path)
             })
             .flatten();
         let spare_path = needs_embed
-            .then(|| self.crossfade.active_target_path().map(PathBuf::from))
+            .then(|| {
+                self.crossfade
+                    .active_track()
+                    .and_then(|t| t.local_track())
+                    .map(Track::local_path)
+            })
             .flatten();
 
         let tx = self.lyrics.sender();
@@ -320,7 +330,7 @@ impl Coordinator {
         if let Some(cur) = self.queue.current().cloned()
             && cur
                 .local_track()
-                .is_some_and(|t| done.touched_paths.contains(Path::new(&t.file_path)))
+                .is_some_and(|t| done.touched_paths.contains(&t.local_path()))
         {
             self.load_lyrics_async(&cur);
         }

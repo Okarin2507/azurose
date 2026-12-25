@@ -288,7 +288,12 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
 
   /// Removes one library folder, then re-reads so the list updates at once.
   Future<bool> removeFolder(String path) async {
-    if (!await _fire(() => _bridge.removeLibraryFolder(path))) {
+    final bool ios = ref.read(capabilitiesProvider).isIos;
+    if (!await _fire(
+      () => ios
+          ? removeIosFolder(_bridge, path)
+          : _bridge.removeLibraryFolder(path),
+    )) {
       return false;
     }
     await _reload();

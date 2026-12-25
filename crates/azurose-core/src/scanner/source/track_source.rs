@@ -108,9 +108,15 @@ pub trait TrackSource: Send + Sync {
     fn confirm_gone(&self, id: &str) -> Gone;
 
     /// Folder cover image files in the directory `folder`, most preferred first (`cover.*` before
-    /// `folder.*`), or `None` when `folder` is not a real filesystem folder (SAF documents, iOS
-    /// `root:` IDs).
+    /// `folder.*`), or `None` when `folder` is not a readable filesystem folder (SAF documents, an
+    /// iOS root that is not open).
     fn folder_images(&self, _folder: &str) -> Option<Vec<PathBuf>> {
+        None
+    }
+
+    /// The ID this source gives today to a file that an earlier build stored as `stored`, when the
+    /// two differ. The scan then renames the stored track instead of adding the file again.
+    fn adopt(&self, _stored: &str) -> Option<String> {
         None
     }
 

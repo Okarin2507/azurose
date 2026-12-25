@@ -6,6 +6,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:azurose/app/app_theme.dart'
     show AnimationsAwarePageTransitionsBuilder;
 import 'package:azurose/app/router.dart';
@@ -141,9 +143,9 @@ final class _IosPlatformCalls {
     'pickIosMusicFiles': <String>[
       '/var/mobile/Containers/Data/Application/Azurose/Documents/song.flac',
     ],
-    'iosDocumentsPath':
-        '/var/mobile/Containers/Data/Application/Azurose/Documents',
-    'iosAccessibleRoots': <String>['root:bookmarked-music', 'root:documents'],
+    'iosAccessibleRoots': <String>['root:documents', 'root:bookmarked-music'],
+    'iosDiagnosticsLog':
+        '--- Azurose 1.0.0 (1)\nsigning: profile made for this bundle ID\n',
   };
 
   /// Method names that throw instead of returning a response.
@@ -924,18 +926,18 @@ void main() {
         expect(await IosPlatform.pickIosMusicFolders(), <String>[
           'root:bookmarked-music',
         ]);
-        expect(
-          await IosPlatform.iosDocumentsPath(),
-          '/var/mobile/Containers/Data/Application/Azurose/Documents',
-        );
+        await IosPlatform.forgetIosMusicFolder('root:bookmarked-music');
+        expect(platform.calls.last.arguments, <String, Object>{
+          'folder': 'root:bookmarked-music',
+        });
         expect(await IosPlatform.iosAccessibleRoots(), <String>[
-          'root:bookmarked-music',
           'root:documents',
+          'root:bookmarked-music',
         ]);
         expect(platform.methods, <String>[
           'ensureEngine',
           'pickIosMusicFolders',
-          'iosDocumentsPath',
+          'forgetIosMusicFolder',
           'iosAccessibleRoots',
         ]);
 
@@ -945,7 +947,7 @@ void main() {
         );
         expect(await IosPlatform.ensureEngine(), isNull);
         expect(await IosPlatform.pickIosMusicFolders(), isNull);
-        expect(await IosPlatform.iosDocumentsPath(), isNull);
+        await IosPlatform.forgetIosMusicFolder('root:bookmarked-music');
         expect(await IosPlatform.iosAccessibleRoots(), isNull);
       });
     });
@@ -1006,7 +1008,9 @@ void main() {
       expect(platform.methods, contains('pickIosMusicFolders'));
       expect(find.byType(OnboardingPage), findsOneWidget);
       expect(
-        find.text("Azurose couldn't open the folder picker. Try again."),
+        find.text(
+          "Azurose couldn't open the folder picker. Try again. (transient)",
+        ),
         findsOneWidget,
       );
       expect(find.text('Choose folder…'), findsOneWidget);
@@ -1025,6 +1029,82 @@ void main() {
       expect(
         bridge.calls.any((BridgeCall c) => c.name == 'scanFolders'),
         isTrue,
+      );
+    });
+
+    testWidgets('iOS onboarding adds single files and scans Documents', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 0, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      Iterable<BridgeCall> scans() =>
+          bridge.calls.where((BridgeCall c) => c.name == 'scanFolders');
+
+      platform.errors['pickIosMusicFiles'] = PlatformException(
+        code: 'import_failed',
+      );
+      await tester.tap(find.text('Add files…'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          "Azurose couldn't add those files. Try again. (import_failed)",
+        ),
+        findsOneWidget,
+      );
+      expect(scans(), isEmpty);
+
+      platform.errors.clear();
+      await tester.tap(find.text('Add files…'));
+      await tester.pumpAndSettle();
+      expect(scans().single.argument, <String>['root:documents']);
+      expect(find.byType(OnboardingPage), findsNothing);
+    });
+
+    testWidgets('a pick iOS never answered does not block onboarding', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 0, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      final Completer<List<String>> lost = Completer<List<String>>();
+      platform.responses['pickIosMusicFolders'] = lost.future;
+      await tester.tap(find.text('Choose folder…'));
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      // Still on screen: the plugin refuses, and the screen says nothing.
+      platform.errors['pickIosMusicFiles'] = PlatformException(
+        code: 'picker_busy',
+      );
+      await tester.tap(find.text('Add files…'));
+      await tester.pump();
+      expect(find.textContaining('Try again'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      // Closed without an answer: the next pick goes through.
+      platform.errors.clear();
+      await tester.tap(find.text('Add files…'));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.byType(OnboardingPage), findsNothing);
+
+      lost.completeError(PlatformException(code: 'picker_no_answer'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OnboardingPage), findsNothing);
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'scanFolders'),
+        hasLength(1),
       );
     });
 
@@ -1088,7 +1168,9 @@ void main() {
       await tester.tap(find.text('Add files…'));
       await tester.pumpAndSettle();
       expect(
-        find.text("Azurose couldn't add those files. Try again."),
+        find.text(
+          "Azurose couldn't add those files. Try again. (import_failed)",
+        ),
         findsOneWidget,
       );
       expect(scans(), isEmpty);
@@ -1098,9 +1180,96 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add files…'));
       await tester.pumpAndSettle();
-      expect(scans().single.argument, <String>[
-        '/var/mobile/Containers/Data/Application/Azurose/Documents',
-      ]);
+      expect(scans().single.argument, <String>['root:documents']);
+    });
+
+    testWidgets('a pick iOS never answered does not block Add files', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: testSnapshot(libraryFolderCount: 1, libraryTrackCount: 0),
+        capabilities: _ios,
+      );
+      Future<void> addFiles() async {
+        await tester.tap(find.text('Add music'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add files…'));
+        await tester.pumpAndSettle();
+      }
+
+      int picks() =>
+          platform.methods.where((String m) => m == 'pickIosMusicFiles').length;
+
+      final Completer<Object?> lost = Completer<Object?>();
+      platform.responses['pickIosMusicFiles'] = lost.future;
+      await addFiles();
+      expect(picks(), 1);
+
+      // The picker is still on screen: iOS refuses the second one, which is not an error.
+      platform.errors['pickIosMusicFiles'] = PlatformException(
+        code: 'picker_busy',
+      );
+      await addFiles();
+      expect(picks(), 2);
+      expect(find.byType(SnackBar), findsNothing);
+
+      // Its sheet is gone: the next pick works although the first never ended.
+      platform.errors.clear();
+      platform.responses['pickIosMusicFiles'] = <String>['/song.flac'];
+      await addFiles();
+      expect(picks(), 3);
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'scanFolders'),
+        hasLength(1),
+      );
+      lost.complete(<String>[]);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('files shared from another iOS app are scanned', (
+      WidgetTester tester,
+    ) async {
+      _useIosTargetPlatform(tester);
+      final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+      platform.responses['takeIosSharedFiles'] = <String>['/song.flac'];
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(390, 844),
+        snapshot: _playing(),
+        capabilities: _ios,
+      );
+      int scans() =>
+          bridge.calls.where((BridgeCall c) => c.name == 'scanFolders').length;
+      Future<void> share() async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          IosPlatform.channel.name,
+          IosPlatform.channel.codec.encodeMethodCall(
+            const MethodCall('iosSharedFilesImported'),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // The app was started by sharing a file with it.
+      expect(scans(), 1);
+
+      await share();
+      expect(scans(), 2);
+
+      platform.errors['takeIosSharedFiles'] = PlatformException(
+        code: 'unsupported_files',
+      );
+      await share();
+      expect(scans(), 2);
+      expect(
+        find.text("Azurose couldn't add those files. Try again."),
+        findsOneWidget,
+      );
     });
 
     testWidgets('iOS rescan registers the Documents folder once', (
@@ -1176,10 +1345,7 @@ void main() {
       await tester.tap(find.text('Add files…'));
       await tester.pumpAndSettle();
       expect(platform.methods, contains('pickIosMusicFiles'));
-      expect(
-        find.text('/var/mobile/Containers/Data/Application/Azurose/Documents'),
-        findsOneWidget,
-      );
+      expect(find.text('Azurose folder in the Files app'), findsOneWidget);
 
       await tester.tap(find.text('Choose folder…'));
       await tester.pumpAndSettle();
@@ -1193,7 +1359,45 @@ void main() {
         ),
         isTrue,
       );
-      expect(find.text('root:bookmarked-music'), findsOneWidget);
+      expect(find.text('bookmarked-music'), findsOneWidget);
+
+      // Only the picked folder can be removed, and iOS then gives up its access too.
+      expect(bridge.appSettings.libraryFolders, <String>[
+        'root:documents',
+        'root:bookmarked-music',
+      ]);
+      await tester.tap(find.byTooltip('Remove folder'));
+      await tester.pumpAndSettle();
+      expect(find.text('bookmarked-music'), findsNothing);
+      expect(bridge.appSettings.libraryFolders, <String>['root:documents']);
+      expect(platform.calls.last.method, 'forgetIosMusicFolder');
+      expect(platform.calls.last.arguments, <String, Object>{
+        'folder': 'root:bookmarked-music',
+      });
+      expect(find.byTooltip('Remove folder'), findsNothing);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied =
+                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      expect(find.text('Copy import log'), findsOneWidget);
+      await tester.tap(find.text('Copy import log'));
+      await tester.pumpAndSettle();
+      expect(platform.methods, contains('iosDiagnosticsLog'));
+      expect(copied, contains('profile made for this bundle ID'));
+      expect(find.text('Import log copied.'), findsOneWidget);
     });
 
     testWidgets('desktop Library settings keep the desktop folder buttons', (
@@ -1209,6 +1413,7 @@ void main() {
       await _go(tester, SettingsRoutes.group('library'));
       expect(find.text('Add folders…'), findsOneWidget);
       expect(find.text('Add files…'), findsOneWidget);
+      expect(find.text('Copy import log'), findsNothing);
       expect(find.textContaining('On My iPhone'), findsNothing);
       expect(platform.calls, isEmpty);
     });

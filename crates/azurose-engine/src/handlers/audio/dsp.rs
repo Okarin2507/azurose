@@ -22,7 +22,7 @@ impl Coordinator {
         let local = track.local_track()?;
         Some(MediaItem {
             key: track.runtime_key().to_owned(),
-            source: MediaSource::LocalFile(PathBuf::from(&local.file_path)),
+            source: MediaSource::LocalFile(local.local_path()),
             gain: None,
             bits_per_sample: local.bits_per_sample,
         })

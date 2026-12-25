@@ -924,7 +924,19 @@ class AppLocalizationsVi extends AppLocalizations {
       'Thêm nhạc qua ứng dụng Tệp (Trên iPhone của tôi → Azurose), hoặc chọn thư mục bên dưới.';
 
   @override
+  String get settingsIosDocumentsFolder => 'Thư mục Azurose trong ứng dụng Tệp';
+
+  @override
   String get settingsIosChooseFolder => 'Chọn thư mục…';
+
+  @override
+  String get settingsIosCopyLog => 'Sao chép nhật ký nhập';
+
+  @override
+  String get settingsIosLogCopied => 'Đã sao chép nhật ký nhập.';
+
+  @override
+  String get settingsIosLogEmpty => 'Chưa có nhật ký nhập.';
 
   @override
   String get settingsAddFolders => 'Thêm thư mục…';
@@ -1744,7 +1756,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get onboardingIosBody =>
-      'Sao chép tệp âm thanh vào thư mục Azurose trong ứng dụng Tệp, hoặc chọn một thư mục. Định dạng hỗ trợ: FLAC, ALAC, AAC, MP3, WAV và AIFF.';
+      'Chọn một thư mục, thêm từng tệp, hoặc sao chép tệp vào thư mục Azurose trong ứng dụng Tệp. Định dạng hỗ trợ: FLAC, ALAC, AAC, MP3, WAV và AIFF.';
 
   @override
   String get onboardingIosChooseFolder => 'Chọn thư mục…';

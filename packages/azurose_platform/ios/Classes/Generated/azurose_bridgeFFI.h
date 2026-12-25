@@ -1007,6 +1007,16 @@ int8_t uniffi_azurose_bridge_fn_func_engine_register_uri_opener(uint64_t opener,
 void uniffi_azurose_bridge_fn_func_engine_set_library_feed(RustBuffer feed, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_FN_FUNC_ENGINE_CLOSE_LIBRARY_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_FN_FUNC_ENGINE_CLOSE_LIBRARY_ROOT
+void uniffi_azurose_bridge_fn_func_engine_close_library_root(RustBuffer root_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_FN_FUNC_ENGINE_OPEN_LIBRARY_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_FN_FUNC_ENGINE_OPEN_LIBRARY_ROOT
+int8_t uniffi_azurose_bridge_fn_func_engine_open_library_root(RustBuffer root_id, RustBuffer path, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_AZUROSE_BRIDGE_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_AZUROSE_BRIDGE_RUSTBUFFER_ALLOC
 RustBuffer ffi_azurose_bridge_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -1438,6 +1448,18 @@ uint16_t uniffi_azurose_bridge_checksum_func_engine_register_uri_opener(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_CHECKSUM_FUNC_ENGINE_SET_LIBRARY_FEED
 #define UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_CHECKSUM_FUNC_ENGINE_SET_LIBRARY_FEED
 uint16_t uniffi_azurose_bridge_checksum_func_engine_set_library_feed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_CHECKSUM_FUNC_ENGINE_CLOSE_LIBRARY_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_CHECKSUM_FUNC_ENGINE_CLOSE_LIBRARY_ROOT
+uint16_t uniffi_azurose_bridge_checksum_func_engine_close_library_root(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_CHECKSUM_FUNC_ENGINE_OPEN_LIBRARY_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_AZUROSE_BRIDGE_CHECKSUM_FUNC_ENGINE_OPEN_LIBRARY_ROOT
+uint16_t uniffi_azurose_bridge_checksum_func_engine_open_library_root(void
     
 );
 #endif
