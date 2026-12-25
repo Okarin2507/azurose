@@ -102,8 +102,59 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     private struct FadeIncoming {
-        var entry: PlaybackEntry
+        enum Payload {
+            case file(PlaybackEntry)
+            case pcm(item: MediaItemU, pump: IosRustPcmPump, gainDb: Double?)
+        }
+
+        var payload: Payload
         var startedUptime: Double
+
+        var item: MediaItemU {
+            switch payload {
+            case .file(let e): return e.item
+            case .pcm(let item, _, _): return item
+            }
+        }
+
+        var gainDb: Double? {
+            get {
+                switch payload {
+                case .file(let e): return e.gainDb
+                case .pcm(_, _, let g): return g
+                }
+            }
+            set {
+                switch payload {
+                case .file(var e):
+                    e.gainDb = newValue
+                    payload = .file(e)
+                case .pcm(let item, let pump, _):
+                    payload = .pcm(item: item, pump: pump, gainDb: newValue)
+                }
+            }
+        }
+
+        var format: AudioFormatInfoU {
+            switch payload {
+            case .file(let e): return e.format
+            case .pcm(_, let pump, _): return pump.formatInfo
+            }
+        }
+
+        var durationS: Double {
+            switch payload {
+            case .file(let e): return e.durationS
+            case .pcm(_, let pump, _): return pump.durationS
+            }
+        }
+
+        var fileFormat: AVAudioFormat {
+            switch payload {
+            case .file(let e): return e.fileFormat
+            case .pcm(_, let pump, _): return pump.format
+            }
+        }
     }
 
     private enum LoadedAudioFile {
@@ -113,6 +164,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
 
     private var activeEntry: PlaybackEntry?
     private var scheduledNextEntry: PlaybackEntry?
+    private var activePcmPump: IosRustPcmPump?
     private var nextItem: MediaItemU?
     private var loadEpoch: UInt64 = 0
     private var entryCounter: UInt64 = 0
@@ -141,8 +193,47 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     private var fadeStartUptime: Double = 0
     private var fadeGeneration: UInt64 = 0
 
+    // MARK: - Stream & music-video state (YouTube Music)
+
+    private weak var videoTextureChannel: IosVideoTextureChannel?
+    private var videoEnabled = false
+    private var videoTextureAttached = false
+    private lazy var streamPlayer: IosStreamPlayer = IosStreamPlayer(
+        audioQueue: audioQueue,
+        callbacks: IosStreamPlayer.Callbacks(
+            onLoaded: { [weak self] epoch, durationS, format in
+                self?.handleStreamLoadedLocked(epoch: epoch, durationS: durationS, format: format)
+            },
+            onBuffering: { [weak self] epoch, buffering in
+                guard let self = self, !self.released, self.loadEpoch == epoch else { return }
+                self.emit(self.makeEvent(kind: "buffering", buffering: buffering))
+            },
+            onEnded: { [weak self] epoch in
+                guard let self = self, !self.released, self.loadEpoch == epoch else { return }
+                self.finishActivePlaybackAtEndLocked()
+            },
+            onError: { [weak self] epoch, reason in
+                guard let self = self, !self.released, self.loadEpoch == epoch,
+                      let item = self.currentItem
+                else { return }
+                self.streamPlayer.stop()
+                self.failLoadLocked(item: item, reason: reason, kind: "network")
+            },
+            onVideoItemChanged: { [weak self] item in
+                self?.videoTextureChannel?.bindPlayerItem(item)
+            }
+        )
+    )
+
+    /// Extensions decoded through Rust (`IosPcmDecoder` → `AVAudioPlayerNode`) because Apple's
+    /// `AVAudioFile` does not open them natively.
+    private static let rustPcmExtensions: Set<String> = [
+        "dsf", "dff", "ogg", "oga",
+    ]
+
+    /// Extensions neither CoreAudio nor the embedded Rust decoders support yet.
     private static let unsupportedExtensions: Set<String> = [
-        "ogg", "oga", "opus", "dsf", "dff", "ape", "wv", "wma", "mpc", "tak", "tta",
+        "opus", "ape", "wv", "wma", "mpc", "tak", "tta",
     ]
 
     private var activeNode: AVAudioPlayerNode { activeUsesSpare ? spareNode : primaryNode }
@@ -235,9 +326,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
             gapless: true,
             crossfade: .backendDriven,
             peqStage: .backend,
-            dsd: .none,
+            dsd: .pcmConvert,
             hwVolume: false,
-            video: false
+            video: true
         )
     }
 
@@ -462,14 +553,39 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     func supportsVideo() -> Bool {
-        false
+        true
     }
 
     func enableVideo(maxHeight: UInt32) throws -> Bool {
-        false
+        audioQueue.async { [weak self] in
+            guard let self = self, !self.released else { return }
+            self.videoEnabled = true
+            self.streamPlayer.setVideoEnabled(self.videoEnabled && self.videoTextureAttached)
+        }
+        return true
     }
 
-    func disableVideo() {}
+    func disableVideo() {
+        audioQueue.async { [weak self] in
+            guard let self = self, !self.released else { return }
+            self.videoEnabled = false
+            self.streamPlayer.setVideoEnabled(false)
+        }
+    }
+
+    func setVideoTextureChannel(_ channel: IosVideoTextureChannel?) {
+        audioQueue.async { [weak self] in
+            self?.videoTextureChannel = channel
+        }
+    }
+
+    func setVideoTextureAttached(_ attached: Bool) {
+        audioQueue.async { [weak self] in
+            guard let self = self, !self.released else { return }
+            self.videoTextureAttached = attached
+            self.streamPlayer.setVideoEnabled(self.videoEnabled && self.videoTextureAttached)
+        }
+    }
 
     /// Live playback state safe to read from any thread (used by `IosNowPlaying` so
     /// `playCommand`/`pauseCommand` never drop taps due to a stale 1 Hz engine snapshot).
@@ -822,6 +938,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         fadeDurationS = 0
         fadeStartUptime = 0
         loadEpoch &+= 1
+        streamPlayer.stop()
+        activePcmPump?.stop()
+        activePcmPump = nil
         if engine.isRunning {
             engine.stop()
         }
@@ -849,6 +968,39 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         lastEmittedDurationS = -1
         withLock { self.lockedFadeAbort = false }
 
+        // 1. HTTPS network streams (YouTube Music audio / music video)
+        switch item.source {
+        case .stream(let urlStr):
+            loadStreamLocked(
+                item: item,
+                audioUrlString: urlStr,
+                videoUrlString: nil,
+                startMs: startMs,
+                autoplay: autoplay
+            )
+            return
+        case .streamWithVideo(let videoUrlStr, let audioUrlStr):
+            loadStreamLocked(
+                item: item,
+                audioUrlString: audioUrlStr,
+                videoUrlString: videoUrlStr,
+                startMs: startMs,
+                autoplay: autoplay
+            )
+            return
+        case .localFile(_), .uri(_):
+            break
+        }
+
+        // 2. Local formats decoded via Rust PCM (DSF, DFF, Ogg Vorbis)
+        if let localURL = resolvedLocalURL(for: item),
+           Self.rustPcmExtensions.contains(localURL.pathExtension.lowercased())
+        {
+            loadRustPcmLocked(item: item, url: localURL, startMs: startMs, autoplay: autoplay)
+            return
+        }
+
+        // 3. Native CoreAudio formats (FLAC, ALAC, AAC/M4A, MP3, WAV, AIFF)
         let url: URL
         let file: AVAudioFile
         switch openAudioFile(for: item) {
@@ -955,6 +1107,161 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         emit(makeEvent(kind: "file_loaded"))
         emit(makeEvent(kind: "stream_info", streamInfo: currentStreamInfo()))
         log.info("loaded \(item.key, privacy: .public) \(formatInfo.format, privacy: .public) \(formatInfo.rate)Hz \(formatInfo.channels)ch duration=\(durationS) startMs=\(startMs) autoplay=\(autoplay)")
+    }
+
+    private func resolvedLocalURL(for item: MediaItemU) -> URL? {
+        switch item.source {
+        case .localFile(let path):
+            return path.isEmpty ? nil : URL(fileURLWithPath: path)
+        case .uri(let uri):
+            if let parsed = URL(string: uri), parsed.isFileURL { return parsed }
+            return uri.hasPrefix("/") ? URL(fileURLWithPath: uri) : nil
+        case .stream(_), .streamWithVideo(_, _):
+            return nil
+        }
+    }
+
+    private func loadStreamLocked(
+        item: MediaItemU,
+        audioUrlString: String,
+        videoUrlString: String?,
+        startMs: UInt64,
+        autoplay: Bool
+    ) {
+        guard let audioURL = URL(string: audioUrlString),
+              audioURL.scheme?.lowercased() == "https"
+        else {
+            failLoadLocked(item: item, reason: "Invalid stream URL", kind: "network")
+            return
+        }
+        let videoURL: URL?
+        if let vStr = videoUrlString, let parsed = URL(string: vStr),
+           parsed.scheme?.lowercased() == "https"
+        {
+            videoURL = parsed
+        } else {
+            videoURL = nil
+        }
+        let epoch = loadEpoch
+        let gainDb = replayGainDb(for: item, chain: lockedDspChainValue())
+        session.prepareForPlayback(sampleRate: 44_100)
+        session.activate()
+
+        currentItem = item
+        currentGainDb = gainDb
+        currentFormat = AudioFormatInfoU(format: "AAC", rate: 44_100, channels: 2)
+        currentDurationS = 0
+        currentBasePositionS = Double(startMs) / 1000.0
+        currentAnchorUptime = Self.uptime()
+        setLocalPlayingLocked(autoplay)
+        withLock {
+            self.lockedKey = item.key
+            self.lockedIsStream = true
+            self.lockedFormat = self.currentFormat
+            self.lockedGainDb = gainDb
+        }
+        let vol = scaledVolume(
+            linear: lockedVolumeValue(),
+            gainDb: gainDb,
+            muted: lockedMutedValue()
+        )
+        streamPlayer.setPeqChain(lockedDspChainValue()?.peq)
+        streamPlayer.load(
+            epoch: epoch,
+            audioURL: audioURL,
+            videoURL: videoURL,
+            startMs: startMs,
+            autoplay: autoplay,
+            videoEnabled: videoEnabled && videoTextureAttached,
+            linearVolume: Float(vol)
+        )
+        log.info("loading stream \(item.key, privacy: .public) video=\(videoURL != nil) startMs=\(startMs) autoplay=\(autoplay)")
+    }
+
+    private func handleStreamLoadedLocked(epoch: UInt64, durationS: Double, format: AudioFormatInfoU) {
+        guard !released, epoch == loadEpoch else { return }
+        currentDurationS = durationS
+        currentFormat = format
+        withLock { self.lockedFormat = format }
+        if durationS > 0 {
+            lastEmittedDurationS = durationS
+            emit(makeEvent(kind: "duration", durationS: durationS))
+        }
+        emit(makeEvent(kind: "file_loaded"))
+        emit(makeEvent(kind: "stream_info", streamInfo: currentStreamInfo()))
+    }
+
+    private func loadRustPcmLocked(item: MediaItemU, url: URL, startMs: UInt64, autoplay: Bool) {
+        guard fileManager.fileExists(atPath: url.path) else {
+            failLoadLocked(item: item, reason: "File not found: \(url.lastPathComponent)", kind: "playback")
+            return
+        }
+        let pump: IosRustPcmPump
+        do {
+            pump = try IosRustPcmPump(path: url.path)
+        } catch {
+            failLoadLocked(
+                item: item,
+                reason: "Cannot open \(url.lastPathComponent): \(error.localizedDescription)",
+                kind: "playback"
+            )
+            return
+        }
+        var actualStartS: Double = 0
+        if startMs > 0 {
+            let targetS = Double(startMs) / 1000.0
+            actualStartS = (try? pump.seek(seconds: targetS)) ?? 0
+        }
+        let format = pump.format
+        let formatInfo = pump.formatInfo
+        let durationS = pump.durationS
+        let gainDb = replayGainDb(for: item, chain: lockedDspChainValue())
+
+        session.prepareForPlayback(sampleRate: format.sampleRate)
+        rebuildGraphConnectionsLocked(activeFormat: format, spareTargetFormat: nil, force: true)
+        guard ensureEngineStartedLocked() else {
+            pump.stop()
+            failLoadLocked(item: item, reason: "Audio output failed to start", kind: "output")
+            return
+        }
+
+        let epoch = loadEpoch
+        activePcmPump = pump
+        activeFileFormat = format
+        currentItem = item
+        currentGainDb = gainDb
+        currentFormat = formatInfo
+        currentDurationS = durationS
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = actualStartS
+        activeScheduledFrameCount = 0
+        currentBasePositionS = actualStartS
+        currentAnchorUptime = Self.uptime()
+        setLocalPlayingLocked(autoplay)
+        withLock {
+            self.lockedKey = item.key
+            self.lockedIsStream = false
+            self.lockedFormat = formatInfo
+            self.lockedGainDb = gainDb
+        }
+        applyActiveNodeVolumeLocked()
+        pump.start(on: activeNode) { [weak self] in
+            self?.audioQueue.async { [weak self] in
+                guard let self = self, !self.released, self.loadEpoch == epoch else { return }
+                self.finishActivePlaybackAtEndLocked()
+            }
+        }
+        if autoplay {
+            activeNode.play()
+        }
+        lastPolledPositionS = -1
+        if durationS > 0 {
+            lastEmittedDurationS = durationS
+            emit(makeEvent(kind: "duration", durationS: durationS))
+        }
+        emit(makeEvent(kind: "file_loaded"))
+        emit(makeEvent(kind: "stream_info", streamInfo: currentStreamInfo()))
+        log.info("loaded rust-pcm \(item.key, privacy: .public) \(formatInfo.format, privacy: .public) \(formatInfo.rate)Hz \(formatInfo.channels)ch duration=\(durationS)")
     }
 
     private func failLoadLocked(item: MediaItemU, reason: String, kind: String) {
@@ -1090,11 +1397,46 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     private func handleSeekLocked(positionMs: UInt64) {
-        guard !released, currentItem != nil, activeEntry != nil else { return }
+        guard !released, currentItem != nil else { return }
+        let targetS = Double(positionMs) / 1000.0
+        if streamPlayer.isActive {
+            log.info("seek stream to \(targetS)s")
+            streamPlayer.seek(seconds: targetS)
+            currentBasePositionS = targetS
+            currentAnchorUptime = Self.uptime()
+            lastPolledPositionS = -1
+            return
+        }
+        if let pump = activePcmPump {
+            log.info("seek rust-pcm to \(targetS)s")
+            let wasPlaying = localPlaying
+            loadEpoch &+= 1
+            let epoch = loadEpoch
+            pump.stop()
+            activeNode.stop()
+            let landed = (try? pump.seek(seconds: targetS)) ?? targetS
+            activeNodeSampleOrigin = 0
+            activeSegmentStartS = landed
+            currentBasePositionS = landed
+            currentAnchorUptime = Self.uptime()
+            setLocalPlayingLocked(wasPlaying)
+            applyActiveNodeVolumeLocked()
+            pump.start(on: activeNode) { [weak self] in
+                self?.audioQueue.async { [weak self] in
+                    guard let self = self, !self.released, self.loadEpoch == epoch else { return }
+                    self.finishActivePlaybackAtEndLocked()
+                }
+            }
+            if wasPlaying && ensureEngineStartedLocked() {
+                activeNode.play()
+            }
+            lastPolledPositionS = -1
+            return
+        }
+        guard activeEntry != nil else { return }
         if fadeActive {
             cancelCrossfadeLocked(restoreVol: lockedVolumeValue(), muted: lockedMutedValue())
         }
-        let targetS = Double(positionMs) / 1000.0
         log.info("seek to \(targetS)s")
         let wasPlaying = localPlaying
         _ = rescheduleActiveLocked(fromPositionS: targetS, resumePlaying: wasPlaying)
@@ -1206,6 +1548,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         fadeDurationS = 0
         fadeStartUptime = 0
         loadEpoch &+= 1
+        streamPlayer.stop()
+        activePcmPump?.stop()
+        activePcmPump = nil
         if engine.isRunning {
             engine.stop()
         }
@@ -1248,6 +1593,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         fadeIncoming = nil
         pollToken &+= 1
         loadEpoch &+= 1
+        streamPlayer.stop()
+        activePcmPump?.stop()
+        activePcmPump = nil
         if engine.isRunning {
             engine.stop()
         }
@@ -1286,7 +1634,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     private func processEntryCompletionLocked(epoch: UInt64, entryId: UInt64) {
         guard !released, epoch == loadEpoch else { return }
         if fadeActive {
-            if let incoming = fadeIncoming, entryId == incoming.entry.id {
+            if case .file(let incomingEntry) = fadeIncoming?.payload, entryId == incomingEntry.id {
                 log.info("incoming track ended during crossfade")
                 if commitCrossfadeLocked() {
                     finishActivePlaybackAtEndLocked()
@@ -1338,6 +1686,25 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
 
     @discardableResult
     private func applyPausedLocked(_ paused: Bool) -> Bool {
+        if streamPlayer.isActive {
+            if paused {
+                if !localPlaying { return false }
+                currentBasePositionS = streamPlayer.currentPositionSeconds() ?? currentBasePositionS
+                currentAnchorUptime = Self.uptime()
+                streamPlayer.setPaused(true)
+                setLocalPlayingLocked(false)
+                emit(makeEvent(kind: "pause", paused: true))
+                return true
+            }
+            if localPlaying { return false }
+            guard currentItem != nil else { return false }
+            session.activate()
+            currentAnchorUptime = Self.uptime()
+            streamPlayer.setPaused(false)
+            setLocalPlayingLocked(true)
+            emit(makeEvent(kind: "pause", paused: false))
+            return true
+        }
         if paused {
             if !localPlaying {
                 if fadeActive {
@@ -1359,7 +1726,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         if localPlaying {
             return false
         }
-        guard currentItem != nil, activeEntry != nil else {
+        guard currentItem != nil, (activeEntry != nil || activePcmPump != nil) else {
             return false
         }
         guard ensureEngineStartedLocked() else { return false }
@@ -1372,7 +1739,10 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     private func accuratePlayerPositionLocked() -> Double {
-        if activeEntry != nil,
+        if streamPlayer.isActive, let s = streamPlayer.currentPositionSeconds() {
+            return s
+        }
+        if (activeEntry != nil || activePcmPump != nil),
            let nodeTime = activeNode.lastRenderTime,
            nodeTime.isSampleTimeValid,
            let playerTime = activeNode.playerTime(forNodeTime: nodeTime),
@@ -1393,8 +1763,15 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     private func currentPositionLocked() -> Double {
+        if streamPlayer.isActive {
+            if let s = streamPlayer.currentPositionSeconds() {
+                currentBasePositionS = s
+                return currentDurationS > 0 ? min(max(s, 0), currentDurationS) : max(s, 0)
+            }
+            return currentBasePositionS
+        }
         var position = currentBasePositionS
-        if localPlaying && activeEntry != nil {
+        if localPlaying && (activeEntry != nil || activePcmPump != nil) {
             position += max(0, Self.uptime() - currentAnchorUptime)
         }
         if currentDurationS > 0 {
@@ -1418,21 +1795,26 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     private func applyActiveNodeVolumeLocked() {
-        guard activeEntry != nil || currentItem != nil else { return }
+        guard activeEntry != nil || activePcmPump != nil || currentItem != nil else { return }
         let volume = scaledVolume(
             linear: lockedVolumeValue(),
             gainDb: currentGainDb,
             muted: lockedMutedValue()
         )
-        activeNode.volume = Float(volume)
+        if streamPlayer.isActive {
+            streamPlayer.setVolume(Float(volume))
+        } else {
+            activeNode.volume = Float(volume)
+        }
     }
 
     private func applyDspLocked(_ chain: DspChainU) {
         IosPeqMapper.configure(eq: eqNode, chain: chain.peq)
+        streamPlayer.setPeqChain(chain.peq)
         let gain = currentItem.flatMap { replayGainDb(for: $0, chain: chain) }
         currentGainDb = gain
         if var incoming = fadeIncoming {
-            incoming.entry.gainDb = replayGainDb(for: incoming.entry.item, chain: chain)
+            incoming.gainDb = replayGainDb(for: incoming.item, chain: chain)
             fadeIncoming = incoming
         }
         if var next = scheduledNextEntry {
@@ -1461,9 +1843,62 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         if fadeActive {
             throw ForeignCallErrorU.Failed(message: "crossfade already active")
         }
-        guard currentItem != nil, activeEntry != nil else {
+        guard currentItem != nil, (activeEntry != nil || activePcmPump != nil) else {
             throw ForeignCallErrorU.Failed(message: "no current track for crossfade")
         }
+        if !engine.isRunning {
+            guard ensureEngineStartedLocked() else {
+                throw ForeignCallErrorU.Failed(message: "audio engine is not running")
+            }
+        }
+        let incomingNode = inactiveNode
+        let incomingBus = inactiveNodeBus
+        let epoch = loadEpoch
+        let gainDb = replayGainDb(for: next, chain: lockedDspChainValue())
+        let now = Self.uptime()
+
+        if let url = resolvedLocalURL(for: next),
+           Self.rustPcmExtensions.contains(url.pathExtension.lowercased())
+        {
+            guard fileManager.fileExists(atPath: url.path) else {
+                throw ForeignCallErrorU.Failed(message: "File not found: \(url.lastPathComponent)")
+            }
+            let pump: IosRustPcmPump
+            do {
+                pump = try IosRustPcmPump(path: url.path)
+            } catch {
+                throw ForeignCallErrorU.Failed(message: error.localizedDescription)
+            }
+            let format = pump.format
+            incomingNode.stop()
+            connectNodeLocked(incomingNode, bus: incomingBus, format: format, force: false)
+            incomingNode.volume = 0
+            fadeGeneration &+= 1
+            let generation = fadeGeneration
+            withLock { self.lockedFadeAbort = false }
+            fadeActive = true
+            fadeKey = next.key
+            fadeIncoming = FadeIncoming(
+                payload: .pcm(item: next, pump: pump, gainDb: gainDb),
+                startedUptime: now
+            )
+            fadeDurationS = max(0.001, Double(durationMs) / 1000.0)
+            fadeStartUptime = now
+            pump.start(on: incomingNode) { [weak self] in
+                self?.audioQueue.async { [weak self] in
+                    guard let self = self, !self.released, self.loadEpoch == epoch else { return }
+                    if self.activePcmPump === pump {
+                        self.finishActivePlaybackAtEndLocked()
+                    }
+                }
+            }
+            incomingNode.play()
+            applyFadeVolumesLocked(t: 0)
+            log.info("crossfade begin (rust-pcm): \(next.key, privacy: .public) durationMs=\(durationMs) format=\(pump.formatInfo.format, privacy: .public) \(pump.formatInfo.rate)Hz")
+            scheduleFadeTickLocked(generation: generation)
+            return UnitU()
+        }
+
         let url: URL
         let file: AVAudioFile
         switch openAudioFile(for: next) {
@@ -1478,18 +1913,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         guard durationS > 0, format.sampleRate > 0, format.channelCount > 0 else {
             throw ForeignCallErrorU.Failed(message: "incoming track has no playable audio")
         }
-        if !engine.isRunning {
-            guard ensureEngineStartedLocked() else {
-                throw ForeignCallErrorU.Failed(message: "audio engine is not running")
-            }
-        }
-        let incomingNode = inactiveNode
-        let incomingBus = inactiveNodeBus
         incomingNode.stop()
         connectNodeLocked(incomingNode, bus: incomingBus, format: format, force: false)
         let formatInfo = makeFormatInfo(url: url, format: format)
-        let gainDb = replayGainDb(for: next, chain: lockedDspChainValue())
-        let epoch = loadEpoch
         let entryId = allocateEntryId()
         let entry = PlaybackEntry(
             id: entryId,
@@ -1510,13 +1936,12 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         ) { [weak self] _ in
             self?.entryCompleted(epoch: epoch, entryId: entryId)
         }
-        let now = Self.uptime()
         fadeGeneration &+= 1
         let generation = fadeGeneration
         withLock { self.lockedFadeAbort = false }
         fadeActive = true
         fadeKey = next.key
-        fadeIncoming = FadeIncoming(entry: entry, startedUptime: now)
+        fadeIncoming = FadeIncoming(payload: .file(entry), startedUptime: now)
         fadeDurationS = max(0.001, Double(durationMs) / 1000.0)
         fadeStartUptime = now
         incomingNode.play()
@@ -1570,7 +1995,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         let outgoingBase = scaledVolume(linear: volume, gainDb: currentGainDb, muted: muted)
         let incomingBase = scaledVolume(
             linear: volume,
-            gainDb: incoming.entry.gainDb,
+            gainDb: incoming.gainDb,
             muted: muted
         )
         activeNode.volume = Float(min(max(outgoingBase * gains.fadeOut, 0), 1))
@@ -1586,24 +2011,34 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         fadeActive = false
         let now = Self.uptime()
         let elapsedIncoming = max(0, now - incoming.startedUptime)
-        let maxPosition = incoming.entry.durationS > 0 ? incoming.entry.durationS : elapsedIncoming
+        let maxPosition = incoming.durationS > 0 ? incoming.durationS : elapsedIncoming
         let positionS = min(max(elapsedIncoming, 0), maxPosition)
+        activePcmPump?.stop()
+        activePcmPump = nil
         let outgoing = activeNode
         outgoing.stop()
         outgoing.volume = 0
         activeUsesSpare.toggle()
-        activeEntry = incoming.entry
-        activeFileFormat = incoming.entry.fileFormat
+        switch incoming.payload {
+        case .file(let entry):
+            activeEntry = entry
+            activePcmPump = nil
+            activeScheduledFrameCount = entry.file.length
+        case .pcm(_, let pump, _):
+            activeEntry = nil
+            activePcmPump = pump
+            activeScheduledFrameCount = 0
+        }
+        activeFileFormat = incoming.fileFormat
         scheduledNextEntry = nil
         nextItem = nil
-        currentItem = incoming.entry.item
-        currentGainDb = incoming.entry.gainDb
+        currentItem = incoming.item
+        currentGainDb = incoming.gainDb
         let previousFormat = currentFormat
-        currentFormat = incoming.entry.format
-        currentDurationS = incoming.entry.durationS
+        currentFormat = incoming.format
+        currentDurationS = incoming.durationS
         activeNodeSampleOrigin = 0
         activeSegmentStartS = 0
-        activeScheduledFrameCount = incoming.entry.file.length
         currentBasePositionS = positionS
         currentAnchorUptime = now
         // The incoming node was already playing during the fade; pause cancels the fade
@@ -1614,24 +2049,24 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         fadeDurationS = 0
         fadeStartUptime = 0
         withLock {
-            self.lockedKey = incoming.entry.item.key
-            self.lockedIsStream = Self.isStreamSource(incoming.entry.item.source)
-            self.lockedFormat = incoming.entry.format
-            self.lockedGainDb = incoming.entry.gainDb
+            self.lockedKey = incoming.item.key
+            self.lockedIsStream = Self.isStreamSource(incoming.item.source)
+            self.lockedFormat = incoming.format
+            self.lockedGainDb = incoming.gainDb
         }
         applyActiveNodeVolumeLocked()
         lastPolledPositionS = -1
         let swap = CrossfadeSwapU(
-            key: incoming.entry.item.key,
+            key: incoming.item.key,
             positionS: positionS,
-            durationS: incoming.entry.durationS > 0 ? incoming.entry.durationS : nil,
+            durationS: incoming.durationS > 0 ? incoming.durationS : nil,
             stream: currentStreamInfo()
         )
-        log.info("crossfade completed: \(incoming.entry.item.key, privacy: .public) position=\(positionS)")
+        log.info("crossfade completed: \(incoming.item.key, privacy: .public) position=\(positionS)")
         emit(makeEvent(kind: "crossfade_completed", swap: swap))
-        if previousFormat != incoming.entry.format && incoming.entry.durationS > 0 {
-            lastEmittedDurationS = incoming.entry.durationS
-            emit(makeEvent(kind: "duration", durationS: incoming.entry.durationS))
+        if previousFormat != incoming.format && incoming.durationS > 0 {
+            lastEmittedDurationS = incoming.durationS
+            emit(makeEvent(kind: "duration", durationS: incoming.durationS))
         }
         return true
     }
@@ -1639,6 +2074,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     private func cancelCrossfadeLocked(restoreVol: Double, muted: Bool) {
         fadeGeneration &+= 1
         let wasActive = fadeActive
+        if case .pcm(_, let pump, _) = fadeIncoming?.payload {
+            pump.stop()
+        }
         fadeActive = false
         fadeKey = nil
         fadeIncoming = nil
@@ -1758,7 +2196,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         } else {
             session.configureCategory()
         }
-        if currentItem != nil, activeEntry != nil {
+        if currentItem != nil, (activeEntry != nil || activePcmPump != nil) {
             handleConfigurationChangeLocked(forceRebuild: true)
         } else {
             refreshSessionInfoLocked(force: true)
@@ -1767,7 +2205,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
 
     private func handleConfigurationChangeLocked(forceRebuild: Bool = false) {
         guard !released else { return }
-        guard let item = currentItem, activeEntry != nil else { return }
+        guard let item = currentItem, (activeEntry != nil || activePcmPump != nil) else { return }
         let hardware = hardwareFormatLocked()
         let formatUnchanged = graphHardwareSampleRate > 0
             && abs(hardware.sampleRate - graphHardwareSampleRate) < 0.5
@@ -1785,6 +2223,48 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         }
         if engine.isRunning {
             engine.stop()
+        }
+        if let pump = activePcmPump {
+            pump.stop()
+            primaryNode.stop()
+            spareNode.stop()
+            loadEpoch &+= 1
+            let epoch = loadEpoch
+            let format = pump.format
+            rebuildGraphConnectionsLocked(activeFormat: format, spareTargetFormat: nil, force: true)
+            let actualStartS = (try? pump.seek(seconds: position)) ?? position
+            activeFileFormat = format
+            activeNodeSampleOrigin = 0
+            activeSegmentStartS = actualStartS
+            activeScheduledFrameCount = 0
+            currentBasePositionS = actualStartS
+            currentAnchorUptime = Self.uptime()
+            setLocalPlayingLocked(wasPlaying)
+            applyActiveNodeVolumeLocked()
+            pump.start(on: activeNode) { [weak self] in
+                self?.audioQueue.async { [weak self] in
+                    guard let self = self, !self.released, self.loadEpoch == epoch else { return }
+                    self.finishActivePlaybackAtEndLocked()
+                }
+            }
+            if wasPlaying {
+                guard ensureEngineStartedLocked() else {
+                    emit(makeEvent(
+                        kind: "error",
+                        key: item.key,
+                        reason: "Audio output failed to restart after a configuration change",
+                        errorKind: "output"
+                    ))
+                    setLocalPlayingLocked(false)
+                    return
+                }
+                activeNode.play()
+            }
+            lastPolledPositionS = -1
+            emit(makeEvent(kind: "stream_info", streamInfo: currentStreamInfo()))
+            emit(makeEvent(kind: "status", status: currentOutputStatus()))
+            log.info("rust-pcm graph rebuilt after configuration change at \(actualStartS)s playing=\(wasPlaying)")
+            return
         }
         primaryNode.stop()
         spareNode.stop()
@@ -1928,6 +2408,14 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     private func pollLocked() {
         guard !released else { return }
         guard currentItem != nil else { return }
+        if streamPlayer.isActive {
+            if let dur = streamPlayer.currentDurationSeconds(), dur > 0 {
+                currentDurationS = dur
+            }
+            if localPlaying {
+                streamPlayer.syncVideoToAudio(force: false)
+            }
+        }
         let position = currentPositionLocked()
         if lastPolledPositionS < 0 || abs(position - lastPolledPositionS) > 0.0005 {
             lastPolledPositionS = position

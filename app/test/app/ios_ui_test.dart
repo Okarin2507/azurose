@@ -36,6 +36,7 @@ import 'package:azurose/features/settings/application/settings_row_text_controll
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/stats.dart';
+import 'package:azurose/features/ytm/presentation/widgets/ytm_sign_in_dialog.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -86,30 +87,30 @@ const TrackRow _flac = TrackRow(
   artistKey: 'aster',
 );
 
-const TrackRow _ogg = TrackRow(
-  key: 'root:music/lossy-two.ogg',
+const TrackRow _opus = TrackRow(
+  key: 'root:music/lossy-two.opus',
   title: 'Lossy Two',
   artist: 'Aster',
   album: 'Bloom',
   durationS: 200,
   trackNumber: 2,
   discNumber: 1,
-  codec: 'Ogg Vorbis',
-  quality: 'Ogg Vorbis',
+  codec: 'Opus',
+  quality: 'Opus',
   year: 2024,
   artistKey: 'aster',
 );
 
-const TrackRow _dsdNoExtension = TrackRow(
+const TrackRow _wavpackNoExtension = TrackRow(
   key: 'root:music/three',
-  title: 'DSD Three',
+  title: 'WavPack Three',
   artist: 'Aster',
   album: 'Bloom',
   durationS: 200,
   trackNumber: 3,
   discNumber: 1,
-  codec: 'DSD64',
-  quality: 'DSD64 1/2.8',
+  codec: 'WavPack',
+  quality: 'WavPack 24/96',
   year: 2024,
   artistKey: 'aster',
 );
@@ -223,35 +224,41 @@ void main() {
         'root:music/song.wav',
         'root:music/song.aiff',
         'root:music/song.aif',
+        'root:music/song.ogg',
+        'root:music/song.oga',
+        'root:music/song.OGG',
+        'root:music/song.dsf',
+        'root:music/song.dff',
+        'root:music/song.dsd',
         'SONG.FLAC',
       ]) {
         expect(_ios.supportsAudioFormat(path), isTrue, reason: path);
       }
       expect(_ios.supportsAudioFormat('FLAC'), isTrue);
       expect(_ios.supportsAudioFormat('ALAC'), isTrue);
-      expect(_ios.supportsAudioFormat('Ogg Vorbis'), isFalse);
+      expect(_ios.supportsAudioFormat('Ogg Vorbis'), isTrue);
+      expect(_ios.supportsAudioFormat('DSD64'), isTrue);
 
       for (final String path in <String>[
-        'root:music/song.ogg',
-        'root:music/song.oga',
         'root:music/song.opus',
-        'root:music/song.dsf',
-        'root:music/song.dff',
-        'root:music/song.dsd',
         'root:music/song.ape',
         'root:music/song.wv',
         'root:music/song.mpc',
-        'root:music/song.OGG',
+        'root:music/song.OPUS',
       ]) {
         expect(_ios.supportsAudioFormat(path), isFalse, reason: path);
       }
-      expect(_ios.supportsAudioFormat('DSD64'), isFalse);
+      expect(_ios.supportsAudioFormat('Opus'), isFalse);
       expect(_ios.supportsAudioFormat('WavPack'), isFalse);
       expect(_ios.supportsAudioFormat('Musepack'), isFalse);
 
       // Extensionless iOS track keys fall back to the codec label.
       expect(
         _ios.supportsAudioFormat('root:music/three', codec: 'DSD64'),
+        isTrue,
+      );
+      expect(
+        _ios.supportsAudioFormat('root:music/three', codec: 'WavPack'),
         isFalse,
       );
       expect(
@@ -271,7 +278,7 @@ void main() {
         );
       }
       expect(
-        _ios.supportsAudioFormat('root:music/flac_test', codec: 'Ogg Vorbis'),
+        _ios.supportsAudioFormat('root:music/flac_test', codec: 'Opus'),
         isFalse,
         reason: 'extensionless filename is not a FLAC extension',
       );
@@ -399,12 +406,12 @@ void main() {
             capabilities: _ios,
             albums: const <AlbumSummary>[_album],
             artists: const <ArtistSummary>[_artist],
-            libraryTracks: const <TrackRow>[_flac, _ogg],
+            libraryTracks: const <TrackRow>[_flac, _opus],
             albumTracks: <String, List<TrackRow>>{
-              _album.key: const <TrackRow>[_flac, _ogg],
+              _album.key: const <TrackRow>[_flac, _opus],
             },
             artistTracks: <String, List<TrackRow>>{
-              'aster': const <TrackRow>[_flac, _ogg],
+              'aster': const <TrackRow>[_flac, _opus],
             },
             searchPlaylists: const <PlaylistHit>[
               PlaylistHit(
@@ -451,7 +458,7 @@ void main() {
           await _go(tester, LibraryRoutes.artist('aster'));
           await _expectClean(tester, '$host artist @ $scale');
 
-          bridge.playlistTracks[7] = const <TrackRow>[_flac, _ogg];
+          bridge.playlistTracks[7] = const <TrackRow>[_flac, _opus];
           bridge.collectionsResult = const CollectionsSnapshot(
             generation: 1,
             liked: <String>['root:music/aster-one.flac'],
@@ -593,9 +600,9 @@ void main() {
         ),
         capabilities: _ios,
         albums: const <AlbumSummary>[_album],
-        libraryTracks: const <TrackRow>[_flac, _ogg, _dsdNoExtension],
+        libraryTracks: const <TrackRow>[_flac, _opus, _wavpackNoExtension],
         albumTracks: <String, List<TrackRow>>{
-          _album.key: const <TrackRow>[_flac, _ogg, _dsdNoExtension],
+          _album.key: const <TrackRow>[_flac, _opus, _wavpackNoExtension],
         },
       );
       await _go(tester, LibraryRoutes.libraryTab('tracks'));
@@ -607,7 +614,7 @@ void main() {
       );
       expect(tileOf('Aster One').onTap, isNotNull);
       expect(tileOf('Lossy Two').onTap, isNull);
-      expect(tileOf('DSD Three').onTap, isNull);
+      expect(tileOf('WavPack Three').onTap, isNull);
       final Iterable<Opacity> opacities = tester
           .widgetList<Opacity>(
             find.ancestor(
@@ -651,7 +658,7 @@ void main() {
         hasLength(1),
       );
 
-      bridge.playlistTracks[7] = const <TrackRow>[_flac, _ogg];
+      bridge.playlistTracks[7] = const <TrackRow>[_flac, _opus];
       bridge.collectionsResult = const CollectionsSnapshot(
         generation: 1,
         liked: <String>[],
@@ -661,7 +668,7 @@ void main() {
             name: 'Road trip',
             trackIds: <String>[
               'root:music/aster-one.flac',
-              'root:music/lossy-two.ogg',
+              'root:music/lossy-two.opus',
             ],
           ),
         ],
@@ -699,7 +706,7 @@ void main() {
           size: const Size(390, 844),
           snapshot: testSnapshot(libraryGeneration: 1, libraryTrackCount: 2),
           capabilities: caps,
-          libraryTracks: const <TrackRow>[_flac, _ogg],
+          libraryTracks: const <TrackRow>[_flac, _opus],
         );
         await _go(tester, LibraryRoutes.libraryTab('tracks'));
         expect(find.byTooltip('Not supported on iOS'), findsNothing);
@@ -734,7 +741,7 @@ void main() {
         ),
         capabilities: _ios,
         albums: const <AlbumSummary>[_album],
-        libraryTracks: const <TrackRow>[_flac, _ogg],
+        libraryTracks: const <TrackRow>[_flac, _opus],
       );
       await _go(tester, LibraryRoutes.libraryTab('tracks'));
 
@@ -780,12 +787,12 @@ void main() {
         capabilities: _ios,
         albums: const <AlbumSummary>[_album],
         artists: const <ArtistSummary>[_artist],
-        libraryTracks: const <TrackRow>[_flac, _ogg],
+        libraryTracks: const <TrackRow>[_flac, _opus],
         albumTracks: <String, List<TrackRow>>{
-          _album.key: const <TrackRow>[_flac, _ogg],
+          _album.key: const <TrackRow>[_flac, _opus],
         },
         artistTracks: <String, List<TrackRow>>{
-          'aster': const <TrackRow>[_flac, _ogg],
+          'aster': const <TrackRow>[_flac, _opus],
         },
       );
 
@@ -1370,8 +1377,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('bookmarked-music'), findsNothing);
       expect(bridge.appSettings.libraryFolders, <String>['root:documents']);
-      expect(platform.calls.last.method, 'forgetIosMusicFolder');
-      expect(platform.calls.last.arguments, <String, Object>{
+      final MethodCall forgetCall = platform.calls.lastWhere(
+        (MethodCall c) => c.method == 'forgetIosMusicFolder',
+      );
+      expect(forgetCall.arguments, <String, Object>{
         'folder': 'root:bookmarked-music',
       });
       expect(find.byTooltip('Remove folder'), findsNothing);
@@ -1446,11 +1455,11 @@ void main() {
       () {
         expect(
           _ios.supportsAudioFormat('root:music/track', codec: 'Ogg Vorbis 1.3'),
-          isFalse,
+          isTrue,
         );
         expect(
           _ios.supportsAudioFormat('root:music/track', codec: 'Vorbis 1.3.7'),
-          isFalse,
+          isTrue,
         );
         expect(
           _ios.supportsAudioFormat('root:music/track', codec: 'Opus 1.4'),
@@ -1462,12 +1471,13 @@ void main() {
         );
         expect(
           _ios.supportsAudioFormat('root:music/track', codec: 'DSD 2.8'),
-          isFalse,
+          isTrue,
         );
-        expect(_ios.supportsAudioFormat('Ogg Vorbis 1.3'), isFalse);
+        expect(_ios.supportsAudioFormat('Ogg Vorbis 1.3'), isTrue);
+        expect(_ios.supportsAudioFormat('Opus 1.4'), isFalse);
         expect(_ios.supportsAudioFormat('foggy', codec: 'FLAC'), isTrue);
         expect(
-          _ios.supportsAudioFormat('root:music/.ogg', codec: 'FLAC'),
+          _ios.supportsAudioFormat('root:music/.opus', codec: 'FLAC'),
           isTrue,
         );
       },
@@ -1559,6 +1569,118 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.textContaining("isn't available here"), findsOneWidget);
         expect(find.text('Retry'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'iOS Settings → Online shows responsibility disclaimer before enabling YouTube Music',
+      (WidgetTester tester) async {
+        _useIosTargetPlatform(tester);
+        _IosPlatformCalls().install(tester);
+        final FakeBridge bridge = await pumpApp(
+          tester,
+          size: const Size(390, 844),
+          capabilities: _ios,
+          settings: AppSettings.defaults().copyWith(ytmEnabled: false),
+          snapshot: testSnapshot(ytmCompiled: true),
+        );
+        await _go(tester, SettingsRoutes.group('online'));
+
+        final Finder ytmLabel = find.text('Enable YouTube Music');
+        await tester.scrollUntilVisible(
+          ytmLabel,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        final Finder ytmSwitch = find.descendant(
+          of: find.ancestor(
+            of: ytmLabel,
+            matching: find.byType(SwitchListTile),
+          ),
+          matching: find.byType(Switch),
+        );
+        await tester.tap(
+          ytmSwitch.evaluate().isNotEmpty ? ytmSwitch : ytmLabel,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Enable YouTube Music?'), findsOneWidget);
+        expect(find.textContaining('full responsibility'), findsOneWidget);
+
+        // Cancelling leaves YouTube Music disabled.
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(bridge.appSettings.ytmEnabled, isFalse);
+
+        // Confirming accepts responsibility and enables YouTube Music.
+        await tester.tap(
+          ytmSwitch.evaluate().isNotEmpty ? ytmSwitch : ytmLabel,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('I understand, enable'));
+        await tester.pumpAndSettle();
+        expect(bridge.appSettings.ytmEnabled, isTrue);
+      },
+    );
+
+    testWidgets(
+      'iOS Settings → Library flags expired bookmarks and offers Reconnect',
+      (WidgetTester tester) async {
+        _useIosTargetPlatform(tester);
+        final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+        platform.responses['iosLostRoots'] = <String>['root:bookmarked-music'];
+        await pumpApp(
+          tester,
+          size: const Size(390, 844),
+          capabilities: _ios,
+          settings: AppSettings.defaults().copyWith(
+            libraryFolders: <String>['root:documents', 'root:bookmarked-music'],
+          ),
+          snapshot: testSnapshot(libraryFolderCount: 2, albumCount: 1),
+        );
+        await _go(tester, SettingsRoutes.group('library'));
+
+        expect(
+          find.text('Access expired — choose this folder again to reconnect.'),
+          findsOneWidget,
+        );
+        expect(find.text('Reconnect'), findsOneWidget);
+
+        await tester.tap(find.text('Reconnect'));
+        await tester.pumpAndSettle();
+        expect(platform.methods, contains('pickIosMusicFolders'));
+      },
+    );
+
+    testWidgets(
+      'iOS YtmSignInDialog offers embedded WebView sign-in and forwards cookies',
+      (WidgetTester tester) async {
+        _useIosTargetPlatform(tester);
+        final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+        platform.responses['signInYtm'] = 'SAPISID=test_cookie_value';
+        final FakeBridge bridge = await pumpApp(
+          tester,
+          size: const Size(390, 844),
+          capabilities: _ios,
+          settings: AppSettings.defaults().copyWith(ytmEnabled: true),
+          snapshot: testSnapshot(ytmCompiled: true),
+        );
+        final BuildContext context = tester.element(find.byType(LibraryPage));
+        unawaited(showYtmSignInDialog(context));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Sign in with YouTube Music'), findsOneWidget);
+        await tester.tap(find.text('Sign in with YouTube Music'));
+        await tester.pumpAndSettle();
+
+        expect(platform.methods, contains('signInYtm'));
+        expect(
+          bridge.calls.any(
+            (BridgeCall c) => c.name == 'ytmImportCookiesHeader',
+          ),
+          isTrue,
+        );
       },
     );
   });

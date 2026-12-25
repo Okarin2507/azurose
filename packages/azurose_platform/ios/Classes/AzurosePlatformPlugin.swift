@@ -40,6 +40,9 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
         qos: .userInitiated
     )
     private var channel: FlutterMethodChannel?
+    private var videoChannel: IosVideoTextureChannel?
+    private var foregroundObserver: NSObjectProtocol?
+    private var lastDocumentsFingerprint: String?
     /// Imports of shared files Dart has not asked about yet. Main thread only.
     private var sharedOutcomes: [Result<[String], IosPickerError>] = []
 
@@ -50,6 +53,13 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
         )
         let instance = AzurosePlatformPlugin()
         instance.channel = channel
+        let video = IosVideoTextureChannel(
+            messenger: registrar.messenger(),
+            textureRegistry: registrar.textures(),
+            backend: instance.backend
+        )
+        instance.videoChannel = video
+        instance.backend.setVideoTextureChannel(video)
         registrar.addMethodCallDelegate(instance, channel: channel)
         registrar.addSceneDelegate(instance)
         instance.bootstrap()
@@ -92,6 +102,28 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
         nowPlaying.subscribeIfNeeded()
         if engineIsRunning() {
             log.info("engine running id=\(engineInstanceId()) with AVAudioEngine backend")
+        }
+
+        engineQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.lastDocumentsFingerprint = self.libraryRoots.documentsAudioFingerprint()
+        }
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            self.engineQueue.async { [weak self] in
+                guard let self = self, engineIsRunning() else { return }
+                let next = self.libraryRoots.documentsAudioFingerprint()
+                let previous = self.lastDocumentsFingerprint
+                self.lastDocumentsFingerprint = next
+                if let previous, previous != next {
+                    log.info("Documents folder changed while backgrounded; requesting library rescan")
+                    try? engineSend(command: .rescanLibrary)
+                }
+            }
         }
     }
 
@@ -191,11 +223,26 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
                     result(roots)
                 }
             }
+        case "iosLostRoots":
+            result(libraryRoots.lostRootFolders())
         case "iosDiagnosticsLog":
             DispatchQueue.global(qos: .utility).async {
                 let text = IosDiagnostics.readLog()
                 DispatchQueue.main.async {
                     result(text)
+                }
+            }
+        case "signInYtm":
+            DispatchQueue.main.async {
+                guard let presenter = Self.topViewController(),
+                      !presenter.isBeingDismissed,
+                      presenter.presentedViewController == nil
+                else {
+                    result(nil)
+                    return
+                }
+                IosYtmSignInController.present(from: presenter) { cookieHeader in
+                    result(cookieHeader)
                 }
             }
         default:
@@ -204,8 +251,15 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
     }
 
     public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+        if let obs = foregroundObserver {
+            NotificationCenter.default.removeObserver(obs)
+            foregroundObserver = nil
+        }
         channel?.setMethodCallHandler(nil)
         channel = nil
+        backend.setVideoTextureChannel(nil)
+        videoChannel?.dispose()
+        videoChannel = nil
         nowPlaying.shutdown()
         libraryRoots.stopAccess()
         log.info("plugin detached")

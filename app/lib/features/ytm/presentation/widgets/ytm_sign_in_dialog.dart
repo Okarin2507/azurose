@@ -45,7 +45,7 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
         ytmAuthControllerProvider.notifier,
       );
       controller.clearError();
-      if (!ref.read(capabilitiesProvider).isAndroid) {
+      if (!ref.read(capabilitiesProvider).isMobile) {
         unawaited(controller.detectBrowsers(force: true));
       }
     });
@@ -104,7 +104,7 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
     final YtmAuthState account = ref.watch(
       projectionProvider.select((ProjectionState s) => s.ytmAuth),
     );
-    final bool android = ref.watch(capabilitiesProvider).isAndroid;
+    final bool mobile = ref.watch(capabilitiesProvider).isMobile;
     final bool busy = authUi.submitting || account.authImporting;
     ref.listen<YtmAuthState>(
       projectionProvider.select((ProjectionState s) => s.ytmAuth),
@@ -163,7 +163,7 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
                 ),
               ],
               const SizedBox(height: 16),
-              if (android) ...<Widget>[
+              if (mobile) ...<Widget>[
                 FilledButton.icon(
                   onPressed: busy
                       ? null

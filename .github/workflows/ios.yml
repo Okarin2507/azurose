@@ -6,8 +6,9 @@ name: iOS
 # for sideloading with a free Apple ID (docs/IOS_SIDELOAD.md).
 #
 # The single macOS `ios` job first verifies the Rust bridge (and azurose-core) for iOS device
-# and simulator targets with YouTube Music default-off (WP10.3/D-24), then builds the unsigned
-# IPA on the same runner so CI only requests one macOS VM and shares Cargo target/ cache.
+# and simulator targets (with opt-in YouTube Music enabled) plus Swift plugin logic tests, then
+# builds the unsigned IPA on the same runner so CI only requests one macOS VM and shares Cargo
+# target/ cache.
 #
 # Every third-party action is pinned to a full commit SHA (tag in the trailing comment),
 # matching android.yml.
@@ -94,7 +95,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          rust_paths='^(crates/azurose-(bridge|engine|core|online)/|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$|\.github/workflows/ios\.yml$)'
+          rust_paths='^(crates/azurose-(bridge|engine|core|online)/|packages/azurose_platform/ios/|tools/ios/|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$|\.github/workflows/ios\.yml$)'
           swift_paths='^(crates/azurose-bridge/|packages/azurose_platform/ios/|tools/ios/|Cargo\.toml$|Cargo\.lock$|rust-toolchain\.toml$|\.github/workflows/ios\.yml$)'
           ipa_paths='^(app/ios/|app/rust_builder/ios/|app/pubspec\.(yaml|lock)$|packages/azurose_platform/ios/|packages/azurose_platform/pubspec\.(yaml|lock)$|crates/azurose-bridge/|tools/ios/|\.github/workflows/ios\.yml$)'
           if [[ $EVENT_NAME == workflow_dispatch ]]; then
@@ -109,17 +110,17 @@ jobs:
           else
             files="crates/azurose-bridge app/ios"
           fi
-          if printf '%s\n' "$files" | grep -Eq "$rust_paths"; then
+          if grep -Eq "$rust_paths" <<< "$files"; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
           else
             echo "rust=false" >> "$GITHUB_OUTPUT"
           fi
-          if printf '%s\n' "$files" | grep -Eq "$swift_paths"; then
+          if grep -Eq "$swift_paths" <<< "$files"; then
             echo "swift_bindings=true" >> "$GITHUB_OUTPUT"
           else
             echo "swift_bindings=false" >> "$GITHUB_OUTPUT"
           fi
-          if [[ $EVENT_NAME == push ]] || printf '%s\n' "$files" | grep -Eq "$ipa_paths"; then
+          if [[ $EVENT_NAME == push ]] || grep -Eq "$ipa_paths" <<< "$files"; then
             echo "ipa=true" >> "$GITHUB_OUTPUT"
           else
             echo "ipa=false" >> "$GITHUB_OUTPUT"
@@ -156,9 +157,9 @@ jobs:
       - name: Check Swift uniffi bindings are current
         run: tools/ios/generate-uniffi-bindings.sh --check
 
-  # Single macOS job combining Rust iOS checks (azurose-core + azurose-bridge + YTM default-off)
+  # Single macOS job combining Rust iOS checks (azurose-core + azurose-bridge + YTM + Swift tests)
   # and the unsigned IPA build so CI only requests one macOS runner and shares target/ cache.
-  # Rust steps run first to fail fast before Flutter builds the IPA.
+  # Rust and Swift checks run first to fail fast before Flutter builds the IPA.
   ios:
     name: iOS (Rust & Unsigned IPA)
     needs: [changes, swift-bindings]
@@ -194,17 +195,20 @@ jobs:
         if: needs.changes.outputs.rust == 'true'
         run: cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
 
-      - name: Verify YouTube Music is default-off on iOS (D-24 / WP10.3)
+      - name: Verify YouTube Music is enabled on iOS
         if: needs.changes.outputs.rust == 'true'
         run: |
           set -euo pipefail
           tree="$(cargo tree --locked -p azurose-bridge --target aarch64-apple-ios -e features)"
-          if printf '%s\n' "$tree" | grep -Eq 'azurose-online feature "ytm"|rquickjs'; then
-            echo "::error::azurose-bridge enables YouTube Music on iOS by default; D-24/WP10.3 requires it default-off" >&2
-            printf '%s\n' "$tree" | grep -E 'azurose-online feature "ytm"|rquickjs' >&2
+          if ! grep -Eq 'azurose-online feature "ytm"' <<< "$tree"; then
+            echo "::error::azurose-bridge must enable YouTube Music on iOS" >&2
             exit 1
           fi
-          echo "YTM is default-off on aarch64-apple-ios (no azurose-online/ytm or rquickjs)"
+          echo "YTM is enabled on aarch64-apple-ios"
+
+      - name: Run Swift plugin logic tests
+        if: needs.changes.outputs.rust == 'true'
+        run: bash tools/ios/test-swift-logic.sh
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         if: needs.changes.outputs.ipa == 'true'

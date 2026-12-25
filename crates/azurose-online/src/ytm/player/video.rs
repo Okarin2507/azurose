@@ -45,6 +45,12 @@ fn build_scored_video(
     if !mime_full.starts_with("video/") {
         return None;
     }
+    // AVPlayer on iOS hardware-decodes H.264/HEVC inside MP4 containers (`video/mp4`) and does
+    // not play WebM/VP9 directly.
+    #[cfg(target_os = "ios")]
+    if !mime_full.starts_with("video/mp4") {
+        return None;
+    }
     let codec = parse_codec_from_mime(mime_full);
     let rank = codec_rank(&codec)?;
     let height = parse_num_i32(format.get("height"));

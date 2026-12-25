@@ -41,6 +41,8 @@ pub mod events;
 pub mod library_feed;
 #[cfg(not(target_os = "android"))]
 pub mod library_roots;
+#[cfg(not(target_os = "android"))]
+pub mod pcm_decoder;
 pub mod library_types;
 pub mod replaygain;
 pub mod types;

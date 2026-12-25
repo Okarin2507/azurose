@@ -1332,6 +1332,211 @@ public func FfiConverterTypeEngineEventSink_lower(_ value: EngineEventSink) -> U
 
 
 /**
+ * Streaming PCM decoder for one local audio file on iOS.
+ */
+public protocol IosPcmDecoderProtocol: AnyObject, Sendable {
+    
+    func channels()  -> UInt16
+    
+    func codecLabel()  -> String
+    
+    func durationS()  -> Double
+    
+    /**
+     * Reads up to `max_frames` interleaved little-endian `f32` PCM frames. Returns an empty
+     * buffer at end-of-stream.
+     */
+    func readF32Bytes(maxFrames: UInt32) throws  -> Data
+    
+    func sampleRate()  -> UInt32
+    
+    /**
+     * Seeks to `seconds` from the start of the stream and returns the actual landed position in
+     * seconds.
+     */
+    func seekSeconds(seconds: Double) throws  -> Double
+    
+}
+/**
+ * Streaming PCM decoder for one local audio file on iOS.
+ */
+open class IosPcmDecoder: IosPcmDecoderProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_azurose_bridge_fn_clone_iospcmdecoder(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_azurose_bridge_fn_free_iospcmdecoder(handle, $0) }
+    }
+
+    
+public static func `open`(path: String)throws  -> IosPcmDecoder  {
+    return try  FfiConverterTypeIosPcmDecoder_lift(try rustCallWithError(FfiConverterTypePcmDecodeError_lift) {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_constructor_iospcmdecoder_open(
+        FfiConverterString.lower(path),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+open func channels() -> UInt16  {
+    return try!  FfiConverterUInt16.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_method_iospcmdecoder_channels(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func codecLabel() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_method_iospcmdecoder_codec_label(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func durationS() -> Double  {
+    return try!  FfiConverterDouble.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_method_iospcmdecoder_duration_s(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Reads up to `max_frames` interleaved little-endian `f32` PCM frames. Returns an empty
+     * buffer at end-of-stream.
+     */
+open func readF32Bytes(maxFrames: UInt32)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypePcmDecodeError_lift) {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_method_iospcmdecoder_read_f32_bytes(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(maxFrames),uniffiCallStatus
+    )
+})
+}
+    
+open func sampleRate() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_method_iospcmdecoder_sample_rate(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Seeks to `seconds` from the start of the stream and returns the actual landed position in
+     * seconds.
+     */
+open func seekSeconds(seconds: Double)throws  -> Double  {
+    return try  FfiConverterDouble.lift(try rustCallWithError(FfiConverterTypePcmDecodeError_lift) {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_method_iospcmdecoder_seek_seconds(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(seconds),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeIosPcmDecoder: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = IosPcmDecoder
+
+    public static func lift(_ handle: UInt64) throws -> IosPcmDecoder {
+        return IosPcmDecoder(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: IosPcmDecoder) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> IosPcmDecoder {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: IosPcmDecoder, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIosPcmDecoder_lift(_ handle: UInt64) throws -> IosPcmDecoder {
+    return try FfiConverterTypeIosPcmDecoder.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeIosPcmDecoder_lower(_ value: IosPcmDecoder) -> UInt64 {
+    return FfiConverterTypeIosPcmDecoder.lower(value)
+}
+
+
+
+
+
+
+/**
  * The audio backend contract on the foreign side (see the module docs for threading).
  *
  * Method-for-method mirror of `PlaybackBackend`, with durations as milliseconds and the
@@ -6893,6 +7098,81 @@ public func FfiConverterTypeOutputErrorU_lower(_ value: OutputErrorU) -> RustBuf
 }
 
 
+public 
+enum PcmDecodeError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    case Failed(message: String)
+    
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension PcmDecodeError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePcmDecodeError: FfiConverterRustBuffer {
+    typealias SwiftType = PcmDecodeError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PcmDecodeError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Failed(
+            message: try FfiConverterString.read(from: &buf)
+        )
+        
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PcmDecodeError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        case .Failed(_ /* message is ignored*/):
+            writeInt(&buf, Int32(1))
+
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePcmDecodeError_lift(_ buf: RustBuffer) throws -> PcmDecodeError {
+    return try FfiConverterTypePcmDecodeError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePcmDecodeError_lower(_ value: PcmDecodeError) -> RustBuffer {
+    return FfiConverterTypePcmDecodeError.lower(value)
+}
+
+
 /**
  * One PEQ band (`Pk`/`Lsq`/`Hsq`/`Lp`/`Hp`, as stored in the engine profile).
  */
@@ -8774,6 +9054,24 @@ private let initializationResult: InitializationResult = {
     if (uniffi_azurose_bridge_checksum_method_uriopener_open_rw_fd() != 24583) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_azurose_bridge_checksum_method_iospcmdecoder_channels() != 46097) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_azurose_bridge_checksum_method_iospcmdecoder_codec_label() != 57177) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_azurose_bridge_checksum_method_iospcmdecoder_duration_s() != 25713) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_azurose_bridge_checksum_method_iospcmdecoder_read_f32_bytes() != 42220) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_azurose_bridge_checksum_method_iospcmdecoder_sample_rate() != 57855) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_azurose_bridge_checksum_method_iospcmdecoder_seek_seconds() != 40095) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_azurose_bridge_checksum_method_r128batchscanner_begin_track() != 60351) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8796,6 +9094,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_azurose_bridge_checksum_constructor_dsdpcmdecoder_new() != 4284) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_azurose_bridge_checksum_constructor_iospcmdecoder_open() != 18954) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_azurose_bridge_checksum_constructor_r128batchscanner_new() != 22333) {

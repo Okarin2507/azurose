@@ -2,6 +2,8 @@
 /// watching, scan on startup and rescan.
 library;
 
+import 'dart:async';
+
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
@@ -21,13 +23,36 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The Library group section.
-class LibrarySection extends ConsumerWidget {
+class LibrarySection extends ConsumerStatefulWidget {
   const LibrarySection({required this.settings, this.onlyRowIds, super.key});
 
   final AppSettings settings;
 
   /// When set, only these catalogue row ids render (search results; null = whole group).
   final Set<String>? onlyRowIds;
+
+  @override
+  ConsumerState<LibrarySection> createState() => _LibrarySectionState();
+}
+
+class _LibrarySectionState extends ConsumerState<LibrarySection> {
+  Set<String> _lostIosRoots = const <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshLostIosRoots());
+  }
+
+  Future<void> _refreshLostIosRoots() async {
+    if (!ref.read(capabilitiesProvider).isIos) {
+      return;
+    }
+    final List<String>? lost = await IosPlatform.iosLostRoots();
+    if (mounted && lost != null) {
+      setState(() => _lostIosRoots = lost.toSet());
+    }
+  }
 
   Future<void> _addPaths(
     BuildContext context,
@@ -126,6 +151,7 @@ class LibrarySection extends ConsumerWidget {
       context,
       () => folders ? actions.addFolders(paths) : actions.addIosDocuments(),
     );
+    await _refreshLostIosRoots();
   }
 
   Future<void> _copyIosLog(BuildContext context) async {
@@ -166,7 +192,7 @@ class LibrarySection extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
@@ -176,7 +202,7 @@ class LibrarySection extends ConsumerWidget {
     // Capability-hidden rows disappear from the whole group page too (not only
     // the search index): the canonical visible set comes from the catalogue.
     final Set<String> visible =
-        onlyRowIds ??
+        widget.onlyRowIds ??
         visibleRows(
           SettingsGroupId.library,
           capabilities,
@@ -208,19 +234,41 @@ class LibrarySection extends ConsumerWidget {
                   : l10n.settingsLibraryFoldersDescription,
             ),
           ),
-          for (final String folder in settings.libraryFolders)
+          for (final String folder in widget.settings.libraryFolders)
             ListTile(
               title: Text(libraryFolderLabel(l10n, folder)),
+              subtitle: ios && _lostIosRoots.contains(folder)
+                  ? Text(
+                      l10n.settingsIosFolderAccessLost,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    )
+                  : null,
               // The app's own folder on iOS always belongs to the library.
               trailing: folder == iosDocumentsFolder
                   ? null
-                  : IconButton(
-                      icon: const Icon(AzuroseIcons.close),
-                      tooltip: l10n.settingsRemoveFolder,
-                      onPressed: () => runSettingsSave(
-                        context,
-                        () => actions.removeFolder(folder),
-                      ),
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        if (ios && _lostIosRoots.contains(folder))
+                          TextButton(
+                            onPressed: () =>
+                                _addFromIos(context, ref, folders: true),
+                            child: Text(l10n.settingsIosReconnectFolder),
+                          ),
+                        IconButton(
+                          icon: const Icon(AzuroseIcons.close),
+                          tooltip: l10n.settingsRemoveFolder,
+                          onPressed: () async {
+                            await runSettingsSave(
+                              context,
+                              () => actions.removeFolder(folder),
+                            );
+                            await _refreshLostIosRoots();
+                          },
+                        ),
+                      ],
                     ),
             ),
           Padding(
@@ -258,7 +306,7 @@ class LibrarySection extends ConsumerWidget {
           SettingsSwitchRow(
             title: l10n.settingsWatchFolders,
             description: l10n.settingsWatchFoldersDescription,
-            value: settings.watchFolders,
+            value: widget.settings.watchFolders,
             onChanged: (bool value) => runSettingsSave(
               context,
               () => actions.apply(
@@ -270,7 +318,7 @@ class LibrarySection extends ConsumerWidget {
           SettingsSwitchRow(
             title: l10n.settingsScanOnStartup,
             description: l10n.settingsScanOnStartupDescription,
-            value: settings.scanOnStartup,
+            value: widget.settings.scanOnStartup,
             onChanged: (bool value) => runSettingsSave(
               context,
               () => actions.apply(

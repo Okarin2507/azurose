@@ -13,8 +13,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
 default = []
-# Explicit YouTube Music switch (non-iOS targets enable it automatically below; iOS stays
-# default-off per D-24 / WP10.3 unless this feature is requested).
+# Explicit YouTube Music switch (enabled by default on every platform, including iOS).
 ytm = ["azurose-engine/ytm"]
 # Builds `src/bin/uniffi-bindgen.rs` (Kotlin/Swift binding generation, WP6.2). Off by default;
 # enable only on a host generating bindings (tools/android/generate-uniffi-bindings.sh).
@@ -29,7 +28,7 @@ required-features = ["bindgen-cli"]
 # Feature `dsd` (pure Rust, no extra deps) for the uniffi DSD->PCM wrapper in
 # `uniffi_api/dsd.rs`; enabling it on every platform keeps host tests for that wrapper real.
 azurose-core = { workspace = true, features = ["dsd"] }
-azurose-engine.workspace = true
+azurose-engine = { workspace = true, features = ["ytm"] }
 # The Dart package that goes with this crate is pinned to the same version (WP4.2 pubspec).
 # A mismatch only fails at runtime (content hash), never at build time.
 flutter_rust_bridge = "=2.13.0"
@@ -44,15 +43,18 @@ thiserror.workspace = true
 tracing.workspace = true
 tokio.workspace = true
 
-# YouTube Music ships on Linux, Android and Windows (D-24 / D-29 / D-30); iOS stays default-off
-# until WP10.3 decides.
-[target.'cfg(not(target_os = "ios"))'.dependencies]
-azurose-engine = { workspace = true, features = ["ytm"] }
+# YouTube Music ships on Linux, Android, iOS and Windows (enabled above in `azurose-engine`).
 
 # The userspace USB audio driver is Android-only (WP6.2): the uniffi USB wrapper in
 # `uniffi_api/usb.rs` is gated to Android too, so Linux/Windows/iOS builds never link it.
 [target.'cfg(target_os = "android")'.dependencies]
 azurose-usb.workspace = true
+
+# Streaming PCM decoder for formats AVAudioFile does not decode natively on iOS (Ogg Vorbis,
+# DSD via `azurose-core`, etc.); also built on host targets so unit tests and Swift uniffi
+# binding generation cover it without touching Android bindings.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+symphonia.workspace = true
 
 # The desktop host: exactly what `azurose-cli` wires into `EngineOptions` on Linux. Other
 # platforms get the silent backend and `NullPlatform`, so the crate still compiles there.

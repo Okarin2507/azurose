@@ -26,7 +26,7 @@ roots, all talking to the shared Rust engine over uniffi.
   # Swift 5.9+ source; Xcode's SWIFT_VERSION setting only accepts language modes
   # (4.0/4.2/5.0/6.0), so this pod compiles in Swift 5 language mode.
   s.swift_version    = '5.0'
-  s.frameworks       = 'AVFoundation', 'MediaPlayer', 'UIKit', 'UniformTypeIdentifiers'
+  s.frameworks       = 'AVFoundation', 'CoreMedia', 'CoreVideo', 'MediaPlayer', 'MediaToolbox', 'QuartzCore', 'UIKit', 'UniformTypeIdentifiers', 'WebKit'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'SWIFT_INCLUDE_PATHS' => '$(inherited) $(PODS_TARGET_SRCROOT)/Classes/Generated',

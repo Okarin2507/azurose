@@ -356,10 +356,7 @@ fn ytm_snapshot_fields_project_from_the_engine_snapshot() {
     let engine = engine_start_in_dir(dir.path().to_path_buf(), Box::new(SilentBackend::new()));
     let snapshot = block_on(engine.snapshot()).expect("snapshot");
     let dto = SnapshotDto::from_engine(&snapshot);
-    assert_eq!(
-        dto.ytm_compiled,
-        cfg!(not(target_os = "ios")) || cfg!(feature = "ytm")
-    );
+    assert!(dto.ytm_compiled);
     assert!(!dto.ytm_auth.signed_in);
     assert!(dto.ytm_auth.account_name.is_none());
     assert!(dto.ytm_auth.needs_reauth.is_none());

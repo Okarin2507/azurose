@@ -938,6 +938,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsIosLogEmpty => 'No import log yet.';
 
   @override
+  String get settingsIosFolderAccessLost =>
+      'Access expired — choose this folder again to reconnect.';
+
+  @override
+  String get settingsIosReconnectFolder => 'Reconnect';
+
+  @override
   String get settingsAddFolders => 'Add folders…';
 
   @override
@@ -3142,6 +3149,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsYtmEnableDescription =>
       'Show the YT Music destination and allow streaming YouTube Music. Replaces Stats in the mobile bar; Stats stays in the Library header.';
+
+  @override
+  String get settingsYtmIosWarningTitle => 'Enable YouTube Music?';
+
+  @override
+  String get settingsYtmIosWarningBody =>
+      'YouTube Music in Azurose is an unofficial integration and is off by default. Using it may conflict with YouTube\'s Terms of Service or stop working at any time. By enabling it, you accept full responsibility for your account and usage.';
+
+  @override
+  String get settingsYtmIosWarningConfirm => 'I understand, enable';
 
   @override
   String get settingsYtmAccount => 'Account';
