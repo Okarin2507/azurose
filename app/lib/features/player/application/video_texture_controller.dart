@@ -54,7 +54,8 @@ final class VideoFrameMetrics {
   int get hashCode => Object.hash(width, height, reported);
 }
 
-final class _VideoFrameMetricsNotifier extends Notifier<VideoFrameMetrics> {
+/// Notifier holding the latest native video frame dimensions.
+final class VideoFrameMetricsNotifier extends Notifier<VideoFrameMetrics> {
   @override
   VideoFrameMetrics build() => VideoFrameMetrics.empty;
 
@@ -77,10 +78,10 @@ final class _VideoFrameMetricsNotifier extends Notifier<VideoFrameMetrics> {
 }
 
 /// Live cropped frame metrics from the native video texture (empty when detached).
-final NotifierProvider<_VideoFrameMetricsNotifier, VideoFrameMetrics>
+final NotifierProvider<VideoFrameMetricsNotifier, VideoFrameMetrics>
 videoFrameMetricsProvider =
-    NotifierProvider<_VideoFrameMetricsNotifier, VideoFrameMetrics>(
-      _VideoFrameMetricsNotifier.new,
+    NotifierProvider<VideoFrameMetricsNotifier, VideoFrameMetrics>(
+      VideoFrameMetricsNotifier.new,
       name: 'videoFrameMetrics',
     );
 

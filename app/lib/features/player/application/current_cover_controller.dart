@@ -38,7 +38,9 @@ final class CurrentCoverController extends Notifier<String?> {
       _onTrackKey,
     );
     ref.listen<String?>(
-      projectionProvider.select((ProjectionState s) => s.accent.trackId),
+      projectionProvider.select(
+        (ProjectionState s) => s.snapshot?.platform.accent?.trackId,
+      ),
       (String? previous, String? next) {
         if (next == null || !next.startsWith('ytm:')) {
           return;
