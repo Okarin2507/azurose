@@ -379,6 +379,65 @@ class GooglevideoStreamCacheTest {
     }
 
     @Test
+    fun setCurrentVideoUrlsPrebuffersBoundedHeadsInParallelAndSuppressesNextPreload() {
+        val urlVideo = "https://rr1---sn-a.googlevideo.com/videoplayback?id=VID&c=VISIONOS"
+        val urlAudio = "https://rr1---sn-a.googlevideo.com/videoplayback?id=AUD&c=VISIONOS"
+        val urlNext = "https://rr1---sn-a.googlevideo.com/videoplayback?id=NEXT&c=VISIONOS"
+        val videoBytes = ByteArray(40) { (it + 1).toByte() }
+        val audioBytes = ByteArray(32) { (it + 50).toByte() }
+        val nextBytes = ByteArray(16) { (it + 90).toByte() }
+        val server = MultiUrlFakeTransport(
+            payloads = mapOf(urlVideo to videoBytes, urlAudio to audioBytes, urlNext to nextBytes),
+        )
+        val cacheDir = tempFolder.newFolder("mv-head-cache")
+        val coordinator = GooglevideoPreloadCoordinator(
+            cacheDir = cacheDir,
+            transportFactory = { server.createTransport() },
+            chunkBytes = 8L,
+            maxEntryBytes = 64L,
+            videoHeadBytes = 16L,
+            videoAudioHeadBytes = 8L,
+            retryBackoffMs = longArrayOf(0L, 0L),
+        )
+        try {
+            coordinator.setCurrentVideoUrls(urlVideo, urlAudio)
+            coordinator.setNextAudioUrl(urlNext)
+            waitUntil("video and audio head buffers start") {
+                server.openCount(urlVideo) > 0 && server.openCount(urlAudio) > 0
+            }
+            // Next-track audio preload MUST remain suppressed while MV streams.
+            Thread.sleep(100)
+            assertEquals(0, server.openCount(urlNext))
+            assertFalse(coordinator.hasNextEntry())
+
+            // Both readers serve their full payloads seamlessly (head from disk, tail via fallback).
+            val videoReader = coordinator.acquireReader(urlVideo)!!
+            try {
+                assertEquals(videoBytes.size.toLong(), videoReader.open(0L, C.LENGTH_UNSET.toLong()))
+                assertArrayEquals(videoBytes, readAll(videoReader))
+            } finally {
+                videoReader.close()
+            }
+            val audioReader = coordinator.acquireReader(urlAudio)!!
+            try {
+                assertEquals(audioBytes.size.toLong(), audioReader.open(0L, C.LENGTH_UNSET.toLong()))
+                assertArrayEquals(audioBytes, readAll(audioReader))
+            } finally {
+                audioReader.close()
+            }
+
+            // Switching back to non-video clears video head entries and allows next preload again.
+            coordinator.setCurrentAudioUrl(null, suppressNextPreload = false)
+            assertNull(coordinator.acquireReader(urlVideo))
+            assertNull(coordinator.acquireReader(urlAudio))
+            coordinator.setNextAudioUrl(urlNext)
+            waitUntil("next audio preloads after leaving MV") { coordinator.isNextFullyLoaded() }
+        } finally {
+            coordinator.shutdown()
+        }
+    }
+
+    @Test
     fun untrackedUrlsReturnNullReaderSoVideoStreamsBypassDiskBuffer() {
         val cacheDir = tempFolder.newFolder("bypass-cache")
         val server = MultiUrlFakeTransport(emptyMap())

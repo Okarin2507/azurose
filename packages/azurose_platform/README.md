@@ -19,16 +19,19 @@ The Kotlin library (namespace `dev.okarin.azurose.platform`):
   also the session player's hooks and its engine-snapshot sink (deduplicated via
   `SessionStateProjection` so progress-only ticks do not trigger redundant Media3
   session updates). Shared-output players (`PlayerFactory`) use a tuned
-  `DefaultLoadControl` (750 ms streaming playback buffer / 1.5 s rebuffer,
+  `DefaultLoadControl` (400 ms streaming playback buffer / 1.2 s rebuffer,
   15–50 s steady-state, leaving local-playback defaults untouched; Direct USB
   keeps conservative defaults) and a `MediaCodecVideoRenderer`
-  surface-swap workaround so Qualcomm OMX decoders re-init cleanly instead of
-  throwing `IllegalArgumentException` when switching from `PlaceholderSurface` to
-  Flutter's `ImageReaderSurfaceProducer`. Audio-only `googlevideo.com` streams
-  start prefilling immediately on `load()` into bounded temporary files
-  (`GooglevideoStreamCache.kt`, up to 64 MiB per track in `cacheDir/azurose-stream-buf`,
-  retrying transient transport/timeout/5xx/429 chunk errors up to twice and never
-  re-pumping permanent 4xx errors); once the active stream finishes buffering,
+  surface-swap workaround for `OMX.qcom.*` decoders so Qualcomm OMX re-inits
+  cleanly instead of throwing `IllegalArgumentException` when switching from
+  `PlaceholderSurface` to Flutter's `ImageReaderSurfaceProducer`. `GooglevideoDataSource`
+  uses Media3 `OkHttpDataSource` backed by a shared HTTP/2 `OkHttpClient` connection
+  pool (`followSslRedirects(false)`), and `load()` starts prefilling immediately
+  (full-track buffer up to 64 MiB for audio-only streams, or parallel 2 MiB video +
+  1 MiB audio head buffers for `StreamWithVideo` MVs) while jumping `applyLoad` ahead
+  of queued UI frames (`postAtFrontOfQueue`, `loadSeq`-guarded). `GooglevideoStreamCache`
+  retries transient transport/timeout/5xx/429 chunk errors up to twice and never
+  re-pumps permanent 4xx errors; once an audio-only stream finishes buffering,
   `GooglevideoPreloadCoordinator` automatically preloads the queued next audio
   stream (`setNext`) in the background (suppressed while an adaptive
   `StreamWithVideo` MV is active so video bandwidth is never contended) and

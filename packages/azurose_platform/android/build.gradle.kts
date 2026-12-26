@@ -69,6 +69,8 @@ dependencies {
     // ported playback code runs against the exact Media3 it was written for.
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.media3:media3-session:1.11.1")
     // UniFFI-generated Kotlin loads the native library through JNA.
     implementation("net.java.dev.jna:jna:5.19.1@aar")

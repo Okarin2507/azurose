@@ -189,8 +189,8 @@ class MediaHelpersTest {
     @Test
     @androidx.media3.common.util.UnstableApi
     fun playerFactoryLoadControlTrimsSharedColdStartAndPreservesUsbDefaults() {
-        assertEquals(750, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS)
-        assertEquals(1_500, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+        assertEquals(400, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS)
+        assertEquals(1_200, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
         assertTrue(
             PlayerFactory.SHARED_STREAM_MIN_BUFFER_MS >=
                 PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,

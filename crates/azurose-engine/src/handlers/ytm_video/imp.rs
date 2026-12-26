@@ -194,16 +194,17 @@ impl Coordinator {
         )));
     }
 
-    /// Prefetches the current track's music-video streams while Fullscreen is open so a Video
-    /// click (or autoplay once the song opens) hits cache immediately. Pure-Rust HTTP resolution
-    /// shares no subprocess lock with song resolution, so both can overlap safely.
+    /// Prefetches the current track's music-video streams while Fullscreen is open (or eagerly
+    /// when `want_video` autoplay mode is active for a starting/playing track) so a Video click
+    /// or opening Fullscreen hits cache immediately with zero `/player` wait. Pure-Rust HTTP
+    /// resolution shares no subprocess lock with song resolution, so both can overlap safely.
     pub(super) fn prefetch_ytm_video_stream(&mut self, ytm: &YtmTrack) {
         let Some(Some(mv_id)) = self.ytm_video.lookup.get(&ytm.video_id).cloned() else {
             return;
         };
         let song_active = self.is_ytm_resolving()
             || self.mpv_loaded_track_id.as_deref() == Some(ytm.key.as_ref());
-        if !self.ytm_video.view_open
+        if !(self.ytm_video.view_open || self.ytm_video.want_video)
             || self.ytm_video.ui.mv_audio
             || !song_active
             || self.ytm_video.resolve_for.as_deref() == Some(mv_id.as_str())

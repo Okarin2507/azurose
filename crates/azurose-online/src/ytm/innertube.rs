@@ -403,6 +403,9 @@ impl InnertubeClient {
         extra: Value,
         auth: Option<&YtmAuthContext>,
     ) -> Result<Value, YtmError> {
+        if matches!(endpoint, "browse" | "search") {
+            super::stream::prewarm_player_connection();
+        }
         let visitor = super::visitor::get_for_auth(auth);
         let ver = current_client_version(1);
         let origin_str = format!("https://{YTM_HOST}");

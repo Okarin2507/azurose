@@ -56,6 +56,37 @@ const PLAYER_RETRY_DELAY: Duration = Duration::from_millis(250);
 
 static PLAYER_API_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
 static PLAYER_PAGE_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+#[cfg(not(test))]
+static PLAYER_PREWARM_AT: Mutex<Option<Instant>> = Mutex::new(None);
+#[cfg(not(test))]
+const PLAYER_PREWARM_COOLDOWN: Duration = Duration::from_secs(240);
+
+/// Best-effort background DNS + TCP + TLS pre-warm of `www.youtube.com` on `PLAYER_API_AGENT`.
+///
+/// Triggered when browsing Home or searching on `music.youtube.com` so the first `VISIONOS`
+/// `/youtubei/v1/player` call on tap reuses an already-open keep-alive TLS socket.
+pub(crate) fn prewarm_player_connection() {
+    #[cfg(not(test))]
+    {
+        let now = Instant::now();
+        let mut guard = PLAYER_PREWARM_AT
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.is_some_and(|at| now.saturating_duration_since(at) < PLAYER_PREWARM_COOLDOWN) {
+            return;
+        }
+        *guard = Some(now);
+        drop(guard);
+        let _ = std::thread::Builder::new()
+            .name("ytm-tls-prewarm".to_owned())
+            .spawn(|| {
+                let _ = player_api_agent()
+                    .head("https://www.youtube.com/generate_204")
+                    .header("User-Agent", VISIONOS_UA)
+                    .call();
+            });
+    }
+}
 
 fn build_agent(max_redirects: u32, timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()

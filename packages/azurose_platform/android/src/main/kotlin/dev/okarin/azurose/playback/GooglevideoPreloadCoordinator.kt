@@ -24,6 +24,8 @@ internal class GooglevideoPreloadCoordinator(
     private val maxEntryBytes: Long = StreamTempBuffer.DEFAULT_MAX_ENTRY_BYTES,
     private val onWarning: (String) -> Unit = {},
     private val retryBackoffMs: LongArray = CachedGooglevideoEntry.DEFAULT_RETRY_BACKOFF_MS,
+    private val videoHeadBytes: Long = DEFAULT_VIDEO_HEAD_BYTES,
+    private val videoAudioHeadBytes: Long = DEFAULT_VIDEO_AUDIO_HEAD_BYTES,
 ) {
     private val lock = Object()
     private val fileCounter = AtomicLong(0L)
@@ -36,6 +38,8 @@ internal class GooglevideoPreloadCoordinator(
 
     private var currentEntry: CachedGooglevideoEntry? = null
     private var nextEntry: CachedGooglevideoEntry? = null
+    private var currentVideoEntry: CachedGooglevideoEntry? = null
+    private var currentVideoAudioEntry: CachedGooglevideoEntry? = null
     private var pendingNextUrl: String? = null
     private var suppressNextPreload: Boolean = false
     private var shutDown: Boolean = false
@@ -59,6 +63,7 @@ internal class GooglevideoPreloadCoordinator(
 
         synchronized(lock) {
             if (shutDown) return
+            evictVideoEntriesLocked(toEvict)
             if (validUrl == null) {
                 this.suppressNextPreload = suppressNextPreload
                 currentEntry?.let { toEvict += it }
@@ -98,6 +103,57 @@ internal class GooglevideoPreloadCoordinator(
         toEvict.forEach { it.evict() }
         entryToStart?.startPrefill(executor)
         nextToStart?.startPrefill(executor)
+    }
+
+    /**
+     * Registers an active adaptive music video (`StreamWithVideo`), pre-buffering a bounded head
+     * window of both [videoUrl] and [audioUrl] in parallel while suppressing next-track audio
+     * preloads so the active MV never competes with queued tracks for bandwidth.
+     */
+    fun setCurrentVideoUrls(videoUrl: String?, audioUrl: String?) {
+        val validVideo = videoUrl?.takeIf(::isGooglevideoHttpsUrl)
+        val validAudio = audioUrl?.takeIf(::isGooglevideoHttpsUrl)?.takeIf { it != validVideo }
+        val toEvict = mutableListOf<CachedGooglevideoEntry>()
+        var videoToStart: CachedGooglevideoEntry? = null
+        var audioToStart: CachedGooglevideoEntry? = null
+
+        synchronized(lock) {
+            if (shutDown) return
+            suppressNextPreload = true
+            currentEntry?.let { toEvict += it }
+            currentEntry = null
+            nextEntry?.let { toEvict += it }
+            nextEntry = null
+            pendingNextUrl = null
+
+            if (validVideo == null) {
+                currentVideoEntry?.let { toEvict += it }
+                currentVideoEntry = null
+            } else if (currentVideoEntry?.url == validVideo) {
+                videoToStart = currentVideoEntry
+            } else {
+                currentVideoEntry?.let { toEvict += it }
+                val created = createEntryLocked(validVideo, maxBytes = videoHeadBytes)
+                currentVideoEntry = created
+                videoToStart = created
+            }
+
+            if (validAudio == null) {
+                currentVideoAudioEntry?.let { toEvict += it }
+                currentVideoAudioEntry = null
+            } else if (currentVideoAudioEntry?.url == validAudio) {
+                audioToStart = currentVideoAudioEntry
+            } else {
+                currentVideoAudioEntry?.let { toEvict += it }
+                val created = createEntryLocked(validAudio, maxBytes = videoAudioHeadBytes)
+                currentVideoAudioEntry = created
+                audioToStart = created
+            }
+        }
+
+        toEvict.forEach { it.evict() }
+        videoToStart?.startPrefill(executor)
+        audioToStart?.startPrefill(executor)
     }
 
     /** Registers the queued next audio-only `googlevideo.com` URL (or `null` to clear). */
@@ -140,6 +196,7 @@ internal class GooglevideoPreloadCoordinator(
 
         synchronized(lock) {
             if (shutDown) return
+            evictVideoEntriesLocked(toEvict)
             val targetUrl = if (suppressNextPreload) {
                 null
             } else {
@@ -180,6 +237,8 @@ internal class GooglevideoPreloadCoordinator(
             val candidate = when {
                 currentEntry?.url == url -> currentEntry
                 nextEntry?.url == url -> nextEntry
+                currentVideoEntry?.url == url -> currentVideoEntry
+                currentVideoAudioEntry?.url == url -> currentVideoAudioEntry
                 else -> null
             }
             if (candidate != null && candidate.tryRetain()) candidate else null
@@ -192,6 +251,7 @@ internal class GooglevideoPreloadCoordinator(
         val toEvict = mutableListOf<CachedGooglevideoEntry>()
         synchronized(lock) {
             suppressNextPreload = false
+            evictVideoEntriesLocked(toEvict)
             currentEntry?.let { toEvict += it }
             currentEntry = null
             nextEntry?.let { toEvict += it }
@@ -208,6 +268,7 @@ internal class GooglevideoPreloadCoordinator(
             if (shutDown) return
             shutDown = true
             suppressNextPreload = false
+            evictVideoEntriesLocked(toEvict)
             currentEntry?.let { toEvict += it }
             currentEntry = null
             nextEntry?.let { toEvict += it }
@@ -246,7 +307,17 @@ internal class GooglevideoPreloadCoordinator(
         return created
     }
 
-    private fun createEntryLocked(url: String): CachedGooglevideoEntry {
+    private fun evictVideoEntriesLocked(toEvict: MutableList<CachedGooglevideoEntry>) {
+        currentVideoEntry?.let { toEvict += it }
+        currentVideoEntry = null
+        currentVideoAudioEntry?.let { toEvict += it }
+        currentVideoAudioEntry = null
+    }
+
+    private fun createEntryLocked(
+        url: String,
+        maxBytes: Long = maxEntryBytes,
+    ): CachedGooglevideoEntry {
         if (!cacheDir.exists()) {
             cacheDir.mkdirs()
         }
@@ -256,7 +327,7 @@ internal class GooglevideoPreloadCoordinator(
             file = file,
             transportFactory = transportFactory,
             chunkBytes = chunkBytes,
-            maxBytes = maxEntryBytes,
+            maxBytes = maxBytes,
             onFullyLoaded = ::onEntryFullyLoaded,
             onPumpWarning = onWarning,
             retryBackoffMs = retryBackoffMs,
@@ -280,5 +351,11 @@ internal class GooglevideoPreloadCoordinator(
     companion object {
         private const val BUF_PREFIX = "stream-"
         private const val BUF_SUFFIX = ".buf"
+
+        /** Head buffer for an active adaptive MV video stream (init + opening seconds). */
+        internal const val DEFAULT_VIDEO_HEAD_BYTES: Long = 2L shl 20
+
+        /** Head buffer for an active adaptive MV audio stream (first 1 MiB chunk). */
+        internal const val DEFAULT_VIDEO_AUDIO_HEAD_BYTES: Long = 1L shl 20
     }
 }

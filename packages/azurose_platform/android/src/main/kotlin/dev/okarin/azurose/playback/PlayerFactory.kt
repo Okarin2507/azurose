@@ -185,14 +185,14 @@ class PlayerFactory internal constructor(
     companion object {
         internal const val SHARED_STREAM_MIN_BUFFER_MS = 15_000
         internal const val SHARED_STREAM_MAX_BUFFER_MS = 50_000
-        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS = 750
-        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_500
+        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS = 400
+        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_200
 
         /**
-         * Shared output trims ExoPlayer's streaming playback buffer to 750 ms / 1.5 s rebuffer
-         * (with a 15–50 s steady-state streaming window) while preserving Media3's local-playback
-         * defaults untouched. Direct USB keeps Media3's conservative defaults to protect external
-         * DAC clocks from underruns.
+         * Shared output trims ExoPlayer's streaming playback buffer to 400 ms / 1.2 s rebuffer
+         * (with a 15–50 s steady-state streaming window, backed by background disk head-prefill
+         * over pooled HTTP/2) while preserving Media3's local-playback defaults untouched. Direct
+         * USB keeps Media3's conservative defaults to protect external DAC clocks from underruns.
          */
         internal fun buildLoadControl(isUsbDirect: Boolean): LoadControl =
             if (isUsbDirect) {
