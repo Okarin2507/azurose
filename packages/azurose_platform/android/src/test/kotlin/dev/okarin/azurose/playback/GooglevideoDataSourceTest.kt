@@ -32,7 +32,7 @@ class GooglevideoDataSourceTest {
     @Test
     fun retryableGooglevideoErrorAllowsTimeoutsAnd5xxButRejects4xxAndInterrupts() {
         val spec = DataSpec.Builder()
-            .setUri(JvmTestUri.parse("https://rr1.googlevideo.com/videoplayback"))
+            .setUri(JvmTestUri("https://rr1.googlevideo.com/videoplayback"))
             .build()
 
         // SocketTimeoutException extends InterruptedIOException in Java: must STILL be retryable.
