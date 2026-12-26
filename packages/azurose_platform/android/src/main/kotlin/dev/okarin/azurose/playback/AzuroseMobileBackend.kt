@@ -755,13 +755,23 @@ class AzuroseMobileBackend private constructor(context: Context) :
         currentBits = item.bitsPerSample
         currentIsStream = item.source is MediaSourceU.Stream || item.source is MediaSourceU.StreamWithVideo
         val startPositionMs = startMs.toLong().coerceAtLeast(0)
+        val loadStartedNs = System.nanoTime()
+        // Kick off googlevideo chunk 0 prefill (or suppress next-track preload for MV) immediately,
+        // overlapping network I/O with trackById enrichment and main-thread dispatch.
+        streamPreloader.setCurrentAudioUrl(
+            url = (item.source as? MediaSourceU.Stream)?.url,
+            suppressNextPreload = item.source is MediaSourceU.StreamWithVideo,
+        )
         // Enrich on IO: the detail (metadata/artwork/replay-gain) needs the blocking
         // trackById twin, which must not run on this (engine) thread.
         io.submit {
             val detail = runCatching { trackById(item.key) }.getOrNull()
+            val enrichMs = (System.nanoTime() - loadStartedNs) / 1_000_000L
             main.post {
                 if (seq != loadSeq.get()) return@post // superseded by a newer load
                 appliedLoadSeq = seq
+                val dispatchMs = (System.nanoTime() - loadStartedNs) / 1_000_000L
+                Log.d(TAG, "applyLoad key=${item.key} enrich_ms=$enrichMs total_ms=$dispatchMs")
                 applyLoad(item, detail, startPositionMs, autoplay, seq)
             }
         }

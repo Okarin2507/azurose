@@ -484,16 +484,20 @@ pub fn album_detail(album_key: String) -> Result<Option<AlbumDetailU>, EngineErr
 #[uniffi::export]
 pub fn track_by_id(track_id: String) -> Result<Option<TrackDetailU>, EngineErrorU> {
     let engine = crate::api::engine::engine().map_err(EngineErrorU::from)?;
-    let query_engine = Arc::clone(&engine);
-    let lookup_id = track_id.clone();
-    let tracks = block_on_engine(async move {
-        query_engine
-            .tracks_by_keys(std::slice::from_ref(&lookup_id))
-            .await
-            .map_err(crate::api::engine::BridgeError::from)
-    })?;
-    if let Some(track) = tracks.first() {
-        return Ok(Some(TrackDetailU::from_playable(track)));
+    // YouTube Music tracks are RAM-only (`ytm:<video_id>`) and never live in the local library
+    // index; skip the `tracks_by_keys` library query roundtrip and read the snapshot directly.
+    if !track_id.starts_with("ytm:") {
+        let query_engine = Arc::clone(&engine);
+        let lookup_id = track_id.clone();
+        let tracks = block_on_engine(async move {
+            query_engine
+                .tracks_by_keys(std::slice::from_ref(&lookup_id))
+                .await
+                .map_err(crate::api::engine::BridgeError::from)
+        })?;
+        if let Some(track) = tracks.first() {
+            return Ok(Some(TrackDetailU::from_playable(track)));
+        }
     }
     let snapshot = block_on_engine(async move {
         engine

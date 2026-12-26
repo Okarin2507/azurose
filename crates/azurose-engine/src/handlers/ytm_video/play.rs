@@ -136,8 +136,9 @@ impl Coordinator {
             && !self.is_ytm_resolving()
             && !self.crossfade.is_active();
         if !song_loaded {
-            // `FileLoaded` of the song tries again; `loading` was set above only while
-            // the song is resolving or handed to mpv.
+            // Prefetch the music-video streams while the song finishes loading so `FileLoaded`
+            // starts the video immediately from cache without racing the song's open.
+            self.prefetch_ytm_video_stream(&ytm);
             self.emit_ytm_video();
             return;
         }

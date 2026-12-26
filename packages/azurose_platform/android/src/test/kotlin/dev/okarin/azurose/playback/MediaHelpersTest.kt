@@ -185,4 +185,18 @@ class MediaHelpersTest {
             SessionStateProjection.from(base, usbDirect = true, usbVolume = v1),
         )
     }
+
+    @Test
+    @androidx.media3.common.util.UnstableApi
+    fun playerFactoryLoadControlTrimsSharedColdStartAndPreservesUsbDefaults() {
+        assertEquals(750, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS)
+        assertEquals(1_500, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+        assertTrue(
+            PlayerFactory.SHARED_STREAM_MIN_BUFFER_MS >=
+                PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+        )
+        assertTrue(PlayerFactory.SHARED_STREAM_MAX_BUFFER_MS >= PlayerFactory.SHARED_STREAM_MIN_BUFFER_MS)
+        assertNotNull(PlayerFactory.buildLoadControl(isUsbDirect = false))
+        assertNotNull(PlayerFactory.buildLoadControl(isUsbDirect = true))
+    }
 }

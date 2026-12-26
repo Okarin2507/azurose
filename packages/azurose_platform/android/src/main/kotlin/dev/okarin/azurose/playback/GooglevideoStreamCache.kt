@@ -146,9 +146,8 @@ internal class CachedGooglevideoEntry(
 
     fun startPrefill(executor: ExecutorService) {
         synchronized(lock) {
-            if (evicted || fullyLoaded || capReached || pumpRunning) return
+            if (evicted || fullyLoaded || capReached || pumpRunning || pumpError != null) return
             cancelled = false
-            pumpError = null
             pumpRunning = true
             val future = try {
                 executor.submit { runPump() }

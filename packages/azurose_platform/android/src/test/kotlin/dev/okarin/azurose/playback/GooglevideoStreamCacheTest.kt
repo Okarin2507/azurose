@@ -316,6 +316,27 @@ class GooglevideoStreamCacheTest {
             } finally {
                 reader.close()
             }
+            // Opening a second reader must NOT restart the permanently failed background pump
+            // (regression guard against repeated HTTP 403 warnings on every re-open).
+            val warningsBefore = warnings.size
+            val opensBefore = server.openCount(url)
+            val secondReader = coordinator.acquireReader(url)!!
+            try {
+                assertEquals(bytes.size.toLong(), secondReader.open(0L, C.LENGTH_UNSET.toLong()))
+            } finally {
+                secondReader.close()
+            }
+            Thread.sleep(100)
+            assertEquals(
+                "permanent pump error must not be re-triggered by subsequent opens",
+                warningsBefore,
+                warnings.size,
+            )
+            assertEquals(
+                "subsequent open within buffered prefix must not issue new pump requests",
+                opensBefore,
+                server.openCount(url),
+            )
         } finally {
             coordinator.shutdown()
         }
