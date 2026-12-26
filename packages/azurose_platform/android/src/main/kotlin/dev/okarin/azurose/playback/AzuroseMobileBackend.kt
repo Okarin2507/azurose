@@ -189,8 +189,12 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     private val appContext: Context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
-    private val factory = PlayerFactory(appContext)
-    private val mediaSources = PlaybackMediaSources(appContext)
+    private val streamPreloader = GooglevideoPreloadCoordinator(
+        cacheDir = File(appContext.cacheDir, "azurose-stream-buf"),
+        transportFactory = { GooglevideoDataSource.createDefaultRangeTransport() },
+    )
+    private val factory = PlayerFactory(appContext, streamPreloader)
+    private val mediaSources = PlaybackMediaSources(appContext, streamPreloader)
     private val videoOutput: VideoOutputController<Surface> = VideoOutputController(
         attach = { surface ->
             postToMain {
@@ -438,12 +442,14 @@ class AzuroseMobileBackend private constructor(context: Context) :
             val key = mediaItem?.mediaId ?: return
             val wasWindowNext = key == windowNextKey
             if (wasWindowNext) {
+                streamPreloader.promoteNextToCurrent((pendingNextItem?.source as? MediaSourceU.Stream)?.url)
                 currentDetail = pendingNextDetail
                 currentItemGain = pendingNextItem?.gain
                 currentGainDb = pendingNextGainDb
                 currentBits = pendingNextItem?.bitsPerSample ?: currentBits
                 currentIsDsd = pendingNextDetail?.let { Dsd.isDsdRate(it.sampleRate) } ?: false
             } else {
+                streamPreloader.setCurrentAudioUrl(null)
                 currentDetail = null
                 currentItemGain = null
                 currentGainDb = null
@@ -791,6 +797,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 )
             }
         }
+        streamPreloader.setCurrentAudioUrl((item.source as? MediaSourceU.Stream)?.url)
         val mediaItem = mediaItemFor(item, detail)
         // A `setNext` recorded after this load began (the engine syncs the next slot right
         // after `load`, while enrichment is in flight) joins the initial window; one from
@@ -800,9 +807,11 @@ class AzuroseMobileBackend private constructor(context: Context) :
             val nextItem = pendingNextItem!!
             window += mediaItemFor(nextItem, pendingNextDetail)
             windowNextKey = nextItem.key
+            streamPreloader.setNextAudioUrl((nextItem.source as? MediaSourceU.Stream)?.url)
         } else {
             clearPendingNext()
             windowNextKey = null
+            streamPreloader.setNextAudioUrl(null)
         }
         val exo = handle.exo
         // Overrides recorded while enrichment was in flight (seek/pause during load)
@@ -898,6 +907,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (exo.mediaItemCount > at) exo.removeMediaItems(at, exo.mediaItemCount)
         exo.addMediaSource(mediaSources.sourceFor(media))
         windowNextKey = item.key
+        streamPreloader.setNextAudioUrl((item.source as? MediaSourceU.Stream)?.url)
     }
 
     private fun removeWindowNextOnMain() {
@@ -905,6 +915,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         val at = exo.currentMediaItemIndex + 1
         if (exo.mediaItemCount > at) exo.removeMediaItems(at, exo.mediaItemCount)
         windowNextKey = null
+        streamPreloader.setNextAudioUrl(null)
     }
 
     private fun clearPendingNext() {
@@ -963,6 +974,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             if (fadeActiveMain) cancelFadeOnMain()
             clearPendingNext()
             windowNextKey = null
+            streamPreloader.clear()
             handle.exo.stop()
         }
     }
@@ -1202,6 +1214,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         currentIsStream = nextItem?.let {
             it.source is MediaSourceU.Stream || it.source is MediaSourceU.StreamWithVideo
         } ?: currentIsStream
+        streamPreloader.setCurrentAudioUrl((nextItem?.source as? MediaSourceU.Stream)?.url)
         fileLoadedKey = key
         lastPolledPositionMs = -1L
         lastEmittedDurationMs = -1L
@@ -1297,6 +1310,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         main.removeCallbacks(fadeTicker)
         main.removeCallbacks(spareStall)
         videoOutput.reset()
+        streamPreloader.shutdown()
         main.post {
             routeWatcher.stop()
             keepAlive.release()

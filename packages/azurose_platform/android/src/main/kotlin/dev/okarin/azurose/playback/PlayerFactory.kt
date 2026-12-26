@@ -42,9 +42,14 @@ class PlayerHandle(
  * video and audio tracks are played together. A muxed/identical URL stays a single source.
  */
 @UnstableApi
-class PlaybackMediaSources(context: Context) {
+class PlaybackMediaSources internal constructor(
+    context: Context,
+    preloadCoordinator: GooglevideoPreloadCoordinator?,
+) {
+    constructor(context: Context) : this(context, null)
+
     private val factory = DefaultMediaSourceFactory(
-        DefaultDataSource.Factory(context, GooglevideoDataSource.Factory()),
+        DefaultDataSource.Factory(context, GooglevideoDataSource.Factory(preloadCoordinator)),
         DsdExtractorsFactory(),
     )
 
@@ -76,7 +81,11 @@ class PlaybackMediaSources(context: Context) {
  * bit-perfect PCM goes straight to our Rust USBFS driver.
  */
 @UnstableApi
-class PlayerFactory(private val context: Context) {
+class PlayerFactory internal constructor(
+    private val context: Context,
+    private val preloadCoordinator: GooglevideoPreloadCoordinator?,
+) {
+    constructor(context: Context) : this(context, null)
 
     fun create(
         handlesAudioFocus: Boolean,
@@ -121,7 +130,7 @@ class PlayerFactory(private val context: Context) {
             // with client-matching browser headers.
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(
-                    DefaultDataSource.Factory(context, GooglevideoDataSource.Factory()),
+                    DefaultDataSource.Factory(context, GooglevideoDataSource.Factory(preloadCoordinator)),
                     DsdExtractorsFactory(),
                 ),
             )

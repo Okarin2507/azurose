@@ -16,7 +16,12 @@ The Kotlin library (namespace `dev.okarin.azurose.platform`):
   legacy Kotlin coordinator.
 - `AzuroseMobileBackend` — the `MobilePlaybackBackend` uniffi foreign trait
   (ExoPlayer/Media3 execution, USB-direct player swaps, position polling, DSP),
-  also the session player's hooks and its engine-snapshot sink.
+  also the session player's hooks and its engine-snapshot sink. Audio-only
+  `googlevideo.com` streams buffer sequentially into bounded temporary files
+  (`GooglevideoStreamCache.kt`, up to 64 MiB per track in `cacheDir/azurose-stream-buf`);
+  once the active stream finishes buffering, `GooglevideoPreloadCoordinator` automatically
+  preloads the queued next audio stream (`setNext`) in the background and promotes it on
+  gapless advance or manual skip so transitions start straight from disk.
 - `AzuroseMediaService` — the foreground `MediaLibraryService`: browse tree and
   custom commands call the engine directly via uniffi (never through Dart), and the
   service calls `engine_init` itself when started without the UI.

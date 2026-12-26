@@ -30,26 +30,29 @@ import java.io.InterruptedIOException
 @UnstableApi
 class GooglevideoDataSource private constructor(
     private val http: HttpDataSource,
+    private val preloadCoordinator: GooglevideoPreloadCoordinator? = null,
 ) : BaseDataSource(true) {
 
-    class Factory : DataSource.Factory {
+    class Factory internal constructor(
+        private val preloadCoordinator: GooglevideoPreloadCoordinator?,
+    ) : DataSource.Factory {
+        constructor() : this(null)
+
         // Leave `userAgent` unset (null) on `DefaultHttpDataSource.Factory`: Media3 applies
         // `this.userAgent` *after* `DataSpec.httpRequestHeaders`, so setting a factory UA would
         // silently overwrite per-request `WEB_USER_AGENT` / `VISIONOS_USER_AGENT` headers.
         // Keep cross-protocol redirects disabled so an HTTPS googlevideo stream can never be
         // downgraded to plaintext HTTP; same-protocol (https -> https) redirects are still followed.
-        private val httpFactory = DefaultHttpDataSource.Factory()
-            .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
-            .setReadTimeoutMs(READ_TIMEOUT_MS)
-            .setAllowCrossProtocolRedirects(false)
+        private val httpFactory = newHttpDataSourceFactory()
 
         internal fun createHttpDataSource(): HttpDataSource = httpFactory.createDataSource()
 
         override fun createDataSource(): DataSource =
-            GooglevideoDataSource(createHttpDataSource())
+            GooglevideoDataSource(createHttpDataSource(), preloadCoordinator)
     }
 
     private val chunkStream = GooglevideoChunkStream(Media3RangeTransport(http))
+    private var cachedReader: CachedGooglevideoReader? = null
     private var passthrough = false
     private var currentUri: Uri? = null
     private var opened = false
@@ -80,15 +83,29 @@ class GooglevideoDataSource private constructor(
         passthrough = false
         currentUri = dataSpec.uri
         transferInitializing(dataSpec)
+        val flags = dataSpec.flags and DataSpec.FLAG_ALLOW_GZIP.inv()
+        val reader = preloadCoordinator?.acquireReader(url)
         val length = try {
-            chunkStream.open(
-                url = url,
-                position = dataSpec.position,
-                length = dataSpec.length,
-                callerHeaders = dataSpec.httpRequestHeaders,
-                flags = dataSpec.flags and DataSpec.FLAG_ALLOW_GZIP.inv(),
-            )
+            if (reader != null) {
+                cachedReader = reader
+                reader.open(
+                    position = dataSpec.position,
+                    length = dataSpec.length,
+                    callerHeaders = dataSpec.httpRequestHeaders,
+                    flags = flags,
+                )
+            } else {
+                chunkStream.open(
+                    url = url,
+                    position = dataSpec.position,
+                    length = dataSpec.length,
+                    callerHeaders = dataSpec.httpRequestHeaders,
+                    flags = flags,
+                )
+            }
         } catch (e: IOException) {
+            cachedReader?.close()
+            cachedReader = null
             currentUri = null
             throw e
         }
@@ -103,15 +120,18 @@ class GooglevideoDataSource private constructor(
             if (n > 0) bytesTransferred(n)
             return n
         }
-        val n = chunkStream.read(buffer, offset, length)
+        val n = cachedReader?.read(buffer, offset, length) ?: chunkStream.read(buffer, offset, length)
         if (n > 0) bytesTransferred(n)
         return n
     }
 
     override fun getUri(): Uri? = if (passthrough) http.uri else currentUri
 
-    override fun getResponseHeaders(): Map<String, List<String>> =
-        if (passthrough) http.responseHeaders else chunkStream.responseHeaders
+    override fun getResponseHeaders(): Map<String, List<String>> = when {
+        passthrough -> http.responseHeaders
+        cachedReader != null -> cachedReader!!.responseHeaders
+        else -> chunkStream.responseHeaders
+    }
 
     override fun close() {
         if (passthrough) {
@@ -127,7 +147,13 @@ class GooglevideoDataSource private constructor(
             return
         }
         try {
-            chunkStream.close()
+            val reader = cachedReader
+            cachedReader = null
+            if (reader != null) {
+                reader.close()
+            } else {
+                chunkStream.close()
+            }
         } finally {
             currentUri = null
             if (opened) {
@@ -202,6 +228,15 @@ class GooglevideoDataSource private constructor(
 
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 15_000
+
+        private fun newHttpDataSourceFactory(): DefaultHttpDataSource.Factory =
+            DefaultHttpDataSource.Factory()
+                .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
+                .setReadTimeoutMs(READ_TIMEOUT_MS)
+                .setAllowCrossProtocolRedirects(false)
+
+        internal fun createDefaultRangeTransport(): GooglevideoRangeTransport =
+            Media3RangeTransport(newHttpDataSourceFactory().createDataSource())
 
         /** Must match `STREAM_PROBE_USER_AGENT` / `FIXED_YTM_USER_AGENT` in Rust. */
         internal const val DEFAULT_YTM_USER_AGENT =
