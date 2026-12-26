@@ -213,6 +213,151 @@ class GooglevideoStreamCacheTest {
     }
 
     @Test
+    fun mvSuppressesNextAudioPreloadUntilNonVideoPlaybackResumes() {
+        val urlNext = "https://rr1---sn-a.googlevideo.com/videoplayback?id=NEXT&c=WEB_REMIX"
+        val bytesNext = ByteArray(16) { (it + 7).toByte() }
+        val server = MultiUrlFakeTransport(mapOf(urlNext to bytesNext))
+        val cacheDir = tempFolder.newFolder("mv-suppress-cache")
+        val coordinator = GooglevideoPreloadCoordinator(
+            cacheDir = cacheDir,
+            transportFactory = { server.createTransport() },
+            chunkBytes = 8L,
+            maxEntryBytes = 64L,
+            retryBackoffMs = longArrayOf(0L, 0L),
+        )
+        try {
+            // Active StreamWithVideo (MV): next audio preload MUST stay suppressed.
+            coordinator.setCurrentAudioUrl(null, suppressNextPreload = true)
+            coordinator.setNextAudioUrl(urlNext)
+            Thread.sleep(100)
+            assertEquals(0, server.openCount(urlNext))
+            assertFalse(coordinator.hasNextEntry())
+
+            // Switching to local playback clears suppression, allowing next YTM track to preload.
+            coordinator.setCurrentAudioUrl(null, suppressNextPreload = false)
+            coordinator.setNextAudioUrl(urlNext)
+            waitUntil("next audio preloads after leaving MV") {
+                coordinator.isNextFullyLoaded()
+            }
+            assertTrue(server.openCount(urlNext) > 0)
+        } finally {
+            coordinator.shutdown()
+        }
+    }
+
+    @Test
+    fun pumpRetriesTransientChunkBoundaryFailureAndCompletesNextPreload() {
+        val urlA = "https://rr1---sn-a.googlevideo.com/videoplayback?id=RETRY&c=VISIONOS"
+        val urlB = "https://rr1---sn-a.googlevideo.com/videoplayback?id=AFTER&c=VISIONOS"
+        val bytesA = ByteArray(24) { (it + 1).toByte() }
+        val bytesB = ByteArray(12) { (it + 40).toByte() }
+        val warnings = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val server = MultiUrlFakeTransport(
+            payloads = mapOf(urlA to bytesA, urlB to bytesB),
+            failOpenOnceAt = mapOf((urlA to 8L) to RetryableFakeError("chunk 1 timeout")),
+        )
+        val cacheDir = tempFolder.newFolder("pump-retry-cache")
+        val coordinator = GooglevideoPreloadCoordinator(
+            cacheDir = cacheDir,
+            transportFactory = { server.createTransport() },
+            chunkBytes = 8L,
+            maxEntryBytes = 64L,
+            onWarning = { warnings += it },
+            retryBackoffMs = longArrayOf(0L, 0L),
+        )
+        try {
+            coordinator.setCurrentAudioUrl(urlA)
+            coordinator.setNextAudioUrl(urlB)
+            waitUntil("stream A recovers from chunk 1 failure and triggers stream B preload") {
+                coordinator.isCurrentFullyLoaded() && coordinator.isNextFullyLoaded()
+            }
+            val readerA = coordinator.acquireReader(urlA)!!
+            try {
+                assertEquals(bytesA.size.toLong(), readerA.open(0L, C.LENGTH_UNSET.toLong()))
+                assertArrayEquals(bytesA, readAll(readerA))
+            } finally {
+                readerA.close()
+            }
+            assertTrue("retry warning should be logged", warnings.any { it.contains("retry 1/2") })
+        } finally {
+            coordinator.shutdown()
+        }
+    }
+
+    @Test
+    fun pumpDoesNotRetryPermanentErrorAndReaderFallsBackCleanly() {
+        val url = "https://rr1---sn-a.googlevideo.com/videoplayback?id=PERM&c=WEB_REMIX"
+        val bytes = ByteArray(24) { (it + 3).toByte() }
+        val warnings = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val server = MultiUrlFakeTransport(
+            payloads = mapOf(url to bytes),
+            failOpenOnceAt = mapOf((url to 8L) to NonRetryableFakeError("HTTP 403")),
+        )
+        val cacheDir = tempFolder.newFolder("pump-perm-cache")
+        val coordinator = GooglevideoPreloadCoordinator(
+            cacheDir = cacheDir,
+            transportFactory = { server.createTransport() },
+            chunkBytes = 8L,
+            maxEntryBytes = 64L,
+            onWarning = { warnings += it },
+            retryBackoffMs = longArrayOf(0L, 0L),
+        )
+        try {
+            coordinator.setCurrentAudioUrl(url)
+            waitUntil("pump logs permanent failure") { warnings.any { it.contains("failed at byte 8") } }
+            assertFalse(coordinator.isCurrentFullyLoaded())
+            assertFalse("permanent error must not trigger retries", warnings.any { it.contains("retry") })
+
+            // Reader serves first 8 bytes from disk, then transparently falls back for the tail.
+            val reader = coordinator.acquireReader(url)!!
+            try {
+                assertEquals(bytes.size.toLong(), reader.open(0L, C.LENGTH_UNSET.toLong()))
+                assertArrayEquals(bytes, readAll(reader))
+            } finally {
+                reader.close()
+            }
+        } finally {
+            coordinator.shutdown()
+        }
+    }
+
+    @Test
+    fun pumpTreats416AtExactEofDuringRetryAsFullyLoaded() {
+        val url = "https://rr1---sn-a.googlevideo.com/videoplayback?id=EOF416&c=WEB_REMIX"
+        val bytes = ByteArray(8) { (it + 9).toByte() }
+        // Omit total length on first chunk so the pump attempts to open offset 8, fails once with
+        // a retryable error, and on retry receives 416 at exact EOF (position == 8).
+        val server = MultiUrlFakeTransport(
+            payloads = mapOf(url to bytes),
+            omitTotalFor = setOf(url),
+            failOpenOnceAt = mapOf((url to 8L) to RetryableFakeError("reset at eof")),
+        )
+        val cacheDir = tempFolder.newFolder("pump-416-cache")
+        val coordinator = GooglevideoPreloadCoordinator(
+            cacheDir = cacheDir,
+            transportFactory = { server.createTransport() },
+            chunkBytes = 8L,
+            maxEntryBytes = 64L,
+            retryBackoffMs = longArrayOf(0L, 0L),
+        )
+        try {
+            coordinator.setCurrentAudioUrl(url)
+            waitUntil("pump marks entry fully loaded on 416 at EOF") {
+                coordinator.isCurrentFullyLoaded()
+            }
+            val reader = coordinator.acquireReader(url)!!
+            try {
+                assertEquals(bytes.size.toLong(), reader.open(0L, C.LENGTH_UNSET.toLong()))
+                assertArrayEquals(bytes, readAll(reader))
+            } finally {
+                reader.close()
+            }
+        } finally {
+            coordinator.shutdown()
+        }
+    }
+
+    @Test
     fun untrackedUrlsReturnNullReaderSoVideoStreamsBypassDiskBuffer() {
         val cacheDir = tempFolder.newFolder("bypass-cache")
         val server = MultiUrlFakeTransport(emptyMap())
@@ -248,11 +393,17 @@ class GooglevideoStreamCacheTest {
         assertTrue("Timed out waiting for: $message", predicate())
     }
 
+    private class RetryableFakeError(message: String) : IOException(message)
+    private class NonRetryableFakeError(message: String) : IOException(message)
+
     private class MultiUrlFakeTransport(
         private val payloads: Map<String, ByteArray>,
         private val gates: Map<String, Pair<CountDownLatch, CountDownLatch>> = emptyMap(),
+        private val failOpenOnceAt: Map<Pair<String, Long>, IOException> = emptyMap(),
+        private val omitTotalFor: Set<String> = emptySet(),
     ) {
         private val opens = ConcurrentHashMap<String, AtomicInteger>()
+        private val consumedFailures = ConcurrentHashMap.newKeySet<Pair<String, Long>>()
 
         fun openCount(url: String): Int = opens[url]?.get() ?: 0
 
@@ -270,6 +421,11 @@ class GooglevideoStreamCacheTest {
                 flags: Int,
             ): OpenedRange {
                 opens.computeIfAbsent(url) { AtomicInteger(0) }.incrementAndGet()
+                val failKey = url to position
+                val injected = failOpenOnceAt[failKey]
+                if (injected != null && consumedFailures.add(failKey)) {
+                    throw injected
+                }
                 val data = payloads[url] ?: throw IOException("unknown URL: $url")
                 if (position >= data.size) {
                     throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
@@ -282,12 +438,17 @@ class GooglevideoStreamCacheTest {
                 } else {
                     minOf(data.size.toLong(), position + length).toInt()
                 }
+                val contentRange = if (url in omitTotalFor) {
+                    "bytes $cursor-${endExclusive - 1}/*"
+                } else {
+                    "bytes $cursor-${endExclusive - 1}/${data.size}"
+                }
                 return OpenedRange(
                     responseCode = 206,
                     contentLength = (endExclusive - cursor).toLong(),
                     responseHeaders = mapOf(
                         "Content-Type" to listOf("audio/webm"),
-                        "Content-Range" to listOf("bytes $cursor-${endExclusive - 1}/${data.size}"),
+                        "Content-Range" to listOf(contentRange),
                     ),
                 )
             }
@@ -314,7 +475,8 @@ class GooglevideoStreamCacheTest {
                 activeUrl = null
             }
 
-            override fun isRetryableReadError(error: IOException): Boolean = false
+            override fun isRetryableReadError(error: IOException): Boolean =
+                error is RetryableFakeError
 
             override fun isOutOfRangeError(error: IOException): Boolean =
                 error is DataSourceException &&

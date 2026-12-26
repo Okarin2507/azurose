@@ -139,7 +139,90 @@ fn durations_match(song_s: f64, video_s: f64) -> bool {
     ((video_s - song_s).abs() / song_s) <= MAX_DURATION_DIFF
 }
 
-/// Picks the OMV matching `track` from a "Videos" search response.
+const ALTERNATE_SINGLE_TOKENS: &[&str] = &[
+    "live",
+    "acoustic",
+    "remake",
+    "session",
+    "piano",
+    "orchestral",
+    "cover",
+    "remix",
+    "unplugged",
+    "karaoke",
+    "lyric",
+    "lyrics",
+    "instrumental",
+    "visualizer",
+    "teaser",
+    "performance",
+    "audio",
+];
+
+const ALTERNATE_PHRASES: &[&[&str]] = &[
+    &["official", "audio"],
+    &["lyric", "video"],
+    &["dance", "practice"],
+    &["short", "ver"],
+    &["the", "first", "take"],
+];
+
+fn title_tokens(title: &str) -> Vec<String> {
+    title
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|tok| !tok.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn contains_token(tokens: &[String], target: &str) -> bool {
+    tokens.iter().any(|tok| tok == target)
+}
+
+fn contains_phrase(tokens: &[String], phrase: &[&str]) -> bool {
+    if phrase.is_empty() || tokens.len() < phrase.len() {
+        return false;
+    }
+    tokens
+        .windows(phrase.len())
+        .any(|win| win.iter().zip(phrase).all(|(tok, pat)| tok == pat))
+}
+
+fn strip_artist_prefix<'a>(video_title: &'a str, song_artist: &str) -> &'a str {
+    let Some((prefix, tail)) = video_title.split_once(" - ") else {
+        return video_title;
+    };
+    if !tail.trim().is_empty() && artists_match(song_artist, prefix) {
+        tail.trim()
+    } else {
+        video_title
+    }
+}
+
+fn has_alternate_version_marker(song_tokens: &[String], video_tokens: &[String]) -> bool {
+    ALTERNATE_SINGLE_TOKENS
+        .iter()
+        .any(|tok| contains_token(video_tokens, tok) && !contains_token(song_tokens, tok))
+        || ALTERNATE_PHRASES
+            .iter()
+            .any(|phrase| contains_phrase(video_tokens, phrase) && !contains_phrase(song_tokens, phrase))
+}
+
+fn has_official_mv_marker(video_tokens: &[String]) -> bool {
+    contains_phrase(video_tokens, &["official", "music", "video"])
+        || contains_phrase(video_tokens, &["official", "video"])
+        || contains_phrase(video_tokens, &["music", "video"])
+        || contains_phrase(video_tokens, &["m", "v"])
+        || contains_token(video_tokens, "mv")
+}
+
+/// Picks the best-matching OMV for `track` from a "Videos" search response.
+///
+/// Candidates must match title, artist and duration (`<= 30%`). Among matching OMVs, clean
+/// studio/official videos strictly outrank alternate versions (live, acoustic, remake, lyric
+/// video, visualizer, etc. when not in the song title), followed by closest duration match,
+/// explicit official-MV label within a 3-second bucket, and original search order.
 pub fn pick_omv_from_search(root: &Value, track: &YtmTrack) -> Option<YtmMusicVideo> {
     fn collect<'a>(val: &'a Value, out: &mut Vec<&'a Value>) {
         match val {
@@ -157,40 +240,80 @@ pub fn pick_omv_from_search(root: &Value, track: &YtmTrack) -> Option<YtmMusicVi
     }
     let mut items = Vec::new();
     collect(root, &mut items);
-    items.into_iter().find_map(|item| {
-        if !is_omv(item) {
-            return None;
-        }
-        let video_id = item
-            .pointer("/playlistItemData/videoId")
-            .or_else(|| item.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId"))
-            .and_then(Value::as_str)
-            .filter(|id| is_valid_video_id(id))?;
-        let column = |i: usize| {
-            item.pointer(&format!(
-                "/flexColumns/{i}/musicResponsiveListItemFlexColumnRenderer/text"
+    let song_tokens = title_tokens(&track.title);
+    items
+        .into_iter()
+        .enumerate()
+        .filter_map(|(idx, item)| {
+            if !is_omv(item) {
+                return None;
+            }
+            let video_id = item
+                .pointer("/playlistItemData/videoId")
+                .or_else(|| item.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId"))
+                .and_then(Value::as_str)
+                .filter(|id| is_valid_video_id(id))?;
+            let column = |i: usize| {
+                item.pointer(&format!(
+                    "/flexColumns/{i}/musicResponsiveListItemFlexColumnRenderer/text"
+                ))
+                .map(runs_text)
+                .unwrap_or_default()
+            };
+            let title = column(0);
+            let byline = column(1);
+            let mut parts: Vec<&str> = byline.split('•').map(str::trim).collect();
+            let duration = parts
+                .last()
+                .and_then(|last| parse_mm_ss(last))
+                .inspect(|_| {
+                    parts.pop();
+                })
+                .unwrap_or(0.0);
+            let artists = parts.first().copied().unwrap_or_default();
+            if !(titles_match(&track.title, &title)
+                && artists_match(&track.artist, artists)
+                && durations_match(track.duration, duration))
+            {
+                return None;
+            }
+            let full_video_tokens = title_tokens(&title);
+            let title_without_artist = strip_artist_prefix(&title, &track.artist);
+            let video_title_tokens = title_tokens(title_without_artist);
+            let alternate_rank =
+                u8::from(has_alternate_version_marker(&song_tokens, &video_title_tokens));
+            let official_rank = u8::from(!has_official_mv_marker(&full_video_tokens));
+            let duration_delta_s = if track.duration.is_finite()
+                && duration.is_finite()
+                && track.duration > 0.0
+                && duration > 0.0
+            {
+                let delta = (duration - track.duration).abs().round();
+                if delta >= u32::MAX as f64 {
+                    u32::MAX
+                } else {
+                    delta as u32
+                }
+            } else {
+                u32::MAX
+            };
+            let duration_bucket = duration_delta_s / 3;
+            let score = (
+                alternate_rank,
+                duration_bucket,
+                official_rank,
+                duration_delta_s,
+                idx,
+            );
+            Some((
+                score,
+                YtmMusicVideo {
+                    video_id: video_id.to_owned(),
+                },
             ))
-            .map(runs_text)
-            .unwrap_or_default()
-        };
-        let title = column(0);
-        let byline = column(1);
-        let mut parts: Vec<&str> = byline.split('•').map(str::trim).collect();
-        let duration = parts
-            .last()
-            .and_then(|last| parse_mm_ss(last))
-            .inspect(|_| {
-                parts.pop();
-            })
-            .unwrap_or(0.0);
-        let artists = parts.first().copied().unwrap_or_default();
-        (titles_match(&track.title, &title)
-            && artists_match(&track.artist, artists)
-            && durations_match(track.duration, duration))
-        .then(|| YtmMusicVideo {
-            video_id: video_id.to_owned(),
         })
-    })
+        .min_by_key(|(score, _)| *score)
+        .map(|(_, mv)| mv)
 }
 
 impl InnertubeClient {
@@ -365,6 +488,60 @@ mod tests {
             Some("LLFhKaqnWwk".to_owned())
         );
         assert_eq!(find_counterpart_in_next(&root, "aaaaaaaaaaa"), None);
+    }
+
+    #[test]
+    fn search_prefers_original_mv_over_studio_remake_and_lyric_video() {
+        let root = json!({"contents": [
+            search_item("remake12345", "MUSIC_VIDEO_TYPE_OMV", "Rick Astley - Never Gonna Give You Up (Abbey Road Session)", "Rick Astley • 20M views • 3:41"),
+            search_item("lyric123456", "MUSIC_VIDEO_TYPE_OMV", "Rick Astley - Never Gonna Give You Up (Lyric Video)", "Rick Astley • 5M views • 3:34"),
+            search_item("dQw4w9WgXcQ", "MUSIC_VIDEO_TYPE_OMV", "Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)", "Rick Astley • 1.8B views • 3:33"),
+        ]});
+        let song = track("Never Gonna Give You Up", "Rick Astley", 214.0);
+        assert_eq!(
+            pick_omv_from_search(&root, &song).map(|v| v.video_id),
+            Some("dQw4w9WgXcQ".to_owned())
+        );
+
+        // Clean official MV with a 15 s intro still outranks a 0 s-delta lyric video.
+        let intro_root = json!({"contents": [
+            search_item("lyric123456", "MUSIC_VIDEO_TYPE_OMV", "Rick Astley - Never Gonna Give You Up (Lyric Video)", "Rick Astley • 5M views • 3:34"),
+            search_item("dQw4w9WgXcQ", "MUSIC_VIDEO_TYPE_OMV", "Rick Astley - Never Gonna Give You Up (Official Music Video)", "Rick Astley • 1.8B views • 3:49"),
+        ]});
+        assert_eq!(
+            pick_omv_from_search(&intro_root, &song).map(|v| v.video_id),
+            Some("dQw4w9WgXcQ".to_owned())
+        );
+    }
+
+    #[test]
+    fn omv_scoring_uses_word_boundaries_and_preserves_matching_alternate_songs() {
+        // Substrings inside normal words ("Discover", "Alive", "AMV") must not trigger false matches.
+        assert!(!has_alternate_version_marker(
+            &title_tokens("Discover"),
+            &title_tokens("Artist - Discover (Official Video)")
+        ));
+        assert!(!has_alternate_version_marker(
+            &title_tokens("Alive"),
+            &title_tokens("Artist - Alive (Official Video)")
+        ));
+        assert!(!has_official_mv_marker(&title_tokens("Song (AMV)")));
+        assert!(has_official_mv_marker(&title_tokens("Song [MV]")));
+        assert!(has_official_mv_marker(&title_tokens("Artist - Song [M/V]")));
+
+        // Artist names prefixed as "Artist - Title" (e.g. band "Live") must not trigger penalties.
+        let stripped = strip_artist_prefix("Live - I Alone (Official Video)", "Live");
+        assert_eq!(stripped, "I Alone (Official Video)");
+        assert!(!has_alternate_version_marker(
+            &title_tokens("I Alone"),
+            &title_tokens(stripped)
+        ));
+
+        // If the song itself is a live/acoustic track, do not penalize the matching live/acoustic OMV.
+        assert!(!has_alternate_version_marker(
+            &title_tokens("Hotel California (Live)"),
+            &title_tokens("Eagles - Hotel California (Live) (Official Video)")
+        ));
     }
 
     #[test]

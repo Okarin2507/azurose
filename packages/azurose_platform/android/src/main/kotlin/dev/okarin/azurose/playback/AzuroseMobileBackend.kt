@@ -18,6 +18,7 @@ import androidx.media3.common.Player
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
@@ -192,6 +193,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
     private val streamPreloader = GooglevideoPreloadCoordinator(
         cacheDir = File(appContext.cacheDir, "azurose-stream-buf"),
         transportFactory = { GooglevideoDataSource.createDefaultRangeTransport() },
+        onWarning = { Log.w(TAG, it) },
     )
     private val factory = PlayerFactory(appContext, streamPreloader)
     private val mediaSources = PlaybackMediaSources(appContext, streamPreloader)
@@ -329,6 +331,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     fun onMediaServiceAttached(attached: Boolean) {
         mediaServiceAlive = attached
+        if (!attached) {
+            main.post { lastSessionProjection = null }
+        }
     }
 
     private fun ensureMediaServiceForPlayback() {
@@ -340,6 +345,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
     override var onStateChanged: (() -> Unit)? = null
 
     // Main-thread playback bookkeeping (only touched inside main.post blocks).
+    private var lastSessionProjection: SessionStateProjection? = null
     private var currentItemKey: String? = null
     private var fileLoadedKey: String? = null
     private var currentItemGain: ReplayGainTagsU? = null
@@ -442,7 +448,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
             val key = mediaItem?.mediaId ?: return
             val wasWindowNext = key == windowNextKey
             if (wasWindowNext) {
-                streamPreloader.promoteNextToCurrent((pendingNextItem?.source as? MediaSourceU.Stream)?.url)
+                streamPreloader.promoteNextToCurrent(
+                    expectedUrl = (pendingNextItem?.source as? MediaSourceU.Stream)?.url,
+                    suppressNextPreload = pendingNextItem?.source is MediaSourceU.StreamWithVideo,
+                )
                 currentDetail = pendingNextDetail
                 currentItemGain = pendingNextItem?.gain
                 currentGainDb = pendingNextGainDb
@@ -582,7 +591,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         handle.exo.addListener(playerListener)
         usbController.onHardwareVolumeChanged = { v ->
             usbVolumeState = v
-            main.post { onStateChanged?.invoke() }
+            main.post { notifySessionStateIfChangedOnMain() }
         }
         usbController.start(
             // All USB controller state changes share its serial executor (EP0 volume, close,
@@ -797,7 +806,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 )
             }
         }
-        streamPreloader.setCurrentAudioUrl((item.source as? MediaSourceU.Stream)?.url)
+        streamPreloader.setCurrentAudioUrl(
+            url = (item.source as? MediaSourceU.Stream)?.url,
+            suppressNextPreload = item.source is MediaSourceU.StreamWithVideo,
+        )
         val mediaItem = mediaItemFor(item, detail)
         // A `setNext` recorded after this load began (the engine syncs the next slot right
         // after `load`, while enrichment is in flight) joins the initial window; one from
@@ -1214,7 +1226,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
         currentIsStream = nextItem?.let {
             it.source is MediaSourceU.Stream || it.source is MediaSourceU.StreamWithVideo
         } ?: currentIsStream
-        streamPreloader.setCurrentAudioUrl((nextItem?.source as? MediaSourceU.Stream)?.url)
+        streamPreloader.setCurrentAudioUrl(
+            url = (nextItem?.source as? MediaSourceU.Stream)?.url,
+            suppressNextPreload = nextItem?.source is MediaSourceU.StreamWithVideo,
+        )
         fileLoadedKey = key
         lastPolledPositionMs = -1L
         lastEmittedDurationMs = -1L
@@ -1228,6 +1243,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         fadeNextDetail = null
         fadeNextGainDb = null
         onPlayerSwapped?.invoke(handle.exo)
+        lastSessionProjection = currentSessionProjectionOnMain()
         onStateChanged?.invoke()
         emit(
             backendEvent("crossfade_completed") {
@@ -1367,12 +1383,31 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     override fun onSnapshot(snapshot: SnapshotU) {
         cachedSnapshot = snapshot
-        main.post { onStateChanged?.invoke() }
+        main.post { notifySessionStateIfChangedOnMain() }
     }
 
     override fun onEngineStopped() {
         cachedSnapshot = null
-        main.post { onStateChanged?.invoke() }
+        main.post { notifySessionStateIfChangedOnMain() }
+    }
+
+    private fun currentSessionProjectionOnMain(): SessionStateProjection =
+        SessionStateProjection.from(
+            snapshot = cachedSnapshot,
+            usbDirect = handle.usbDirect,
+            usbVolume = usbVolumeState,
+        )
+
+    private fun notifySessionStateIfChangedOnMain() {
+        val listener = onStateChanged
+        if (listener == null) {
+            lastSessionProjection = null
+            return
+        }
+        val current = currentSessionProjectionOnMain()
+        if (current == lastSessionProjection) return
+        lastSessionProjection = current
+        listener()
     }
 
     // ----------------------------------------------------------------------------------
@@ -1945,6 +1980,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         old.exo.clearVideoSurface()
         attachVideoSurfaceToHandleOnMain(newHandle)
         onPlayerSwapped?.invoke(newHandle.exo)
+        notifySessionStateIfChangedOnMain()
         old.exo.release()
         applyVolumeToCurrentPlayer()
     }
@@ -2635,6 +2671,56 @@ class AzuroseMobileBackend private constructor(context: Context) :
             "off" -> "all"
             "all" -> "one"
             else -> "off"
+        }
+    }
+}
+
+/**
+ * Projection of the exact engine snapshot and USB-volume fields that [AzurosePlayer.getState]
+ * exposes to Media3's `MediaSession`. Comparing this projection before calling
+ * `AzurosePlayer.invalidateState()` suppresses redundant session broadcasts when unrelated
+ * snapshot fields (position ticks, stream metadata, library counts) change.
+ */
+internal data class SessionStateProjection(
+    val hasSnapshot: Boolean,
+    val canNext: Boolean,
+    val canPrevious: Boolean,
+    val shuffle: Boolean,
+    val repeatMode: String,
+    val usbVolumeStep: Int?,
+) {
+    companion object {
+        fun from(
+            snapshot: SnapshotU?,
+            usbDirect: Boolean,
+            usbVolume: UsbHardwareVolumeDto?,
+        ): SessionStateProjection {
+            val step = if (usbDirect && usbVolume != null && usbVolume.normalized.isFinite()) {
+                (usbVolume.normalized * AzurosePlayer.USB_VOLUME_STEPS)
+                    .roundToInt()
+                    .coerceIn(0, AzurosePlayer.USB_VOLUME_STEPS)
+            } else {
+                null
+            }
+            return if (snapshot == null) {
+                SessionStateProjection(
+                    hasSnapshot = false,
+                    canNext = false,
+                    canPrevious = false,
+                    shuffle = false,
+                    repeatMode = "",
+                    usbVolumeStep = step,
+                )
+            } else {
+                SessionStateProjection(
+                    hasSnapshot = true,
+                    canNext = snapshot.canNext,
+                    canPrevious = snapshot.canPrevious,
+                    shuffle = snapshot.shuffle,
+                    repeatMode = snapshot.repeatMode,
+                    usbVolumeStep = step,
+                )
+            }
         }
     }
 }

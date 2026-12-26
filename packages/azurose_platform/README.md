@@ -18,10 +18,12 @@ The Kotlin library (namespace `dev.okarin.azurose.platform`):
   (ExoPlayer/Media3 execution, USB-direct player swaps, position polling, DSP),
   also the session player's hooks and its engine-snapshot sink. Audio-only
   `googlevideo.com` streams buffer sequentially into bounded temporary files
-  (`GooglevideoStreamCache.kt`, up to 64 MiB per track in `cacheDir/azurose-stream-buf`);
+  (`GooglevideoStreamCache.kt`, up to 64 MiB per track in `cacheDir/azurose-stream-buf`,
+  retrying transient transport/timeout/5xx/429 chunk errors up to twice);
   once the active stream finishes buffering, `GooglevideoPreloadCoordinator` automatically
-  preloads the queued next audio stream (`setNext`) in the background and promotes it on
-  gapless advance or manual skip so transitions start straight from disk.
+  preloads the queued next audio stream (`setNext`) in the background (suppressed while
+  an adaptive `StreamWithVideo` MV is active so video bandwidth is never contended) and
+  promotes it on gapless advance or manual skip so transitions start straight from disk.
 - `AzuroseMediaService` — the foreground `MediaLibraryService`: browse tree and
   custom commands call the engine directly via uniffi (never through Dart), and the
   service calls `engine_init` itself when started without the UI.

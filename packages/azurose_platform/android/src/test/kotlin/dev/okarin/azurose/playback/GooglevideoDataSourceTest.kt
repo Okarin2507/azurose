@@ -6,6 +6,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,14 +18,69 @@ import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStreamReader
+import java.io.InterruptedIOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 @UnstableApi
 class GooglevideoDataSourceTest {
+
+    @Test
+    fun retryableGooglevideoErrorAllowsTimeoutsAnd5xxButRejects4xxAndInterrupts() {
+        val spec = DataSpec.Builder()
+            .setUri(JvmTestUri.parse("https://rr1.googlevideo.com/videoplayback"))
+            .build()
+
+        // SocketTimeoutException extends InterruptedIOException in Java: must STILL be retryable.
+        val readTimeout = HttpDataSource.HttpDataSourceException(
+            SocketTimeoutException("read timed out"),
+            spec,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            HttpDataSource.HttpDataSourceException.TYPE_READ,
+        )
+        assertTrue(isRetryableGooglevideoError(readTimeout, threadInterrupted = false))
+
+        // Generic transport IO wrapped in HttpDataSourceException is retryable unless interrupted.
+        val networkReset = HttpDataSource.HttpDataSourceException(
+            IOException("connection reset"),
+            spec,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            HttpDataSource.HttpDataSourceException.TYPE_READ,
+        )
+        assertTrue(isRetryableGooglevideoError(networkReset, threadInterrupted = false))
+        assertFalse(isRetryableGooglevideoError(networkReset, threadInterrupted = true))
+
+        // Real cancellation interrupts (non-timeout InterruptedIOException) are NOT retryable.
+        val cancelledIo = HttpDataSource.HttpDataSourceException(
+            InterruptedIOException("cancelled"),
+            spec,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            HttpDataSource.HttpDataSourceException.TYPE_READ,
+        )
+        assertFalse(isRetryableGooglevideoError(cancelledIo, threadInterrupted = false))
+        assertFalse(isRetryableGooglevideoError(InterruptedIOException("cancelled"), threadInterrupted = false))
+
+        // Permanent 4xx HTTP rejections must NOT be retried; 429 and 5xx ARE retryable.
+        fun statusErr(code: Int) = HttpDataSource.InvalidResponseCodeException(
+            code,
+            null,
+            null,
+            emptyMap(),
+            spec,
+            ByteArray(0),
+        )
+        assertFalse(isRetryableGooglevideoError(statusErr(403), threadInterrupted = false))
+        assertFalse(isRetryableGooglevideoError(statusErr(404), threadInterrupted = false))
+        assertFalse(isRetryableGooglevideoError(statusErr(410), threadInterrupted = false))
+        assertFalse(isRetryableGooglevideoError(statusErr(416), threadInterrupted = false))
+        assertTrue(isRetryableGooglevideoError(statusErr(429), threadInterrupted = false))
+        assertTrue(isRetryableGooglevideoError(statusErr(500), threadInterrupted = false))
+        assertTrue(isRetryableGooglevideoError(statusErr(503), threadInterrupted = false))
+    }
 
     @Test
     fun googlevideoHostValidationMatchesHttpsSubdomainsAndRejectsSpoofing() {

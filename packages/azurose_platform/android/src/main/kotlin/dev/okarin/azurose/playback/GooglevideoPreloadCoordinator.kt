@@ -22,6 +22,8 @@ internal class GooglevideoPreloadCoordinator(
     private val transportFactory: () -> GooglevideoRangeTransport,
     private val chunkBytes: Long = GooglevideoDataSource.CHUNK_BYTES,
     private val maxEntryBytes: Long = StreamTempBuffer.DEFAULT_MAX_ENTRY_BYTES,
+    private val onWarning: (String) -> Unit = {},
+    private val retryBackoffMs: LongArray = CachedGooglevideoEntry.DEFAULT_RETRY_BACKOFF_MS,
 ) {
     private val lock = Object()
     private val fileCounter = AtomicLong(0L)
@@ -35,14 +37,21 @@ internal class GooglevideoPreloadCoordinator(
     private var currentEntry: CachedGooglevideoEntry? = null
     private var nextEntry: CachedGooglevideoEntry? = null
     private var pendingNextUrl: String? = null
+    private var suppressNextPreload: Boolean = false
     private var shutDown: Boolean = false
 
     init {
         prepareAndPurgeCacheDir()
     }
 
-    /** Registers the active audio-only `googlevideo.com` URL (or `null` for local/video/stop). */
-    fun setCurrentAudioUrl(url: String?) {
+    /**
+     * Registers the active audio-only `googlevideo.com` URL (or `null` for local/video/stop).
+     *
+     * Pass [suppressNextPreload] = `true` while an untracked network stream (such as an adaptive
+     * music video `StreamWithVideo`) is active so background audio preloading of the next queue
+     * item does not compete with the active video stream for bandwidth.
+     */
+    fun setCurrentAudioUrl(url: String?, suppressNextPreload: Boolean = false) {
         val validUrl = url?.takeIf(::isGooglevideoHttpsUrl)
         val toEvict = mutableListOf<CachedGooglevideoEntry>()
         var entryToStart: CachedGooglevideoEntry? = null
@@ -51,34 +60,38 @@ internal class GooglevideoPreloadCoordinator(
         synchronized(lock) {
             if (shutDown) return
             if (validUrl == null) {
+                this.suppressNextPreload = suppressNextPreload
                 currentEntry?.let { toEvict += it }
                 currentEntry = null
                 nextEntry?.let { toEvict += it }
                 nextEntry = null
                 pendingNextUrl = null
-            } else if (currentEntry?.url == validUrl) {
-                entryToStart = currentEntry
-            } else if (nextEntry?.url == validUrl) {
-                // Promote the preloaded next track directly into current without losing bytes.
-                currentEntry?.let { toEvict += it }
-                val promoted = nextEntry!!
-                currentEntry = promoted
-                nextEntry = null
-                if (pendingNextUrl == validUrl) {
-                    pendingNextUrl = null
-                }
-                entryToStart = promoted
-                if (promoted.isFullyLoaded) {
-                    nextToStart = ensureNextEntryLocked()
-                }
             } else {
-                currentEntry?.let { toEvict += it }
-                // Drop any unrelated next preload so the newly active track gets full speed.
-                nextEntry?.let { toEvict += it }
-                nextEntry = null
-                val created = createEntryLocked(validUrl)
-                currentEntry = created
-                entryToStart = created
+                this.suppressNextPreload = false
+                if (currentEntry?.url == validUrl) {
+                    entryToStart = currentEntry
+                } else if (nextEntry?.url == validUrl) {
+                    // Promote the preloaded next track directly into current without losing bytes.
+                    currentEntry?.let { toEvict += it }
+                    val promoted = nextEntry!!
+                    currentEntry = promoted
+                    nextEntry = null
+                    if (pendingNextUrl == validUrl) {
+                        pendingNextUrl = null
+                    }
+                    entryToStart = promoted
+                    if (promoted.isFullyLoaded) {
+                        nextToStart = ensureNextEntryLocked()
+                    }
+                } else {
+                    currentEntry?.let { toEvict += it }
+                    // Drop any unrelated next preload so the newly active track gets full speed.
+                    nextEntry?.let { toEvict += it }
+                    nextEntry = null
+                    val created = createEntryLocked(validUrl)
+                    currentEntry = created
+                    entryToStart = created
+                }
             }
         }
 
@@ -105,7 +118,7 @@ internal class GooglevideoPreloadCoordinator(
                     nextEntry = null
                 }
                 val active = currentEntry
-                if (active == null || active.isFullyLoaded) {
+                if (!suppressNextPreload && (active == null || active.isFullyLoaded)) {
                     nextToStart = ensureNextEntryLocked()
                 }
             }
@@ -117,15 +130,22 @@ internal class GooglevideoPreloadCoordinator(
 
     /**
      * Promotes the queued next entry into current after an automatic gapless ExoPlayer window
-     * transition. Any previous current entry is evicted cleanly.
+     * transition. Any previous current entry is evicted cleanly. Pass [suppressNextPreload] =
+     * `true` when the promoted item is a `StreamWithVideo` MV so subsequent next-track audio
+     * preloading stays suppressed while video streams.
      */
-    fun promoteNextToCurrent(expectedUrl: String? = null) {
+    fun promoteNextToCurrent(expectedUrl: String? = null, suppressNextPreload: Boolean = false) {
         val toEvict = mutableListOf<CachedGooglevideoEntry>()
         var entryToStart: CachedGooglevideoEntry? = null
 
         synchronized(lock) {
             if (shutDown) return
-            val targetUrl = expectedUrl?.takeIf(::isGooglevideoHttpsUrl) ?: pendingNextUrl
+            val targetUrl = if (suppressNextPreload) {
+                null
+            } else {
+                expectedUrl?.takeIf(::isGooglevideoHttpsUrl) ?: pendingNextUrl
+            }
+            this.suppressNextPreload = suppressNextPreload && targetUrl == null
             if (targetUrl != null && nextEntry?.url == targetUrl) {
                 currentEntry?.let { toEvict += it }
                 currentEntry = nextEntry
@@ -171,6 +191,7 @@ internal class GooglevideoPreloadCoordinator(
     fun clear() {
         val toEvict = mutableListOf<CachedGooglevideoEntry>()
         synchronized(lock) {
+            suppressNextPreload = false
             currentEntry?.let { toEvict += it }
             currentEntry = null
             nextEntry?.let { toEvict += it }
@@ -186,6 +207,7 @@ internal class GooglevideoPreloadCoordinator(
         synchronized(lock) {
             if (shutDown) return
             shutDown = true
+            suppressNextPreload = false
             currentEntry?.let { toEvict += it }
             currentEntry = null
             nextEntry?.let { toEvict += it }
@@ -208,7 +230,7 @@ internal class GooglevideoPreloadCoordinator(
 
     private fun onEntryFullyLoaded(completed: CachedGooglevideoEntry) {
         val nextToStart = synchronized(lock) {
-            if (shutDown || currentEntry !== completed) return
+            if (shutDown || suppressNextPreload || currentEntry !== completed) return
             ensureNextEntryLocked()
         }
         nextToStart?.startPrefill(executor)
@@ -236,6 +258,8 @@ internal class GooglevideoPreloadCoordinator(
             chunkBytes = chunkBytes,
             maxBytes = maxEntryBytes,
             onFullyLoaded = ::onEntryFullyLoaded,
+            onPumpWarning = onWarning,
+            retryBackoffMs = retryBackoffMs,
         )
     }
 

@@ -86,6 +86,7 @@ pub fn engine_init(
     app_dir: String,
     backend: Arc<dyn MobilePlaybackBackend>,
 ) -> Result<BridgeInfoU, EngineErrorU> {
+    crate::logging::init_logging();
     let info = crate::api::engine::init_bridge(Some(app_dir), move |_dir| {
         (
             EngineOptions::new(Box::new(ForeignBackend::new(backend)))
