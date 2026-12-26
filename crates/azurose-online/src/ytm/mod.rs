@@ -14,6 +14,7 @@ mod shared;
 mod solver;
 pub mod stream;
 pub mod video_stream;
+mod visitor;
 
 pub use auth::{
     LoadedYtmAuth, ParsedCookies, YtmAuthError, YtmAuthStore, parse_cookies_auto,

@@ -2,11 +2,13 @@ package dev.okarin.azurose.playback
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.azurose_bridge.SnapshotU
+import uniffi.azurose_bridge.UsbHardwareVolumeDto
 
 /**
  * Pure helpers behind the WP6.2 review fixes: browse paging (album children must slice in
@@ -126,5 +128,75 @@ class MediaHelpersTest {
 
         assertNull(AzuroseMobileBackend.fallbackMediaMetadata("ytm:other000000", snap))
         assertNull(AzuroseMobileBackend.fallbackMediaMetadata("ytm:abc12345678", testSnapshot(currentKey = "ytm:abc12345678", currentTitle = "   ")))
+    }
+
+    @Test
+    fun sessionStateProjectionIgnoresUnrelatedSnapshotFieldsAndQuantizesUsbVolumeTo32Steps() {
+        val base = testSnapshot(currentKey = "ytm:a", currentTitle = "A", playing = false, durationS = 100.0)
+        val unrelatedChange = base.copy(
+            seq = 2u,
+            currentKey = "ytm:b",
+            currentTitle = "B",
+            playing = true,
+            positionS = 42.0,
+            buffering = true,
+            trackCount = 99u,
+        )
+        assertEquals(
+            SessionStateProjection.from(base, usbDirect = false, usbVolume = null),
+            SessionStateProjection.from(unrelatedChange, usbDirect = false, usbVolume = null),
+        )
+
+        // Changing any of the 4 session-exposed snapshot fields or nullability changes the projection.
+        assertNotEquals(
+            SessionStateProjection.from(base, usbDirect = false, usbVolume = null),
+            SessionStateProjection.from(base.copy(shuffle = true), usbDirect = false, usbVolume = null),
+        )
+        assertNotEquals(
+            SessionStateProjection.from(base, usbDirect = false, usbVolume = null),
+            SessionStateProjection.from(base.copy(repeatMode = "all"), usbDirect = false, usbVolume = null),
+        )
+        assertNotEquals(
+            SessionStateProjection.from(base, usbDirect = false, usbVolume = null),
+            SessionStateProjection.from(base.copy(canNext = false), usbDirect = false, usbVolume = null),
+        )
+        assertNotEquals(
+            SessionStateProjection.from(base, usbDirect = false, usbVolume = null),
+            SessionStateProjection.from(null, usbDirect = false, usbVolume = null),
+        )
+
+        // USB volume quantizes to AzurosePlayer.USB_VOLUME_STEPS (32) and only applies when usbDirect.
+        val v1 = UsbHardwareVolumeDto(userDb = -10f, replayGainDb = 0f, currentDb = -10f, normalized = 0.500f)
+        val v1SameStep = UsbHardwareVolumeDto(userDb = -9.9f, replayGainDb = 0f, currentDb = -9.9f, normalized = 0.505f)
+        val v2NextStep = UsbHardwareVolumeDto(userDb = -8f, replayGainDb = 0f, currentDb = -8f, normalized = 0.55f)
+        assertEquals(
+            SessionStateProjection.from(base, usbDirect = true, usbVolume = v1),
+            SessionStateProjection.from(base, usbDirect = true, usbVolume = v1SameStep),
+        )
+        assertEquals(16, SessionStateProjection.from(base, usbDirect = true, usbVolume = v1).usbVolumeStep)
+        assertNotEquals(
+            SessionStateProjection.from(base, usbDirect = true, usbVolume = v1),
+            SessionStateProjection.from(base, usbDirect = true, usbVolume = v2NextStep),
+        )
+        // Shared output ignores USB hardware volume even if non-null.
+        assertNull(SessionStateProjection.from(base, usbDirect = false, usbVolume = v1).usbVolumeStep)
+        assertNotEquals(
+            SessionStateProjection.from(base, usbDirect = false, usbVolume = v1),
+            SessionStateProjection.from(base, usbDirect = true, usbVolume = v1),
+        )
+    }
+
+    @Test
+    @androidx.media3.common.util.UnstableApi
+    fun playerFactoryLoadControlTrimsSharedColdStartAndPreservesUsbDefaults() {
+        assertEquals(400, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS)
+        assertEquals(1_200, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+        assertTrue(
+            PlayerFactory.SHARED_STREAM_MIN_BUFFER_MS >=
+                PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+        )
+        assertTrue(PlayerFactory.SHARED_STREAM_MAX_BUFFER_MS >= PlayerFactory.SHARED_STREAM_MIN_BUFFER_MS)
+        assertNotNull(PlayerFactory.buildLoadControl(isUsbDirect = false))
+        assertNotNull(PlayerFactory.buildLoadControl(isUsbDirect = true))
     }
 }

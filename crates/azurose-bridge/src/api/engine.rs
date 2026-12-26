@@ -214,7 +214,8 @@ fn stopped(engine: &Engine) -> bool {
 /// persisted (D-11).
 #[frb(init)]
 pub fn init_app() {
-    flutter_rust_bridge::setup_default_user_utils();
+    crate::logging::init_logging();
+    flutter_rust_bridge::setup_backtrace();
     PANIC_HOOK.get_or_init(|| {
         let inner = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {

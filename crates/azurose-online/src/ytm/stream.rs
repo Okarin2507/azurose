@@ -49,7 +49,6 @@ const PLAYER_TTL: Duration = Duration::from_secs(60 * 60);
 /// Public, universally available video ID used solely to extract the current `base.js` URL when
 /// pre-warming the `WEB_REMIX` signature solver in the background.
 const WARMUP_WATCH_VIDEO_ID: &str = "jNQXAC9IVRw";
-const VISITOR_TTL: Duration = Duration::from_secs(30 * 60);
 /// After anonymous VISIONOS fails with a bot check / login-required prompt, prefer signed-in
 /// WEB_REMIX directly for this window instead of burning ~270 ms on every track.
 const VISIONOS_BOT_COOLDOWN: Duration = Duration::from_secs(15 * 60);
@@ -57,7 +56,37 @@ const PLAYER_RETRY_DELAY: Duration = Duration::from_millis(250);
 
 static PLAYER_API_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
 static PLAYER_PAGE_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-static VISITOR_CACHE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+#[cfg(not(test))]
+static PLAYER_PREWARM_AT: Mutex<Option<Instant>> = Mutex::new(None);
+#[cfg(not(test))]
+const PLAYER_PREWARM_COOLDOWN: Duration = Duration::from_secs(240);
+
+/// Best-effort background DNS + TCP + TLS pre-warm of `www.youtube.com` on `PLAYER_API_AGENT`.
+///
+/// Triggered when browsing Home or searching on `music.youtube.com` so the first `VISIONOS`
+/// `/youtubei/v1/player` call on tap reuses an already-open keep-alive TLS socket.
+pub(crate) fn prewarm_player_connection() {
+    #[cfg(not(test))]
+    {
+        let now = Instant::now();
+        let mut guard = PLAYER_PREWARM_AT
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.is_some_and(|at| now.saturating_duration_since(at) < PLAYER_PREWARM_COOLDOWN) {
+            return;
+        }
+        *guard = Some(now);
+        drop(guard);
+        let _ = std::thread::Builder::new()
+            .name("ytm-tls-prewarm".to_owned())
+            .spawn(|| {
+                let _ = player_api_agent()
+                    .head("https://www.youtube.com/generate_204")
+                    .header("User-Agent", VISIONOS_UA)
+                    .call();
+            });
+    }
+}
 
 fn build_agent(max_redirects: u32, timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
@@ -183,12 +212,21 @@ fn read_small_body(
         })
 }
 
-fn fetch_visitor_id(agent: &ureq::Agent, cancel: &AtomicBool) -> Option<String> {
-    if let Ok(guard) = VISITOR_CACHE.lock()
-        && let Some((vid, at)) = guard.as_ref()
-        && at.elapsed() < VISITOR_TTL
+fn fetch_visitor_id(
+    agent: &ureq::Agent,
+    auth: Option<&YtmAuthContext>,
+    cancel: &AtomicBool,
+) -> Option<String> {
+    if let Some(vid) = super::visitor::get_for_auth(auth) {
+        return Some(vid);
+    }
+    // Anonymous `/visitor_id` fetched previously is also safe as a fallback for signed-in
+    // `WEB_REMIX` before a signed-in Home/Search response has populated the authed slot;
+    // conversely, an authed visitor ID is never reused for anonymous `VISIONOS` requests.
+    if auth.is_some()
+        && let Some(vid) = super::visitor::get_guest()
     {
-        return Some(vid.clone());
+        return Some(vid);
     }
     if cancel.load(Ordering::Relaxed) {
         return None;
@@ -227,9 +265,7 @@ fn fetch_visitor_id(agent: &ureq::Agent, cancel: &AtomicBool) -> Option<String> 
         .ok()?;
     let val: Value = serde_json::from_slice(&bytes).ok()?;
     let vid = extract_visitor_id(&val, header_visitor.as_deref())?;
-    if let Ok(mut guard) = VISITOR_CACHE.lock() {
-        *guard = Some((vid.clone(), Instant::now()));
-    }
+    super::visitor::set_guest(vid.clone());
     Some(vid)
 }
 
@@ -270,7 +306,7 @@ fn visionos_player_request(
     cancel: &AtomicBool,
 ) -> Result<String, YtmError> {
     let agent = player_api_agent();
-    let visitor = fetch_visitor_id(agent, cancel);
+    let visitor = fetch_visitor_id(agent, None, cancel);
     if cancel.load(Ordering::Relaxed) {
         return Err(YtmError::Cancelled);
     }
@@ -332,7 +368,7 @@ fn web_remix_player_request(
         return Err(YtmError::Cancelled);
     }
     let agent = player_api_agent();
-    let visitor = fetch_visitor_id(agent, cancel);
+    let visitor = fetch_visitor_id(agent, Some(auth), cancel);
     if cancel.load(Ordering::Relaxed) {
         return Err(YtmError::Cancelled);
     }

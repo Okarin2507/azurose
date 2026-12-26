@@ -95,6 +95,8 @@ internal class CachedGooglevideoEntry(
     private val chunkBytes: Long = GooglevideoDataSource.CHUNK_BYTES,
     private val maxBytes: Long = StreamTempBuffer.DEFAULT_MAX_ENTRY_BYTES,
     private val onFullyLoaded: (CachedGooglevideoEntry) -> Unit = {},
+    private val onPumpWarning: (String) -> Unit = {},
+    private val retryBackoffMs: LongArray = DEFAULT_RETRY_BACKOFF_MS,
 ) {
     private val lock = Object()
     private val buffer = StreamTempBuffer(file, maxBytes)
@@ -144,9 +146,8 @@ internal class CachedGooglevideoEntry(
 
     fun startPrefill(executor: ExecutorService) {
         synchronized(lock) {
-            if (evicted || fullyLoaded || capReached || pumpRunning) return
+            if (evicted || fullyLoaded || capReached || pumpRunning || pumpError != null) return
             cancelled = false
-            pumpError = null
             pumpRunning = true
             val future = try {
                 executor.submit { runPump() }
@@ -169,83 +170,136 @@ internal class CachedGooglevideoEntry(
         )
 
     private fun runPump() {
-        val stream = GooglevideoChunkStream(transportFactory(), chunkBytes)
         var notifyCompleted = false
+        var attempt = 0
         try {
-            val resumeOffset = synchronized(lock) {
-                if (evicted || cancelled) return
-                buffer.bufferedBytes
-            }
-            val remainingLength = stream.open(
-                url = url,
-                position = resumeOffset,
-                length = C.LENGTH_UNSET.toLong(),
-                flags = 0,
-            )
-            synchronized(lock) {
-                if (evicted || cancelled) return
-                if (remainingLength != C.LENGTH_UNSET.toLong()) {
-                    val computedTotal = resumeOffset + remainingLength
-                    if (totalLength == C.LENGTH_UNSET.toLong() || computedTotal < totalLength) {
-                        totalLength = computedTotal
-                    }
-                }
-                if (responseHeaders.isEmpty() && stream.responseHeaders.isNotEmpty()) {
-                    responseHeaders = stream.responseHeaders
-                }
-                if (totalLength != C.LENGTH_UNSET.toLong() && buffer.bufferedBytes >= totalLength) {
-                    fullyLoaded = true
-                    notifyCompleted = true
-                }
-                lock.notifyAll()
-            }
-            if (notifyCompleted) return
-
             val scratch = ByteArray(PUMP_READ_BUFFER_BYTES)
-            var writePos = resumeOffset
             while (true) {
                 if (Thread.currentThread().isInterrupted) return
-                synchronized(lock) {
+                val resumeOffset = synchronized(lock) {
                     if (evicted || cancelled) return
+                    buffer.bufferedBytes
                 }
-                val n = stream.read(scratch, 0, scratch.size)
-                if (n == C.RESULT_END_OF_INPUT) {
+                val transport = transportFactory()
+                val stream = GooglevideoChunkStream(transport, chunkBytes)
+                var retryAfterMs: Long? = null
+                try {
+                    val remainingLength = try {
+                        stream.open(
+                            url = url,
+                            position = resumeOffset,
+                            length = C.LENGTH_UNSET.toLong(),
+                            flags = 0,
+                        )
+                    } catch (e: IOException) {
+                        if (resumeOffset > 0L && transport.isOutOfRangeError(e)) {
+                            synchronized(lock) {
+                                if (!evicted && !cancelled) {
+                                    totalLength = resumeOffset
+                                    fullyLoaded = true
+                                    notifyCompleted = true
+                                    lock.notifyAll()
+                                }
+                            }
+                            return
+                        }
+                        throw e
+                    }
                     synchronized(lock) {
-                        if (!evicted && !cancelled) {
-                            totalLength = buffer.bufferedBytes
+                        if (evicted || cancelled) return
+                        if (remainingLength != C.LENGTH_UNSET.toLong()) {
+                            val computedTotal = resumeOffset + remainingLength
+                            if (totalLength == C.LENGTH_UNSET.toLong() || computedTotal < totalLength) {
+                                totalLength = computedTotal
+                            }
+                        }
+                        if (responseHeaders.isEmpty() && stream.responseHeaders.isNotEmpty()) {
+                            responseHeaders = stream.responseHeaders
+                        }
+                        if (totalLength != C.LENGTH_UNSET.toLong() && buffer.bufferedBytes >= totalLength) {
                             fullyLoaded = true
                             notifyCompleted = true
+                        }
+                        lock.notifyAll()
+                    }
+                    if (notifyCompleted) return
+
+                    var writePos = resumeOffset
+                    while (true) {
+                        if (Thread.currentThread().isInterrupted) return
+                        synchronized(lock) {
+                            if (evicted || cancelled) return
+                        }
+                        val n = stream.read(scratch, 0, scratch.size)
+                        if (n == C.RESULT_END_OF_INPUT) {
+                            synchronized(lock) {
+                                if (!evicted && !cancelled) {
+                                    totalLength = buffer.bufferedBytes
+                                    fullyLoaded = true
+                                    notifyCompleted = true
+                                    lock.notifyAll()
+                                }
+                            }
+                            return
+                        }
+                        if (n == 0) continue
+                        var reachedCap = false
+                        synchronized(lock) {
+                            if (evicted || cancelled) return
+                            val after = buffer.append(writePos, scratch, n)
+                            writePos += n.toLong()
+                            if (totalLength != C.LENGTH_UNSET.toLong() && after >= totalLength) {
+                                fullyLoaded = true
+                                notifyCompleted = true
+                            } else if (after >= maxBytes) {
+                                capReached = true
+                                reachedCap = true
+                            }
                             lock.notifyAll()
                         }
+                        if (notifyCompleted || reachedCap) return
                     }
-                    return
-                }
-                if (n == 0) continue
-                var reachedCap = false
-                synchronized(lock) {
-                    if (evicted || cancelled) return
-                    val after = buffer.append(writePos, scratch, n)
-                    writePos += n.toLong()
-                    if (totalLength != C.LENGTH_UNSET.toLong() && after >= totalLength) {
-                        fullyLoaded = true
-                        notifyCompleted = true
-                    } else if (after >= maxBytes) {
-                        capReached = true
-                        reachedCap = true
+                } catch (e: IOException) {
+                    val stopped = Thread.currentThread().isInterrupted || synchronized(lock) {
+                        evicted || cancelled
                     }
-                    lock.notifyAll()
+                    if (stopped) return
+                    val currentOffset = synchronized(lock) { buffer.bufferedBytes }
+                    if (attempt < retryBackoffMs.size && transport.isRetryableReadError(e)) {
+                        val backoff = retryBackoffMs[attempt]
+                        attempt++
+                        onPumpWarning(
+                            "Stream cache pump retry $attempt/${retryBackoffMs.size} at byte $currentOffset: " +
+                                "${e.message ?: e.javaClass.simpleName}",
+                        )
+                        retryAfterMs = backoff
+                    } else {
+                        onPumpWarning(
+                            "Stream cache pump failed at byte $currentOffset: " +
+                                "${e.message ?: e.javaClass.simpleName}",
+                        )
+                        synchronized(lock) {
+                            if (!evicted && !cancelled) {
+                                pumpError = e
+                                lock.notifyAll()
+                            }
+                        }
+                        return
+                    }
+                } finally {
+                    stream.close()
                 }
-                if (notifyCompleted || reachedCap) return
-            }
-        } catch (e: IOException) {
-            synchronized(lock) {
-                if (!evicted && !cancelled) {
-                    pumpError = e
-                    lock.notifyAll()
+                val delayMs = retryAfterMs ?: return
+                if (delayMs > 0L) {
+                    try {
+                        Thread.sleep(delayMs)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return
+                    }
                 }
             }
         } finally {
-            stream.close()
             synchronized(lock) {
                 pumpRunning = false
                 pumpFuture = null
@@ -361,6 +415,7 @@ internal class CachedGooglevideoEntry(
     companion object {
         private const val PUMP_READ_BUFFER_BYTES = 64 * 1024
         private const val WAIT_SLICE_MS = 250L
+        internal val DEFAULT_RETRY_BACKOFF_MS: LongArray = longArrayOf(200L, 600L)
 
         /** Seeks further than 2 MiB ahead of the buffered prefix bypass the prefix wait. */
         internal const val SEEK_BYPASS_BYTES: Long = 2L shl 20

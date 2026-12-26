@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use azurose_core::YtmTrack;
+use azurose_core::{PlayableTrack, YtmTrack};
 
 use crate::backend::{MediaItem, MediaSource};
 use azurose_online::ytm::{ResolvedVideoStream, YtmError};
@@ -14,6 +14,7 @@ use tracing::debug;
 
 use super::{HIDE_GRACE, STREAM_CAP, VideoUi, YtmVideoResolveDone, map_position};
 use crate::coordinator::Coordinator;
+use crate::protocol::event::{self as event, EventKind};
 use crate::protocol::types::NoticeKind;
 
 impl Coordinator {
@@ -129,15 +130,24 @@ impl Coordinator {
             self.emit_ytm_video();
             return;
         }
-        // mpv has opened the song (`FileLoaded`), so the music video's `loadfile replace`
-        // never races the song's own open.
+        // Either mpv already opened the song (`FileLoaded`), or the song's audio stream is still
+        // resolving and has not been handed to the backend yet — in the second case we can jump
+        // straight to the music video once its stream is ready, skipping the intermediate Cover
+        // audio load completely.
+        let resolving_same = self
+            .ytm
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.track.key == ytm.key)
+            && !self.crossfade.is_active();
         let song_loaded = self.mpv_loaded_track_id.as_deref() == Some(ytm.key.as_ref())
             && self.ytm.current_file_loaded
             && !self.is_ytm_resolving()
             && !self.crossfade.is_active();
-        if !song_loaded {
-            // `FileLoaded` of the song tries again; `loading` was set above only while
-            // the song is resolving or handed to mpv.
+        if !song_loaded && !resolving_same {
+            // Prefetch the music-video streams while the song finishes loading so `FileLoaded`
+            // starts the video immediately from cache without racing the song's open.
+            self.prefetch_ytm_video_stream(&ytm);
             self.emit_ytm_video();
             return;
         }
@@ -148,7 +158,11 @@ impl Coordinator {
         let auth_epoch = self.ytm.auth_epoch;
         if let Some(stream) = self.ytm_video.cached_stream(&mv_id, max_height, auth_epoch) {
             self.ytm_video.ui.loading = false;
-            self.play_ytm_music_video(ytm, stream).await;
+            if resolving_same {
+                self.start_direct_mv_from_resolving(ytm, stream).await;
+            } else {
+                self.play_ytm_music_video(ytm, stream).await;
+            }
             return;
         }
         // A prefetch for this video is already running: play when it lands.
@@ -238,19 +252,69 @@ impl Coordinator {
                 if play
                     && self.ytm_video.want_video
                     && self.ytm_video.view_open
-                    && self.mpv_loaded_track_id.as_deref() == Some(ytm.key.as_ref())
-                    && !self.is_ytm_resolving()
                     && !self.crossfade.is_active() =>
             {
-                self.play_ytm_music_video(ytm, stream).await;
+                if self
+                    .ytm
+                    .pending
+                    .as_ref()
+                    .is_some_and(|p| p.track.key == ytm.key)
+                {
+                    self.start_direct_mv_from_resolving(ytm, stream).await;
+                } else if self.mpv_loaded_track_id.as_deref() == Some(ytm.key.as_ref())
+                    && !self.is_ytm_resolving()
+                {
+                    self.play_ytm_music_video(ytm, stream).await;
+                } else {
+                    self.emit_ytm_video();
+                }
             }
             _ => self.emit_ytm_video(),
         }
     }
 
+    /// Starts the music video directly while the track's Cover audio stream is still resolving,
+    /// cancelling the Cover resolve so the backend loads `StreamWithVideo` once instead of
+    /// buffering Cover first and tearing it down on `FileLoaded`.
+    async fn start_direct_mv_from_resolving(&mut self, ytm: YtmTrack, stream: ResolvedVideoStream) {
+        if !self.backend.supports_video() {
+            return;
+        }
+        let Some(pending) = self.ytm.pending.take() else {
+            return;
+        };
+        self.cancel_ytm_resolve();
+        self.emit(EventKind::Ytm(event::ytm::Event::Resolving(None)));
+        if !self.ensure_mpv_running() {
+            self.pending_restore_seek = (pending.start_pos > 0.0).then_some(pending.start_pos);
+            self.emit_playback();
+            self.sync_mpris();
+            return;
+        }
+        self.activate_playing_track_with_resume(
+            PlayableTrack::YouTubeMusic(ytm.clone()),
+            pending.start_pos,
+            0.0,
+            None,
+            pending.resume_tracker,
+        )
+        .await;
+        if pending.start_paused {
+            self.is_playing = false;
+        }
+        if !self.play_ytm_music_video(ytm.clone(), stream).await {
+            // Video output could not start after cancelling Cover resolve: fall back cleanly to
+            // the audio track instead of leaving playback idle.
+            let resume_tracker = self.play_tracker.snapshot_for_resume(&ytm.key);
+            self.start_ytm_track(ytm, pending.start_pos, false, resume_tracker)
+                .await;
+        }
+    }
+
     /// Reloads mpv on the music video at the matching point of the song. The runtime key
-    /// stays the song's, so the queue, listens and stats keep following it.
-    async fn play_ytm_music_video(&mut self, ytm: YtmTrack, stream: ResolvedVideoStream) {
+    /// stays the song's, so the queue, listens and stats keep following it. Returns `false`
+    /// when the video renderer could not be enabled (no backend load was issued).
+    async fn play_ytm_music_video(&mut self, ytm: YtmTrack, stream: ResolvedVideoStream) -> bool {
         let mv_duration = stream.duration_s.filter(|d| d.is_finite() && *d > 0.0);
         // When retrying the same music video after a playback error, keep the original song
         // duration and current MV position instead of scaling the position a second time.
@@ -280,7 +344,7 @@ impl Coordinator {
         // Renderer and `vid=auto` first, so the file opens with its video track selected.
         // Without a renderer there is nothing to show: keep playing the song version.
         if !self.start_ytm_video_output() {
-            return;
+            return false;
         }
         if let Some(at) = self.ytm_video.clicked_at {
             debug!(
@@ -316,6 +380,7 @@ impl Coordinator {
         self.emit_ytm_video();
         self.emit_playback();
         self.sync_mpris();
+        true
     }
 
     /// Enables the renderer and shows it; false (with a notice) when that failed.

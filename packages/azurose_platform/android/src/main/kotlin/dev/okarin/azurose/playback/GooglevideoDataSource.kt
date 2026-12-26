@@ -8,10 +8,14 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
 
 /**
  * HTTP [DataSource] that handles `googlevideo.com` media streams the way YouTube expects:
@@ -38,11 +42,12 @@ class GooglevideoDataSource private constructor(
     ) : DataSource.Factory {
         constructor() : this(null)
 
-        // Leave `userAgent` unset (null) on `DefaultHttpDataSource.Factory`: Media3 applies
+        // Leave `userAgent` unset (null) on `OkHttpDataSource.Factory`: Media3 applies
         // `this.userAgent` *after* `DataSpec.httpRequestHeaders`, so setting a factory UA would
         // silently overwrite per-request `WEB_USER_AGENT` / `VISIONOS_USER_AGENT` headers.
-        // Keep cross-protocol redirects disabled so an HTTPS googlevideo stream can never be
-        // downgraded to plaintext HTTP; same-protocol (https -> https) redirects are still followed.
+        // Shared OkHttpClient enables HTTP/2 multiplexing and TLS session resumption across
+        // chunked range requests, adaptive video+audio pairs, and consecutive tracks while
+        // `followSslRedirects(false)` prevents HTTPS -> HTTP downgrades.
         private val httpFactory = newHttpDataSourceFactory()
 
         internal fun createHttpDataSource(): HttpDataSource = httpFactory.createDataSource()
@@ -204,11 +209,8 @@ class GooglevideoDataSource private constructor(
             http.close()
         }
 
-        override fun isRetryableReadError(error: IOException): Boolean {
-            if (Thread.currentThread().isInterrupted) return false
-            if (error is InterruptedIOException || error.cause is InterruptedIOException) return false
-            return error is HttpDataSource.HttpDataSourceException
-        }
+        override fun isRetryableReadError(error: IOException): Boolean =
+            isRetryableGooglevideoError(error)
 
         override fun isOutOfRangeError(error: IOException): Boolean {
             if (error is HttpDataSource.InvalidResponseCodeException && error.responseCode == 416) {
@@ -228,12 +230,21 @@ class GooglevideoDataSource private constructor(
 
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 15_000
+        private const val MAX_IDLE_CONNECTIONS = 6
+        private const val KEEP_ALIVE_MINUTES = 5L
 
-        private fun newHttpDataSourceFactory(): DefaultHttpDataSource.Factory =
-            DefaultHttpDataSource.Factory()
-                .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
-                .setReadTimeoutMs(READ_TIMEOUT_MS)
-                .setAllowCrossProtocolRedirects(false)
+        private val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                .followRedirects(true)
+                .followSslRedirects(false)
+                .connectionPool(ConnectionPool(MAX_IDLE_CONNECTIONS, KEEP_ALIVE_MINUTES, TimeUnit.MINUTES))
+                .build()
+        }
+
+        private fun newHttpDataSourceFactory(): OkHttpDataSource.Factory =
+            OkHttpDataSource.Factory(sharedHttpClient)
 
         internal fun createDefaultRangeTransport(): GooglevideoRangeTransport =
             Media3RangeTransport(newHttpDataSourceFactory().createDataSource())
@@ -254,6 +265,30 @@ class GooglevideoDataSource private constructor(
         internal const val MUSIC_REFERER = "https://music.youtube.com/"
     }
 }
+
+/**
+ * Classifies whether a `googlevideo.com` range transport error is transient and safe to retry.
+ *
+ * - Thread interrupts and non-timeout [InterruptedIOException]s (loader cancellation) are never retried.
+ * - [SocketTimeoutException] (which extends [InterruptedIOException] in Java) IS retryable.
+ * - [HttpDataSource.InvalidResponseCodeException] is only retryable for 429 and 5xx responses,
+ *   never for permanent 4xx rejections (403, 404, 410, 416).
+ */
+@UnstableApi
+internal fun isRetryableGooglevideoError(
+    error: IOException,
+    threadInterrupted: Boolean = Thread.currentThread().isInterrupted,
+): Boolean {
+    if (threadInterrupted) return false
+    if (isCancellationInterrupt(error) || isCancellationInterrupt(error.cause)) return false
+    if (error is HttpDataSource.InvalidResponseCodeException) {
+        return error.responseCode == 429 || error.responseCode in 500..599
+    }
+    return error is HttpDataSource.HttpDataSourceException
+}
+
+private fun isCancellationInterrupt(t: Throwable?): Boolean =
+    t is InterruptedIOException && t !is SocketTimeoutException
 
 internal data class OpenedRange(
     val responseCode: Int,

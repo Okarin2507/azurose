@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use azurose_core::is_valid_video_id;
 use serde_json::{Value, json};
@@ -42,7 +42,6 @@ pub struct YtmLyricsResult {
 
 pub struct InnertubeClient {
     agent: ureq::Agent,
-    visitor_id: Mutex<Option<String>>,
 }
 
 impl Default for InnertubeClient {
@@ -59,7 +58,6 @@ impl InnertubeClient {
     pub fn new() -> Self {
         Self {
             agent: build_innertube_agent(),
-            visitor_id: Mutex::new(None),
         }
     }
 
@@ -405,7 +403,10 @@ impl InnertubeClient {
         extra: Value,
         auth: Option<&YtmAuthContext>,
     ) -> Result<Value, YtmError> {
-        let visitor = self.visitor_id.lock().ok().and_then(|g| g.clone());
+        if matches!(endpoint, "browse" | "search") {
+            super::stream::prewarm_player_connection();
+        }
+        let visitor = super::visitor::get_for_auth(auth);
         let ver = current_client_version(1);
         let origin_str = format!("https://{YTM_HOST}");
         let auth_header = auth.and_then(|a| {
@@ -433,10 +434,8 @@ impl InnertubeClient {
             extra,
         )
         .map_err(map_http_error)?;
-        if let Some(v) = resp.visitor_id
-            && let Ok(mut guard) = self.visitor_id.lock()
-        {
-            *guard = Some(v);
+        if let Some(v) = resp.visitor_id {
+            super::visitor::set_for_auth(v, auth);
         }
         Ok(resp.body)
     }

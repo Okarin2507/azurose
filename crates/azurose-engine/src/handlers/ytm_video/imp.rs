@@ -194,17 +194,19 @@ impl Coordinator {
         )));
     }
 
-    /// Fullscreen opened (`true`) or closed/hidden (`false`).
-    fn prefetch_ytm_video_stream(&mut self, ytm: &YtmTrack) {
+    /// Prefetches the current track's music-video streams while Fullscreen is open (or eagerly
+    /// when `want_video` autoplay mode is active for a starting/playing track) so a Video click
+    /// or opening Fullscreen hits cache immediately with zero `/player` wait. Pure-Rust HTTP
+    /// resolution shares no subprocess lock with song resolution, so both can overlap safely.
+    pub(super) fn prefetch_ytm_video_stream(&mut self, ytm: &YtmTrack) {
         let Some(Some(mv_id)) = self.ytm_video.lookup.get(&ytm.video_id).cloned() else {
             return;
         };
-        // Wait until the song's own stream is resolved and handed to mpv: resolving both at
-        // once would slow the song down (its yt-dlp fallback shares a lock with ours).
-        if !self.ytm_video.view_open
+        let song_active = self.is_ytm_resolving()
+            || self.mpv_loaded_track_id.as_deref() == Some(ytm.key.as_ref());
+        if !(self.ytm_video.view_open || self.ytm_video.want_video)
             || self.ytm_video.ui.mv_audio
-            || self.is_ytm_resolving()
-            || self.mpv_loaded_track_id.as_deref() != Some(ytm.key.as_ref())
+            || !song_active
             || self.ytm_video.resolve_for.as_deref() == Some(mv_id.as_str())
         {
             return;
@@ -299,7 +301,12 @@ impl Coordinator {
             .probe_failed
             .get(&ytm.video_id)
             .is_some_and(|at| at.elapsed() < PROBE_RETRY_AFTER);
-        if !self.ytm_video.view_open
+        // Probe OMV availability while Fullscreen is open, or eagerly when Video autoplay mode is
+        // enabled for an actively starting/playing track so opening Fullscreen hits the cached OMV
+        // id immediately without firing lookups for stopped/restored tracks.
+        let song_on = self.is_ytm_resolving()
+            || self.mpv_loaded_track_id.as_deref() == Some(ytm.key.as_ref());
+        if !(self.ytm_video.view_open || (self.ytm_video.want_video && song_on))
             || recently_failed
             || self.ytm_video.probe_vid.as_deref() == Some(ytm.video_id.as_str())
         {

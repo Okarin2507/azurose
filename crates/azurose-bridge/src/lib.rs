@@ -60,6 +60,7 @@
 //! fails CI when they are stale; never edit either by hand.
 
 pub mod api;
+pub(crate) mod logging;
 
 /// The UniFFI (Kotlin/Swift) face of the same native library (WP6.2, D-12/V-01): the
 /// `MobilePlaybackBackend` foreign trait, the engine singleton twins the Android media

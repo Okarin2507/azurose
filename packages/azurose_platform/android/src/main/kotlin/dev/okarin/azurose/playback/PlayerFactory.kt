@@ -8,8 +8,10 @@ import androidx.media3.common.MediaItem as Media3MediaItem
 import androidx.media3.common.util.UnstableApi
 import android.net.Uri
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
@@ -18,6 +20,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import dev.okarin.azurose.playback.dsd.DsdExtractorsFactory
 import dev.okarin.azurose.playback.dsd.DsdPcmAudioRenderer
 import dev.okarin.azurose.playback.dsp.ParametricEqAudioProcessor
@@ -124,6 +128,38 @@ class PlayerFactory internal constructor(
                 )
                 out.add(DsdPcmAudioRenderer(eventHandler, eventListener, audioSink, dsdPcmRate))
             }
+
+            // Re-init hardware video codecs instead of calling dynamic `MediaCodec.setOutputSurface()`
+            // when swapping surfaces (e.g. ExoPlayer's 5-buffer PlaceholderSurface -> Flutter's
+            // 8-buffer ImageReaderSurfaceProducer on MV autoplay or background/foreground resume).
+            // Qualcomm OMX (`OMX.qcom.video.decoder.*`) rejects dynamic swaps to surfaces requiring
+            // more undequeued buffers with `IllegalArgumentException`, aborting MV playback.
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: Handler,
+                eventListener: VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
+                out: ArrayList<Renderer>,
+            ) {
+                val builder = MediaCodecVideoRenderer.Builder(context)
+                    .setCodecAdapterFactory(getCodecAdapterFactory())
+                    .setMediaCodecSelector(mediaCodecSelector)
+                    .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                    .setEnableDecoderFallback(enableDecoderFallback)
+                    .setEventHandler(eventHandler)
+                    .setEventListener(eventListener)
+                    .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
+                out.add(
+                    object : MediaCodecVideoRenderer(builder) {
+                        override fun codecNeedsSetOutputSurfaceWorkaround(name: String): Boolean =
+                            name.startsWith("OMX.qcom.", ignoreCase = true) ||
+                                super.codecNeedsSetOutputSurfaceWorkaround(name)
+                    },
+                )
+            }
         }
         val player = ExoPlayer.Builder(context, renderers)
             // Handles local files, content://, and chunked HTTPS googlevideo.com YTM streams
@@ -134,6 +170,7 @@ class PlayerFactory internal constructor(
                     DsdExtractorsFactory(),
                 ),
             )
+            .setLoadControl(buildLoadControl(isUsbDirect))
             .setAudioAttributes(MUSIC, handlesAudioFocus)
             // When our USB driver claims the DAC, Linux detaches snd-usb-audio which makes Android
             // broadcast AUDIO_BECOMING_NOISY; Direct USB handles physical unplug via UsbManager
@@ -146,6 +183,31 @@ class PlayerFactory internal constructor(
     }
 
     companion object {
+        internal const val SHARED_STREAM_MIN_BUFFER_MS = 15_000
+        internal const val SHARED_STREAM_MAX_BUFFER_MS = 50_000
+        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS = 400
+        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_200
+
+        /**
+         * Shared output trims ExoPlayer's streaming playback buffer to 400 ms / 1.2 s rebuffer
+         * (with a 15–50 s steady-state streaming window, backed by background disk head-prefill
+         * over pooled HTTP/2) while preserving Media3's local-playback defaults untouched. Direct
+         * USB keeps Media3's conservative defaults to protect external DAC clocks from underruns.
+         */
+        internal fun buildLoadControl(isUsbDirect: Boolean): LoadControl =
+            if (isUsbDirect) {
+                DefaultLoadControl()
+            } else {
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMsForStreaming(
+                        SHARED_STREAM_MIN_BUFFER_MS,
+                        SHARED_STREAM_MAX_BUFFER_MS,
+                        SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS,
+                        SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+                    )
+                    .build()
+            }
+
         val MUSIC: AudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
