@@ -114,6 +114,7 @@ mod tests {
             cookie_header: Some("SAPISID=abc".to_owned()),
             sapisid: Some("abc".to_owned()),
             auth_user: Some("0".to_owned()),
+            account_hint: None,
             auth_epoch: epoch,
         }
     }
