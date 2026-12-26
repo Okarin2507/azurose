@@ -111,6 +111,29 @@ impl PlayTarget {
     }
 }
 
+/// Sends `loadfile <validated> replace` with per-target options. Shared between
+/// `play_target_with_pause` and the fallback path when an explicit `playlist-next` promotion
+/// fails.
+pub(super) fn send_loadfile_replace(
+    lib: &LibMpvClient,
+    request_id: u64,
+    validated: &str,
+    target: &PlayTarget,
+    start_seconds: f64,
+) {
+    match target.loadfile_options(start_seconds) {
+        Some(options) if lib.loadfile_takes_index() => {
+            lib.command(request_id, &["loadfile", validated, "replace", "-1", &options]);
+        }
+        Some(options) => {
+            lib.command(request_id, &["loadfile", validated, "replace", &options]);
+        }
+        None => {
+            lib.command(request_id, &["loadfile", validated, "replace"]);
+        }
+    }
+}
+
 /// mpv's `%len%value` quoting for a value inside a `key=value,...` option list, so commas and
 /// colons in URLs (e.g. `mn=sn-a,sn-b`) are not taken as separators.
 fn quote_option_value(value: &str) -> String {
@@ -206,6 +229,21 @@ pub enum EngineEvent {
     AudioPathChanged(AudioPath),
 }
 
+#[derive(Debug, Clone)]
+pub(super) struct PrefetchedNext {
+    pub entry_id: i64,
+    pub runtime_key: String,
+    pub target: PlayTarget,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct PendingPromote {
+    pub request_id: u64,
+    pub runtime_key: String,
+    pub target: PlayTarget,
+    pub paused: bool,
+}
+
 pub(super) struct SharedState {
     pub next_request_id: AtomicU64,
     pub load_request_id: AtomicU64,
@@ -222,8 +260,17 @@ pub(super) struct SharedState {
     pub pending_seek: Mutex<Option<f64>>,
     pub append_requests: Mutex<HashMap<u64, String>>,
     pub append_is_http: Mutex<HashMap<u64, bool>>,
+    pub append_targets: Mutex<HashMap<u64, PlayTarget>>,
     pub queued: Mutex<HashMap<i64, String>>,
     pub queued_is_http: Mutex<HashMap<i64, bool>>,
+    /// The latest confirmed appended playlist entry that mpv's `prefetch-playlist` can buffer.
+    /// When an explicit `load` requests this exact `(runtime_key, target)` from `start == 0`,
+    /// `MpvEngine` promotes it via `playlist-next` instead of `loadfile replace` so prefetched
+    /// bytes stay hot.
+    pub prefetched_next: Mutex<Option<PrefetchedNext>>,
+    /// In-flight explicit `playlist-next` promotion; falls back to `loadfile replace` if mpv
+    /// rejects the command.
+    pub pending_promote: Mutex<Option<PendingPromote>>,
     pub pending: Mutex<HashMap<u64, oneshot::Sender<MpvValue>>>,
     pub path_in: Mutex<Option<AudioFormatInfo>>,
     pub path_out: Mutex<Option<AudioFormatInfo>>,
@@ -237,7 +284,7 @@ pub(super) struct SharedState {
 }
 
 impl SharedState {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             next_request_id: AtomicU64::new(2000),
             load_request_id: AtomicU64::new(0),
@@ -250,8 +297,11 @@ impl SharedState {
             pending_seek: Mutex::new(None),
             append_requests: Mutex::new(HashMap::new()),
             append_is_http: Mutex::new(HashMap::new()),
+            append_targets: Mutex::new(HashMap::new()),
             queued: Mutex::new(HashMap::new()),
             queued_is_http: Mutex::new(HashMap::new()),
+            prefetched_next: Mutex::new(None),
+            pending_promote: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
             path_in: Mutex::new(None),
             path_out: Mutex::new(None),
@@ -260,6 +310,40 @@ impl SharedState {
             video_slot: Mutex::new(None),
             eof_gen: AtomicU64::new(0),
         }
+    }
+
+    /// Consumes `prefetched_next` when an explicit `load` asks for the exact same item from
+    /// the start, also removing it from `queued` so the resulting `StartFile` is not mistaken
+    /// for an automatic gapless advance.
+    pub(super) fn take_matching_prefetch(
+        &self,
+        runtime_key: &str,
+        target: &PlayTarget,
+        start_seconds: f64,
+    ) -> Option<PrefetchedNext> {
+        if start_seconds.is_finite() && start_seconds > 0.0 {
+            if let Ok(mut p) = self.prefetched_next.lock() {
+                *p = None;
+            }
+            return None;
+        }
+        let matched = self
+            .prefetched_next
+            .lock()
+            .ok()
+            .and_then(|mut p| {
+                let is_match = p
+                    .as_ref()
+                    .is_some_and(|n| n.runtime_key == runtime_key && &n.target == target);
+                if is_match { p.take() } else { *p = None; None }
+            })?;
+        if let Ok(mut q) = self.queued.lock() {
+            q.remove(&matched.entry_id);
+        }
+        if let Ok(mut qi) = self.queued_is_http.lock() {
+            qi.remove(&matched.entry_id);
+        }
+        Some(matched)
     }
 
     fn video_size(&self) -> (u32, u32) {
@@ -305,11 +389,20 @@ impl SharedState {
         if let Ok(mut ai) = self.append_is_http.lock() {
             ai.clear();
         }
+        if let Ok(mut at) = self.append_targets.lock() {
+            at.clear();
+        }
         if let Ok(mut q) = self.queued.lock() {
             q.clear();
         }
         if let Ok(mut qi) = self.queued_is_http.lock() {
             qi.clear();
+        }
+        if let Ok(mut pn) = self.prefetched_next.lock() {
+            *pn = None;
+        }
+        if let Ok(mut pp) = self.pending_promote.lock() {
+            *pp = None;
         }
         if let Ok(mut pi) = self.path_in.lock() {
             *pi = None;
@@ -475,6 +568,13 @@ impl MpvEngine {
             ("gapless-audio", "weak"),
             ("prefetch-playlist", "yes"),
             ("cache", "auto"),
+            // Allow mpv's demuxer cache to buffer the full active audio stream (bounded by
+            // `demuxer-max-bytes`) instead of stopping at the 20 s default. Once the active
+            // track reaches demuxer EOF, `prefetch-playlist=yes` immediately starts buffering
+            // the appended next track in the background without competing for bandwidth.
+            ("demuxer-readahead-secs", "1800"),
+            ("demuxer-max-bytes", "64MiB"),
+            ("demuxer-max-back-bytes", "32MiB"),
             ("network-timeout", "15"),
             // googlevideo throttles open-ended requests to about real time; bounded 10 MiB
             // range requests download at full speed (fast start, seeks and video switches).
@@ -567,7 +667,6 @@ impl MpvEngine {
         start_seconds: f64,
         paused: bool,
     ) {
-        self.shared.current_entry_id.store(-1, Ordering::Release);
         // An end of file still settling belongs to the file being replaced.
         self.shared.eof_gen.fetch_add(1, Ordering::AcqRel);
         self.shared
@@ -579,6 +678,7 @@ impl MpvEngine {
         let validated = match target.validate() {
             Ok(v) => v,
             Err(reason) => {
+                self.shared.current_entry_id.store(-1, Ordering::Release);
                 let _ = self.event_tx.send(EngineEvent::PlaybackFailed {
                     path: runtime_key.to_owned(),
                     reason: reason.to_owned(),
@@ -586,11 +686,17 @@ impl MpvEngine {
                 return;
             }
         };
+        let matched_prefetch = self
+            .shared
+            .take_matching_prefetch(runtime_key, target, start_seconds);
         if let Ok(mut ar) = self.shared.append_requests.lock() {
             ar.clear();
         }
         if let Ok(mut ai) = self.shared.append_is_http.lock() {
             ai.clear();
+        }
+        if let Ok(mut at) = self.shared.append_targets.lock() {
+            at.clear();
         }
         if let Ok(mut q) = self.shared.queued.lock() {
             q.clear();
@@ -598,6 +704,36 @@ impl MpvEngine {
         if let Ok(mut qi) = self.shared.queued_is_http.lock() {
             qi.clear();
         }
+        if let Ok(mut pp) = self.shared.pending_promote.lock() {
+            *pp = None;
+        }
+        if let Some(prefetched) = matched_prefetch
+            && let Some(lib) = &self.lib
+        {
+            // Fast path: the exact target is already appended as mpv's next playlist entry
+            // and may already be prefetched in mpv's demuxer cache. Advance to it instead of
+            // issuing `loadfile replace` (which would throw away the prefetched stream).
+            if let Ok(mut ps) = self.shared.pending_seek.lock() {
+                *ps = None;
+            }
+            self.shared.load_request_id.store(0, Ordering::Release);
+            self.shared
+                .current_entry_id
+                .store(prefetched.entry_id, Ordering::Release);
+            let promote_id = self.shared.next_request_id.fetch_add(1, Ordering::Relaxed);
+            if let Ok(mut pp) = self.shared.pending_promote.lock() {
+                *pp = Some(PendingPromote {
+                    request_id: promote_id,
+                    runtime_key: runtime_key.to_owned(),
+                    target: target.clone(),
+                    paused,
+                });
+            }
+            lib.command(promote_id, &["playlist-next", "force"]);
+            lib.set_property("pause", if paused { "yes" } else { "no" });
+            return;
+        }
+        self.shared.current_entry_id.store(-1, Ordering::Release);
         if let Ok(mut ps) = self.shared.pending_seek.lock() {
             *ps = (!target.starts_in_options()
                 && start_seconds.is_finite()
@@ -607,17 +743,7 @@ impl MpvEngine {
         let id = self.shared.next_request_id.fetch_add(1, Ordering::Relaxed);
         self.shared.load_request_id.store(id, Ordering::Release);
         if let Some(lib) = &self.lib {
-            match target.loadfile_options(start_seconds) {
-                Some(options) if lib.loadfile_takes_index() => {
-                    lib.command(id, &["loadfile", validated, "replace", "-1", &options]);
-                }
-                Some(options) => {
-                    lib.command(id, &["loadfile", validated, "replace", &options]);
-                }
-                None => {
-                    lib.command(id, &["loadfile", validated, "replace"]);
-                }
-            }
+            send_loadfile_replace(lib, id, validated, target, start_seconds);
             lib.set_property("pause", if paused { "yes" } else { "no" });
         }
     }
@@ -691,6 +817,12 @@ impl MpvEngine {
         if let Ok(mut ai) = self.shared.append_is_http.lock() {
             ai.clear();
         }
+        if let Ok(mut at) = self.shared.append_targets.lock() {
+            at.clear();
+        }
+        if let Ok(mut pn) = self.shared.prefetched_next.lock() {
+            *pn = None;
+        }
         if let Some(lib) = &self.lib {
             lib.command(0, &["playlist-clear"]);
             let Some((runtime_key, target)) = next else {
@@ -713,6 +845,9 @@ impl MpvEngine {
             }
             if let Ok(mut ai) = self.shared.append_is_http.lock() {
                 ai.insert(id, target.is_http());
+            }
+            if let Ok(mut at) = self.shared.append_targets.lock() {
+                at.insert(id, target.clone());
             }
             match target.loadfile_options(0.0) {
                 Some(options) if lib.loadfile_takes_index() => {

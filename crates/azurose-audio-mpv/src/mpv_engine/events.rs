@@ -6,7 +6,10 @@ use tokio::sync::mpsc;
 use azurose_core::backend::AudioFormatInfo;
 use crate::libmpv::{LibMpvClient, MpvEventMsg, MpvValue};
 
-use super::{AudioPath, EOF_SETTLE, EngineEvent, SharedState, TIME_POS_REQUEST_ID};
+use super::{
+    AudioPath, EOF_SETTLE, EngineEvent, PrefetchedNext, SharedState, TIME_POS_REQUEST_ID,
+    send_loadfile_replace,
+};
 
 pub(super) fn handle_raw_message(
     msg: MpvEventMsg,
@@ -39,6 +42,38 @@ pub(super) fn handle_raw_message(
                 }
                 return;
             }
+            if let Some(promote) = shared
+                .pending_promote
+                .lock()
+                .ok()
+                .and_then(|mut pp| {
+                    pp.as_ref()
+                        .is_some_and(|p| p.request_id == request_id)
+                        .then(|| pp.take())
+                        .flatten()
+                })
+            {
+                if error.is_some() {
+                    // Explicit `playlist-next` failed (for example, the appended entry was
+                    // already gone): fall back transparently to `loadfile replace`.
+                    if let Ok(validated) = promote.target.validate()
+                        && let Some(client) = lib.upgrade()
+                    {
+                        shared.current_entry_id.store(-1, Ordering::Release);
+                        let fallback_id = shared.next_request_id.fetch_add(1, Ordering::Relaxed);
+                        shared.load_request_id.store(fallback_id, Ordering::Release);
+                        send_loadfile_replace(&client, fallback_id, validated, &promote.target, 0.0);
+                        client.set_property("pause", if promote.paused { "yes" } else { "no" });
+                    } else {
+                        shared.current_entry_id.store(-1, Ordering::Release);
+                        let _ = out_tx.send(EngineEvent::PlaybackFailed {
+                            path: promote.runtime_key,
+                            reason: error.unwrap_or_else(|| "playlist-next failed".to_owned()),
+                        });
+                    }
+                }
+                return;
+            }
             if let Ok(mut ar) = shared.append_requests.lock()
                 && let Some(appended) = ar.remove(&request_id)
             {
@@ -48,6 +83,11 @@ pub(super) fn handle_raw_message(
                     .ok()
                     .and_then(|mut ai| ai.remove(&request_id))
                     .unwrap_or(false);
+                let target = shared
+                    .append_targets
+                    .lock()
+                    .ok()
+                    .and_then(|mut at| at.remove(&request_id));
                 if error.is_none()
                     && let Some(entry) = data
                         .as_map()
@@ -55,10 +95,19 @@ pub(super) fn handle_raw_message(
                         .and_then(MpvValue::as_i64)
                 {
                     if let Ok(mut q) = shared.queued.lock() {
-                        q.insert(entry, appended);
+                        q.insert(entry, appended.clone());
                     }
                     if let Ok(mut qi) = shared.queued_is_http.lock() {
                         qi.insert(entry, is_http);
+                    }
+                    if let Some(target) = target
+                        && let Ok(mut pn) = shared.prefetched_next.lock()
+                    {
+                        *pn = Some(PrefetchedNext {
+                            entry_id: entry,
+                            runtime_key: appended,
+                            target,
+                        });
                     }
                 }
             }
@@ -106,6 +155,13 @@ pub(super) fn handle_raw_message(
             }
         }
         MpvEventMsg::StartFile { playlist_entry_id } => {
+            if let Ok(mut pn) = shared.prefetched_next.lock()
+                && pn
+                    .as_ref()
+                    .is_some_and(|p| p.entry_id == playlist_entry_id)
+            {
+                *pn = None;
+            }
             let next_path = shared
                 .queued
                 .lock()
@@ -243,4 +299,182 @@ fn parse_audio_format(val: &MpvValue) -> Option<AudioFormatInfo> {
         rate,
         channels,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Weak};
+
+    use tokio::sync::mpsc;
+
+    use crate::libmpv::{MpvEventMsg, MpvValue};
+    use crate::mpv_engine::{EngineEvent, PendingPromote, PlayTarget, SharedState};
+
+    use super::handle_raw_message;
+
+    fn entry_reply(entry_id: i64) -> MpvValue {
+        let mut map = BTreeMap::new();
+        map.insert("playlist_entry_id".to_owned(), MpvValue::Int(entry_id));
+        MpvValue::Map(map)
+    }
+
+    #[test]
+    fn append_reply_records_prefetch_and_matching_load_suppresses_auto_advance() {
+        let shared = Arc::new(SharedState::new());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let target = PlayTarget::HttpStream {
+            url: "https://rr1---sn-a.googlevideo.com/videoplayback?itag=251&c=WEB_REMIX".to_owned(),
+        };
+        let req_id = 2001;
+        shared
+            .append_requests
+            .lock()
+            .unwrap()
+            .insert(req_id, "ytm:next1234567".to_owned());
+        shared.append_is_http.lock().unwrap().insert(req_id, true);
+        shared
+            .append_targets
+            .lock()
+            .unwrap()
+            .insert(req_id, target.clone());
+
+        handle_raw_message(
+            MpvEventMsg::CommandReply {
+                request_id: req_id,
+                error: None,
+                data: entry_reply(42),
+            },
+            &shared,
+            &tx,
+            &Weak::new(),
+        );
+
+        assert!(shared.queued.lock().unwrap().contains_key(&42));
+        assert!(shared.prefetched_next.lock().unwrap().is_some());
+
+        // Non-zero start seek refuses the fast path without leaving stale prefetch behind.
+        let non_zero = shared.take_matching_prefetch("ytm:next1234567", &target, 12.0);
+        assert!(non_zero.is_none());
+        assert!(shared.prefetched_next.lock().unwrap().is_none());
+
+        // Re-record and match from start == 0: removes entry from `queued` so `StartFile`
+        // emitted for `playlist-next` will NOT emit `AdvancedToNext`.
+        shared
+            .append_requests
+            .lock()
+            .unwrap()
+            .insert(2002, "ytm:next1234567".to_owned());
+        shared.append_is_http.lock().unwrap().insert(2002, true);
+        shared
+            .append_targets
+            .lock()
+            .unwrap()
+            .insert(2002, target.clone());
+        handle_raw_message(
+            MpvEventMsg::CommandReply {
+                request_id: 2002,
+                error: None,
+                data: entry_reply(43),
+            },
+            &shared,
+            &tx,
+            &Weak::new(),
+        );
+
+        let matched = shared
+            .take_matching_prefetch("ytm:next1234567", &target, 0.0)
+            .expect("matching prefetch consumed");
+        assert_eq!(matched.entry_id, 43);
+        assert!(!shared.queued.lock().unwrap().contains_key(&43));
+
+        handle_raw_message(
+            MpvEventMsg::StartFile {
+                playlist_entry_id: 43,
+            },
+            &shared,
+            &tx,
+            &Weak::new(),
+        );
+        assert!(rx.try_recv().is_err(), "explicit promotion must not emit AdvancedToNext");
+    }
+
+    #[test]
+    fn natural_start_file_emits_advanced_and_clears_prefetch() {
+        let shared = Arc::new(SharedState::new());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let target = PlayTarget::HttpStream {
+            url: "https://rr1---sn-a.googlevideo.com/videoplayback?itag=251&c=WEB_REMIX".to_owned(),
+        };
+        shared
+            .append_requests
+            .lock()
+            .unwrap()
+            .insert(2010, "ytm:auto1234567".to_owned());
+        shared.append_is_http.lock().unwrap().insert(2010, true);
+        shared
+            .append_targets
+            .lock()
+            .unwrap()
+            .insert(2010, target);
+        handle_raw_message(
+            MpvEventMsg::CommandReply {
+                request_id: 2010,
+                error: None,
+                data: entry_reply(77),
+            },
+            &shared,
+            &tx,
+            &Weak::new(),
+        );
+
+        handle_raw_message(
+            MpvEventMsg::StartFile {
+                playlist_entry_id: 77,
+            },
+            &shared,
+            &tx,
+            &Weak::new(),
+        );
+
+        match rx.try_recv().expect("AdvancedToNext emitted") {
+            EngineEvent::AdvancedToNext(key) => assert_eq!(key, "ytm:auto1234567"),
+            other => panic!("unexpected event: {other:?}"),
+        }
+        assert!(shared.prefetched_next.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn promote_reply_error_without_live_client_reports_playback_failed() {
+        let shared = Arc::new(SharedState::new());
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        *shared.pending_promote.lock().unwrap() = Some(PendingPromote {
+            request_id: 2020,
+            runtime_key: "ytm:fail1234567".to_owned(),
+            target: PlayTarget::HttpStream {
+                url: "https://rr1---sn-a.googlevideo.com/videoplayback?itag=251".to_owned(),
+            },
+            paused: false,
+        });
+
+        handle_raw_message(
+            MpvEventMsg::CommandReply {
+                request_id: 2020,
+                error: Some("command failed".to_owned()),
+                data: MpvValue::None,
+            },
+            &shared,
+            &tx,
+            &Weak::new(),
+        );
+
+        match rx.try_recv().expect("PlaybackFailed emitted") {
+            EngineEvent::PlaybackFailed { path, reason } => {
+                assert_eq!(path, "ytm:fail1234567");
+                assert_eq!(reason, "command failed");
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        assert!(shared.pending_promote.lock().unwrap().is_none());
+    }
 }
