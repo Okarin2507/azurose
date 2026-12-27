@@ -149,10 +149,23 @@ class ReplayGainScanner(
             var outputDone = false
             var started = false
             var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
-            var pcmChunk = ByteArray(0)
-
             var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            // Accumulate decoded frames into a frame-aligned ~256 KiB buffer to cut per-frame JNI calls (~32-64x).
+            var pcmBuf = ByteArray(alignedBatchBytes(pcmEncoding, channels))
+            var pcmLen = 0
+
+            fun flushPcm() {
+                if (pcmLen == 0) return
+                val payload = if (pcmLen == pcmBuf.size) pcmBuf else pcmBuf.copyOf(pcmLen)
+                when (pcmEncoding) {
+                    AudioFormat.ENCODING_PCM_FLOAT -> batch.feedF32le(payload)
+                    ENCODING_PCM_24BIT_PACKED -> batch.feedS24le(payload)
+                    ENCODING_PCM_32BIT -> batch.feedS32le(payload)
+                    else -> batch.feedS16le(payload)
+                }
+                pcmLen = 0
+            }
 
             while (!outputDone) {
                 if (!shouldContinue()) throw CancellationException("ReplayGain scan cancelled")
@@ -177,6 +190,8 @@ class ReplayGainScanner(
                 val outIdx = codec.dequeueOutputBuffer(info, TIMEOUT_US)
                 when {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        // Flush samples decoded under the previous format before switching encoding.
+                        flushPcm()
                         val outFmt = codec.outputFormat
                         if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                             sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -194,6 +209,10 @@ class ReplayGainScanner(
                             Log.w(TAG, "R128 skipped '${track.title}': unsupported PCM encoding $pcmEncoding")
                             return "unsupported PCM encoding"
                         }
+                        val nextSize = alignedBatchBytes(pcmEncoding, channels)
+                        if (pcmBuf.size != nextSize) {
+                            pcmBuf = ByteArray(nextSize)
+                        }
                     }
                     outIdx >= 0 -> {
                         val outBuf = codec.getOutputBuffer(outIdx)
@@ -208,15 +227,16 @@ class ReplayGainScanner(
                             }
                             outBuf.position(info.offset)
                             outBuf.limit(info.offset + info.size)
-                            if (pcmChunk.size != info.size) {
-                                pcmChunk = ByteArray(info.size)
-                            }
-                            outBuf.get(pcmChunk)
-                            when (pcmEncoding) {
-                                AudioFormat.ENCODING_PCM_FLOAT -> batch.feedF32le(pcmChunk)
-                                ENCODING_PCM_24BIT_PACKED -> batch.feedS24le(pcmChunk)
-                                ENCODING_PCM_32BIT -> batch.feedS32le(pcmChunk)
-                                else -> batch.feedS16le(pcmChunk)
+                            var remaining = info.size
+                            while (remaining > 0) {
+                                val space = pcmBuf.size - pcmLen
+                                val take = minOf(remaining, space)
+                                outBuf.get(pcmBuf, pcmLen, take)
+                                pcmLen += take
+                                remaining -= take
+                                if (pcmLen == pcmBuf.size) {
+                                    flushPcm()
+                                }
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
@@ -227,6 +247,7 @@ class ReplayGainScanner(
                 }
             }
 
+            flushPcm()
             if (!started) return "no audio decoded"
             val res = batch.finishTrack() ?: return "no loudness measured"
             Log.i(
@@ -250,6 +271,7 @@ class ReplayGainScanner(
     internal companion object {
         const val TAG = "AzuroseR128"
         const val TIMEOUT_US = 10_000L
+        const val PCM_BATCH_BYTES = 256 * 1024
 
         // `AudioFormat.ENCODING_PCM_24BIT_PACKED` / `ENCODING_PCM_32BIT` (API 31; minSdk is 28):
         // decoders of hi-res FLAC/WAV may output them on Android 12+.
@@ -260,6 +282,23 @@ class ReplayGainScanner(
         internal fun isDsdFile(filePath: String): Boolean {
             val ext = filePath.substringAfterLast('/').substringAfterLast('.', "").lowercase()
             return ext == "dsf" || ext == "dff"
+        }
+
+        /** Bytes per single PCM sample for the encodings the Rust analyzer accepts. */
+        internal fun bytesPerSample(encoding: Int): Int = when (encoding) {
+            AudioFormat.ENCODING_PCM_FLOAT, ENCODING_PCM_32BIT -> 4
+            ENCODING_PCM_24BIT_PACKED -> 3
+            else -> 2
+        }
+
+        /** Largest buffer size `<= maxBytes` divisible by one multi-channel PCM frame. */
+        internal fun alignedBatchBytes(
+            encoding: Int,
+            channels: Int,
+            maxBytes: Int = PCM_BATCH_BYTES,
+        ): Int {
+            val frameBytes = bytesPerSample(encoding) * channels.coerceIn(1, 8)
+            return (maxBytes / frameBytes) * frameBytes
         }
 
         /** The PCM encodings the Rust analyzer accepts, verbatim from the decode loop. */
