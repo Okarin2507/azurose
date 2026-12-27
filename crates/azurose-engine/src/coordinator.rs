@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use azurose_core::platform::{PlatformEvent, PlatformServices, PowerProfile, RenderTier};
 use azurose_core::{Album, AppSettings, CollectionsData, PlayStats};
-use azurose_online::DiscordRpcService;
+use azurose_online::{DiscordRpcService, DiscordRpcStatus};
 use snapshot::{protocol_discord_status, protocol_power_profile, protocol_render_tier};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};

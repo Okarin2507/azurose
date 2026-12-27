@@ -302,7 +302,9 @@ class _SpringPresenceState extends State<_SpringPresence>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final bool disabled = MediaQuery.disableAnimationsOf(context);
+    final bool disabled =
+        MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.valuesOf(context).enabled;
     if (disabled && !_disabled) {
       _gen++;
       _c.stop();
@@ -344,11 +346,14 @@ class _SpringPresenceState extends State<_SpringPresence>
         Theme.of(context).extension<AzuroseMotion>() ??
         AzuroseMotion.expressive;
     final double start = _c.value.clamp(0.0, 1.0).toDouble();
+    final double velocity = _c.isAnimating ? _c.velocity : 0;
     final int gen = ++_gen;
     _c.stop();
     _c.value = start;
     _c
-        .animateWith(SpringSimulation(motion.spatialDefault, start, target, 0))
+        .animateWith(
+          SpringSimulation(motion.spatialDefault, start, target, velocity),
+        )
         .whenCompleteOrCancel(() {
           if (mounted && gen == _gen) _c.value = target;
         });

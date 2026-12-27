@@ -51,19 +51,13 @@ class QueueNowPlayingRow extends ConsumerWidget {
         ? playbackDuration
         : track.durationS;
     final bool compact = MediaQuery.sizeOf(context).width < 600;
-    final Widget duration = ValueListenableBuilder<double>(
-      valueListenable: position,
-      builder: (BuildContext context, double seconds, Widget? child) {
-        final String label = totalDuration > 0
-            ? '${formatDuration(seconds)} / ${formatDuration(totalDuration)}'
-            : (seconds > 0 ? formatDuration(seconds) : '');
-        return Text(
-          label,
-          maxLines: compact ? 1 : null,
-          overflow: compact ? TextOverflow.ellipsis : null,
-          style: text.labelMedium,
-        );
-      },
+    final Widget duration = RepaintBoundary(
+      child: _QueueElapsedLabel(
+        position: position,
+        totalDuration: totalDuration,
+        compact: compact,
+        style: text.labelMedium,
+      ),
     );
     final bool unsupported = isIosUnsupportedFormat(
       ref.watch(capabilitiesProvider),
@@ -103,7 +97,11 @@ class QueueNowPlayingRow extends ConsumerWidget {
         width: 40,
         height: 40,
         child: coverPath != null
-            ? CoverImage(path: coverPath, letter: track.album)
+            ? CoverImage(
+                path: coverPath,
+                decodeExtent: 40,
+                letter: track.album,
+              )
             : Icon(
                 AzuroseIcons.equalizer,
                 fill: 1,
@@ -123,6 +121,74 @@ class QueueNowPlayingRow extends ConsumerWidget {
         overflow: TextOverflow.ellipsis,
       ),
       trailing: trailing,
+    );
+  }
+}
+
+class _QueueElapsedLabel extends StatefulWidget {
+  const _QueueElapsedLabel({
+    required this.position,
+    required this.totalDuration,
+    required this.compact,
+    required this.style,
+  });
+
+  final ValueNotifier<double> position;
+  final double totalDuration;
+  final bool compact;
+  final TextStyle? style;
+
+  @override
+  State<_QueueElapsedLabel> createState() => _QueueElapsedLabelState();
+}
+
+class _QueueElapsedLabelState extends State<_QueueElapsedLabel> {
+  late int _seconds;
+
+  static int _roundSeconds(double value) =>
+      value.isFinite ? value.round() : -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _seconds = _roundSeconds(widget.position.value);
+    widget.position.addListener(_onPosition);
+  }
+
+  @override
+  void didUpdateWidget(covariant _QueueElapsedLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.position != widget.position) {
+      oldWidget.position.removeListener(_onPosition);
+      _seconds = _roundSeconds(widget.position.value);
+      widget.position.addListener(_onPosition);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.position.removeListener(_onPosition);
+    super.dispose();
+  }
+
+  void _onPosition() {
+    final int next = _roundSeconds(widget.position.value);
+    if (next != _seconds) {
+      setState(() => _seconds = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double seconds = _seconds.toDouble();
+    final String label = widget.totalDuration > 0
+        ? '${formatDuration(seconds)} / ${formatDuration(widget.totalDuration)}'
+        : (seconds > 0 ? formatDuration(seconds) : '');
+    return Text(
+      label,
+      maxLines: widget.compact ? 1 : null,
+      overflow: widget.compact ? TextOverflow.ellipsis : null,
+      style: widget.style,
     );
   }
 }

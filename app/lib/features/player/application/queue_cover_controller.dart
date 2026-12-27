@@ -27,6 +27,8 @@ final class QueueCoverCacheNotifier extends Notifier<Map<String, String?>> {
   final Set<String> _queued = <String>{};
   final Set<String> _inFlight = <String>{};
   final ListQueue<String> _order = ListQueue<String>();
+  final Map<String, String?> _pendingUpdates = <String, String?>{};
+  bool _flushScheduled = false;
   int _generation = 0;
   bool _disposed = false;
 
@@ -34,17 +36,21 @@ final class QueueCoverCacheNotifier extends Notifier<Map<String, String?>> {
   Map<String, String?> build() {
     ref.onDispose(() {
       _disposed = true;
+      _flushScheduled = false;
       _pending.clear();
       _queued.clear();
       _inFlight.clear();
       _order.clear();
+      _pendingUpdates.clear();
     });
     ref.listen<int>(libraryGenerationProvider, (int? previous, int next) {
       if (previous != null && next != previous) {
         _generation++;
+        _flushScheduled = false;
         _pending.clear();
         _queued.clear();
         _order.clear();
+        _pendingUpdates.clear();
         if (state.isNotEmpty) {
           state = const <String, String?>{};
         }
@@ -97,15 +103,33 @@ final class QueueCoverCacheNotifier extends Notifier<Map<String, String?>> {
     if (_disposed || generation != _generation) {
       return;
     }
-    final Map<String, String?> next = Map<String, String?>.of(state);
-    if (!next.containsKey(key)) {
-      _order.addLast(key);
-      while (_order.length > maxCachedEntries) {
-        final String evicted = _order.removeFirst();
-        next.remove(evicted);
-      }
+    _pendingUpdates[key] = path;
+    if (!_flushScheduled) {
+      _flushScheduled = true;
+      scheduleMicrotask(() => _flushUpdates(generation));
     }
-    next[key] = path;
+  }
+
+  void _flushUpdates(int generation) {
+    if (_disposed || generation != _generation) {
+      return;
+    }
+    _flushScheduled = false;
+    if (_pendingUpdates.isEmpty) {
+      return;
+    }
+    final Map<String, String?> next = Map<String, String?>.of(state);
+    _pendingUpdates.forEach((String key, String? path) {
+      if (!next.containsKey(key)) {
+        _order.addLast(key);
+        while (_order.length > maxCachedEntries) {
+          final String evicted = _order.removeFirst();
+          next.remove(evicted);
+        }
+      }
+      next[key] = path;
+    });
+    _pendingUpdates.clear();
     state = Map<String, String?>.unmodifiable(next);
   }
 }

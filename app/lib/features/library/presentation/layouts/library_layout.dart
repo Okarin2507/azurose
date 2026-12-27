@@ -111,9 +111,16 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
       _tabTransition.value = 1;
       return;
     }
+    // Desktop top bar orders tabs as Albums(0), Tracks(2), Artists(1), so map
+    // raw indices to visual positions before picking slide direction.
+    int visualIndex(int raw) => switch (raw) {
+      2 => 1,
+      1 => 2,
+      _ => raw,
+    };
     final AzuroseMotion motion = AzuroseMotion.of(context);
     _transitionFrom = from;
-    _transitionDirection = to > from ? 1 : -1;
+    _transitionDirection = visualIndex(to) > visualIndex(from) ? 1 : -1;
     _transitionActive = true;
     _tabTransition.value = 0;
     _tabTransition.animateWith(

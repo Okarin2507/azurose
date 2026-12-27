@@ -302,7 +302,7 @@ class _CenterStage extends StatelessWidget {
       duration: Durations.short4,
       reverseDuration: Durations.short4,
       switchInCurve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
-      switchOutCurve: const Interval(0.0, 0.35, curve: Curves.easeIn),
+      switchOutCurve: const Interval(0.65, 1.0, curve: Curves.easeOut),
       transitionBuilder: (Widget child, Animation<double> animation) =>
           FadeTransition(
             opacity: animation,

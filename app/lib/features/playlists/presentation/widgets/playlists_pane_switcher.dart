@@ -1,7 +1,7 @@
-// Crisp fade-through transition for desktop Playlists pane changes; snaps
-// instantly when `MediaQuery.disableAnimations` is set.
+// Delegates to shared [PaneSwitcher] for desktop Playlists pane changes.
 library;
 
+import 'package:azurose_ui/azurose_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Animated content swap for the wide Playlists detail pane.
@@ -19,48 +19,6 @@ class PlaylistsPaneSwitcher extends StatelessWidget {
   final bool expand;
 
   @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      return child;
-    }
-    return AnimatedSwitcher(
-      duration: Durations.short4,
-      reverseDuration: Durations.short4,
-      switchInCurve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
-      switchOutCurve: const Interval(0.0, 0.35, curve: Curves.easeIn),
-      layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) =>
-          Stack(
-            alignment: Alignment.topCenter,
-            fit: expand ? StackFit.expand : StackFit.loose,
-            children: <Widget>[
-              for (final Widget p in previousChildren)
-                IgnorePointer(
-                  child: ExcludeFocus(
-                    child: TickerMode(enabled: false, child: p),
-                  ),
-                ),
-              ?currentChild,
-            ],
-          ),
-      transitionBuilder: (Widget pane, Animation<double> animation) =>
-          FadeTransition(
-            opacity: animation,
-            child: AnimatedBuilder(
-              animation: animation,
-              child: pane,
-              builder: (BuildContext context, Widget? child) {
-                final bool outgoing =
-                    animation.status == AnimationStatus.reverse ||
-                    animation.status == AnimationStatus.dismissed;
-                final double dy = outgoing ? 0 : 0.015 * (1 - animation.value);
-                return FractionalTranslation(
-                  translation: Offset(0, dy),
-                  child: child,
-                );
-              },
-            ),
-          ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) =>
+      PaneSwitcher(expand: expand, child: child);
 }

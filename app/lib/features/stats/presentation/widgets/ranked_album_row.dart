@@ -49,6 +49,7 @@ class RankedAlbumRow extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: CoverImage(
                 path: coverPath,
+                decodeExtent: 44,
                 letter: album.title.isEmpty
                     ? null
                     : album.title[0].toUpperCase(),
