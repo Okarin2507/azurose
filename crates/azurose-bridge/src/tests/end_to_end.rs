@@ -556,7 +556,12 @@ fn bridge_end_to_end() {
 
     engine::shutdown().expect("shutdown");
     wait_for(&mut stream, |kind| {
-        matches!(kind, EngineEventKind::Engine(_))
+        matches!(
+            kind,
+            EngineEventKind::Engine(
+                azurose_engine::protocol::event::engine::Event::ShutdownComplete
+            )
+        )
     });
 
     // A stopped engine cannot be re-initialised, and every call reports EngineClosed.
