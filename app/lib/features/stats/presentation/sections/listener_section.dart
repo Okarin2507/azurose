@@ -129,16 +129,6 @@ class _PersonaPanel extends StatelessWidget {
   }
 }
 
-String _sourceLabel(AppLocalizations l10n, ListenSource source) =>
-    switch (source) {
-      ListenSource.local => l10n.statsSourceLocal,
-      ListenSource.spotify => l10n.statsSourceSpotify,
-      ListenSource.appleMusic => l10n.statsSourceAppleMusic,
-      ListenSource.lastFm => l10n.statsSourceLastFm,
-      ListenSource.listenBrainz => l10n.statsSourceListenBrainz,
-      ListenSource.youTubeMusic => l10n.statsSourceYouTubeMusic,
-    };
-
 class _SourcesPanel extends StatelessWidget {
   const _SourcesPanel({required this.summary});
 
@@ -214,7 +204,7 @@ class _SourcesPanel extends StatelessWidget {
                 Expanded(
                   child: Text(
                     l10n.statsSourceLine(
-                      _sourceLabel(l10n, summary.sources[i].source),
+                      statsSourceLabel(l10n, summary.sources[i].source),
                       statsThousands(summary.sources[i].listens, locale),
                       (summary.sources[i].listens * 100 + total ~/ 2) ~/ total,
                     ),

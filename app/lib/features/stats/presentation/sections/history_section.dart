@@ -97,16 +97,6 @@ class HistorySection extends StatelessWidget {
   }
 }
 
-String _sourceLabel(AppLocalizations l10n, ListenSource source) =>
-    switch (source) {
-      ListenSource.local => l10n.statsSourceLocal,
-      ListenSource.spotify => l10n.statsSourceSpotify,
-      ListenSource.appleMusic => l10n.statsSourceAppleMusic,
-      ListenSource.lastFm => l10n.statsSourceLastFm,
-      ListenSource.listenBrainz => l10n.statsSourceListenBrainz,
-      ListenSource.youTubeMusic => l10n.statsSourceYouTubeMusic,
-    };
-
 String _when(AppLocalizations l10n, String locale, int tsMs, int nowMs) {
   final int secs = ((nowMs - tsMs) ~/ 1000).clamp(0, 1 << 62);
   if (secs < 60) {
@@ -144,7 +134,7 @@ class _ListenRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
-        _sourceLabel(l10n, listen.source),
+        statsSourceLabel(l10n, listen.source),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: text.bodySmall?.copyWith(color: scheme.onSecondaryContainer),
@@ -246,7 +236,7 @@ class _ImportedSourceRow extends StatelessWidget {
           Expanded(
             child: Text(
               l10n.statsSourceLine(
-                _sourceLabel(l10n, entry.source),
+                statsSourceLabel(l10n, entry.source),
                 statsThousands(entry.listens, locale),
                 totalListens <= 0
                     ? 100

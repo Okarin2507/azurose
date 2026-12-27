@@ -19,7 +19,6 @@ crates/azurose-core/src/replaygain/decode.rs
 crates/azurose-core/src/settings.rs
 crates/azurose-core/src/smart.rs
 crates/azurose-core/src/tag_writer.rs
-crates/azurose-core/src/zip_archive/reader.rs
 crates/azurose-core/tests/contracts.rs
 crates/azurose-online/src/artwork_lookup/artist.rs
 crates/azurose-online/src/discord_rpc/worker.rs
@@ -34,7 +33,6 @@ crates/azurose-online/src/ytm/stream.rs
 crates/azurose-bridge/src/api/engine.rs
 # Carried over unchanged from legacy/android/rust/azurose-usb when the crate moved in WP6.1.
 crates/azurose-usb/src/descriptors.rs
-crates/azurose-usb/src/format.rs
 crates/azurose-usb/src/lib.rs
 crates/azurose-usb/src/stream.rs
 crates/azurose-usb/src/uac.rs

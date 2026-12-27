@@ -78,7 +78,7 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
     (year, m as u32, d as u32)
 }
 
-pub(crate) fn extract_visitor_id(body: &Value, header_visitor: Option<&str>) -> Option<String> {
+pub fn extract_visitor_id(body: &Value, header_visitor: Option<&str>) -> Option<String> {
     if let Some(v) = header_visitor.map(str::trim).filter(|s| !s.is_empty()) {
         return Some(v.to_owned());
     }
@@ -97,7 +97,7 @@ fn fallback_client_version(client_name: &str) -> &'static str {
     }
 }
 
-pub(crate) fn is_auth_expired_403(bytes: &[u8]) -> bool {
+pub fn is_auth_expired_403(bytes: &[u8]) -> bool {
     let Ok(val) = serde_json::from_slice::<Value>(bytes) else {
         return false;
     };

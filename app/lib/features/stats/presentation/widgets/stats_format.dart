@@ -5,6 +5,7 @@
 /// time in minutes below ten hours, whole hours above.
 library;
 
+import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:intl/intl.dart';
 
@@ -50,3 +51,14 @@ List<String> statsMonthNames(String locale) => <String>[
 /// One decimal place for the recap minutes slide (`12.4`), locale-aware.
 String statsOneDecimal(double value, String locale) =>
     NumberFormat.decimalPattern(locale).format((value * 10).round() / 10);
+
+/// Localised display name for a [ListenSource].
+String statsSourceLabel(AppLocalizations l10n, ListenSource source) =>
+    switch (source) {
+      ListenSource.local => l10n.statsSourceLocal,
+      ListenSource.spotify => l10n.statsSourceSpotify,
+      ListenSource.appleMusic => l10n.statsSourceAppleMusic,
+      ListenSource.lastFm => l10n.statsSourceLastFm,
+      ListenSource.listenBrainz => l10n.statsSourceListenBrainz,
+      ListenSource.youTubeMusic => l10n.statsSourceYouTubeMusic,
+    };

@@ -17,6 +17,7 @@ import 'package:azurose/features/stats/presentation/widgets/history_off_banner.d
 import 'package:azurose/features/stats/presentation/widgets/recap_due_card.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_period_control.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_dialogs.dart';
+import 'package:azurose/features/stats/presentation/widgets/stats_format.dart';
 import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -120,14 +121,7 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
 
   Future<void> _removeSource(ListenSource source) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String label = switch (source) {
-      ListenSource.local => l10n.statsSourceLocal,
-      ListenSource.spotify => l10n.statsSourceSpotify,
-      ListenSource.appleMusic => l10n.statsSourceAppleMusic,
-      ListenSource.lastFm => l10n.statsSourceLastFm,
-      ListenSource.listenBrainz => l10n.statsSourceListenBrainz,
-      ListenSource.youTubeMusic => l10n.statsSourceYouTubeMusic,
-    };
+    final String label = statsSourceLabel(l10n, source);
     // The confirmation names the ALL-TIME count for this source: removing it
     // deletes from the whole history, not just the selected period. Never fall
     // back to the selected period's counts when lifetimeSources is still null.
