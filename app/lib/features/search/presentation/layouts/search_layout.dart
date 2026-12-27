@@ -20,6 +20,7 @@ import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/application/search_activation_controller.dart';
 import 'package:azurose/features/search/application/search_controller.dart';
 import 'package:azurose/features/search/application/search_focus_controller.dart';
+import 'package:azurose/features/search/presentation/sections/search_group_section.dart';
 import 'package:azurose/features/search/presentation/sections/search_results_section.dart';
 import 'package:azurose/features/search/presentation/widgets/search_field.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
@@ -47,7 +48,9 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
   final Map<String, ActionMenuController> _menuControllers =
       <String, ActionMenuController>{};
   /// The flat visible index carrying the highlight (§4.5 top hit).
+  final ScrollController _scrollController = ScrollController();
   int _highlightedIndex = 0;
+  int _focusGen = 0;
   /// The last track tap, for the Expanded double-click-to-play rule
   /// (§7.1, matching the library Tracks tab's timing window).
   String? _lastTapHitId;
@@ -129,6 +132,7 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
     HardwareKeyboard.instance.removeHandler(_hardwareHandler);
     _fieldFocusNode.dispose();
     _fieldController.dispose();
+    _scrollController.dispose();
     for (final FocusNode node in _rowFocusNodes.values) {
       node.dispose();
     }
@@ -151,34 +155,26 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
     if (next.results == null && !next.isIdle) {
       return;
     }
-    final Set<String> live = visibleSearchHits(next)
-        .map((SearchHitRef hit) => hit.id)
-        .toSet();
+    final Set<String> live = visibleSearchHits(next).map((SearchHitRef h) => h.id).toSet();
     for (final String id in _rowFocusNodes.keys.toList()) {
-      if (!live.contains(id)) {
-        _rowFocusNodes.remove(id)?.dispose();
-      }
+      if (!live.contains(id)) _rowFocusNodes.remove(id)?.dispose();
     }
     _menuControllers.removeWhere((String id, _) => !live.contains(id));
   }
 
   void _focusHit(int flatIndex) {
-    final List<SearchHitRef> hits = visibleSearchHits(
-      ref.read(searchControllerProvider),
-    );
-    if (hits.isEmpty) {
-      return;
-    }
+    final List<SearchHitRef> hits = visibleSearchHits(ref.read(searchControllerProvider));
+    if (hits.isEmpty) return;
     final int index = flatIndex.clamp(0, hits.length - 1);
-    if (index != _highlightedIndex) {
-      setState(() => _highlightedIndex = index);
-    }
-    final FocusNode node = _focusNodeFor(hits[index]);
-    node.requestFocus();
-    final BuildContext? nodeContext = node.context;
-    if (nodeContext != null) {
-      Scrollable.ensureVisible(nodeContext);
-    }
+    if (index != _highlightedIndex) setState(() => _highlightedIndex = index);
+    final int gen = ++_focusGen;
+    revealAndFocusSearchHit(
+      node: _focusNodeFor(hits[index]),
+      scrollController: _scrollController,
+      index: index,
+      total: hits.length,
+      isCurrent: () => mounted && gen == _focusGen,
+    );
   }
 
   /// Focuses the field wherever it lives (§2.5): the page's own on
@@ -369,6 +365,7 @@ class _SearchLayoutState extends ConsumerState<SearchLayout> {
 
   Widget _section(SearchState state) => SearchResultsSection(
     state: state,
+    scrollController: _scrollController,
     highlightedIndex: _highlightedIndex,
     focusNodeFor: _focusNodeFor,
     menuControllerFor: _menuControllerFor,
