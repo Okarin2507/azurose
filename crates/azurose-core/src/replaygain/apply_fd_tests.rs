@@ -7,11 +7,11 @@ use lofty::file::TaggedFileExt;
 use lofty::probe::Probe;
 use lofty::tag::ItemKey;
 
-use super::apply_tests::{
-    apply_one, close, raw_track, result, scan, silent_result, track_by_path, write_failed, Gate,
-};
 #[cfg(feature = "fd-io")]
-use super::apply_tests::{only_raw_track, quick, saf_feed, LogicalGate};
+use super::apply_tests::{apply_one, only_raw_track, quick, saf_feed, LogicalGate};
+use super::apply_tests::{
+    close, raw_track, result, scan, silent_result, track_by_path, write_failed, Gate,
+};
 use super::*;
 use crate::library::REPLAY_GAIN_KEY;
 use crate::r128::album_gain_with_clip_prevention;
