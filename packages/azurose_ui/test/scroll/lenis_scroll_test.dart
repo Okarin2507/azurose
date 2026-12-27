@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'scroll_test_helpers.dart';
+
 Widget _host(
   Widget child, {
   TargetPlatform platform = TargetPlatform.linux,
@@ -55,16 +57,6 @@ Future<void> _wheel(
                 onRespond(allowPlatformDefault),
     ),
   );
-}
-
-Future<void> _pumpUntil(
-  WidgetTester tester,
-  bool Function() condition, {
-  int frames = 120,
-}) async {
-  for (int i = 0; i < frames && !condition(); i++) {
-    await tester.pump(const Duration(milliseconds: 16));
-  }
 }
 
 void main() {
@@ -145,7 +137,7 @@ void main() {
       expect(second, greaterThan(first));
       expect(second, lessThan(100));
 
-      await _pumpUntil(tester, () => controller.offset == 100);
+      await pumpUntil(tester, () => controller.offset == 100);
       expect(controller.offset, 100);
       expect(ScrollGlideScope.isScrollingOf(itemContext), isTrue);
 
@@ -170,7 +162,7 @@ void main() {
       await _wheel(tester, center, const Offset(0, 40));
       expect(controller.offset, 0);
 
-      await _pumpUntil(tester, () => controller.offset == 300);
+      await pumpUntil(tester, () => controller.offset == 300);
       expect(controller.offset, 300);
       await tester.pump(const Duration(milliseconds: 130));
       expect(controller.offset, 300);
@@ -289,7 +281,7 @@ void main() {
       expect(outer.offset, 0);
       await tester.pump();
       expect(inner.offset, greaterThan(0));
-      await _pumpUntil(tester, () => inner.offset == 100);
+      await pumpUntil(tester, () => inner.offset == 100);
       expect(inner.offset, 100);
       expect(outer.offset, 0);
       await tester.pump(const Duration(milliseconds: 130));
@@ -339,7 +331,7 @@ void main() {
       expect(outer.offset, 0);
       await tester.pump();
       expect(outer.offset, greaterThan(0));
-      await _pumpUntil(tester, () => outer.offset == 100);
+      await pumpUntil(tester, () => outer.offset == 100);
       expect(outer.offset, 100);
       expect(inner.offset, innerMax);
       await tester.pump(const Duration(milliseconds: 130));
@@ -463,7 +455,7 @@ void main() {
       // Jump externally and send another notch before the next tick runs.
       controller.jumpTo(500);
       await _wheel(tester, center, const Offset(0, 40));
-      await _pumpUntil(tester, () => (controller.offset - 600).abs() < 0.01);
+      await pumpUntil(tester, () => (controller.offset - 600).abs() < 0.01);
       expect(controller.offset, closeTo(600, 0.01));
     });
 
