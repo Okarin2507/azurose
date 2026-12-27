@@ -1344,10 +1344,19 @@ fn discard_queued_audio(
 ) -> bool {
     let mut skipped_frames = out.pending.take().map_or(0, |p| out.frames[p]);
     out.real_frames.iter_mut().for_each(|r| *r = 0);
-    let mut queued: Vec<usize> = (0..out.urbs.len()).filter(|&i| out.in_flight[i]).collect();
-    queued.sort_unstable_by_key(|&i| out.seq[i]);
-    let mut cancelled = vec![false; out.urbs.len()];
-    for &i in queued.iter().skip(SEEK_KEEP_URBS) {
+    let mut queued = [0usize; MAX_OUT_URBS];
+    let mut queued_len = 0usize;
+    debug_assert!(out.urbs.len() <= MAX_OUT_URBS);
+    let urb_count = out.urbs.len().min(MAX_OUT_URBS);
+    for i in 0..urb_count {
+        if out.in_flight[i] {
+            queued[queued_len] = i;
+            queued_len += 1;
+        }
+    }
+    queued[..queued_len].sort_unstable_by_key(|&i| out.seq[i]);
+    let mut cancelled = [false; MAX_OUT_URBS];
+    for &i in queued[..queued_len].iter().skip(SEEK_KEEP_URBS) {
         if let Some(urb) = out.urbs[i].as_ref()
             && usbfs::discard_urb(fd, urb).is_ok()
         {
@@ -1357,7 +1366,7 @@ fn discard_queued_audio(
     }
     stamper.skip(skipped_frames);
     let deadline = Instant::now() + Duration::from_millis(100);
-    while (0..out.urbs.len()).any(|i| cancelled[i] && out.in_flight[i]) && Instant::now() < deadline
+    while (0..urb_count).any(|i| cancelled[i] && out.in_flight[i]) && Instant::now() < deadline
     {
         match usbfs::reap_urb_ndelay(fd) {
             Ok(Some(raw)) => {

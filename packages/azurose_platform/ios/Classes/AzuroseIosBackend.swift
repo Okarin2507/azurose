@@ -1169,8 +1169,8 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         }
         let epoch = loadEpoch
         let gainDb = replayGainDb(for: item, chain: lockedDspChainValue())
+        // `session.prepareForPlayback(sampleRate:)` already configures the category and activates.
         session.prepareForPlayback(sampleRate: 44_100)
-        session.activate()
 
         currentItem = item
         currentGainDb = gainDb

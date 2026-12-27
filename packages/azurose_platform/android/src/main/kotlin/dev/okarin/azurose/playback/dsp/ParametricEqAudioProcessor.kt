@@ -101,7 +101,8 @@ class ParametricEqAudioProcessor : BaseAudioProcessor() {
         val cfg = pendingConfig
         val rate = inputAudioFormat.sampleRate
         val channels = inputAudioFormat.channelCount
-        if (cfg != appliedConfig || rate != configuredRate || channels != configuredChannels) {
+        // `setConfig` already deduplicates by value, so the RT thread can use O(1) reference equality.
+        if (cfg !== appliedConfig || rate != configuredRate || channels != configuredChannels) {
             rebuildCoeffs(cfg, rate, channels)
         }
 
