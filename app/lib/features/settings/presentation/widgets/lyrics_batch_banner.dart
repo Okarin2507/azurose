@@ -8,6 +8,8 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/application/lyrics_batch_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/lyrics_batch_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
+import 'package:azurose_ui/widgets/status_banner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,82 +38,69 @@ class LyricsBatchBanner extends ConsumerWidget {
     final double? fraction = progress.discoveredTotal > 0
         ? (progress.processed / progress.discoveredTotal).clamp(0.0, 1.0)
         : null;
-    return Material(
-      color: scheme.surfaceContainerHigh,
-      elevation: 6,
-      shadowColor: scheme.shadow.withValues(alpha: 0.35),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.65)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(AzuroseIcons.lyrics, size: 18, color: scheme.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    progress.discoveredTotal > 0
-                        ? l10n.lyricsBatchRunning(
-                            progress.processed,
-                            progress.discoveredTotal,
-                          )
-                        : l10n.lyricsBatchDiscovering,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+    return StatusBannerCard(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(AzuroseIcons.lyrics, size: 18, color: scheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  progress.discoveredTotal > 0
+                      ? l10n.lyricsBatchRunning(
+                          progress.processed,
+                          progress.discoveredTotal,
+                        )
+                      : l10n.lyricsBatchDiscovering,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+              Semantics(
+                label: hasOverlay ? null : l10n.lyricsBatchTitle,
+                child: IconButton(
+                  icon: const Icon(AzuroseIcons.openInFull, size: 16),
+                  tooltip: hasOverlay ? l10n.lyricsBatchTitle : null,
+                  onPressed: () => showLyricsBatchDialog(
+                    navigatorKey?.currentContext ?? context,
+                  ),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(28, 28),
+                    maximumSize: const Size(28, 28),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                 ),
-                Semantics(
-                  label: hasOverlay ? null : l10n.lyricsBatchTitle,
-                  child: IconButton(
-                    icon: const Icon(AzuroseIcons.openInFull, size: 16),
-                    tooltip: hasOverlay ? l10n.lyricsBatchTitle : null,
-                    onPressed: () => showLyricsBatchDialog(
-                      navigatorKey?.currentContext ?? context,
-                    ),
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size(28, 28),
-                      maximumSize: const Size(28, 28),
-                      padding: EdgeInsets.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
+              ),
+              Semantics(
+                label: hasOverlay ? null : l10n.lyricsBatchCancel,
+                child: IconButton(
+                  icon: const Icon(AzuroseIcons.close, size: 16),
+                  tooltip: hasOverlay ? l10n.lyricsBatchCancel : null,
+                  onPressed: () =>
+                      ref.read(lyricsBatchActionsProvider).cancel(),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(28, 28),
+                    maximumSize: const Size(28, 28),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                 ),
-                Semantics(
-                  label: hasOverlay ? null : l10n.lyricsBatchCancel,
-                  child: IconButton(
-                    icon: const Icon(AzuroseIcons.close, size: 16),
-                    tooltip: hasOverlay ? l10n.lyricsBatchCancel : null,
-                    onPressed: () =>
-                        ref.read(lyricsBatchActionsProvider).cancel(),
-                    style: IconButton.styleFrom(
-                      minimumSize: const Size(28, 28),
-                      maximumSize: const Size(28, 28),
-                      padding: EdgeInsets.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (fraction != null) ...<Widget>[
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(value: fraction),
               ),
             ],
+          ),
+          if (fraction != null) ...<Widget>[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: AzuroseLinearProgress(value: fraction),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
