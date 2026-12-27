@@ -15,6 +15,7 @@ mod kugou;
 mod lrclib;
 mod lyrics_ovh;
 mod netease;
+mod search;
 
 pub(super) const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 pub(super) const HTTP_TIMEOUT: Duration = Duration::from_secs(6);
