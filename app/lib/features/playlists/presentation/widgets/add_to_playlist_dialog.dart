@@ -10,6 +10,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 
 import 'dart:async';
 
@@ -175,12 +176,12 @@ class _AddToPlaylistPickerState extends ConsumerState<AddToPlaylistPicker> {
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 8),
-            if (_busy) const LinearProgressIndicator(),
+            if (_busy) const AzuroseLinearProgress(),
             Flexible(
               child: collections.when(
                 loading: () => const Padding(
                   padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: AzuroseCircularProgress()),
                 ),
                 error: (Object error, StackTrace stack) => Padding(
                   padding: const EdgeInsets.all(16),

@@ -16,6 +16,7 @@ import 'package:azurose/features/player/application/full_player_controller.dart'
 import 'package:azurose/features/player/application/video_texture_controller.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_wide_layout.dart';
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -70,7 +71,7 @@ class _FullPlayerLayerState extends ConsumerState<FullPlayerLayer> {
       // No snapshot yet (§8.2: a thin progress line, no page spinner).
       return Material(
         color: scheme.surface,
-        child: const Column(children: <Widget>[LinearProgressIndicator()]),
+        child: const Column(children: <Widget>[AzuroseLinearProgress()]),
       );
     }
     final String? coverPath = ref.watch(currentCoverProvider);

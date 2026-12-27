@@ -21,6 +21,7 @@ import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/lyric_picker_dialog.dart';
 import 'package:azurose/features/player/presentation/widgets/synced_lyrics_view.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -193,7 +194,7 @@ class _LyricsTabState extends ConsumerState<LyricsTab> {
     final TextTheme text = Theme.of(context).textTheme;
     return Column(
       children: <Widget>[
-        const LinearProgressIndicator(),
+        const AzuroseLinearProgress(),
         Expanded(
           child: Center(
             child: Text(l10n.lyricsLoading, style: text.bodyMedium),

@@ -16,6 +16,7 @@ import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -67,7 +68,7 @@ class OnboardingPage extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (state.picking) const LinearProgressIndicator(),
+            if (state.picking) const AzuroseLinearProgress(),
             Expanded(
               child: StateMessage(
                 icon: AzuroseIcons.libraryMusic,

@@ -18,6 +18,7 @@ import 'package:azurose/features/search/presentation/sections/search_recents_sec
 import 'package:azurose/features/search/presentation/widgets/search_hit_tile.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -219,7 +220,7 @@ class SearchResultsSection extends ConsumerWidget {
     }
     final SearchResults? results = state.results;
     final Widget progress = state.showProgress
-        ? const LinearProgressIndicator()
+        ? const AzuroseLinearProgress()
         : const SizedBox.shrink();
     // Error with nothing to show: the full error state (§8.1 S8).
     if (state.failed && (results == null || results.isEmpty)) {

@@ -30,6 +30,7 @@ import 'package:azurose/features/player/presentation/widgets/queue_minimal_list.
 import 'package:azurose/features/player/presentation/widgets/queue_row_actions.dart';
 import 'package:azurose/features/player/presentation/widgets/save_queue_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -363,7 +364,7 @@ class _LoadingBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Column(
       children: <Widget>[
-        LinearProgressIndicator(),
+        AzuroseLinearProgress(),
         Expanded(child: SizedBox()),
       ],
     );

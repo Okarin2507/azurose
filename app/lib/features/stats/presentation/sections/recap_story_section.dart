@@ -14,6 +14,7 @@ import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/presentation/widgets/recap_slides.dart';
 import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -275,7 +276,7 @@ class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const SizedBox(width: 220, child: LinearProgressIndicator()),
+            const SizedBox(width: 220, child: AzuroseLinearProgress()),
             const SizedBox(height: 16),
             Text(l10n.statsRecapPreparing),
           ],
