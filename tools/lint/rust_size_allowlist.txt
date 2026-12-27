@@ -6,18 +6,11 @@ crates/azurose-audio-linux/src/alsa_mixer.rs
 crates/azurose-audio-linux/src/pipewire_bridge.rs
 crates/azurose-audio-mpv/src/libmpv.rs
 crates/azurose-audio-mpv/src/mpv_engine/mod.rs
-crates/azurose-audio-mpv/src/video.rs
 crates/azurose-core/src/library.rs
 crates/azurose-core/src/listens/recap.rs
-crates/azurose-core/src/listens/store.rs
-crates/azurose-core/src/lyrics.rs
-crates/azurose-core/src/models.rs
 crates/azurose-core/src/peq.rs
 crates/azurose-core/src/playlist_io/m3u/tests.rs
 crates/azurose-core/src/replaygain/apply_tests.rs
-crates/azurose-core/src/replaygain/decode.rs
-crates/azurose-core/src/settings.rs
-crates/azurose-core/src/smart.rs
 crates/azurose-core/src/tag_writer.rs
 crates/azurose-core/tests/contracts.rs
 crates/azurose-online/src/artwork_lookup/artist.rs
@@ -26,7 +19,6 @@ crates/azurose-online/src/lyrics_lookup/mod.rs
 crates/azurose-online/src/playlist_import.rs
 crates/azurose-online/src/ytm/auth.rs
 crates/azurose-online/src/ytm/browser.rs
-crates/azurose-online/src/ytm/innertube.rs
 crates/azurose-online/src/ytm/stream.rs
 # Oversized after phase/p6 merged dev (WP6.2 foreign-backend wiring, WP6.4 ReplayGain
 # queue/gates); split when a WP next touches them.
