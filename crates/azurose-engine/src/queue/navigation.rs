@@ -1,5 +1,7 @@
 //! Queue navigation: jumps, next/previous, gapless reconciliation and crossfade policy.
 
+use std::sync::Arc;
+
 use azurose_core::PlayableTrack;
 
 use super::model::{Current, MpvAdvance, PlaybackQueue};
@@ -185,7 +187,7 @@ impl PlaybackQueue {
     }
 }
 
-fn find_in(list: &[PlayableTrack], hint: usize, track_key: &str) -> Option<usize> {
+fn find_in(list: &[Arc<PlayableTrack>], hint: usize, track_key: &str) -> Option<usize> {
     let len = list.len();
     if len == 0 {
         return None;

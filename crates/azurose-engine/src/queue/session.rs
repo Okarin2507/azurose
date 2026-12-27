@@ -10,6 +10,7 @@
 //! current track, whichever section holds it.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use azurose_core::{PlayableTrack, SessionState, Track};
 
@@ -83,12 +84,17 @@ impl PlaybackQueue {
         original_queue_ids: Option<&[String]>,
         user_queue_ids: Option<&[String]>,
     ) -> Option<RestoredSession> {
-        let resolve = |ids: &[String]| -> Vec<PlayableTrack> {
+        // Share one `Arc<PlayableTrack>` per track id across `original`, `order`, and `play_next`
+        // so restoring a shuffled session clones each `Track` only once.
+        let mut cache: HashMap<&str, Arc<PlayableTrack>> = HashMap::new();
+        let mut resolve = |ids: &[String]| -> Vec<Arc<PlayableTrack>> {
             ids.iter()
                 .filter_map(|id| {
-                    track_map
-                        .get(id.as_str())
-                        .map(|t| PlayableTrack::Local((*t).clone()))
+                    let (&key, &track) = track_map.get_key_value(id.as_str())?;
+                    let arc = cache
+                        .entry(key)
+                        .or_insert_with(|| Arc::new(PlayableTrack::Local(track.clone())));
+                    Some(Arc::clone(arc))
                 })
                 .collect()
         };
@@ -106,7 +112,7 @@ impl PlaybackQueue {
         };
         self.source.original = if state.shuffle {
             original_queue_ids
-                .map(resolve)
+                .map(&mut resolve)
                 .filter(|orig| !orig.is_empty())
         } else {
             None

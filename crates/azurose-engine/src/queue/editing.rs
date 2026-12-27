@@ -1,6 +1,7 @@
 //! Queue editing: removal, clearing, reordering and library refresh.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use azurose_core::{PlayableTrack, Track};
 
@@ -413,24 +414,24 @@ impl PlaybackQueue {
     }
 
     fn retain_tracks(&mut self, keep: impl Fn(&PlayableTrack) -> bool) -> (bool, bool) {
-        let user_changed = self.play_next.iter().any(|t| !keep(t));
-        let source_changed = self.source.order.iter().any(|t| !keep(t));
+        let user_changed = self.play_next.iter().any(|t| !keep(t.as_ref()));
+        let source_changed = self.source.order.iter().any(|t| !keep(t.as_ref()));
         let original_changed = self
             .source
             .original
             .as_ref()
-            .is_some_and(|b| b.iter().any(|t| !keep(t)));
+            .is_some_and(|b| b.iter().any(|t| !keep(t.as_ref())));
         if !user_changed && !source_changed && !original_changed {
             return (false, false);
         }
 
         let current_removed = self.current().is_some_and(|t| !keep(t));
         if let Some(back) = self.source.original.as_mut() {
-            back.retain(&keep);
+            back.retain(|t| keep(t.as_ref()));
         }
         if current_removed {
-            self.play_next.retain(&keep);
-            self.source.order.retain(&keep);
+            self.play_next.retain(|t| keep(t.as_ref()));
+            self.source.order.retain(|t| keep(t.as_ref()));
             self.play_next_pos = 0;
             self.source.cursor = 0;
             self.source.user_boundary = 0;
@@ -441,13 +442,13 @@ impl PlaybackQueue {
 
         let user_current = self.current_in(true);
         let removed_before = match user_current {
-            Some(c) => self.play_next[..c].iter().filter(|t| !keep(t)).count(),
+            Some(c) => self.play_next[..c].iter().filter(|t| !keep(t.as_ref())).count(),
             None => self.play_next[..self.play_next_pos.min(self.play_next.len())]
                 .iter()
-                .filter(|t| !keep(t))
+                .filter(|t| !keep(t.as_ref()))
                 .count(),
         };
-        self.play_next.retain(&keep);
+        self.play_next.retain(|t| keep(t.as_ref()));
         match user_current {
             Some(c) => {
                 let nc = c - removed_before;
@@ -463,10 +464,13 @@ impl PlaybackQueue {
 
         let source_current = self.current_in(false);
         let removed_before = match source_current {
-            Some(c) => self.source.order[..c].iter().filter(|t| !keep(t)).count(),
+            Some(c) => self.source.order[..c]
+                .iter()
+                .filter(|t| !keep(t.as_ref()))
+                .count(),
             None => self.source.order[..self.source.cursor.min(self.source.order.len())]
                 .iter()
-                .filter(|t| !keep(t))
+                .filter(|t| !keep(t.as_ref()))
                 .count(),
         };
         let removed_before_boundary = self.source.order[..self
@@ -474,9 +478,9 @@ impl PlaybackQueue {
             .user_boundary
             .min(self.source.order.len())]
             .iter()
-            .filter(|t| !keep(t))
+            .filter(|t| !keep(t.as_ref()))
             .count();
-        self.source.order.retain(&keep);
+        self.source.order.retain(|t| keep(t.as_ref()));
         self.source.user_boundary = self
             .source
             .user_boundary
@@ -494,17 +498,24 @@ impl PlaybackQueue {
     }
 
     pub(crate) fn refresh_from_library(&mut self, track_map: &HashMap<&str, &Track>) {
-        let fresh = |item: &mut PlayableTrack| {
-            if let PlayableTrack::Local(t) = item
+        // Cache refreshed `Arc`s per track id so duplicates shared across `play_next`,
+        // `source.order`, and `source.original` clone the `Track` only once, and existing
+        // `UndoSlot` snapshots holding old `Arc`s are never mutated.
+        let mut cache: HashMap<&str, Arc<PlayableTrack>> = HashMap::new();
+        let mut fresh = |item: &mut Arc<PlayableTrack>| {
+            if let PlayableTrack::Local(t) = item.as_ref()
                 && let Some(&f) = track_map.get(t.id.as_str())
             {
-                *t = f.clone();
+                let arc = cache
+                    .entry(f.id.as_str())
+                    .or_insert_with(|| Arc::new(PlayableTrack::Local(f.clone())));
+                *item = Arc::clone(arc);
             }
         };
-        self.play_next.iter_mut().for_each(fresh);
-        self.source.order.iter_mut().for_each(fresh);
+        self.play_next.iter_mut().for_each(&mut fresh);
+        self.source.order.iter_mut().for_each(&mut fresh);
         if let Some(back) = self.source.original.as_mut() {
-            back.iter_mut().for_each(fresh);
+            back.iter_mut().for_each(&mut fresh);
         }
     }
 }
@@ -512,9 +523,9 @@ impl PlaybackQueue {
 /// The queue from before shuffle keeps no more copies of a removed track than the play order still
 /// has, so a duplicate id elsewhere is never dropped by mistake.
 fn prune_original(
-    original: &mut Option<Vec<PlayableTrack>>,
+    original: &mut Option<Vec<Arc<PlayableTrack>>>,
     removed: &PlayableTrack,
-    order: &[PlayableTrack],
+    order: &[Arc<PlayableTrack>],
 ) {
     let Some(back) = original.as_mut() else {
         return;

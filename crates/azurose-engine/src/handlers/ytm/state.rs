@@ -169,13 +169,13 @@ impl YtmState {
     }
 }
 
-pub(crate) fn dedup_radio_tracks(
-    existing_queue: &[azurose_core::PlayableTrack],
+pub(crate) fn dedup_radio_tracks<'a>(
+    existing_queue: impl IntoIterator<Item = &'a azurose_core::PlayableTrack>,
     candidates: Vec<YtmTrack>,
     limit: usize,
 ) -> Vec<azurose_core::PlayableTrack> {
     let mut seen: HashSet<String> = existing_queue
-        .iter()
+        .into_iter()
         .filter_map(azurose_core::PlayableTrack::ytm_track)
         .map(|y| y.video_id.clone())
         .collect();

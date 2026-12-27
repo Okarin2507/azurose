@@ -147,7 +147,7 @@ impl Coordinator {
                             .play_next_tracks()
                             .iter()
                             .chain(self.queue.source_tracks().iter())
-                            .filter_map(azurose_core::PlayableTrack::ytm_track)
+                            .filter_map(|t| t.ytm_track())
                             .find(|y| y.key.as_ref() == track_key)
                             .and_then(|y| y.artwork_url.clone())
                     });

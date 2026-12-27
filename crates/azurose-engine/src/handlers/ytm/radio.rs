@@ -105,7 +105,7 @@ impl Coordinator {
             self.queue.repeat(),
             self.ytm.radio_in_flight.is_some(),
             self.queue.pending_after_current(),
-            self.queue.source_tracks().last(),
+            self.queue.source_tracks().last().map(Arc::as_ref),
         ) else {
             return;
         };
@@ -122,8 +122,11 @@ impl Coordinator {
         }
         match done.result {
             Ok(page) => {
-                let tracks =
-                    dedup_radio_tracks(self.queue.source_tracks(), page.tracks, MAX_RADIO_BATCH);
+                let tracks = dedup_radio_tracks(
+                    self.queue.source_tracks().iter().map(Arc::as_ref),
+                    page.tracks,
+                    MAX_RADIO_BATCH,
+                );
                 if !tracks.is_empty() {
                     let _ = self.queue.append_auto(tracks);
                     self.emit_queue();
