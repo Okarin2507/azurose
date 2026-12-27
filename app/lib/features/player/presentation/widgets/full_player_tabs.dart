@@ -24,32 +24,45 @@ class FullPlayerTabs extends ConsumerStatefulWidget {
 }
 
 class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+    with TickerProviderStateMixin {
+  TabController? _tabs;
+  Duration? _tabDuration;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final Duration next = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : kTabScrollDuration;
+    if (_tabs != null && next == _tabDuration) {
+      return;
+    }
+    _tabDuration = next;
+    final int index =
+        _tabs?.index ?? fullPlayerWideIndex(ref.read(fullPlayerProvider).tab);
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     _tabs = TabController(
       length: 2,
       vsync: this,
-      initialIndex: fullPlayerWideIndex(ref.read(fullPlayerProvider).tab),
-    );
-    _tabs.addListener(_onTabChanged);
+      initialIndex: index,
+      animationDuration: next,
+    )..addListener(_onTabChanged);
   }
 
   @override
   void dispose() {
-    _tabs.removeListener(_onTabChanged);
-    _tabs.dispose();
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     super.dispose();
   }
 
   void _onTabChanged() {
-    if (_tabs.indexIsChanging) {
+    final TabController? tabs = _tabs;
+    if (tabs == null || tabs.indexIsChanging) {
       return;
     }
-    final FullPlayerTab tab = fullPlayerTabFromWideIndex(_tabs.index);
+    final FullPlayerTab tab = fullPlayerTabFromWideIndex(tabs.index);
     if (tab != ref.read(fullPlayerProvider).tab) {
       ref.read(fullPlayerProvider.notifier).selectTab(tab);
     }
@@ -57,6 +70,7 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
 
   @override
   Widget build(BuildContext context) {
+    final TabController tabs = _tabs!;
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
@@ -65,8 +79,8 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
       FullPlayerState? previous,
       FullPlayerState next,
     ) {
-      if (_tabs.index != fullPlayerWideIndex(next.tab)) {
-        _tabs.animateTo(fullPlayerWideIndex(next.tab));
+      if (tabs.index != fullPlayerWideIndex(next.tab)) {
+        tabs.animateTo(fullPlayerWideIndex(next.tab));
       }
     });
     final bool onUpNext =
@@ -90,7 +104,7 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
             children: <Widget>[
               Expanded(
                 child: TabBar(
-                  controller: _tabs,
+                  controller: tabs,
                   isScrollable: true,
                   tabAlignment: TabAlignment.start,
                   indicatorSize: TabBarIndicatorSize.label,
@@ -127,7 +141,7 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
         ),
         Expanded(
           child: TabBarView(
-            controller: _tabs,
+            controller: tabs,
             children: const <Widget>[UpNextTab(minimal: true), LyricsTab()],
           ),
         ),

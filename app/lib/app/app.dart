@@ -140,6 +140,7 @@ class AzuroseApp extends ConsumerWidget {
           // MediaQuery override (WP5.8).
           builder: (BuildContext context, Widget? child) {
             final MediaQueryData mediaQuery = MediaQuery.of(context);
+            final bool appVisible = AppLifecycleObserver.isVisibleOf(context);
             // WP6.5: transparent system bars with icon brightness matching the
             // active theme (light surfaces get dark icons, dark surfaces light).
             return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -147,7 +148,9 @@ class AzuroseApp extends ConsumerWidget {
               child: MediaQuery(
                 data: mediaQuery.copyWith(
                   disableAnimations:
-                      mediaQuery.disableAnimations || !animationsEnabled,
+                      mediaQuery.disableAnimations ||
+                      !animationsEnabled ||
+                      !appVisible,
                 ),
                 child: AppSnackBarHost(
                   child: AppShortcuts(

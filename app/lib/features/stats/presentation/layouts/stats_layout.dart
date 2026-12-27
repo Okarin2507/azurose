@@ -32,32 +32,44 @@ class StatsLayout extends ConsumerStatefulWidget {
 }
 
 class _StatsLayoutState extends ConsumerState<StatsLayout>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+    with TickerProviderStateMixin {
+  TabController? _tabs;
+  Duration? _tabDuration;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final Duration next = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : kTabScrollDuration;
+    if (_tabs != null && next == _tabDuration) {
+      return;
+    }
+    _tabDuration = next;
+    final int index = _tabs?.index ?? ref.read(statsControllerProvider).tab.index;
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     _tabs = TabController(
       length: StatsTab.values.length,
-      initialIndex: ref.read(statsControllerProvider).tab.index,
+      initialIndex: index,
       vsync: this,
-    );
-    _tabs.addListener(_onTabChanged);
+      animationDuration: next,
+    )..addListener(_onTabChanged);
   }
 
   @override
   void dispose() {
-    _tabs.removeListener(_onTabChanged);
-    _tabs.dispose();
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     super.dispose();
   }
 
   void _onTabChanged() {
-    if (!_tabs.indexIsChanging) {
+    final TabController? tabs = _tabs;
+    if (tabs != null && !tabs.indexIsChanging) {
       ref
           .read(statsControllerProvider.notifier)
-          .setTab(StatsTab.values[_tabs.index]);
+          .setTab(StatsTab.values[tabs.index]);
     }
   }
 
@@ -158,13 +170,14 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
 
   @override
   Widget build(BuildContext context) {
+    final TabController tabs = _tabs!;
     final AppLocalizations l10n = AppLocalizations.of(context);
     ref.listen<StatsState>(statsControllerProvider, (
       StatsState? previous,
       StatsState next,
     ) {
-      if (_tabs.index != next.tab.index) {
-        _tabs.index = next.tab.index;
+      if (tabs.index != next.tab.index) {
+        tabs.index = next.tab.index;
       }
     });
     final StatsState state = ref.watch(statsControllerProvider);
@@ -236,7 +249,7 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
                     StatsPeriodControl(state: state),
                     const SizedBox(height: 8),
                     TabBar(
-                      controller: _tabs,
+                      controller: tabs,
                       isScrollable: compact,
                       tabAlignment: compact
                           ? TabAlignment.start

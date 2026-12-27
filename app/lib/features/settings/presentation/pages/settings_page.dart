@@ -260,24 +260,26 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             children: <Widget>[
               const LinearProgressIndicator(),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: const <Widget>[
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: SkeletonBox(width: 180, height: 32),
-                    ),
-                    SizedBox(height: 16),
-                    SkeletonBox(height: 56),
-                    SizedBox(height: 24),
-                    SkeletonBox(height: 64),
-                    SizedBox(height: 12),
-                    SkeletonBox(height: 64),
-                    SizedBox(height: 12),
-                    SkeletonBox(height: 64),
-                    SizedBox(height: 12),
-                    SkeletonBox(height: 64),
-                  ],
+                child: SkeletonPulseScope(
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: const <Widget>[
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: SkeletonBox(width: 180, height: 32),
+                      ),
+                      SizedBox(height: 16),
+                      SkeletonBox(height: 56),
+                      SizedBox(height: 24),
+                      SkeletonBox(height: 64),
+                      SizedBox(height: 12),
+                      SkeletonBox(height: 64),
+                      SizedBox(height: 12),
+                      SkeletonBox(height: 64),
+                      SizedBox(height: 12),
+                      SkeletonBox(height: 64),
+                    ],
+                  ),
                 ),
               ),
             ],

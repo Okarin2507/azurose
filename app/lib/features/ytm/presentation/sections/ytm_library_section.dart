@@ -78,19 +78,21 @@ class YtmLibrarySection extends StatelessWidget {
       }
       return const Padding(
         padding: EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            LinearProgressIndicator(),
-            SizedBox(height: 16),
-            SkeletonBox(height: 56),
-            SizedBox(height: 12),
-            SkeletonBox(height: 56),
-            SizedBox(height: 12),
-            SkeletonBox(height: 56),
-            SizedBox(height: 12),
-            SkeletonBox(height: 56),
-          ],
+        child: SkeletonPulseScope(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              LinearProgressIndicator(),
+              SizedBox(height: 16),
+              SkeletonBox(height: 56),
+              SizedBox(height: 12),
+              SkeletonBox(height: 56),
+              SizedBox(height: 12),
+              SkeletonBox(height: 56),
+              SizedBox(height: 12),
+              SkeletonBox(height: 56),
+            ],
+          ),
         ),
       );
     }

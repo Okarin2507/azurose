@@ -10,18 +10,20 @@ class PlaylistsLoadingSkeleton extends StatelessWidget {
   const PlaylistsLoadingSkeleton({super.key});
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(16),
-    children: const <Widget>[
-      SkeletonBox(height: 56),
-      SizedBox(height: 12),
-      SkeletonBox(height: 56),
-      SizedBox(height: 12),
-      SkeletonBox(height: 56),
-      SizedBox(height: 12),
-      SkeletonBox(height: 56),
-      SizedBox(height: 12),
-      SkeletonBox(height: 56),
-    ],
+  Widget build(BuildContext context) => SkeletonPulseScope(
+    child: ListView(
+      padding: const EdgeInsets.all(16),
+      children: const <Widget>[
+        SkeletonBox(height: 56),
+        SizedBox(height: 12),
+        SkeletonBox(height: 56),
+        SizedBox(height: 12),
+        SkeletonBox(height: 56),
+        SizedBox(height: 12),
+        SkeletonBox(height: 56),
+        SizedBox(height: 12),
+        SkeletonBox(height: 56),
+      ],
+    ),
   );
 }

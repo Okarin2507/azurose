@@ -96,17 +96,25 @@ class StatsBodySection extends StatelessWidget {
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: 16),
-          const Row(
-            children: <Widget>[
-              Expanded(child: SkeletonBox(height: 96)),
-              SizedBox(width: 16),
-              Expanded(child: SkeletonBox(height: 96)),
-              SizedBox(width: 16),
-              Expanded(child: SkeletonBox(height: 96)),
-            ],
+          const SkeletonPulseScope(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(child: SkeletonBox(height: 96)),
+                    SizedBox(width: 16),
+                    Expanded(child: SkeletonBox(height: 96)),
+                    SizedBox(width: 16),
+                    Expanded(child: SkeletonBox(height: 96)),
+                  ],
+                ),
+                SizedBox(height: 16),
+                SkeletonBox(height: 240),
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
-          const SkeletonBox(height: 240),
         ],
       );
     }

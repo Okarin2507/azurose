@@ -12,16 +12,34 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Sends [TickMode] changes as the window gains/loses focus and the app is hidden,
-/// disables Dart tickers while hidden/backgrounded, and evicts decoded images so
-/// background audio stays light on RAM.
+/// exposes visibility via [isVisibleOf] (folded into `MediaQuery.disableAnimations`
+/// so animations stop without pausing Riverpod 3 `ref.watch` subscriptions under
+/// `TickerMode`), and evicts decoded images so background audio stays light on RAM.
 class AppLifecycleObserver extends ConsumerStatefulWidget {
   const AppLifecycleObserver({required this.child, super.key});
 
   final Widget child;
 
+  /// True while the app is neither backgrounded nor minimised/hidden to tray.
+  static bool isVisibleOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_AppVisibilityScope>()
+          ?.visible ??
+      true;
+
   @override
   ConsumerState<AppLifecycleObserver> createState() =>
       _AppLifecycleObserverState();
+}
+
+class _AppVisibilityScope extends InheritedWidget {
+  const _AppVisibilityScope({required this.visible, required super.child});
+
+  final bool visible;
+
+  @override
+  bool updateShouldNotify(_AppVisibilityScope oldWidget) =>
+      visible != oldWidget.visible;
 }
 
 class _AppLifecycleObserverState extends ConsumerState<AppLifecycleObserver>
@@ -108,8 +126,8 @@ class _AppLifecycleObserverState extends ConsumerState<AppLifecycleObserver>
   }
 
   @override
-  Widget build(BuildContext context) => TickerMode(
-    enabled: _lifecycleVisible && _windowVisible,
+  Widget build(BuildContext context) => _AppVisibilityScope(
+    visible: _lifecycleVisible && _windowVisible,
     child: widget.child,
   );
 }

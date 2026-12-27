@@ -105,19 +105,21 @@ class _FeedLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Padding(
     padding: EdgeInsets.all(16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        LinearProgressIndicator(),
-        SizedBox(height: 16),
-        SkeletonBox(height: 24, width: 140),
-        SizedBox(height: 12),
-        SkeletonBox(height: 180),
-        SizedBox(height: 20),
-        SkeletonBox(height: 24, width: 180),
-        SizedBox(height: 12),
-        SkeletonBox(height: 180),
-      ],
+    child: SkeletonPulseScope(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          LinearProgressIndicator(),
+          SizedBox(height: 16),
+          SkeletonBox(height: 24, width: 140),
+          SizedBox(height: 12),
+          SkeletonBox(height: 180),
+          SizedBox(height: 20),
+          SkeletonBox(height: 24, width: 180),
+          SizedBox(height: 12),
+          SkeletonBox(height: 180),
+        ],
+      ),
     ),
   );
 }
