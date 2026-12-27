@@ -39,10 +39,24 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
         label: "dev.okarin.azurose.engine-bootstrap",
         qos: .userInitiated
     )
+    private let detachLock = NSLock()
+    private var isDetached = false
     private var channel: FlutterMethodChannel?
     private var videoChannel: IosVideoTextureChannel?
     private var foregroundObserver: NSObjectProtocol?
     private var lastDocumentsFingerprint: String?
+
+    private func detached() -> Bool {
+        detachLock.lock()
+        defer { detachLock.unlock() }
+        return isDetached
+    }
+
+    private func markDetached() {
+        detachLock.lock()
+        isDetached = true
+        detachLock.unlock()
+    }
     /// Imports of shared files Dart has not asked about yet. Main thread only.
     private var sharedOutcomes: [Result<[String], IosPickerError>] = []
 
@@ -85,27 +99,30 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
         nowPlaying.start()
 
         let supportDir = Self.applicationSupportDirectory()
-        let registered = engineRegisterBackend(backend: backend)
-        var initDescription = "already-running"
-        if !engineIsRunning() {
-            do {
-                let info = try engineInit(appDir: supportDir, backend: backend)
-                initDescription = "appDir=\(info.appDir) backend=\(info.backend) reused=\(info.reused)"
-            } catch {
-                IosDiagnostics.note("startup: the engine did not start, \(IosDiagnostics.describe(error))")
-                initDescription = "failed: \(String(describing: error))"
-                log.error("engineInit failed: \(String(describing: error), privacy: .public)")
-            }
-        }
-        log.info("plugin attached: backendRegistered=\(registered) supportDir=\(supportDir, privacy: .public) init=\(initDescription, privacy: .public) running=\(engineIsRunning()) id=\(engineInstanceId())")
-
-        nowPlaying.subscribeIfNeeded()
-        if engineIsRunning() {
-            log.info("engine running id=\(engineInstanceId()) with AVAudioEngine backend")
-        }
-
+        // Move Rust engine startup off the main thread so cold launch renders the first frame
+        // without blocking on store loads; `ensureEngine()` shares the same serial `engineQueue`.
         engineQueue.async { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, !self.detached() else { return }
+            let registered = engineRegisterBackend(backend: self.backend)
+            var initDescription = "already-running"
+            if !engineIsRunning() {
+                do {
+                    let info = try engineInit(appDir: supportDir, backend: self.backend)
+                    initDescription = "appDir=\(info.appDir) backend=\(info.backend) reused=\(info.reused)"
+                } catch {
+                    IosDiagnostics.note("startup: the engine did not start, \(IosDiagnostics.describe(error))")
+                    initDescription = "failed: \(String(describing: error))"
+                    log.error("engineInit failed: \(String(describing: error), privacy: .public)")
+                }
+            }
+            guard !self.detached() else { return }
+            log.info("plugin attached: backendRegistered=\(registered) supportDir=\(supportDir, privacy: .public) init=\(initDescription, privacy: .public) running=\(engineIsRunning()) id=\(engineInstanceId())")
+
+            self.nowPlaying.subscribeIfNeeded()
+            if engineIsRunning() {
+                log.info("engine running id=\(engineInstanceId()) with AVAudioEngine backend")
+            }
+            guard !self.detached() else { return }
             self.lastDocumentsFingerprint = self.libraryRoots.documentsAudioFingerprint()
         }
         foregroundObserver = NotificationCenter.default.addObserver(
@@ -115,7 +132,7 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
         ) { [weak self] _ in
             guard let self = self else { return }
             self.engineQueue.async { [weak self] in
-                guard let self = self, engineIsRunning() else { return }
+                guard let self = self, !self.detached(), engineIsRunning() else { return }
                 let next = self.libraryRoots.documentsAudioFingerprint()
                 let previous = self.lastDocumentsFingerprint
                 self.lastDocumentsFingerprint = next
@@ -144,7 +161,9 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
     }
 
     private func ensureEngineSync() -> Bool {
+        if detached() { return false }
         libraryRoots.waitForInitialRestore()
+        if detached() { return false }
         if !engineIsRunning() {
             do {
                 let info = try engineInit(
@@ -178,7 +197,12 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
                 }
             }
         case "engineInstanceId":
-            result(Int64(bitPattern: engineInstanceId()))
+            engineQueue.async {
+                let id = Int64(bitPattern: engineInstanceId())
+                DispatchQueue.main.async {
+                    result(id)
+                }
+            }
         case "pickIosMusicFolders":
             pick(call.method, result: result) { roots, presenter, completion in
                 roots.pickFolders(from: presenter, completion: completion)
@@ -251,6 +275,7 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
     }
 
     public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+        markDetached()
         if let obs = foregroundObserver {
             NotificationCenter.default.removeObserver(obs)
             foregroundObserver = nil

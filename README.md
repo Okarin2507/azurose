@@ -64,7 +64,7 @@ an untouched bit-perfect signal while your desktop volume keys keep working.
 | **Crossfade** | 2–12 s equal-power overlap on a secondary `libmpv` instance. Consecutive tracks from the same album stay gapless, and crossfade is bypassed automatically in Direct ALSA mode. |
 | **Direct ALSA (bit-perfect)** | Exclusive `alsa/hw:` output with D-Bus device reservation (`org.freedesktop.ReserveDevice1`) and live verification of the sample path. An optional PipeWire virtual sink (`azurose-direct-bridge`) mirrors desktop volume sliders and media keys to the DAC's hardware mixer in both directions, and restores your default sink on exit or crash. |
 | **32-band parametric EQ** | Peaking, low/high shelf and low/high pass RBJ biquads; an interactive, antialiased frequency-response graph; automatic preamp headroom; six built-in presets; saved custom profiles; and Equalizer APO / AutoEQ `.txt` import and export. |
-| **ReplayGain** | Off, track or album gain (applied in hardware on DACs with dB mixer controls in Direct mode), plus built-in ReplayGain 2.0 scanning: EBU R128 loudness with album pooling and clip prevention, decoded in process with Symphonia on desktop (feature `rg-scan`), written into the file's tags on every platform (Opus `R128_*`) and cached in `library.json`. The external [`rsgain`](https://github.com/complexlogic/rsgain) runner stays behind the `rsgain` feature for the formats Symphonia cannot decode (Opus, WMA, WavPack, APE, TAK, MPC, DSF). |
+| **ReplayGain** | Off, track or album gain (applied in hardware on DACs with dB mixer controls in Direct mode), plus built-in ReplayGain 2.0 scanning: EBU R128 loudness with album pooling and clip prevention, decoded in process with Symphonia on desktop (feature `rg-scan`), written into the file's tags on every platform (Opus `R128_*`) and cached in `library.json`. |
 | **Stream inspector** | Live codec, sample rate, bit depth and bitrate, with a badge that shows the verified output path and a detailed breakdown on hover. |
 
 ### Library, collections and metadata
@@ -182,12 +182,12 @@ single session with the **Azurose 1.0.0 release build**.
 `libmpv` and `libasound` are loaded at runtime. `libpipewire` is linked when the default
 `pipewire-bridge` feature is enabled.
 
-| Distribution | Required packages | Optional tools (`yt-dlp`, a JS runtime, `rsgain`) |
+| Distribution | Required packages | Optional tools (`yt-dlp`, a JS runtime) |
 |---|---|---|
-| **Arch Linux / Manjaro / EndeavourOS** | `sudo pacman -S mpv alsa-lib pipewire hicolor-icon-theme` | `sudo pacman -S yt-dlp deno` (and `rsgain` from the AUR) |
-| **Debian / Ubuntu / Pop!_OS / Linux Mint** | `sudo apt install libmpv2 libasound2t64 libpipewire-0.3-0` *(use `libasound2` on older releases)* | `sudo apt install yt-dlp nodejs rsgain` |
-| **Fedora / Nobara / RHEL** *(RHEL needs EPEL and RPM Fusion for `mpv-libs`)* | `sudo dnf install mpv-libs alsa-lib pipewire-libs` | `sudo dnf install yt-dlp nodejs rsgain` |
-| **openSUSE Tumbleweed / Leap** | `sudo zypper install libmpv2 libasound2 libpipewire-0_3-0` | `sudo zypper install yt-dlp nodejs rsgain` |
+| **Arch Linux / Manjaro / EndeavourOS** | `sudo pacman -S mpv alsa-lib pipewire hicolor-icon-theme` | `sudo pacman -S yt-dlp deno` |
+| **Debian / Ubuntu / Pop!_OS / Linux Mint** | `sudo apt install libmpv2 libasound2t64 libpipewire-0.3-0` *(use `libasound2` on older releases)* | `sudo apt install yt-dlp nodejs` |
+| **Fedora / Nobara / RHEL** *(RHEL needs EPEL and RPM Fusion for `mpv-libs`)* | `sudo dnf install mpv-libs alsa-lib pipewire-libs` | `sudo dnf install yt-dlp nodejs` |
+| **openSUSE Tumbleweed / Leap** | `sudo zypper install libmpv2 libasound2 libpipewire-0_3-0` | `sudo zypper install yt-dlp nodejs` |
 
 > [!NOTE]
 > Background playback (closing the window while music keeps playing) requires a desktop shell
@@ -291,7 +291,7 @@ packaging/linux/install.sh
 
 `azurose-core` defaults to **no features** (the lean, portable build). Features are opt-in per
 platform: `fs-watch` (folder watcher), `dsd`, `rg-scan` (in-process Symphonia decoding for
-ReplayGain), `rsgain` (the legacy external runner) and `fd-io` (Android SAF / iOS tag writing).
+ReplayGain) and `fd-io` (Android SAF / iOS tag writing).
 The YouTube Music code lives in `azurose-online` behind its `ytm` feature (off by default; `azurose-bridge`
 auto-enables `azurose-engine/ytm` on non-iOS targets, while iOS opts in).
 
@@ -390,7 +390,7 @@ lyrics, YouTube Music and Discord Rich Presence) run only after you enable them 
 | **Language** | [Rust](https://www.rust-lang.org/), 2024 edition (MSRV 1.89) |
 | **UI and rendering** | [iced](https://iced.rs) 0.14 (`wgpu` on Vulkan or OpenGL, Wayland and X11), [tiny-skia](https://github.com/RazrFalcon/tiny-skia) 0.11 for antialiased curves and custom controls |
 | **Material 3 theming** | In-house Material 3 Expressive UI kit, [material-colors](https://crates.io/crates/material-colors) 0.4 (Tonal Spot schemes), bundled Roboto and Material Symbols Rounded icons |
-| **Audio, video and DSP** | [mpv](https://mpv.io/) (`libmpv` through [libloading](https://crates.io/crates/libloading) 0.9), [pipewire](https://gitlab.freedesktop.org/pipewire/pipewire-rs) 0.10 / `libspa` 0.10, Direct ALSA (`libasound`), a 32-band RBJ biquad equalizer, [Symphonia](https://github.com/pdeljanov/Symphonia) 0.6 for in-process ReplayGain decoding (`rg-scan`), optional [`rsgain`](https://github.com/complexlogic/rsgain) |
+| **Audio, video and DSP** | [mpv](https://mpv.io/) (`libmpv` through [libloading](https://crates.io/crates/libloading) 0.9), [pipewire](https://gitlab.freedesktop.org/pipewire/pipewire-rs) 0.10 / `libspa` 0.10, Direct ALSA (`libasound`), a 32-band RBJ biquad equalizer, [Symphonia](https://github.com/pdeljanov/Symphonia) 0.6 for in-process ReplayGain decoding (`rg-scan`) |
 | **Async and concurrency** | [tokio](https://tokio.rs/) 1.50, [rayon](https://github.com/rayon-rs/rayon) 1.10, [futures-util](https://crates.io/crates/futures-util) 0.3 |
 | **Linux desktop** | [zbus](https://github.com/dbus2/zbus) 6.5 (MPRIS2, power profiles, ALSA device reservation), [ksni](https://github.com/iovxw/ksni) 0.3 (StatusNotifierItem tray), [ashpd](https://github.com/bilelmoussaoui/ashpd) 0.14 (XDG Desktop Portals) |
 | **Metadata and imaging** | [lofty](https://github.com/Serial-ATA/lofty-rs) 0.25, [image](https://github.com/image-rs/image) 0.25, [fast_image_resize](https://github.com/Cykooz/fast_image_resize) 6.2, [notify](https://github.com/notify-rs/notify) 9.0 |

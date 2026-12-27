@@ -13,7 +13,7 @@ use azurose_core::listens::RecapSummary;
 use azurose_core::{AppSettings, PlayableTrack};
 use tokio::sync::oneshot;
 
-use super::cache::{CacheState, LibraryFeed};
+use super::cache::{CacheState, LibraryFeed, QueryCache};
 use super::pages;
 use super::requests::QueryRequest;
 use crate::protocol::query::{
@@ -32,18 +32,11 @@ impl Engine {
         offset: u32,
         limit: u32,
     ) -> Result<Page<AlbumSummary>, QueryError> {
-        self.query_library(move |state, feed| {
-            let dataset = state.dataset(feed);
-            let order = state.album_order(feed, sort);
-            pages::albums_page(
-                &dataset,
-                &order,
-                &filter,
-                feed,
-                offset,
-                limit,
-                state.library_generation(),
-            )
+        self.query_cached(move |cache, feed, cancelled| {
+            let (dataset, order, generation) = cache.album_query(feed, sort, cancelled)?;
+            run_unless_cancelled(cancelled, || {
+                pages::albums_page(&dataset, &order, &filter, feed, offset, limit, generation)
+            })
         })
         .await
     }
@@ -56,17 +49,11 @@ impl Engine {
         offset: u32,
         limit: u32,
     ) -> Result<Page<ArtistSummary>, QueryError> {
-        self.query_library(move |state, feed| {
-            let dataset = state.dataset(feed);
-            let order = state.artist_order(feed, sort);
-            pages::artists_page(
-                &dataset,
-                &order,
-                &filter,
-                offset,
-                limit,
-                state.library_generation(),
-            )
+        self.query_cached(move |cache, feed, cancelled| {
+            let (dataset, order, generation) = cache.artist_query(feed, sort, cancelled)?;
+            run_unless_cancelled(cancelled, || {
+                pages::artists_page(&dataset, &order, &filter, offset, limit, generation)
+            })
         })
         .await
     }
@@ -109,9 +96,9 @@ impl Engine {
     /// Folds the query and returns capped album/artist/track hits plus matching playlists.
     pub async fn search(&self, query: impl Into<String>) -> Result<SearchResults, QueryError> {
         let query = query.into();
-        self.query_library(move |state, feed| {
-            let dataset = state.dataset(feed);
-            super::search::search(&dataset, feed, &query)
+        self.query_cached(move |cache, feed, cancelled| {
+            let (dataset, _) = cache.dataset_for(feed, cancelled)?;
+            run_unless_cancelled(cancelled, || super::search::search(&dataset, feed, &query))
         })
         .await
     }
@@ -124,16 +111,18 @@ impl Engine {
     /// runs on the engine's blocking pool like every other library query.
     pub async fn tracks_by_keys(&self, keys: &[String]) -> Result<Vec<PlayableTrack>, QueryError> {
         let keys = keys.to_vec();
-        self.query_library(move |state, feed| {
-            let dataset = state.dataset(feed);
-            keys.iter()
-                .filter_map(|key| dataset.track_positions.get(key).copied())
-                .map(|(album, track)| {
-                    PlayableTrack::Local(
-                        dataset.albums[album as usize].tracks[track as usize].clone(),
-                    )
-                })
-                .collect()
+        self.query_cached(move |cache, feed, cancelled| {
+            let (dataset, _) = cache.dataset_for(feed, cancelled)?;
+            run_unless_cancelled(cancelled, || {
+                keys.iter()
+                    .filter_map(|key| dataset.track_positions.get(key).copied())
+                    .map(|(album, track)| {
+                        PlayableTrack::Local(
+                            dataset.albums[album as usize].tracks[track as usize].clone(),
+                        )
+                    })
+                    .collect()
+            })
         })
         .await
     }
@@ -147,17 +136,19 @@ impl Engine {
         album_key: impl Into<String>,
     ) -> Result<Vec<PlayableTrack>, QueryError> {
         let key = album_key.into();
-        self.query_library(move |state, feed| {
-            let dataset = state.dataset(feed);
-            let Some(&album) = dataset.album_index.get(&key) else {
-                return Vec::new();
-            };
-            dataset.albums[album as usize]
-                .tracks
-                .iter()
-                .cloned()
-                .map(PlayableTrack::Local)
-                .collect()
+        self.query_cached(move |cache, feed, cancelled| {
+            let (dataset, _) = cache.dataset_for(feed, cancelled)?;
+            run_unless_cancelled(cancelled, || {
+                let Some(&album) = dataset.album_index.get(&key) else {
+                    return Vec::new();
+                };
+                dataset.albums[album as usize]
+                    .tracks
+                    .iter()
+                    .cloned()
+                    .map(PlayableTrack::Local)
+                    .collect()
+            })
         })
         .await
     }
@@ -220,6 +211,30 @@ impl Engine {
             .send(QueryRequest::ActiveListen { reply })
             .map_err(|_| QueryError::Closed)?;
         rx.await.map_err(|_| QueryError::Closed)
+    }
+
+    /// One cached page of play counters in track-id order, rebuilt only when `stats_generation`
+    /// changes.
+    pub async fn stats_page(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Page<TrackPlayStat>, QueryError> {
+        self.query_cached(move |cache, feed, cancelled| {
+            let rows = cache.stats_rows_for(feed, cancelled)?;
+            run_unless_cancelled(cancelled, || {
+                let total = rows.len() as u32;
+                let start = (offset as usize).min(rows.len());
+                let end = start.saturating_add(limit as usize).min(rows.len());
+                Page {
+                    items: rows[start..end].to_vec(),
+                    offset,
+                    total,
+                    generation: feed.stats_generation,
+                }
+            })
+        })
+        .await
     }
 
     /// The play stats as track-id-ordered rows plus the generation the snapshot reports.
@@ -294,39 +309,39 @@ impl Engine {
     ///
     /// A dropped future leaves a cancellation flag set. A blocking task that has not started yet
     /// checks the flag once and returns without doing any work, so a page the host superseded
-    /// (after a newer event it re-queried) costs nothing. A feed that was already replaced between
-    /// the load and the hand-off is also reloaded in favour of the newest one before spawning.
-    async fn query_library<T, F>(&self, f: F) -> Result<T, QueryError>
+    /// (after a newer event it re-queried) costs nothing.
+    async fn query_cached<T, F>(&self, f: F) -> Result<T, QueryError>
     where
         T: Send + 'static,
-        F: FnOnce(&mut CacheState, &LibraryFeed) -> T + Send + 'static,
+        F: FnOnce(&QueryCache, &LibraryFeed, &AtomicBool) -> Option<T> + Send + 'static,
     {
         let feed = self.feed.load();
-        let newest = self.feed.load();
-        let feed = if newest.feed_id > feed.feed_id {
-            newest
-        } else {
-            feed
-        };
         let cancelled = Arc::new(AtomicBool::new(false));
         let guard = Cancellation(Arc::clone(&cancelled));
-        let inner_cancelled = Arc::clone(&cancelled);
         let cache = Arc::clone(&self.query_cache);
         let result = self
             .handle
             .spawn_blocking(move || {
-                run_unless_cancelled(&cancelled, move || {
-                    let mut state = cache.lock();
-                    // Check again once the lock is ours: a page dropped while queued behind a
-                    // 25 000-track sort must not run after it anyway.
-                    run_unless_cancelled(&inner_cancelled, move || f(&mut state, &feed))
-                })
-                .flatten()
+                run_unless_cancelled(&cancelled, || f(&cache, &feed, &cancelled)).flatten()
             })
             .await
             .map_err(|_| QueryError::Failed)?;
         drop(guard);
         result.ok_or(QueryError::Cancelled)
+    }
+
+    async fn query_library<T, F>(&self, f: F) -> Result<T, QueryError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut CacheState, &LibraryFeed) -> T + Send + 'static,
+    {
+        self.query_cached(move |cache, feed, cancelled| {
+            let mut state = cache.write();
+            // Check again once the lock is ours: a page dropped while queued behind a
+            // 25 000-track sort must not run after it anyway.
+            run_unless_cancelled(cancelled, move || f(&mut state, feed))
+        })
+        .await
     }
 
     /// Runs `f` on the engine's blocking pool. Used by the actor-read queries, which copy a small
@@ -344,7 +359,7 @@ impl Engine {
 }
 
 /// Sets `cancelled` when the query future is dropped (including a host that abandons a page after
-/// a newer event). The blocking task holds the flag; see [`Engine::query_library`].
+/// a newer event). The blocking task holds the flag; see [`Engine::query_cached`].
 struct Cancellation(Arc<AtomicBool>);
 
 impl Drop for Cancellation {

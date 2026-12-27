@@ -133,6 +133,8 @@ final class VideoTextureController extends Notifier<int?> {
   bool _disposed = false;
   bool _attachInFlight = false;
   bool _attachFailed = false;
+  bool _windowVisible = true;
+  bool _engineViewOpen = false;
   int? _textureId;
   Bridge? _bridge;
   int? _width;
@@ -170,8 +172,37 @@ final class VideoTextureController extends Notifier<int?> {
       if (id != null) {
         unawaited(_invokeVoid('detach'));
       }
+      if (_engineViewOpen) {
+        _engineViewOpen = false;
+        unawaited(_guard(() => _activeBridge.ytmSetVideoView(false)));
+      }
     });
     return null;
+  }
+
+  /// Called by `AppLifecycleObserver` (in `app/`) when the desktop window is hidden/minimised
+  /// or restored, so MV decoding stops while invisible without importing `app/` from a feature.
+  void setWindowVisible(bool next) {
+    if (_disposed || next == _windowVisible) {
+      return;
+    }
+    _windowVisible = next;
+    if (!next) {
+      if (_textureId != null || _attachInFlight) {
+        unawaited(_detachTexture());
+      }
+      if (_engineViewOpen) {
+        _engineViewOpen = false;
+        unawaited(_guard(() => _activeBridge.ytmSetVideoView(false)));
+      }
+    } else if (_openCount > 0) {
+      _attachFailed = false;
+      _syncVideo(_video);
+      if (!_engineViewOpen) {
+        _engineViewOpen = true;
+        unawaited(_guard(() => _activeBridge.ytmSetVideoView(true)));
+      }
+    }
   }
 
   Future<Object?> _handleNativeCall(MethodCall call) async {
@@ -202,7 +233,11 @@ final class VideoTextureController extends Notifier<int?> {
       return;
     }
     _attachFailed = false;
+    if (!_windowVisible) {
+      return;
+    }
     _syncVideo(_video);
+    _engineViewOpen = true;
     await _guard(() => _activeBridge.ytmSetVideoView(true));
   }
 
@@ -224,12 +259,15 @@ final class VideoTextureController extends Notifier<int?> {
     }
     await _detachTexture();
     if (_disposed || _openCount > 0 || viewEpoch != _viewEpoch) {
-      if (!_disposed && _openCount > 0 && _video.shown) {
+      if (!_disposed && _openCount > 0 && _windowVisible && _video.shown) {
         _syncVideo(_video);
       }
       return;
     }
-    await _guard(() => _activeBridge.ytmSetVideoView(false));
+    if (_engineViewOpen) {
+      _engineViewOpen = false;
+      await _guard(() => _activeBridge.ytmSetVideoView(false));
+    }
   }
 
   /// Cover / Video toggle (`ytmSetVideoActive`).
@@ -239,7 +277,7 @@ final class VideoTextureController extends Notifier<int?> {
 
   void _syncVideo(YtmVideoInfo video) {
     _video = video;
-    if (video.shown && _openCount > 0) {
+    if (video.shown && _openCount > 0 && _windowVisible) {
       if (_textureId == null && !_attachInFlight && !_attachFailed) {
         _attachTexture();
       }
@@ -274,11 +312,11 @@ final class VideoTextureController extends Notifier<int?> {
         return;
       }
       _attachInFlight = false;
-      if (epoch != _epoch || !_video.shown || _openCount == 0) {
+      if (epoch != _epoch || !_video.shown || _openCount == 0 || !_windowVisible) {
         if (id != null) {
           await _invokeVoid('detach');
         }
-        if (!_disposed && _video.shown && _openCount > 0) {
+        if (!_disposed && _video.shown && _openCount > 0 && _windowVisible) {
           _syncVideo(_video);
         }
         return;

@@ -197,6 +197,9 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
   Widget build(BuildContext context) {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Duration animDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : Durations.short4;
     final LyricsDoc doc = widget.doc;
     return ListView.builder(
       controller: _scrollController,
@@ -238,27 +241,21 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
             child: Padding(
               key: _keyFor(index),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: active
-                  ? DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: scheme.primaryContainer.withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: row,
-                      ),
-                    )
-                  : Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      child: row,
-                    ),
+              child: AnimatedContainer(
+                duration: animDuration,
+                curve: Curves.easeOutCubic,
+                decoration: BoxDecoration(
+                  color: active
+                      ? scheme.primaryContainer.withValues(alpha: 0.5)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: row,
+              ),
             ),
           ),
         );

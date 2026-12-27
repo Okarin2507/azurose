@@ -328,6 +328,9 @@ pub trait PlatformServices: Send + Sync {
     /// Enable or disable the tray at runtime (`AppSettings::enable_tray`).
     fn set_tray_enabled(&self, enabled: bool);
 
+    /// Best-effort allocator trim hook called after heavy transient work (scan, stop, idle evict).
+    fn reclaim_memory(&self) {}
+
     /// Stop every service; called once when the engine shuts down.
     ///
     /// Runs on a blocking task and returns only after this platform's teardown finished (tray

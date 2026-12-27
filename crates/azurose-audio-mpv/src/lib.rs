@@ -33,4 +33,8 @@ impl azurose_core::backend::VideoSurface for VideoFrameSlot {
     ) -> azurose_core::backend::CopyRgbaResult {
         VideoFrameSlot::copy_rgba_frame(self, dst)
     }
+
+    fn set_frame_callback(&self, cb: Option<std::sync::Arc<dyn Fn() + Send + Sync>>) {
+        VideoFrameSlot::set_frame_callback(self, cb);
+    }
 }

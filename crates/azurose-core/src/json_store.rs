@@ -1,7 +1,10 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+const STREAM_BUF_BYTES: usize = 64 * 1024;
 
 pub(crate) enum LoadStatus<T> {
     /// Neither file exists.
@@ -66,6 +69,62 @@ pub(crate) fn load_with_backup<T>(
     }
 }
 
+/// Streaming variant of [`load_with_backup_locked`]: reads directly through a buffered reader
+/// so large JSON files (`library.json`) never sit in RAM alongside the deserialised struct.
+pub(crate) fn load_with_backup_reader_locked<T>(
+    path: &Path,
+    backup: &Path,
+    corrupt: &Path,
+    write_lock: &Mutex<()>,
+    parse: impl Fn(BufReader<File>) -> Option<T>,
+) -> LoadStatus<T> {
+    if let Ok(file) = File::open(path)
+        && let Some(value) = parse(BufReader::with_capacity(STREAM_BUF_BYTES, file))
+    {
+        return LoadStatus::Ok(value);
+    }
+    let _guard = write_lock.lock().unwrap_or_else(|p| p.into_inner());
+    load_with_backup_reader(path, backup, corrupt, parse)
+}
+
+/// Streaming variant of [`load_with_backup`]. Restores a valid backup via temp-file copy + rename
+/// without loading the file bytes into memory.
+pub(crate) fn load_with_backup_reader<T>(
+    path: &Path,
+    backup: &Path,
+    corrupt: &Path,
+    parse: impl Fn(BufReader<File>) -> Option<T>,
+) -> LoadStatus<T> {
+    let primary_exists = path.exists();
+    if primary_exists {
+        if let Ok(file) = File::open(path)
+            && let Some(val) = parse(BufReader::with_capacity(STREAM_BUF_BYTES, file))
+        {
+            return LoadStatus::Ok(val);
+        }
+        let _ = fs::copy(path, corrupt);
+    }
+    if backup.exists()
+        && let Ok(file) = File::open(backup)
+        && let Some(val) = parse(BufReader::with_capacity(STREAM_BUF_BYTES, file))
+    {
+        let tmp = unique_sibling(path);
+        if fs::copy(backup, &tmp).is_ok() {
+            if fs::rename(&tmp, path).is_err() {
+                let _ = fs::remove_file(&tmp);
+            }
+        } else {
+            let _ = fs::remove_file(&tmp);
+        }
+        return LoadStatus::Restored(val);
+    }
+    if primary_exists {
+        LoadStatus::Corrupt
+    } else {
+        LoadStatus::Missing
+    }
+}
+
 /// Atomically writes `bytes` to `path` via a unique sibling temp file, keeping any existing `path`
 /// as `backup` first. Caller must already hold any cross-thread store lock.
 pub(crate) fn save_atomic_bytes(
@@ -73,11 +132,28 @@ pub(crate) fn save_atomic_bytes(
     backup: Option<&Path>,
     bytes: &[u8],
 ) -> std::io::Result<()> {
+    save_atomic_writer(path, backup, |w| w.write_all(bytes))
+}
+
+/// Streaming variant of [`save_atomic_bytes`]: writes through a buffered temp file so callers do
+/// not need to allocate a full intermediate `Vec<u8>`.
+pub(crate) fn save_atomic_writer(
+    path: &Path,
+    backup: Option<&Path>,
+    write: impl FnOnce(&mut BufWriter<File>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let tmp = unique_sibling(path);
-    if let Err(e) = fs::write(&tmp, bytes) {
+    let write_res = (|| -> std::io::Result<()> {
+        let file = File::create(&tmp)?;
+        let mut writer = BufWriter::with_capacity(STREAM_BUF_BYTES, file);
+        write(&mut writer)?;
+        writer.flush()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
@@ -156,6 +232,16 @@ pub(crate) fn save_atomic_locked(
 ) -> std::io::Result<()> {
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     save_atomic_bytes(path, backup, bytes)
+}
+
+pub(crate) fn save_atomic_writer_locked(
+    lock: &Mutex<()>,
+    path: &Path,
+    backup: Option<&Path>,
+    write: impl FnOnce(&mut BufWriter<File>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    save_atomic_writer(path, backup, write)
 }
 
 #[cfg(test)]
@@ -317,5 +403,61 @@ mod tests {
         assert!(matches!(status, LoadStatus::Restored(ref v) if v == b"good"));
         assert_eq!(fs::read(&path).unwrap(), b"good");
         assert_eq!(fs::read(&corrupt).unwrap(), b"bad");
+    }
+
+    #[test]
+    fn streaming_load_with_backup_reader_fast_paths_and_restores() {
+        use std::io::Read;
+
+        let dir = TempDir::new("json-store-stream");
+        let path = dir.join("data.json");
+        let bak = dir.join("data.json.bak");
+        let corrupt = dir.join("data.json.corrupt");
+        let lock = Mutex::new(());
+        let parse_good = |mut r: BufReader<File>| {
+            let mut buf = Vec::new();
+            r.read_to_end(&mut buf).ok()?;
+            (buf == b"good").then_some(buf)
+        };
+
+        fs::write(&path, b"good").unwrap();
+        let status = load_with_backup_reader_locked(&path, &bak, &corrupt, &lock, |mut r| {
+            assert!(
+                lock.try_lock().is_ok(),
+                "a valid primary must be read without holding the write lock"
+            );
+            let mut buf = Vec::new();
+            r.read_to_end(&mut buf).ok()?;
+            Some(buf)
+        });
+        assert!(matches!(status, LoadStatus::Ok(ref v) if v == b"good"));
+
+        fs::write(&path, b"bad").unwrap();
+        fs::write(&bak, b"good").unwrap();
+        let status = load_with_backup_reader_locked(&path, &bak, &corrupt, &lock, parse_good);
+        assert!(matches!(status, LoadStatus::Restored(ref v) if v == b"good"));
+        assert_eq!(fs::read(&path).unwrap(), b"good");
+        assert_eq!(fs::read(&corrupt).unwrap(), b"bad");
+    }
+
+    #[test]
+    fn save_atomic_writer_cleans_up_temp_on_error() {
+        let dir = TempDir::new("json-store-stream-err");
+        let path = dir.join("data.json");
+        let bak = dir.join("data.json.bak");
+        save_atomic_writer(&path, Some(&bak), |w| w.write_all(b"old")).unwrap();
+
+        let err = save_atomic_writer(&path, Some(&bak), |w| {
+            w.write_all(b"partial")?;
+            Err(std::io::Error::other("boom"))
+        });
+        assert!(err.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        assert!(!bak.exists());
+        let strays = fs::read_dir(dir.path())
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains(".tmp"))
+            .count();
+        assert_eq!(strays, 0);
     }
 }

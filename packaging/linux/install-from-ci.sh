@@ -96,7 +96,7 @@ install -m 644 "$HERE/azurose.desktop" "$TMP/release/azurose.desktop"
 cp -R "$HERE/icons" "$TMP/release/icons"
 install -m 644 "$ROOT/LICENSE" "$TMP/release/LICENSE"
 install -m 644 "$ROOT/NOTICE.md" "$TMP/release/NOTICE.md"
-install -m 644 "$ROOT/assets/fonts/Roboto-OFL.txt" "$TMP/release/Roboto-OFL.txt"
+install -m 644 "$ROOT/packages/azurose_ui/fonts/roboto/LICENSE.txt" "$TMP/release/Roboto-LICENSE.txt"
 "$TMP/release/install.sh"
 if [ "${AZUROSE_SKIP_HIGH_HZ_VSYNC:-0}" != "1" ] && [ "$(uname -m)" = "x86_64" ]; then
   if [ -f "$ROOT/tools/linux-engine/install-patched-engine.sh" ] && command -v bash >/dev/null 2>&1; then

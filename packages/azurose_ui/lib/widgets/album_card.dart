@@ -265,10 +265,29 @@ class _AlbumCardState extends State<AlbumCard> {
                           key: const ValueKey<String>('album-card-play'),
                           right: 8,
                           bottom: 8,
-                          child: IconButton.filled(
-                            icon: const Icon(AzuroseIcons.playArrow),
-                            tooltip: widget.playTooltip,
-                            onPressed: widget.onPlay,
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween<double>(begin: 0, end: 1),
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : Durations.short3,
+                            curve: Curves.easeOutCubic,
+                            builder:
+                                (
+                                  BuildContext context,
+                                  double t,
+                                  Widget? child,
+                                ) => Opacity(
+                                  opacity: t,
+                                  child: Transform.scale(
+                                    scale: 0.85 + 0.15 * t,
+                                    child: child,
+                                  ),
+                                ),
+                            child: IconButton.filled(
+                              icon: const Icon(AzuroseIcons.playArrow),
+                              tooltip: widget.playTooltip,
+                              onPressed: widget.onPlay,
+                            ),
                           ),
                         ),
                     ],

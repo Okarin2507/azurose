@@ -12,8 +12,9 @@ import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/presentation/sections/history_section.dart';
 import 'package:azurose/features/stats/presentation/sections/overview_section.dart';
 import 'package:azurose/features/stats/presentation/sections/rankings_section.dart';
-import 'package:azurose/features/stats/presentation/widgets/stats_pane_switcher.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The Stats tab content for the current controller [state].
@@ -38,7 +39,8 @@ class StatsBodySection extends StatelessWidget {
   final ValueChanged<ListenSource> onRemoveSource;
 
   @override
-  Widget build(BuildContext context) => StatsPaneSwitcher(
+  Widget build(BuildContext context) => PaneSwitcher(
+    expand: false,
     child: KeyedSubtree(
       key: ValueKey<(StatsTab, RecapPeriod)>((
         state.tab,
@@ -89,24 +91,32 @@ class StatsBodySection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          if (state.showProgress) const LinearProgressIndicator(),
+          if (state.showProgress) const AzuroseLinearProgress(),
           const SizedBox(height: 12),
           Text(
             l10n.statsCalculating,
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: 16),
-          const Row(
-            children: <Widget>[
-              Expanded(child: SkeletonBox(height: 96)),
-              SizedBox(width: 16),
-              Expanded(child: SkeletonBox(height: 96)),
-              SizedBox(width: 16),
-              Expanded(child: SkeletonBox(height: 96)),
-            ],
+          const SkeletonPulseScope(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(child: SkeletonBox(height: 96)),
+                    SizedBox(width: 16),
+                    Expanded(child: SkeletonBox(height: 96)),
+                    SizedBox(width: 16),
+                    Expanded(child: SkeletonBox(height: 96)),
+                  ],
+                ),
+                SizedBox(height: 16),
+                SkeletonBox(height: 240),
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
-          const SkeletonBox(height: 240),
         ],
       );
     }
@@ -162,7 +172,7 @@ class StatsBodySection extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           if (state.pending && mismatch) ...<Widget>[
-            const LinearProgressIndicator(),
+            const AzuroseLinearProgress(),
             const SizedBox(height: 12),
           ],
           if (state.failed)

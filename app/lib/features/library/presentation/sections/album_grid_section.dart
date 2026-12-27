@@ -363,47 +363,45 @@ class _AlbumGridSectionState extends ConsumerState<AlbumGridSection> {
                         crossAxisSpacing: metrics.spacing,
                         mainAxisExtent: metrics.cardHeight,
                       ),
+                      addAutomaticKeepAlives: false,
                       // Pre-decode covers ahead without over-caching on phones
                       // where DPR=3 tiles would otherwise hitch touch flings.
                       scrollCacheExtent: ScrollCacheExtent.pixels(
                         compact ? 256 : 640,
                       ),
                       itemCount: state.albums.length,
-                      itemBuilder: (BuildContext context, int index) =>
-                          RepaintBoundary(
-                            child: _entry(
-                              context,
-                              state,
-                              index,
-                              l10n: l10n,
-                              commands: commands,
-                              compact: compact,
-                              isDesktop: isDesktop,
-                              coverDecodeExtent: metrics.cardWidth,
-                            ),
-                          ),
+                      // GridView.builder adds a RepaintBoundary per tile automatically.
+                      itemBuilder: (BuildContext context, int index) => _entry(
+                        context,
+                        state,
+                        index,
+                        l10n: l10n,
+                        commands: commands,
+                        compact: compact,
+                        isDesktop: isDesktop,
+                        coverDecodeExtent: metrics.cardWidth,
+                      ),
                     );
                   },
                 )
               : ListView.builder(
                   controller: _scrollController,
+                  addAutomaticKeepAlives: false,
                   padding: const EdgeInsets.only(bottom: 16),
                   scrollCacheExtent: ScrollCacheExtent.pixels(
                     compact ? 256 : 640,
                   ),
                   itemCount: state.albums.length,
-                  itemBuilder: (BuildContext context, int index) =>
-                      RepaintBoundary(
-                        child: _entry(
-                          context,
-                          state,
-                          index,
-                          l10n: l10n,
-                          commands: commands,
-                          compact: compact,
-                          isDesktop: isDesktop,
-                        ),
-                      ),
+                  // ListView.builder adds a RepaintBoundary per row automatically.
+                  itemBuilder: (BuildContext context, int index) => _entry(
+                    context,
+                    state,
+                    index,
+                    l10n: l10n,
+                    commands: commands,
+                    compact: compact,
+                    isDesktop: isDesktop,
+                  ),
                 );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

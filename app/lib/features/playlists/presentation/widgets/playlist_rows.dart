@@ -155,6 +155,7 @@ class _PlaylistCustomRowState extends ConsumerState<PlaylistCustomRow> {
           dimension: 40,
           child: CoverImage(
             path: widget.playlist.coverArt,
+            decodeExtent: 40,
             letter: widget.playlist.name,
             semanticLabel: widget.playlist.name,
           ),

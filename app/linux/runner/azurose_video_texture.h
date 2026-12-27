@@ -31,6 +31,8 @@ extern "C" {
 // One session per Flutter engine/window; disposed on window destroy and application dispose.
 typedef struct _AzuroseVideoSession AzuroseVideoSession;
 AzuroseVideoSession* azurose_video_session_new(FlEngine* engine);
+void azurose_video_session_set_suspended(AzuroseVideoSession* session,
+                                         gboolean suspended);
 void azurose_video_session_dispose(AzuroseVideoSession* session);
 
 #ifdef __cplusplus

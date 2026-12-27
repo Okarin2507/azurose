@@ -60,6 +60,7 @@ class FullPlayerCover extends ConsumerWidget {
     final Widget image = CoverImage(
       key: ValueKey<String>('${coverPath ?? ''}|${coverLetter ?? ''}'),
       path: coverPath,
+      decodeExtent: extent,
       letter: coverLetter,
       semanticLabel: coverSemanticLabel,
     );
@@ -92,19 +93,13 @@ class FullPlayerCover extends ConsumerWidget {
         child: animatedImage,
       ),
     );
-    final Widget lifted = radius == null
-        ? cover
-        : ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: cover,
-          );
     final Widget scaled = disableAnimations
-        ? lifted
+        ? cover
         : AnimatedScale(
             scale: playing ? 1.0 : 0.94,
             duration: const Duration(milliseconds: 420),
             curve: Curves.easeOutBack,
-            child: lifted,
+            child: cover,
           );
     final Widget sized = extent == null
         ? scaled

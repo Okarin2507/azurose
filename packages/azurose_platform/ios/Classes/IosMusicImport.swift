@@ -63,10 +63,24 @@ enum IosMusicImport {
         // user's own file.
         let isCopy = isInboxCopy
             || source.hasPrefix(fileManager.temporaryDirectory.resolvingSymlinksInPath().path + "/")
+        let srcAttrs = try? fileManager.attributesOfItem(atPath: url.path)
+        let srcSize = (srcAttrs?[.type] as? FileAttributeType) == .typeRegular
+            ? (srcAttrs?[.size] as? NSNumber)?.int64Value
+            : nil
         var target = folder.appendingPathComponent(name)
         var number = 2
         while fileManager.fileExists(atPath: target.path) {
-            if fileManager.contentsEqual(atPath: url.path, andPath: target.path) {
+            let dstAttrs = try? fileManager.attributesOfItem(atPath: target.path)
+            let dstSize = (dstAttrs?[.type] as? FileAttributeType) == .typeRegular
+                ? (dstAttrs?[.size] as? NSNumber)?.int64Value
+                : nil
+            let sizesCanMatch: Bool
+            if let s = srcSize, let d = dstSize, s > 0, d > 0 {
+                sizesCanMatch = s == d
+            } else {
+                sizesCanMatch = true
+            }
+            if sizesCanMatch && fileManager.contentsEqual(atPath: url.path, andPath: target.path) {
                 if isCopy { try? fileManager.removeItem(at: url) }
                 return target
             }

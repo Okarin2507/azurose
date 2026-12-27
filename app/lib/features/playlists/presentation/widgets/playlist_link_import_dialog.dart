@@ -11,6 +11,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/application/playlist_import_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -149,7 +150,7 @@ class _PlaylistLinkImportDialogState
             ),
             if (_busy) ...<Widget>[
               const SizedBox(height: 16),
-              const LinearProgressIndicator(),
+              const AzuroseLinearProgress(),
               const SizedBox(height: 8),
               Text(l10n.playlistLinkImporting),
             ],

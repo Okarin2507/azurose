@@ -22,10 +22,11 @@ import 'package:azurose/features/settings/presentation/layouts/settings_wide_lay
 import 'package:azurose/features/settings/presentation/sections/settings_search_results_section.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_group_list.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_group_section.dart';
-import 'package:azurose/features/settings/presentation/widgets/settings_pane_switcher.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_search_field.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,8 +72,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PlatformCapabilities capabilities = ref.watch(capabilitiesProvider);
-    final PlatformState platform =
-        ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty();
+    final PlatformState platform = ref.watch(
+      snapshotProvider.select(
+        (AppSnapshot? s) => s?.platform ?? const PlatformState.empty(),
+      ),
+    );
     final bool ytmCompiled = ref.watch(
       projectionProvider.select((ProjectionState state) => state.ytmCompiled),
     );
@@ -183,7 +187,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 onSelect: selectGroup,
               ),
               searchField: searchField,
-              content: SettingsPaneSwitcher(
+              content: PaneSwitcher(
                 child: KeyedSubtree(
                   key: searching
                       ? const ValueKey<String>('settings-search')
@@ -255,26 +259,28 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           loading: () => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              const LinearProgressIndicator(),
+              const AzuroseLinearProgress(),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: const <Widget>[
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: SkeletonBox(width: 180, height: 32),
-                    ),
-                    SizedBox(height: 16),
-                    SkeletonBox(height: 56),
-                    SizedBox(height: 24),
-                    SkeletonBox(height: 64),
-                    SizedBox(height: 12),
-                    SkeletonBox(height: 64),
-                    SizedBox(height: 12),
-                    SkeletonBox(height: 64),
-                    SizedBox(height: 12),
-                    SkeletonBox(height: 64),
-                  ],
+                child: SkeletonPulseScope(
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: const <Widget>[
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: SkeletonBox(width: 180, height: 32),
+                      ),
+                      SizedBox(height: 16),
+                      SkeletonBox(height: 56),
+                      SizedBox(height: 24),
+                      SkeletonBox(height: 64),
+                      SizedBox(height: 12),
+                      SkeletonBox(height: 64),
+                      SizedBox(height: 12),
+                      SkeletonBox(height: 64),
+                      SizedBox(height: 12),
+                      SkeletonBox(height: 64),
+                    ],
+                  ),
                 ),
               ),
             ],

@@ -308,19 +308,32 @@ onboardingControllerProvider =
 /// completion, and no persisted skip. While the skip flag is still loading
 /// this stays false, so a skipped user never flashes the welcome screen.
 final Provider<bool> onboardingRequiredProvider = Provider<bool>((Ref ref) {
-  final ProjectionState projection = ref.watch(projectionProvider);
-  final OnboardingState onboarding = ref.watch(onboardingControllerProvider);
-  final AppSnapshot? snapshot = projection.snapshot;
-  if (projection.status != ProjectionStatus.ready || snapshot == null) {
+  final ({
+    ProjectionStatus status,
+    int? folderCount,
+    int? trackCount,
+    bool scanning,
+  })
+  gate = ref.watch(
+    projectionProvider.select(
+      (ProjectionState s) => (
+        status: s.status,
+        folderCount: s.snapshot?.libraryMeta.folderCount,
+        trackCount: s.snapshot?.libraryMeta.trackCount,
+        scanning: s.scanProgress != null,
+      ),
+    ),
+  );
+  if (gate.status != ProjectionStatus.ready ||
+      gate.folderCount == null ||
+      gate.trackCount == null) {
     return false;
   }
+  final OnboardingState onboarding = ref.watch(onboardingControllerProvider);
   if (onboarding.skipped != false ||
       onboarding.foldersChosen ||
       onboarding.completed) {
     return false;
   }
-  final LibraryMeta meta = snapshot.libraryMeta;
-  return meta.folderCount == 0 &&
-      meta.trackCount == 0 &&
-      projection.scanProgress == null;
+  return gate.folderCount == 0 && gate.trackCount == 0 && !gate.scanning;
 }, name: 'onboardingRequired');

@@ -13,9 +13,10 @@
 //! and never call back into the engine synchronously (`snapshot`/page twins block on the
 //! engine; from a backend callback that deadlocks the coordinator). The methods whose core
 //! counterparts return futures (`select_output`, `outputs`, `status`, `wait_for_card_free`,
-//! `begin_crossfade`, `tick`, `shutdown`) are invoked by the wrapper on a freshly spawned
-//! thread, so they *may* block briefly (a handler round-trip, a hardware read), but the same
-//! no-reentry rule applies and they should still finish in well under a second.
+//! `begin_crossfade`, `tick`, `shutdown`) are invoked by the wrapper via
+//! `tokio::task::spawn_blocking`, so they *may* block briefly (a handler round-trip, a hardware
+//! read), but the same no-reentry rule applies and they should still finish in well under a
+//! second.
 //!
 //! Events flow the other way through the sink handed to
 //! [`MobilePlaybackBackend::start`]: the foreign side calls
@@ -223,12 +224,12 @@ impl ForeignBackend {
         guard_panic(label, || f(&**inner))
     }
 
-    /// Runs `f` (a potentially blocking foreign call) on its own thread and awaits the
-    /// result, so the coordinator's worker is never the thread parked in Kotlin/Java code.
-    /// Output switches and status reads are rare; a thread each is the right price.
+    /// Runs `f` (a potentially blocking foreign call) on Tokio's blocking pool and awaits the
+    /// result, so the coordinator's worker is never parked in Kotlin/Java/Swift code and periodic
+    /// calls like `tick()` reuse pool threads instead of spawning a new OS thread every second.
     ///
     /// `None` means the foreign call panicked (a Kotlin throw crosses the callback boundary
-    /// as a Rust panic) or the thread could not be created: the panic is caught here, logged,
+    /// as a Rust panic) or the blocking task failed to join: the panic is caught here, logged,
     /// and turned into `None` so each caller maps it to its own failure value instead of
     /// losing the coordinator task.
     async fn call_on_thread<T, F>(&self, f: F) -> Option<T>
@@ -243,20 +244,13 @@ impl ForeignBackend {
             guard_panic("foreign backend call (thread)", || f(backend))
         }
         let inner = Arc::clone(&self.inner);
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let spawned = std::thread::Builder::new()
-            .name("azurose-backend-call".to_owned())
-            .spawn(move || {
-                let _ = tx.send(run(&*inner, f));
-            });
-        if spawned.is_err() {
-            // Thread creation failed (resource exhaustion): the closure moved into the
-            // failed spawn, so report failure (None) instead of running inline on the
-            // coordinator's worker.
-            tracing::error!("could not spawn backend call thread; treating as failure");
-            return None;
+        match tokio::task::spawn_blocking(move || run(&*inner, f)).await {
+            Ok(value) => value,
+            Err(err) => {
+                tracing::error!(error = %err, "backend blocking task failed; treating as failure");
+                None
+            }
         }
-        rx.await.unwrap_or(None)
     }
 }
 

@@ -34,7 +34,9 @@ struct FakeTrayState {
     trace: Trace,
     shutdowns: AtomicUsize,
     title: Mutex<Option<String>>,
+    title_updates: AtomicUsize,
     toggles: Mutex<Option<TrayToggles>>,
+    toggles_updates: AtomicUsize,
     actions: Mutex<Option<mpsc::UnboundedSender<TrayAction>>>,
 }
 
@@ -55,8 +57,16 @@ impl FakeTray {
             .clone()
     }
 
+    pub(super) fn title_updates(&self) -> usize {
+        self.0.title_updates.load(Ordering::Relaxed)
+    }
+
     pub(super) fn toggles(&self) -> Option<TrayToggles> {
         *self.0.toggles.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub(super) fn toggles_updates(&self) -> usize {
+        self.0.toggles_updates.load(Ordering::Relaxed)
     }
 
     /// Drops the action sender, like a tray host that disappeared from the bus.
@@ -69,10 +79,12 @@ impl FakeTray {
     }
 
     pub(super) fn update_title(&mut self, title: String) {
+        self.0.title_updates.fetch_add(1, Ordering::Relaxed);
         *self.0.title.lock().unwrap_or_else(|p| p.into_inner()) = Some(title);
     }
 
     pub(super) fn update_toggles(&mut self, toggles: TrayToggles) {
+        self.0.toggles_updates.fetch_add(1, Ordering::Relaxed);
         *self.0.toggles.lock().unwrap_or_else(|p| p.into_inner()) = Some(toggles);
     }
 

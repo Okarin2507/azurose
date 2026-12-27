@@ -11,6 +11,7 @@ import 'package:azurose/features/ytm/presentation/widgets/ytm_error_view.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_inline_error.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_track_row.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The search view body (shown while the search field is non-empty).
@@ -81,7 +82,7 @@ class YtmSearchSection extends StatelessWidget {
           padding: const EdgeInsets.all(24),
           child: Column(
             children: <Widget>[
-              const LinearProgressIndicator(),
+              const AzuroseLinearProgress(),
               const SizedBox(height: 12),
               Text(
                 l10n.ytmSearching,
@@ -134,7 +135,7 @@ class YtmSearchSection extends StatelessWidget {
           if (search.loadingMore)
             const Padding(
               padding: EdgeInsets.all(12),
-              child: LinearProgressIndicator(),
+              child: AzuroseLinearProgress(),
             )
           else if (search.hasMore)
             Padding(

@@ -257,18 +257,18 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
             crossAxisSpacing: metrics.spacing,
             mainAxisExtent: metrics.cardHeight,
           ),
+          addAutomaticKeepAlives: false,
           itemCount: state.artists.length,
+          // GridView.builder adds a RepaintBoundary per tile automatically.
           itemBuilder: (BuildContext context, int index) {
             final ArtistSummary artist = state.artists[index];
-            return RepaintBoundary(
-              child: ArtistGridCard(
-                artist: artist,
-                focusNode: _focusNodeFor(context, artist),
-                menuController: _menuControllerFor(artist.key),
-                commands: commands,
-                coverDecodeExtent: metrics.cardWidth,
-                onOpen: () => context.go(LibraryRoutes.artist(artist.key)),
-              ),
+            return ArtistGridCard(
+              artist: artist,
+              focusNode: _focusNodeFor(context, artist),
+              menuController: _menuControllerFor(artist.key),
+              commands: commands,
+              coverDecodeExtent: metrics.cardWidth,
+              onOpen: () => context.go(LibraryRoutes.artist(artist.key)),
             );
           },
         );
@@ -290,6 +290,7 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
     ];
     return ListView.separated(
       controller: _scrollController,
+      addAutomaticKeepAlives: false,
       scrollCacheExtent: ScrollCacheExtent.pixels(wideDesktop ? 640 : 256),
       padding: wideDesktop
           ? EdgeInsets.fromLTRB(
@@ -302,16 +303,15 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
       itemCount: state.artists.length,
       separatorBuilder: (BuildContext context, int _) =>
           SizedBox(height: wideDesktop ? 8 : 0),
-      itemBuilder: (BuildContext context, int index) => RepaintBoundary(
-        child: _artistTile(
-          context,
-          state.artists[index],
-          listDetail,
-          l10n,
-          commands,
-          card: wideDesktop,
-          selectedKey: selectedKey,
-        ),
+      // ListView.separated adds a RepaintBoundary per row automatically.
+      itemBuilder: (BuildContext context, int index) => _artistTile(
+        context,
+        state.artists[index],
+        listDetail,
+        l10n,
+        commands,
+        card: wideDesktop,
+        selectedKey: selectedKey,
       ),
     );
   }

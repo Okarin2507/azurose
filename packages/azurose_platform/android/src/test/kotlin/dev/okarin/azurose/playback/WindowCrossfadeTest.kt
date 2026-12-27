@@ -17,7 +17,7 @@ import uniffi.azurose_bridge.TrackDetailU
 class WindowCrossfadeTest {
 
     private fun gains(t: Double, base: Double = 1.0) =
-        AzuroseMobileBackend.equalPowerGains(t, base)
+        BackendPolicies.equalPowerGains(t, base)
 
     @Test
     fun equalPowerEndpoints() {
@@ -57,14 +57,14 @@ class WindowCrossfadeTest {
 
     @Test
     fun fadeVolumesShapeBothSidesAndHonorMute() {
-        val (out0, in0) = AzuroseMobileBackend.fadeVolumes(0.0, 0.8f, null, -6.0206, muted = false)
+        val (out0, in0) = BackendPolicies.fadeVolumes(0.0, 0.8f, null, -6.0206, muted = false)
         assertEquals(0.8f, out0, 1e-6f)
         assertEquals(0f, in0, 1e-6f)
-        val (out1, in1) = AzuroseMobileBackend.fadeVolumes(1.0, 0.8f, null, -6.0206, muted = false)
+        val (out1, in1) = BackendPolicies.fadeVolumes(1.0, 0.8f, null, -6.0206, muted = false)
         assertTrue("out at t=1 was $out1", out1 < 1e-4f)
         // -6.02 dB incoming attenuation scales its side down to ~0.4 at the end.
         assertEquals(0.4f, in1, 0.001f)
-        val (mOut, mIn) = AzuroseMobileBackend.fadeVolumes(0.5, 0.8f, null, null, muted = true)
+        val (mOut, mIn) = BackendPolicies.fadeVolumes(0.5, 0.8f, null, null, muted = true)
         assertEquals(0f, mOut, 1e-9f)
         assertEquals(0f, mIn, 1e-9f)
     }
@@ -73,19 +73,19 @@ class WindowCrossfadeTest {
     fun bitPerfectVerdictMatrix() {
         assertEquals(
             BitPerfectKindU.UNKNOWN to "",
-            AzuroseMobileBackend.bitPerfectFor(direct = false, specActive = false, dsd = false),
+            BackendPolicies.bitPerfectFor(direct = false, specActive = false, dsd = false),
         )
         assertEquals(
             BitPerfectKindU.DIRECT to "USB DAC (direct)",
-            AzuroseMobileBackend.bitPerfectFor(direct = true, specActive = false, dsd = false),
+            BackendPolicies.bitPerfectFor(direct = true, specActive = false, dsd = false),
         )
         assertEquals(
             BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC",
-            AzuroseMobileBackend.bitPerfectFor(direct = true, specActive = true, dsd = false),
+            BackendPolicies.bitPerfectFor(direct = true, specActive = true, dsd = false),
         )
         assertEquals(
             BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC (DSD)",
-            AzuroseMobileBackend.bitPerfectFor(direct = true, specActive = true, dsd = true),
+            BackendPolicies.bitPerfectFor(direct = true, specActive = true, dsd = true),
         )
     }
 
@@ -102,7 +102,7 @@ class WindowCrossfadeTest {
             assertEquals(
                 "lossy=$lossy truncated=$truncated dsdToPcm=$dsdToPcm",
                 BitPerfectKindU.DIRECT,
-                AzuroseMobileBackend.bitPerfectFor(
+                BackendPolicies.bitPerfectFor(
                     direct = true,
                     specActive = true,
                     dsd = false,
@@ -115,7 +115,7 @@ class WindowCrossfadeTest {
         // Native DSD stays perfect even if the PCM-side flags would demote a PCM stream.
         assertEquals(
             BitPerfectKindU.PERFECT,
-            AzuroseMobileBackend.bitPerfectFor(
+            BackendPolicies.bitPerfectFor(
                 direct = true,
                 specActive = true,
                 dsd = true,
@@ -129,19 +129,19 @@ class WindowCrossfadeTest {
     @Test
     fun savedReplacementMigratesOnlyTheLegacyUsbSpelling() {
         // `usb-direct` is never erased: a missing DAC falls back session-only instead.
-        assertEquals(null, AzuroseMobileBackend.savedReplacementFor("usb-direct", dacAvailable = true))
-        assertEquals(null, AzuroseMobileBackend.savedReplacementFor("usb-direct", dacAvailable = false))
-        assertEquals("usb-direct", AzuroseMobileBackend.savedReplacementFor("usb", dacAvailable = true))
-        assertEquals("auto", AzuroseMobileBackend.savedReplacementFor("usb", dacAvailable = false))
-        assertEquals(null, AzuroseMobileBackend.savedReplacementFor("auto", dacAvailable = false))
-        assertEquals(null, AzuroseMobileBackend.savedReplacementFor("alsa/hw:CARD=P,DEV=0", dacAvailable = false))
+        assertEquals(null, BackendPolicies.savedReplacementFor("usb-direct", dacAvailable = true))
+        assertEquals(null, BackendPolicies.savedReplacementFor("usb-direct", dacAvailable = false))
+        assertEquals("usb-direct", BackendPolicies.savedReplacementFor("usb", dacAvailable = true))
+        assertEquals("auto", BackendPolicies.savedReplacementFor("usb", dacAvailable = false))
+        assertEquals(null, BackendPolicies.savedReplacementFor("auto", dacAvailable = false))
+        assertEquals(null, BackendPolicies.savedReplacementFor("alsa/hw:CARD=P,DEV=0", dacAvailable = false))
     }
 
     @Test
     fun usbDirectBlocksFadesWhileTheGaplessWindowStillCarriesTheNextItem() {
         // Direct USB bit-perfect stays one-stream: the backend refuses to begin a fade.
         assertNotNull(
-            AzuroseMobileBackend.crossfadeBlockedReason(
+            BackendPolicies.crossfadeBlockedReason(
                 direct = true,
                 currentRate = 44_100,
                 durationMs = 5_000,
@@ -149,7 +149,7 @@ class WindowCrossfadeTest {
         )
         // Shared output with a short enough track may fade again after leaving Direct.
         assertNull(
-            AzuroseMobileBackend.crossfadeBlockedReason(
+            BackendPolicies.crossfadeBlockedReason(
                 direct = false,
                 currentRate = 44_100,
                 durationMs = 5_000,
@@ -179,18 +179,18 @@ class WindowCrossfadeTest {
     @Test
     fun peakLimitedGainDbPreventsClippingAndSelectsMode() {
         // Negative gain passes through unchanged.
-        assertEquals(-5.5, AzuroseMobileBackend.peakLimitedGainDb(-5.5, 0.95)!!, 1e-6)
+        assertEquals(-5.5, BackendPolicies.peakLimitedGainDb(-5.5, 0.95)!!, 1e-6)
         // Positive boost within headroom passes through unchanged.
-        assertEquals(3.0, AzuroseMobileBackend.peakLimitedGainDb(3.0, 0.5)!!, 1e-6)
+        assertEquals(3.0, BackendPolicies.peakLimitedGainDb(3.0, 0.5)!!, 1e-6)
         // Positive boost exceeding peak headroom is clamped to 0 dBFS.
-        val clamped = AzuroseMobileBackend.peakLimitedGainDb(6.0, 0.8)!!
+        val clamped = BackendPolicies.peakLimitedGainDb(6.0, 0.8)!!
         assertEquals(-20.0 * kotlin.math.log10(0.8), clamped, 1e-5)
         // Missing or non-positive peak leaves finite gain untouched.
-        assertEquals(4.0, AzuroseMobileBackend.peakLimitedGainDb(4.0, null)!!, 1e-6)
-        assertEquals(4.0, AzuroseMobileBackend.peakLimitedGainDb(4.0, 0.0)!!, 1e-6)
+        assertEquals(4.0, BackendPolicies.peakLimitedGainDb(4.0, null)!!, 1e-6)
+        assertEquals(4.0, BackendPolicies.peakLimitedGainDb(4.0, 0.0)!!, 1e-6)
         // Non-finite or null gain yields null.
-        assertNull(AzuroseMobileBackend.peakLimitedGainDb(null, 0.8))
-        assertNull(AzuroseMobileBackend.peakLimitedGainDb(Double.NaN, 0.8))
+        assertNull(BackendPolicies.peakLimitedGainDb(null, 0.8))
+        assertNull(BackendPolicies.peakLimitedGainDb(Double.NaN, 0.8))
 
         val tags = ReplayGainTagsU(
             trackGainDb = 6.0,
@@ -198,20 +198,20 @@ class WindowCrossfadeTest {
             albumGainDb = -3.5,
             albumPeak = 0.9,
         )
-        assertNull(AzuroseMobileBackend.gainDbForMode("no", tags, null))
+        assertNull(BackendPolicies.gainDbForMode("no", tags, null))
         assertEquals(
             -20.0 * kotlin.math.log10(0.8),
-            AzuroseMobileBackend.gainDbForMode("track", tags, null)!!,
+            BackendPolicies.gainDbForMode("track", tags, null)!!,
             1e-5,
         )
-        assertEquals(-3.5, AzuroseMobileBackend.gainDbForMode("album", tags, null)!!, 1e-6)
+        assertEquals(-3.5, BackendPolicies.gainDbForMode("album", tags, null)!!, 1e-6)
     }
 
     @Test
     fun gainDbForModeMatchesRustFallbackClampingAndPairing() {
         // Corrupt tags are clamped to [-40, 24] dB (matching Rust ReplayGain::factor).
-        assertEquals(-40.0, AzuroseMobileBackend.peakLimitedGainDb(-99.0, 0.9)!!, 1e-6)
-        assertEquals(24.0, AzuroseMobileBackend.peakLimitedGainDb(99.0, 0.05)!!, 1e-6)
+        assertEquals(-40.0, BackendPolicies.peakLimitedGainDb(-99.0, 0.9)!!, 1e-6)
+        assertEquals(24.0, BackendPolicies.peakLimitedGainDb(99.0, 0.05)!!, 1e-6)
 
         // Album mode falls back to track gain/peak when album gain is null.
         val trackOnly = ReplayGainTagsU(
@@ -220,7 +220,7 @@ class WindowCrossfadeTest {
             albumGainDb = null,
             albumPeak = 0.5,
         )
-        assertEquals(-4.0, AzuroseMobileBackend.gainDbForMode("album", trackOnly, null)!!, 1e-6)
+        assertEquals(-4.0, BackendPolicies.gainDbForMode("album", trackOnly, null)!!, 1e-6)
 
         // (gain, peak) are chosen as a pair from itemGain first, never mixing
         // itemGain's gain with detail's peak.
@@ -253,8 +253,8 @@ class WindowCrossfadeTest {
             replayGainAlbumPeak = 0.9,
         )
         // itemNoPeak supplies (6.0, null), so detail's 0.8 peak must NOT clamp it.
-        assertEquals(6.0, AzuroseMobileBackend.gainDbForMode("track", itemNoPeak, detailWithPeak)!!, 1e-6)
+        assertEquals(6.0, BackendPolicies.gainDbForMode("track", itemNoPeak, detailWithPeak)!!, 1e-6)
         // Album gain is missing on itemGain, so detail's album pair (-2.5, 0.9) is used.
-        assertEquals(-2.5, AzuroseMobileBackend.gainDbForMode("album", itemNoPeak, detailWithPeak)!!, 1e-6)
+        assertEquals(-2.5, BackendPolicies.gainDbForMode("album", itemNoPeak, detailWithPeak)!!, 1e-6)
     }
 }

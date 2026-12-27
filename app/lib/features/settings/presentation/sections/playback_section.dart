@@ -35,10 +35,14 @@ class PlaybackSection extends ConsumerWidget {
       settingsControllerProvider.notifier,
     );
     // Crossfade is ignored under direct output; the engine says so with the live state.
-    final bool directActive =
-        ref.watch(snapshotProvider)?.platform.directStatus?.directActive ??
-        ref.watch(snapshotProvider)?.audio.isDirect ??
-        false;
+    final bool directActive = ref.watch(
+      snapshotProvider.select(
+        (AppSnapshot? s) =>
+            s?.platform.directStatus?.directActive ??
+            s?.audio.isDirect ??
+            false,
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

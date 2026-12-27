@@ -85,36 +85,36 @@ class QueueEntriesView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ReorderableListView(
+    return ReorderableListView.builder(
       scrollController: scrollController,
       buildDefaultDragHandles: false,
       padding: const EdgeInsets.symmetric(vertical: 8),
       onReorderItem: onReorderItem,
-      children: <Widget>[
-        for (int index = 0; index < entries.length; index++)
-          CatalogueDropTarget(
-            key: queueEntryKey(entries[index]),
-            onAccept: (CatalogueDrag drag) =>
-                onDropDrag(drag, externalQueueDropIndex(entries[index], pane)),
-            child: QueueEntryTile(
-              swipeToDismiss: swipeToDismiss,
-              entry: entries[index],
-              flatIndex: index,
-              queue: queue,
-              current: current,
-              pane: pane,
-              isSelected:
-                  entries[index].item != null &&
-                  selection.contains(entries[index].item!.ref),
-              onTapRow: onTapRow,
-              onToggleRow: onToggleRow,
-              onRemoveRow: onRemoveRow,
-              onRowKey: onRowKey,
-              onClearPlayNext: onClearPlayNext,
-              onShowMore: onShowMore,
-            ),
+      itemCount: entries.length,
+      itemBuilder: (BuildContext context, int index) {
+        final QueueFlatEntry entry = entries[index];
+        return CatalogueDropTarget(
+          key: queueEntryKey(entry),
+          onAccept: (CatalogueDrag drag) =>
+              onDropDrag(drag, externalQueueDropIndex(entry, pane)),
+          child: QueueEntryTile(
+            swipeToDismiss: swipeToDismiss,
+            entry: entry,
+            flatIndex: index,
+            queue: queue,
+            current: current,
+            pane: pane,
+            isSelected:
+                entry.item != null && selection.contains(entry.item!.ref),
+            onTapRow: onTapRow,
+            onToggleRow: onToggleRow,
+            onRemoveRow: onRemoveRow,
+            onRowKey: onRowKey,
+            onClearPlayNext: onClearPlayNext,
+            onShowMore: onShowMore,
           ),
-      ],
+        );
+      },
     );
   }
 }

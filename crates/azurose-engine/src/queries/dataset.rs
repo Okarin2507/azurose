@@ -7,7 +7,8 @@
 //! runs in `spawn_blocking` and the result is shared as an `Arc`.
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use azurose_core::library_view::{artist_key, fold, group_artists};
 use azurose_core::{Album, ArtistSummary, Track};
@@ -42,8 +43,8 @@ pub(crate) struct Dataset {
     pub(crate) track_offsets: Arc<[u32]>,
     /// Per-track quality chips (`TRACK_LOSSLESS | TRACK_HI_RES | TRACK_DSD`), in library order.
     pub(crate) track_flags: Arc<[u8]>,
-    /// Folded search index, built on the first search of this generation.
-    search: OnceLock<Arc<SearchIndex>>,
+    /// Folded search index, built on the first search of this generation and evictable when idle.
+    search: Mutex<Option<(Instant, Arc<SearchIndex>)>>,
 }
 
 impl Dataset {
@@ -80,7 +81,7 @@ impl Dataset {
             artist_index,
             track_offsets: Arc::from(track_offsets),
             track_flags: Arc::from(track_flags),
-            search: OnceLock::new(),
+            search: Mutex::new(None),
         }
     }
 
@@ -92,12 +93,30 @@ impl Dataset {
         key.filter(|k| self.artist_index.contains_key(k))
     }
 
-    /// The folded search index for this generation, built once.
+    /// The folded search index for this generation, built lazily and refreshed on access.
     pub(crate) fn search_index(&self) -> Arc<SearchIndex> {
-        Arc::clone(
-            self.search
-                .get_or_init(|| Arc::new(SearchIndex::build(&self.albums, &self.artists))),
-        )
+        let mut slot = self.search.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((last_used, index)) = slot.as_mut() {
+            *last_used = Instant::now();
+            return Arc::clone(index);
+        }
+        let index = Arc::new(SearchIndex::build(&self.albums, &self.artists));
+        *slot = Some((Instant::now(), Arc::clone(&index)));
+        index
+    }
+
+    /// Drops the cached folded search index if it has not been touched for `max_idle`.
+    pub(crate) fn evict_search_index_if_idle(&self, max_idle: Duration) -> bool {
+        let Ok(mut slot) = self.search.try_lock() else {
+            return false;
+        };
+        if let Some((last_used, _)) = slot.as_ref()
+            && last_used.elapsed() >= max_idle
+        {
+            *slot = None;
+            return true;
+        }
+        false
     }
 
     /// The search entry for a library position.

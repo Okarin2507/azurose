@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use azurose_core::PlayableTrack;
 
@@ -41,9 +42,9 @@ impl Current {
 pub(crate) struct Source {
     pub(super) descriptor: SourceDescriptor,
     /// Play order: what plays in order, shuffled while `shuffle` is on.
-    pub(super) order: Vec<PlayableTrack>,
+    pub(super) order: Vec<Arc<PlayableTrack>>,
     /// The order from before shuffle; `Some` only while shuffling.
-    pub(super) original: Option<Vec<PlayableTrack>>,
+    pub(super) original: Option<Vec<Arc<PlayableTrack>>>,
     /// Index in `order` of the last sourced track played.
     pub(super) cursor: usize,
     /// Boundary in `order` where the user section sits: the user items play after `order[boundary-1]`
@@ -62,7 +63,7 @@ pub(crate) struct Source {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct PlaybackQueue {
     /// User "Play next": explicit order, never shuffled, never repeated.
-    pub(super) play_next: Vec<PlayableTrack>,
+    pub(super) play_next: Vec<Arc<PlayableTrack>>,
     /// Items before this index in `play_next` have played.
     pub(super) play_next_pos: usize,
     pub(super) source: Source,
@@ -89,8 +90,8 @@ impl PlaybackQueue {
 
     pub(crate) fn current(&self) -> Option<&PlayableTrack> {
         match self.current? {
-            Current::PlayNext(i) => self.play_next.get(i),
-            Current::Source(i) => self.source.order.get(i),
+            Current::PlayNext(i) => self.play_next.get(i).map(Arc::as_ref),
+            Current::Source(i) => self.source.order.get(i).map(Arc::as_ref),
         }
     }
 
@@ -100,8 +101,8 @@ impl PlaybackQueue {
 
     pub(crate) fn track_at(&self, queue_ref: QueueRef) -> Option<&PlayableTrack> {
         match queue_ref {
-            QueueRef::PlayNext(i) => self.play_next.get(i as usize),
-            QueueRef::Source(i) => self.source.order.get(i as usize),
+            QueueRef::PlayNext(i) => self.play_next.get(i as usize).map(Arc::as_ref),
+            QueueRef::Source(i) => self.source.order.get(i as usize).map(Arc::as_ref),
         }
     }
 
@@ -110,7 +111,7 @@ impl PlaybackQueue {
     }
 
     /// The user "Play next" section in play order (shared with the queue page query).
-    pub(crate) fn play_next_tracks(&self) -> &[PlayableTrack] {
+    pub(crate) fn play_next_tracks(&self) -> &[Arc<PlayableTrack>] {
         &self.play_next
     }
 
@@ -123,7 +124,7 @@ impl PlaybackQueue {
     }
 
     /// The source's play order (shared with the radio dedup and the queue page query).
-    pub(crate) fn source_tracks(&self) -> &[PlayableTrack] {
+    pub(crate) fn source_tracks(&self) -> &[Arc<PlayableTrack>] {
         &self.source.order
     }
 

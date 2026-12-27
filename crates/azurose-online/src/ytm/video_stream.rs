@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use azurose_core::{YtmQuality, is_valid_video_id};
-use serde_json::Value;
 use tracing::debug;
 
 use super::models::{YtmAuthContext, YtmError};
@@ -33,110 +32,6 @@ pub struct ResolvedVideoStream {
     pub auth_epoch: u64,
     /// The earlier expiry of the two URLs.
     pub expires_at: SystemTime,
-}
-
-/// Picks the video and audio formats from a `/player` response.
-#[allow(dead_code)]
-pub(crate) fn parse_direct_video_json(
-    raw_json: &str,
-    video_id: &str,
-    max_height: u32,
-    auth_epoch: u64,
-    now: SystemTime,
-) -> Option<ResolvedVideoStream> {
-    let pair = player::parse_direct_video_json(raw_json, video_id, max_height, false)?;
-    let video_url = pair.video.url.as_deref()?;
-    let audio_url = pair.audio.url.as_deref()?;
-    let video_url = validate_googlevideo_https_url(video_url).ok()?;
-    let audio_url = validate_googlevideo_https_url(audio_url).ok()?;
-    let expires_at = parse_stream_expiry(&video_url, now).min(parse_stream_expiry(&audio_url, now));
-    Some(ResolvedVideoStream {
-        video_id: video_id.to_owned(),
-        video_url,
-        audio_url,
-        height: pair.video.height,
-        width: pair.video.width,
-        vcodec: pair.video.codec,
-        acodec: pair.audio.codec,
-        abr_kbps: i32::try_from(pair.audio.abr_kbps).unwrap_or(i32::MAX),
-        asr_hz: i32::try_from(pair.audio.sample_rate).unwrap_or(i32::MAX),
-        duration_s: pair.duration_s.or(pair.audio.duration_s),
-        auth_epoch,
-        expires_at,
-    })
-}
-
-/// `yt-dlp -f` selector for a separate video + audio pair (H.264, then VP9; never AV1).
-pub fn video_format_selector(max_height: u32) -> String {
-    let audio = "ba[protocol=https][format_id!*=drc]";
-    format!(
-        "bv*[height<={max_height}][protocol=https][vcodec^=avc1]+{audio}/\
-         bv*[height<={max_height}][protocol=https][vcodec^=vp]+{audio}"
-    )
-}
-
-/// Reads `requested_formats` (video, then audio) from `yt-dlp -J` output.
-#[allow(dead_code)]
-pub(crate) fn parse_ytdlp_video_json(
-    raw_json: &str,
-    video_id: &str,
-    auth_epoch: u64,
-    now: SystemTime,
-) -> Result<ResolvedVideoStream, YtmError> {
-    let root: Value =
-        serde_json::from_str(raw_json).map_err(|e| YtmError::Parse(format!("yt-dlp JSON: {e}")))?;
-    let formats = root
-        .get("requested_formats")
-        .and_then(Value::as_array)
-        .ok_or_else(|| YtmError::Parse("yt-dlp JSON has no requested_formats".to_owned()))?;
-    let codec = |f: &Value, key: &str| {
-        f.get(key)
-            .and_then(Value::as_str)
-            .filter(|c| *c != "none" && !c.is_empty())
-            .map(str::to_owned)
-    };
-    let video = formats
-        .iter()
-        .find(|f| codec(f, "vcodec").is_some())
-        .ok_or_else(|| YtmError::Parse("yt-dlp picked no video format".to_owned()))?;
-    let audio = formats
-        .iter()
-        .find(|f| codec(f, "vcodec").is_none() && codec(f, "acodec").is_some())
-        .ok_or_else(|| YtmError::Parse("yt-dlp picked no audio format".to_owned()))?;
-    let vcodec = codec(video, "vcodec").unwrap_or_default();
-    if player::codec_rank(&vcodec).is_none() {
-        return Err(YtmError::Permanent(format!(
-            "unsupported video codec {vcodec}"
-        )));
-    }
-    let url_of = |f: &Value| {
-        f.get("url")
-            .and_then(Value::as_str)
-            .ok_or_else(|| YtmError::Parse("yt-dlp format has no url".to_owned()))
-            .and_then(validate_googlevideo_https_url)
-    };
-    let video_url = url_of(video)?;
-    let audio_url = url_of(audio)?;
-    let expires_at = parse_stream_expiry(&video_url, now).min(parse_stream_expiry(&audio_url, now));
-    Ok(ResolvedVideoStream {
-        video_id: video_id.to_owned(),
-        video_url,
-        audio_url,
-        height: parse_num_u32(video.get("height")),
-        width: parse_num_u32(video.get("width")),
-        vcodec,
-        acodec: codec(audio, "acodec").unwrap_or_else(|| "audio".to_owned()),
-        abr_kbps: player::parse_num_f64(audio.get("abr")).map_or(0, |v| v.round() as i32),
-        asr_hz: player::parse_num_i32(audio.get("asr")),
-        duration_s: player::parse_num_f64(root.get("duration")),
-        auth_epoch,
-        expires_at,
-    })
-}
-
-#[allow(dead_code)]
-fn parse_num_u32(val: Option<&Value>) -> u32 {
-    u32::try_from(player::parse_num_i32(val).max(0)).unwrap_or(0)
 }
 
 #[allow(clippy::too_many_arguments)]

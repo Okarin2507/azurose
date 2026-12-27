@@ -2,8 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::{Listen, ListenSource, norm_key, time};
 use crate::models::split_artists;
@@ -17,11 +18,12 @@ const SAME_SOURCE_WINDOW_MS: i64 = 1_000;
 #[derive(Debug, Clone, Default)]
 pub struct ListenStore {
     /// Keyed by **UTC** calendar year (so a file never moves with the machine's time zone);
-    /// each Vec is sorted by `ts`.
-    years: BTreeMap<i32, Vec<Listen>>,
+    /// each Vec is sorted by `ts` and shared via `Arc` so cloning `ListenStore` only bumps
+    /// refcounts and `Arc::make_mut` clones only mutated years.
+    years: BTreeMap<i32, Arc<Vec<Listen>>>,
     /// Per year: valid-JSON lines that did not parse as a [`Listen`] (e.g. an unknown `Src`
     /// written by a newer build). They are written back verbatim by `save_years`.
-    raw: BTreeMap<i32, Vec<String>>,
+    raw: BTreeMap<i32, Arc<Vec<String>>>,
     /// Years whose file could not be read (I/O error); `save_years` never rewrites them.
     poisoned: BTreeSet<i32>,
     version: u64,
@@ -112,6 +114,9 @@ impl ListenStore {
         let Ok(rd) = fs::read_dir(dir) else {
             return store;
         };
+        let mut years_buf: BTreeMap<i32, Vec<Listen>> = BTreeMap::new();
+        let mut raw_buf: BTreeMap<i32, Vec<String>> = BTreeMap::new();
+        let mut line_buf: Vec<u8> = Vec::new();
         for entry in rd.flatten() {
             let path = entry.path();
             // Only `<digits>.jsonl`; `.bak` / `.tmp` siblings are ignored.
@@ -124,8 +129,8 @@ impl ListenStore {
             else {
                 continue;
             };
-            let bytes = match fs::read(&path) {
-                Ok(b) => b,
+            let file = match fs::File::open(&path) {
+                Ok(f) => f,
                 Err(e) => {
                     if e.kind() != io::ErrorKind::NotFound {
                         crate::error_log::write(
@@ -137,42 +142,71 @@ impl ListenStore {
                     continue;
                 }
             };
-            // Lossy: a torn multi-byte tail must not discard the whole file.
-            let text = String::from_utf8_lossy(&bytes);
-            for line in text.lines() {
-                let line = line.trim();
-                if line.is_empty() {
-                    continue;
-                }
-                match serde_json::from_str::<Listen>(line) {
-                    // Re-bucketed by its own (UTC) year.
-                    Ok(l) => store.years.entry(year_of(l.ts)).or_default().push(l),
-                    // Well-formed JSON we cannot model (newer build): keep it verbatim.
-                    // Torn / garbage fragments are not valid JSON and are dropped.
-                    Err(_) => {
-                        if serde_json::from_str::<serde::de::IgnoredAny>(line).is_ok() {
-                            store
-                                .raw
-                                .entry(file_year)
-                                .or_default()
-                                .push(line.to_string());
+            let mut reader = BufReader::with_capacity(64 * 1024, file);
+            // Stage per file so a mid-file I/O error discards partial (including cross-year)
+            // entries instead of leaking them into non-poisoned year buckets.
+            let mut file_listens: Vec<Listen> = Vec::new();
+            let mut file_raw: Vec<String> = Vec::new();
+            let mut read_ok = true;
+            loop {
+                line_buf.clear();
+                match reader.read_until(b'\n', &mut line_buf) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        // Lossy: a torn multi-byte tail must not discard the whole file.
+                        let text = String::from_utf8_lossy(&line_buf);
+                        let line = text.trim();
+                        if line.is_empty() {
+                            continue;
                         }
+                        match serde_json::from_str::<Listen>(line) {
+                            // Re-bucketed by its own (UTC) year once the whole file reads cleanly.
+                            Ok(l) => file_listens.push(l),
+                            // Well-formed JSON we cannot model (newer build): keep it verbatim.
+                            // Torn / garbage fragments are not valid JSON and are dropped.
+                            Err(_) => {
+                                if serde_json::from_str::<serde::de::IgnoredAny>(line).is_ok() {
+                                    file_raw.push(line.to_string());
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        crate::error_log::write(
+                            "listens",
+                            &format!("cannot read {}: {e}", path.display()),
+                        );
+                        store.poisoned.insert(file_year);
+                        read_ok = false;
+                        break;
                     }
                 }
             }
+            if read_ok {
+                for l in file_listens {
+                    years_buf.entry(year_of(l.ts)).or_default().push(l);
+                }
+                if !file_raw.is_empty() {
+                    raw_buf.entry(file_year).or_default().extend(file_raw);
+                }
+            }
         }
-        for v in store.years.values_mut() {
+        for (y, mut v) in years_buf {
             v.sort_by_key(|l| l.ts);
+            store.years.insert(y, Arc::new(v));
+        }
+        for (y, v) in raw_buf {
+            store.raw.insert(y, Arc::new(v));
         }
         store
     }
 
     pub fn len(&self) -> usize {
-        self.years.values().map(Vec::len).sum()
+        self.years.values().map(|v| v.len()).sum()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.years.values().all(Vec::is_empty)
+        self.years.values().all(|v| v.is_empty())
     }
 
     /// Bumped on every mutation (cache invalidation for summaries).
@@ -198,17 +232,22 @@ impl ListenStore {
 
     /// Listens with `from_ms <= ts < to_ms`, chronological.
     pub fn range(&self, from_ms: i64, to_ms: i64) -> impl Iterator<Item = &Listen> {
-        self.years.values().flat_map(move |v| {
-            let s = v.partition_point(|l| l.ts < from_ms);
-            let e = v.partition_point(|l| l.ts < to_ms).max(s);
-            v[s..e].iter()
-        })
+        let bounds = (from_ms < to_ms)
+            .then(|| year_of(from_ms)..=year_of(to_ms.saturating_sub(1)));
+        bounds
+            .into_iter()
+            .flat_map(move |range| self.years.range(range))
+            .flat_map(move |(_, v)| {
+                let s = v.partition_point(|l| l.ts < from_ms);
+                let e = v.partition_point(|l| l.ts < to_ms).max(s);
+                v[s..e].iter()
+            })
     }
 
     /// Inserts a listen keeping order; returns its year.
     pub fn push_local(&mut self, listen: Listen) -> i32 {
         let year = year_of(listen.ts);
-        let v = self.years.entry(year).or_default();
+        let v = Arc::make_mut(self.years.entry(year).or_default());
         let pos = v.partition_point(|l| l.ts <= listen.ts);
         v.insert(pos, listen);
         self.version += 1;
@@ -351,24 +390,28 @@ impl ListenStore {
         }
 
         for (y, i, id) in id_patches {
-            if let Some(o) = self.years.get_mut(&y).and_then(|v| v.get_mut(i)) {
-                o.id = Some(id);
+            if let Some(arc) = self.years.get_mut(&y)
+                && i < arc.len()
+            {
+                Arc::make_mut(arc)[i].id = Some(id);
                 touched.push(y);
             }
         }
         report.added = accepted.len();
         for (l, ..) in accepted {
             let y = year_of(l.ts);
-            self.years.entry(y).or_default().push(l);
+            Arc::make_mut(self.years.entry(y).or_default()).push(l);
             touched.push(y);
-        }
-        for v in self.years.values_mut() {
-            if !v.is_sorted_by_key(|l| l.ts) {
-                v.sort_by_key(|l| l.ts);
-            }
         }
         touched.sort_unstable();
         touched.dedup();
+        for &y in &touched {
+            if let Some(arc) = self.years.get_mut(&y)
+                && !arc.is_sorted_by_key(|l| l.ts)
+            {
+                Arc::make_mut(arc).sort_by_key(|l| l.ts);
+            }
+        }
         report.years = touched;
         if !report.years.is_empty() {
             self.version += 1;
@@ -393,8 +436,8 @@ impl ListenStore {
                 continue;
             }
             let path = year_file(dir, y);
-            let listens = self.years.get(&y).map_or(&[][..], Vec::as_slice);
-            let raw = self.raw.get(&y).map_or(&[][..], Vec::as_slice);
+            let listens = self.years.get(&y).map_or(&[][..], |v| v.as_slice());
+            let raw = self.raw.get(&y).map_or(&[][..], |v| v.as_slice());
             if listens.is_empty() && raw.is_empty() {
                 match fs::remove_file(&path) {
                     Ok(()) => {}
@@ -432,8 +475,8 @@ impl ListenStore {
             if self.poisoned.contains(&y) {
                 continue;
             }
-            let listens = self.years.get(&y).map_or(&[][..], Vec::as_slice);
-            let raw = self.raw.get(&y).map_or(&[][..], Vec::as_slice);
+            let listens = self.years.get(&y).map_or(&[][..], |v| v.as_slice());
+            let raw = self.raw.get(&y).map_or(&[][..], |v| v.as_slice());
             if listens.is_empty() && raw.is_empty() {
                 continue;
             }
@@ -446,11 +489,11 @@ impl ListenStore {
     pub fn remove_source(&mut self, src: ListenSource) -> Vec<i32> {
         let mut touched = Vec::new();
         for (&y, v) in self.years.iter_mut() {
-            let before = v.len();
-            v.retain(|l| l.src != src);
-            if v.len() != before {
-                touched.push(y);
+            if !v.iter().any(|l| l.src == src) {
+                continue;
             }
+            Arc::make_mut(v).retain(|l| l.src != src);
+            touched.push(y);
         }
         self.years.retain(|_, v| !v.is_empty());
         if !touched.is_empty() {
@@ -488,323 +531,5 @@ impl ListenStore {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_util::TempDir;
-
-    fn at(y: i32, m: u32, d: u32, h: u32) -> i64 {
-        time::local_midnight_ms(y, m, d) + h as i64 * 3_600_000 + 1_800_000
-    }
-
-    fn l(ts: i64, title: &str, artist: &str, src: ListenSource) -> Listen {
-        Listen {
-            ts,
-            title: title.into(),
-            artist: artist.into(),
-            src,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn merge_with_extreme_timestamps_does_not_overflow() {
-        let mut st = ListenStore::new();
-        st.merge(vec![l(i64::MAX, "S", "A", ListenSource::Local)]);
-        st.merge(vec![l(i64::MIN, "S", "A", ListenSource::Local)]);
-        let r = st.merge(vec![l(i64::MAX - 1, "S", "A", ListenSource::Spotify)]);
-        assert_eq!(r.added + r.duplicates, 1);
-    }
-
-    #[test]
-    fn append_and_load_round_trip() {
-        let dir = TempDir::new("listens-rt");
-        let a = l(at(2024, 5, 1, 10), "Song", "Artist", ListenSource::Local);
-        let b = l(at(2025, 1, 2, 10), "Other", "Artist", ListenSource::Local);
-        ListenStore::append_to_disk(&dir, &b).unwrap();
-        ListenStore::append_to_disk(&dir, &a).unwrap();
-        let s = ListenStore::load_from(&dir);
-        assert_eq!(s.len(), 2);
-        assert_eq!(
-            s.iter().cloned().collect::<Vec<_>>(),
-            vec![a.clone(), b.clone()]
-        );
-        assert_eq!(s.first_ts(), Some(a.ts));
-        assert_eq!(s.last_ts(), Some(b.ts));
-    }
-
-    #[test]
-    fn torn_last_line_is_skipped() {
-        let dir = TempDir::new("listens-torn");
-        let a = l(at(2024, 5, 1, 10), "Song", "Artist", ListenSource::Local);
-        ListenStore::append_to_disk(&dir, &a).unwrap();
-        let path = year_file(&dir, 2024);
-        let mut f = fs::OpenOptions::new().append(true).open(&path).unwrap();
-        f.write_all(b"\n{\"Ts\":123,\"Title\":\"Tor").unwrap();
-        let s = ListenStore::load_from(&dir);
-        assert_eq!(s.len(), 1);
-    }
-
-    #[test]
-    fn merge_is_idempotent_and_dedupes_in_batch() {
-        let mut s = ListenStore::new();
-        let batch = vec![
-            l(at(2024, 5, 1, 10), "Song", "A", ListenSource::Spotify),
-            l(at(2024, 5, 1, 11), "Song", "A", ListenSource::Spotify),
-            l(at(2024, 5, 1, 11), "SONG", "a", ListenSource::Spotify),
-        ];
-        let r = s.merge(batch.clone());
-        assert_eq!((r.added, r.duplicates), (2, 1));
-        assert_eq!(r.years, vec![2024]);
-        let r = s.merge(batch);
-        assert_eq!((r.added, r.duplicates), (0, 3));
-        assert!(r.years.is_empty());
-        assert_eq!(s.len(), 2);
-    }
-
-    #[test]
-    fn cross_source_window_and_id_copy() {
-        let mut s = ListenStore::new();
-        let t = at(2024, 5, 1, 10);
-        s.merge(vec![l(t, "Song", "A & B", ListenSource::LastFm)]);
-        let mut sp = l(t + 120_000, "Song", "A", ListenSource::Spotify);
-        sp.id = Some("/m/song.flac".into());
-        let r = s.merge(vec![sp.clone()]);
-        assert_eq!((r.added, r.duplicates), (0, 1));
-        assert_eq!(r.years, vec![2024]);
-        assert_eq!(s.iter().next().unwrap().id.as_deref(), Some("/m/song.flac"));
-        // Outside the window it is a new listen.
-        sp.ts = t + 400_000;
-        assert_eq!(s.merge(vec![sp]).added, 1);
-        // Different song never matches.
-        let r = s.merge(vec![l(t, "Else", "A", ListenSource::Spotify)]);
-        assert_eq!(r.added, 1);
-    }
-
-    #[test]
-    fn save_years_removes_empty_year_and_remove_source() {
-        let dir = TempDir::new("listens-save");
-        let mut s = ListenStore::new();
-        s.merge(vec![
-            l(at(2023, 5, 1, 10), "S", "A", ListenSource::Spotify),
-            l(at(2024, 5, 1, 10), "S", "A", ListenSource::Local),
-        ]);
-        s.save_years(&dir, &[2023, 2024]).unwrap();
-        assert!(year_file(&dir, 2023).exists());
-        let touched = s.remove_source(ListenSource::Spotify);
-        assert_eq!(touched, vec![2023]);
-        s.save_years(&dir, &touched).unwrap();
-        assert!(!year_file(&dir, 2023).exists());
-        assert!(year_file(&dir, 2024).exists());
-        assert_eq!(ListenStore::load_from(&dir).len(), 1);
-        ListenStore::clear(&dir).unwrap();
-        assert!(!year_file(&dir, 2024).exists());
-    }
-
-    #[test]
-    fn range_bounds_and_push_local() {
-        let mut s = ListenStore::new();
-        let ts: Vec<i64> = vec![at(2023, 12, 31, 23), at(2024, 1, 1, 1), at(2024, 6, 1, 1)];
-        for (i, &t) in ts.iter().enumerate().rev() {
-            s.push_local(l(t, &format!("t{i}"), "A", ListenSource::Local));
-        }
-        assert_eq!(s.iter().map(|x| x.ts).collect::<Vec<_>>(), ts);
-        let r: Vec<i64> = s.range(ts[1], ts[2]).map(|x| x.ts).collect();
-        assert_eq!(r, vec![ts[1]]);
-        assert_eq!(s.range(i64::MIN, i64::MAX).count(), 3);
-        assert_eq!(s.range(ts[2], ts[0]).count(), 0);
-        assert!(s.version() >= 3);
-    }
-
-    fn utc(y: i32, m: u32, d: u32, h: i64) -> i64 {
-        time::days_from_civil(y, m, d) * 86_400_000 + h * 3_600_000
-    }
-
-    #[test]
-    fn append_after_torn_tail_keeps_new_listen() {
-        let dir = TempDir::new("listens-torn-append");
-        let a = l(utc(2024, 5, 1, 10), "Song", "Artist", ListenSource::Local);
-        let path = year_file(&dir, 2024);
-        fs::write(&path, b"{\"Ts\":123,\"Title\":\"Tor").unwrap();
-        ListenStore::append_to_disk(&dir, &a).unwrap();
-        let s = ListenStore::load_from(&dir);
-        assert_eq!(s.iter().cloned().collect::<Vec<_>>(), vec![a]);
-    }
-
-    #[test]
-    fn year_files_use_utc_year_and_range_crosses_buckets() {
-        let dir = TempDir::new("listens-utc");
-        let late = l(utc(2023, 12, 31, 23), "A", "X", ListenSource::Local);
-        let early = l(utc(2024, 1, 1, 0), "B", "X", ListenSource::Local);
-        ListenStore::append_to_disk(&dir, &late).unwrap();
-        ListenStore::append_to_disk(&dir, &early).unwrap();
-        assert!(year_file(&dir, 2023).exists());
-        assert!(year_file(&dir, 2024).exists());
-        let s = ListenStore::load_from(&dir);
-        // A range spanning the UTC year boundary (any local offset) sees both buckets.
-        let r: Vec<i64> = s
-            .range(utc(2023, 12, 31, 12), utc(2024, 1, 1, 12))
-            .map(|x| x.ts)
-            .collect();
-        assert_eq!(r, vec![late.ts, early.ts]);
-    }
-
-    #[test]
-    fn unparsed_lines_survive_rewrite_and_backup_is_kept() {
-        let dir = TempDir::new("listens-raw");
-        let a = l(utc(2024, 5, 1, 10), "Song", "Artist", ListenSource::Local);
-        let future = "{\"Ts\":1714557600000,\"Title\":\"New\",\"Src\":\"tidal\"}";
-        let mut text = serde_json::to_string(&a).unwrap();
-        text.push('\n');
-        text.push_str(future);
-        text.push('\n');
-        text.push_str("{\"Ts\":5,\"Title\":\"Torn");
-        fs::write(year_file(&dir, 2024), &text).unwrap();
-        let mut s = ListenStore::load_from(&dir);
-        assert_eq!(s.len(), 1);
-        let b = l(
-            utc(2024, 6, 1, 10),
-            "Other",
-            "Artist",
-            ListenSource::Spotify,
-        );
-        s.merge(vec![b]);
-        s.save_years(&dir, &[2024]).unwrap();
-        let out = fs::read_to_string(year_file(&dir, 2024)).unwrap();
-        assert!(out.contains(future));
-        assert!(!out.contains("Torn"));
-        assert!(year_backup(&dir, 2024).exists());
-        assert_eq!(ListenStore::load_from(&dir).len(), 2);
-        // `.bak` is not loaded as a year file and is removed by clear.
-        ListenStore::clear(&dir).unwrap();
-        assert!(!year_backup(&dir, 2024).exists());
-    }
-
-    #[test]
-    fn unreadable_year_is_never_rewritten() {
-        let dir = TempDir::new("listens-poison");
-        // A directory named like a year file makes `fs::read` fail with a non-NotFound error.
-        fs::create_dir_all(year_file(&dir, 2022)).unwrap();
-        let mut s = ListenStore::load_from(&dir);
-        s.merge(vec![l(utc(2022, 3, 1, 1), "S", "A", ListenSource::Local)]);
-        assert!(s.save_years(&dir, &[2022]).is_err());
-        assert!(year_file(&dir, 2022).is_dir());
-    }
-
-    #[test]
-    fn cross_source_match_is_one_to_one() {
-        let mut s = ListenStore::new();
-        let t = utc(2024, 5, 1, 10);
-        s.merge(vec![l(t, "Song", "A", ListenSource::LastFm)]);
-        let r = s.merge(vec![
-            l(t + 1_000, "Song", "A", ListenSource::Spotify),
-            l(t + 60_000, "Song", "A", ListenSource::Spotify),
-            l(t + 120_000, "Song", "A", ListenSource::Spotify),
-        ]);
-        assert_eq!((r.added, r.duplicates), (2, 1));
-        // The nearest one was absorbed.
-        assert!(s.iter().all(|x| x.ts != t + 1_000));
-        // Re-importing the same Spotify file adds nothing.
-        let r = s.merge(vec![
-            l(t + 1_000, "Song", "A", ListenSource::Spotify),
-            l(t + 60_000, "Song", "A", ListenSource::Spotify),
-            l(t + 120_000, "Song", "A", ListenSource::Spotify),
-        ]);
-        assert_eq!(r.added, 0);
-        assert_eq!(s.len(), 3);
-    }
-
-    #[test]
-    fn cross_source_in_batch_absorbs_once() {
-        let mut s = ListenStore::new();
-        let t = utc(2024, 5, 1, 10);
-        let r = s.merge(vec![
-            l(t, "Song", "A", ListenSource::Spotify),
-            l(t + 30_000, "Song", "A", ListenSource::LastFm),
-            l(t + 60_000, "Song", "A", ListenSource::LastFm),
-        ]);
-        assert_eq!((r.added, r.duplicates), (2, 1));
-    }
-
-    #[test]
-    fn live_ytm_listen_uses_local_source_dedupes_takeout_and_survives_clear() {
-        let dir = TempDir::new("listens-ytm-live");
-        let t = utc(2026, 3, 1, 14);
-        let mut live = l(t, "Usseewa", "Ado", ListenSource::Local);
-        live.vid = Some("Qp3b-RXtz4w".into());
-        live.ms = 180_000;
-
-        let json = serde_json::to_string(&live).unwrap();
-        assert!(json.contains(r#""Vid":"Qp3b-RXtz4w""#));
-        let plain = l(t, "Plain", "Ado", ListenSource::Local);
-        assert!(!serde_json::to_string(&plain).unwrap().contains("\"Vid\""));
-
-        let mut s = ListenStore::new();
-        s.push_local(live.clone());
-
-        // Google Takeout import of the same listen within 5 min dedupes cleanly across sources.
-        let takeout = l(t + 90_000, "Usseewa", "Ado", ListenSource::YouTubeMusic);
-        let r = s.merge(vec![takeout]);
-        assert_eq!((r.added, r.duplicates), (0, 1));
-
-        // Another separate Takeout entry outside 5 min is removed by clear imported: YouTube Music,
-        // while the live YTM listen (`src: Local`) survives.
-        let old_takeout = l(t - 600_000, "Odo", "Ado", ListenSource::YouTubeMusic);
-        assert_eq!(s.merge(vec![old_takeout]).added, 1);
-        assert_eq!(s.len(), 2);
-
-        let touched = s.remove_source(ListenSource::YouTubeMusic);
-        assert_eq!(touched, vec![2026]);
-        assert_eq!(s.len(), 1);
-        let remaining = s.iter().next().unwrap();
-        assert_eq!(remaining.src, ListenSource::Local);
-        assert_eq!(remaining.vid.as_deref(), Some("Qp3b-RXtz4w"));
-
-        s.save_years(&dir, &[2026]).unwrap();
-        let reloaded = ListenStore::load_from(&dir);
-        assert_eq!(reloaded.len(), 1);
-        assert_eq!(
-            reloaded.iter().next().unwrap().vid.as_deref(),
-            Some("Qp3b-RXtz4w")
-        );
-    }
-
-    #[test]
-    fn parse_year_lines_keeps_valid_json_non_listens_and_drops_garbage() {
-        let a = l(utc(2024, 5, 1, 10), "Song", "Artist", ListenSource::Local);
-        let b = l(utc(2025, 6, 2, 11), "Other", "Artist", ListenSource::Spotify);
-        // Valid JSON from a newer build (unknown source), not a listen this build can model.
-        let future = "{\"Ts\":1714557600000,\"Title\":\"New\",\"Src\":\"tidal\"}";
-        let text = format!(
-            "{}\n\n{}\n{future}\n\n{{not json\n",
-            serde_json::to_string(&a).unwrap(),
-            serde_json::to_string(&b).unwrap()
-        );
-        let (listens, raw, dropped) = parse_year_lines(&text);
-        assert_eq!(listens, vec![a, b]);
-        assert_eq!(raw, vec![future.to_string()]);
-        assert_eq!(dropped, 1);
-    }
-
-    #[test]
-    fn year_files_match_saved_files_and_skip_poisoned_years() {
-        let dir = TempDir::new("listens-year-files");
-        // A directory named like a year file makes `fs::read` fail, poisoning 2022.
-        fs::create_dir_all(year_file(&dir, 2022)).unwrap();
-        let mut s = ListenStore::load_from(&dir);
-        let a = l(utc(2023, 5, 1, 10), "A", "X", ListenSource::Local);
-        let b = l(utc(2024, 6, 1, 10), "B", "X", ListenSource::Spotify);
-        let old = l(utc(2022, 3, 1, 1), "Old", "X", ListenSource::Local);
-        s.merge(vec![a, b, old]);
-        assert!(s.save_years(&dir, &[2022]).is_err());
-
-        s.save_years(&dir, &[2023, 2024]).unwrap();
-        let files = s.year_files().unwrap();
-        assert_eq!(
-            files.iter().map(|(y, _)| *y).collect::<Vec<_>>(),
-            vec![2023, 2024]
-        );
-        for (year, bytes) in &files {
-            assert_eq!(bytes, &fs::read(year_file(&dir, *year)).unwrap());
-        }
-    }
-}
+#[path = "store_tests.rs"]
+mod tests;

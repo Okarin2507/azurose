@@ -21,7 +21,12 @@ const SOLVE_TIMEOUT_MS: u64 = 10_000;
 /// Poll cadence while waiting for the solver thread so cancellation wakes quickly.
 const CANCEL_POLL_STEP: Duration = Duration::from_millis(25);
 /// Upper bound for the embedded JS heap. The 3 MB `base.js` AST needs well under this.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+const JS_MEMORY_LIMIT_BYTES: usize = 128 * 1024 * 1024;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const JS_MEMORY_LIMIT_BYTES: usize = 384 * 1024 * 1024;
+/// Tear down the QuickJS worker thread and heap after 10 minutes without YTM cipher work.
+const SOLVER_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 pub(crate) const SOLVER_CANCELLED: &str = "cancelled";
 
@@ -30,6 +35,7 @@ enum Command {
         player_id: String,
         base_js: Arc<str>,
         cancel: Arc<AtomicBool>,
+        started: Arc<AtomicBool>,
         reply: Sender<Result<(), String>>,
     },
     Solve {
@@ -37,6 +43,7 @@ enum Command {
         base_js: Arc<str>,
         cipher: SignatureCipher,
         cancel: Arc<AtomicBool>,
+        started: Arc<AtomicBool>,
         reply: Sender<Result<String, String>>,
     },
 }
@@ -93,29 +100,37 @@ fn worker_loop(rx: Receiver<Command>) {
         }
     };
 
-    context.with(|ctx| {
-        let mut bootstrapped = false;
-        let mut installed_id: Option<String> = None;
+    let mut bootstrapped = false;
+    let mut installed_id: Option<String> = None;
 
-        while let Ok(cmd) = rx.recv() {
-            match cmd {
-                Command::Warm {
-                    player_id,
-                    base_js,
-                    cancel,
-                    reply,
-                } => {
-                    if cancel.load(Ordering::Relaxed) {
-                        let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
-                        continue;
-                    }
-                    {
-                        let mut guard = active_cancel
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        *guard = Some(Arc::clone(&cancel));
-                    }
-                    let result = warm_with_runtime(
+    // Keep `context.with` scoped to each command so `runtime.run_gc()` runs after the
+    // `RefCell` borrow on `runtime` is released (calling `run_gc` inside `with` panics).
+    loop {
+        let cmd = match rx.recv_timeout(SOLVER_IDLE_TIMEOUT) {
+            Ok(cmd) => cmd,
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
+        };
+        match cmd {
+            Command::Warm {
+                player_id,
+                base_js,
+                cancel,
+                started,
+                reply,
+            } => {
+                started.store(true, Ordering::Release);
+                if cancel.load(Ordering::Relaxed) {
+                    let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
+                    continue;
+                }
+                {
+                    let mut guard = active_cancel
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = Some(Arc::clone(&cancel));
+                }
+                let result = context.with(|ctx| {
+                    warm_with_runtime(
                         &ctx,
                         origin,
                         &deadline,
@@ -124,33 +139,38 @@ fn worker_loop(rx: Receiver<Command>) {
                         &mut installed_id,
                         &player_id,
                         &base_js,
-                    );
-                    {
-                        let mut guard = active_cancel
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        *guard = None;
-                    }
-                    let _ = reply.send(result);
+                    )
+                });
+                {
+                    let mut guard = active_cancel
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = None;
                 }
-                Command::Solve {
-                    player_id,
-                    base_js,
-                    cipher,
-                    cancel,
-                    reply,
-                } => {
-                    if cancel.load(Ordering::Relaxed) {
-                        let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
-                        continue;
-                    }
-                    {
-                        let mut guard = active_cancel
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        *guard = Some(Arc::clone(&cancel));
-                    }
-                    let result = solve_with_runtime(
+                runtime.run_gc();
+                let _ = reply.send(result);
+            }
+            Command::Solve {
+                player_id,
+                base_js,
+                cipher,
+                cancel,
+                started,
+                reply,
+            } => {
+                started.store(true, Ordering::Release);
+                if cancel.load(Ordering::Relaxed) {
+                    let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
+                    continue;
+                }
+                {
+                    let mut guard = active_cancel
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = Some(Arc::clone(&cancel));
+                }
+                let result = context.with(|ctx| {
+                    solve_with_runtime(
                         &ctx,
                         origin,
                         &deadline,
@@ -160,18 +180,19 @@ fn worker_loop(rx: Receiver<Command>) {
                         &player_id,
                         &base_js,
                         &cipher,
-                    );
-                    {
-                        let mut guard = active_cancel
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        *guard = None;
-                    }
-                    let _ = reply.send(result);
+                    )
+                });
+                {
+                    let mut guard = active_cancel
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = None;
                 }
+                runtime.run_gc();
+                let _ = reply.send(result);
             }
         }
-    });
+    }
 }
 
 fn fail_pending(rx: Receiver<Command>, message: &str) {
@@ -330,7 +351,7 @@ static WORKER: OnceLock<Mutex<Option<Sender<Command>>>> = OnceLock::new();
 
 fn run_on_worker<T, F>(cancel: &AtomicBool, build_cmd: F) -> Result<T, String>
 where
-    F: Fn(Arc<AtomicBool>, Sender<Result<T, String>>) -> Command,
+    F: Fn(Arc<AtomicBool>, Arc<AtomicBool>, Sender<Result<T, String>>) -> Command,
 {
     if cancel.load(Ordering::Relaxed) {
         return Err(SOLVER_CANCELLED.to_owned());
@@ -351,9 +372,14 @@ where
             return Err("signature solver worker is unavailable".to_owned());
         };
         let job_cancel = Arc::new(AtomicBool::new(cancel.load(Ordering::Relaxed)));
+        let job_started = Arc::new(AtomicBool::new(false));
         let (reply_tx, reply_rx) = mpsc::channel();
         if tx
-            .send(build_cmd(Arc::clone(&job_cancel), reply_tx))
+            .send(build_cmd(
+                Arc::clone(&job_cancel),
+                Arc::clone(&job_started),
+                reply_tx,
+            ))
             .is_err()
         {
             last_err = "signature solver worker stopped".to_owned();
@@ -377,6 +403,10 @@ where
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     *guard = None;
+                    if !job_started.load(Ordering::Acquire) {
+                        // The worker exited on idle timeout right after enqueue; retry on a fresh one.
+                        break;
+                    }
                     return Err(last_err);
                 }
             }
@@ -393,10 +423,11 @@ pub(crate) fn warm_player(
     cancel: &AtomicBool,
 ) -> Result<(), String> {
     let pid = player_id.to_owned();
-    run_on_worker(cancel, |job_cancel, reply| Command::Warm {
+    run_on_worker(cancel, |job_cancel, job_started, reply| Command::Warm {
         player_id: pid.clone(),
         base_js: Arc::clone(&base_js),
         cancel: job_cancel,
+        started: job_started,
         reply,
     })
 }
@@ -410,11 +441,12 @@ pub(crate) fn solve_cipher(
     cancel: &AtomicBool,
 ) -> Result<String, String> {
     let pid = player_id.to_owned();
-    run_on_worker(cancel, |job_cancel, reply| Command::Solve {
+    run_on_worker(cancel, |job_cancel, job_started, reply| Command::Solve {
         player_id: pid.clone(),
         base_js: Arc::clone(&base_js),
         cipher: cipher.clone(),
         cancel: job_cancel,
+        started: job_started,
         reply,
     })
 }

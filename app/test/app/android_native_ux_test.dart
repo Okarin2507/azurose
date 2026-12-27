@@ -251,8 +251,21 @@ void main() {
         },
       );
 
-      // Full player route closes first.
+      // Full player route slides up vertically on mobile and closes first on back.
       containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final Finder slideFinder = find.ancestor(
+        of: find.byType(FullPlayerPage),
+        matching: find.byType(SlideTransition),
+      );
+      expect(slideFinder, findsWidgets);
+      final Offset midOffset = tester
+          .widget<SlideTransition>(slideFinder.first)
+          .position
+          .value;
+      expect(midOffset.dx, 0);
+      expect(midOffset.dy, greaterThan(0));
       await tester.pumpAndSettle();
       expect(find.byType(FullPlayerPage), findsOneWidget);
       expect(await _systemBack(tester), isTrue);

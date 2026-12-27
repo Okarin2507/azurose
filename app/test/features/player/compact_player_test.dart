@@ -469,6 +469,48 @@ void main() {
       );
       expect(find.byType(FullPlayerCover), findsNothing);
     });
+
+    testWidgets(
+      'dragging the cover slowly past 120 dp dismisses; short drag settles back',
+      (WidgetTester tester) async {
+        await _pump(tester);
+        containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
+        await tester.pumpAndSettle();
+
+        final double startDy = tester
+            .getTopLeft(find.byType(FullPlayerCover))
+            .dy;
+        final TestGesture shortDrag = await tester.startGesture(
+          tester.getCenter(find.byType(FullPlayerCover)),
+        );
+        await shortDrag.moveBy(const Offset(0, 25));
+        await tester.pump();
+        await shortDrag.moveBy(const Offset(0, 60));
+        await tester.pump();
+        final double midDy = tester
+            .getTopLeft(find.byType(FullPlayerCover))
+            .dy;
+        expect(midDy, greaterThan(startDy));
+        await shortDrag.up();
+        await tester.pumpAndSettle();
+        expect(find.byType(FullPlayerPage), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.byType(FullPlayerCover)).dy,
+          lessThan(midDy),
+        );
+
+        final TestGesture slowDismiss = await tester.startGesture(
+          tester.getCenter(find.byType(FullPlayerCover)),
+        );
+        await slowDismiss.moveBy(const Offset(0, 25));
+        await tester.pump();
+        await slowDismiss.moveBy(const Offset(0, 160));
+        await tester.pump();
+        await slowDismiss.up();
+        await tester.pumpAndSettle();
+        expect(find.byType(FullPlayerPage), findsNothing);
+      },
+    );
   });
 }
 

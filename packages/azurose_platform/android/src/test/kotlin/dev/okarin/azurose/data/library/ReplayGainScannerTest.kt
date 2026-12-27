@@ -53,6 +53,20 @@ class ReplayGainScannerTest {
     }
 
     @Test
+    fun alignedBatchBytesDividesEveryFrameSize() {
+        for (encoding in ReplayGainScanner.SUPPORTED_PCM_ENCODINGS) {
+            val bps = ReplayGainScanner.bytesPerSample(encoding)
+            for (channels in 1..8) {
+                val frame = bps * channels
+                val size = ReplayGainScanner.alignedBatchBytes(encoding, channels)
+                assertTrue("encoding=$encoding ch=$channels size=$size", size > 0)
+                assertTrue("size <= PCM_BATCH_BYTES", size <= ReplayGainScanner.PCM_BATCH_BYTES)
+                assertEquals("aligned to frame=$frame", 0, size % frame)
+            }
+        }
+    }
+
+    @Test
     fun unknownAlbumTracksAreTrackOnlySingleBatches() {
         val batches = ReplayGainScanner.measureBatches(
             listOf(

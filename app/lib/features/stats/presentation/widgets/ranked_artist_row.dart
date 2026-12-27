@@ -1,13 +1,10 @@
-/// One ranked artist row (WP5.7, aligned to iced 1.0's ranked rows): rank, cover
-/// (the sample track's album cover), name and a fixed-width plays/duration
-/// block. Display-only: the ranked artist carries no engine artist key to open.
+/// One ranked artist row (WP5.7); delegates layout to [RankedStatsRow].
+/// Display-only: the ranked artist carries no engine artist key to open.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/features/stats/presentation/widgets/stats_format.dart';
-import 'package:azurose_ui/widgets/cover_image.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:azurose/features/stats/presentation/widgets/ranked_stats_row.dart';
+import 'package:flutter/widgets.dart';
 
 /// A top-artist row.
 class RankedArtistRow extends StatelessWidget {
@@ -24,71 +21,11 @@ class RankedArtistRow extends StatelessWidget {
   final String? coverPath;
 
   @override
-  Widget build(BuildContext context) {
-    final AppLocalizations l10n = AppLocalizations.of(context);
-    final String locale = Localizations.localeOf(context).languageCode;
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: Row(
-        children: <Widget>[
-          SizedBox(
-            width: 40,
-            child: Text(
-              '${rank + 1}'.padLeft(2, '0'),
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-          ),
-          SizedBox.square(
-            dimension: 44,
-            child: Card.filled(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              child: CoverImage(
-                path: coverPath,
-                letter: artist.name.isEmpty
-                    ? null
-                    : artist.name[0].toUpperCase(),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              artist.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-          const SizedBox(width: 12),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 96, maxWidth: 144),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  statsThousands(artist.plays, locale),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodyMedium,
-                ),
-                Text(
-                  statsListeningDuration(artist.ms, locale, l10n),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => RankedStatsRow(
+    rank: rank,
+    title: artist.name,
+    plays: artist.plays,
+    ms: artist.ms,
+    coverPath: coverPath,
+  );
 }

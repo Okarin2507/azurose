@@ -5,16 +5,16 @@
 /// (WP5.19b r1, §3.8 file-size rule) so the layout file stays well
 /// under the 300-line soft limit.
 ///
-/// With a resolved cover and animations on: the cover blurred at
-/// sigma 28 under a 0.56-alpha black scrim, painted once behind a
-/// `RepaintBoundary` so position ticks and tab switches never repaint
+/// With a resolved cover and animations on: the cover (decoded at 64 px)
+/// blurred at sigma 16 under a 0.54–0.76-alpha black scrim, painted once
+/// behind a `RepaintBoundary` so position ticks and tab switches never repaint
 /// the blur. Otherwise (no cover, reduced motion, animations off in
 /// settings or by the power tier — the app folds all of those into
 /// `MediaQuery.disableAnimations`, which the layout checks): a tonal
 /// radial gradient from the scheme's `primaryContainer` to its surface.
 library;
 
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
@@ -29,6 +29,16 @@ class FullPlayerBackdrop extends StatelessWidget {
     super.key,
   });
 
+  // Decoding at 64 px shrinks the RGBA bitmap 256× vs the 1024 px bucket and produces the
+  // same dreamy wash under a clamped sigma-16 blur behind the dark scrim ([UI-04]).
+  static const double _blurDecodeExtent = 64;
+  static final ImageFilter _blurFilter = ImageFilter.blur(
+    sigmaX: 16,
+    sigmaY: 16,
+    tileMode: TileMode.clamp,
+  );
+  static const Duration _fadeDuration = Duration(milliseconds: 280);
+
   /// The resolved cover cache path; only read when [blurBackdrop].
   final String? coverPath;
 
@@ -42,12 +52,16 @@ class FullPlayerBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final Duration duration = disableAnimations ? Duration.zero : _fadeDuration;
     if (!blurBackdrop) {
       final Color topTint = Color.alphaBlend(
         scheme.primaryContainer.withValues(alpha: 0.45),
         scheme.surface,
       );
-      return DecoratedBox(
+      return AnimatedContainer(
+        duration: duration,
+        curve: Easing.standard,
         decoration: BoxDecoration(
           gradient: RadialGradient(
             center: const Alignment(0.0, -0.75),
@@ -62,8 +76,27 @@ class FullPlayerBackdrop extends StatelessWidget {
         fit: StackFit.expand,
         children: <Widget>[
           ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-            child: CoverImage(path: coverPath, letter: track?.album),
+            imageFilter: _blurFilter,
+            child: AnimatedSwitcher(
+              duration: duration,
+              switchInCurve: Easing.standard,
+              switchOutCurve: Easing.standard,
+              layoutBuilder:
+                  (Widget? currentChild, List<Widget> previousChildren) =>
+                      Stack(
+                        fit: StackFit.expand,
+                        children: <Widget>[
+                          ...previousChildren,
+                          ?currentChild,
+                        ],
+                      ),
+              child: CoverImage(
+                key: ValueKey<String>('${coverPath ?? ''}|${track?.album ?? ''}'),
+                path: coverPath,
+                letter: track?.album,
+                decodeExtent: _blurDecodeExtent,
+              ),
+            ),
           ),
           DecoratedBox(
             decoration: BoxDecoration(

@@ -76,25 +76,35 @@ class _SeekBarState extends ConsumerState<SeekBar> {
     final double duration = widget.durationS;
     final double max = duration > 0 ? duration : 1;
     // §7.3 rule 4: the boundary keeps each tick's repaint inside the seek row
-    // instead of dirtying the player bar.
+    // instead of dirtying the player bar. LayoutBuilder sits outside the
+    // 250ms position listener so layout constraints are not re-evaluated on
+    // every tick.
+    final double labelScale = MediaQuery.textScalerOf(context).scale(1);
+    final TextStyle? labelStyle = text.labelSmall?.copyWith(
+      color: widget.labelColor,
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    );
+    final SliderThemeData? compactTheme = widget.compact
+        ? Theme.of(context).sliderTheme.copyWith(
+            padding: EdgeInsets.zero,
+            thumbShape: const RoundSliderThumbShape(
+              enabledThumbRadius: 6,
+              disabledThumbRadius: 6,
+              elevation: 0,
+              pressedElevation: 0,
+            ),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+          )
+        : null;
     return RepaintBoundary(
-      child: ValueListenableBuilder<double>(
-        valueListenable: position,
-        builder: (BuildContext context, double value, Widget? _) {
-          final double shown = clampDouble(_dragValue ?? value, 0, max);
-          return LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              final double labelScale = MediaQuery.textScalerOf(
-                context,
-              ).scale(1);
-              final bool showRemaining =
-                  constraints.maxWidth >= _bothLabelsMinWidth * labelScale;
-              final TextStyle? labelStyle = text.labelSmall?.copyWith(
-                color: widget.labelColor,
-                fontFeatures: const <FontFeature>[
-                  FontFeature.tabularFigures(),
-                ],
-              );
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool showRemaining =
+              constraints.maxWidth >= _bothLabelsMinWidth * labelScale;
+          return ValueListenableBuilder<double>(
+            valueListenable: position,
+            builder: (BuildContext context, double value, Widget? _) {
+              final double shown = clampDouble(_dragValue ?? value, 0, max);
               final Widget slider = Slider(
                 value: shown,
                 max: max,
@@ -117,24 +127,10 @@ class _SeekBarState extends ConsumerState<SeekBar> {
                         widget.controller.seek(clampDouble(v, 0, duration));
                       },
               );
-              final Widget trackControl = widget.compact
+              final Widget trackControl = compactTheme != null
                   ? SizedBox(
                       height: 26,
-                      child: SliderTheme(
-                        data: Theme.of(context).sliderTheme.copyWith(
-                          padding: EdgeInsets.zero,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 6,
-                            disabledThumbRadius: 6,
-                            elevation: 0,
-                            pressedElevation: 0,
-                          ),
-                          overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: 12,
-                          ),
-                        ),
-                        child: slider,
-                      ),
+                      child: SliderTheme(data: compactTheme, child: slider),
                     )
                   : slider;
               return ConstrainedBox(

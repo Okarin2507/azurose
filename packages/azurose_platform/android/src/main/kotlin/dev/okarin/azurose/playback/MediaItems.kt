@@ -40,7 +40,17 @@ object ArtworkUris {
         val authority = authority
         if (authority == null || (covers == null && ytmArt == null)) return Uri.fromFile(file)
         // Only plain files directly in the cover / YTM-art caches are served; anything else stays a file URI.
-        val parent = file.parentFile?.let { runCatching { it.canonicalFile }.getOrNull() }
+        // Fast-path exact parent path match to avoid a synchronous realpath() syscall on the main thread.
+        val parentFile = file.parentFile ?: return Uri.fromFile(file)
+        val rawParent = parentFile.path
+        val parent = if (!rawParent.contains("..") &&
+            ((covers != null && rawParent == covers.path) ||
+                (ytmArt != null && rawParent == ytmArt.path))
+        ) {
+            parentFile
+        } else {
+            runCatching { parentFile.canonicalFile }.getOrNull()
+        }
         return when {
             covers != null && parent == covers ->
                 Uri.Builder().scheme("content").authority(authority).appendPath(file.name).build()

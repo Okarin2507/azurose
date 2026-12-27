@@ -3,6 +3,8 @@
 //! Shuffle and repeat are scoped to the source (the album, playlist, artist or radio stream
 //! playback was started from). Starting a new source keeps the user "Play next" items.
 
+use std::sync::Arc;
+
 use azurose_core::PlayableTrack;
 
 use super::model::{Current, PlaybackQueue};
@@ -42,6 +44,7 @@ impl PlaybackQueue {
             }
             return;
         }
+        let tracks: Vec<Arc<PlayableTrack>> = tracks.into_iter().map(Arc::new).collect();
         if self.source.shuffle {
             self.source.original = Some(tracks.clone());
             let mut order = tracks;
@@ -225,10 +228,11 @@ impl PlaybackQueue {
             );
             return true;
         }
+        let arcs: Vec<Arc<PlayableTrack>> = list.into_iter().map(Arc::new).collect();
         if let Some(back) = self.source.original.as_mut() {
-            back.extend(list.iter().cloned());
+            back.extend(arcs.iter().cloned());
         }
-        self.source.order.extend(list);
+        self.source.order.extend(arcs);
         false
     }
 }

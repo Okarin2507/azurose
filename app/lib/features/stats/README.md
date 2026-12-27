@@ -21,4 +21,4 @@ family by period), `projectionProvider` (history events above).
 
 **Structure.** `application/` two controllers; `presentation/layouts` the page frame;
 `sections/` header, body, overview, rankings, history and the story;
-`widgets/` KPI grid, pane switcher, bar chart + chart data, ranked rows, due card, dialogs, formatting.
+`widgets/` KPI grid, bar chart + chart data, ranked rows, due card, dialogs, formatting.

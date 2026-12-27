@@ -69,12 +69,11 @@ fn seed(dir: &Path) -> (PathBuf, String, String) {
     (track, track_id, other_id)
 }
 
-/// Waits (on a fresh subscription) for the first event matching `pred`.
+/// Waits on an already-subscribed stream for the first event matching `pred`.
 fn next_matching(
-    engine: &azurose_engine::Engine,
+    stream: &mut azurose_engine::EventStream,
     pred: impl Fn(&EventKind) -> bool,
 ) -> EventKind {
-    let mut stream = engine.subscribe();
     harness::block_on(async {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
@@ -89,8 +88,8 @@ fn next_matching(
     })
 }
 
-fn notice_text(engine: &azurose_engine::Engine, needle: &str) -> String {
-    let found = next_matching(engine, |kind| {
+fn notice_text(stream: &mut azurose_engine::EventStream, needle: &str) -> String {
+    let found = next_matching(stream, |kind| {
         matches!(kind, EventKind::Engine(azurose_engine::protocol::event::engine::Event::Notice { text, .. }) if text.contains(needle))
     });
     let EventKind::Engine(azurose_engine::protocol::event::engine::Event::Notice { text, .. }) =
@@ -115,13 +114,15 @@ fn apply_lyrics_sidecar_and_cache_write_the_chosen_text() {
         1
     );
 
+    let mut stream = engine.subscribe();
+
     // Sidecar: beside the audio file, like the desktop picker.
     assert!(engine.send(Command::Lyrics(lyrics_command::Command::ApplyLyrics {
         track_id: track_id.clone(),
         text: "[00:01.00]hello".to_owned(),
         target: LyricsSaveTarget::Sidecar,
     })));
-    let text = notice_text(&engine, "Lyrics saved");
+    let text = notice_text(&mut stream, "Lyrics saved");
     assert!(text.contains("LRC"), "{text}");
     let lrc = track_path.with_extension("lrc");
     assert_eq!(
@@ -135,7 +136,7 @@ fn apply_lyrics_sidecar_and_cache_write_the_chosen_text() {
         text: "plain words".to_owned(),
         target: LyricsSaveTarget::Cache,
     })));
-    let text = notice_text(&engine, "Lyrics saved");
+    let text = notice_text(&mut stream, "Lyrics saved");
     assert!(text.contains("CACHE"), "{text}");
     assert_eq!(
         azurose_core::LyricsLoader::load_raw_cached(&track_id).expect("cache written"),
@@ -148,7 +149,7 @@ fn apply_lyrics_sidecar_and_cache_write_the_chosen_text() {
         text: "words".to_owned(),
         target: LyricsSaveTarget::Sidecar,
     })));
-    let text = notice_text(&engine, "Lyrics not saved");
+    let text = notice_text(&mut stream, "Lyrics not saved");
     assert!(text.contains("not found"), "{text}");
 
     harness::shutdown(&engine);
@@ -169,13 +170,14 @@ fn artist_picture_change_query_and_reset_use_the_1_0_key() {
         None
     );
 
+    let mut stream = engine.subscribe();
     assert!(engine.send(Command::Library(
         library_command::Command::ChangeArtistPicture {
             artist_key: "Beyoncé".to_owned(),
             image_path: image.clone(),
         }
     )));
-    let changed = next_matching(&engine, |kind| {
+    let changed = next_matching(&mut stream, |kind| {
         matches!(
             kind,
             EventKind::Library(
@@ -212,7 +214,7 @@ fn artist_picture_change_query_and_reset_use_the_1_0_key() {
             artist_key: "beyoncé".to_owned(),
         }
     )));
-    let reset = next_matching(&engine, |kind| {
+    let reset = next_matching(&mut stream, |kind| {
         matches!(
             kind,
             EventKind::Library(
@@ -242,6 +244,7 @@ fn create_from_link_import_creates_the_playlist_and_rejects_empty_matches() {
     let (_track, track_id, other_id) = seed(dir.path());
     let (engine, _handle) = harness::start(&dir, harness::base_settings());
 
+    let mut stream = engine.subscribe();
     // Empty matches create nothing.
     assert!(engine.send(Command::Playlists(
         playlists_command::Command::CreatePlaylistFromLinkImport {
@@ -249,7 +252,7 @@ fn create_from_link_import_creates_the_playlist_and_rejects_empty_matches() {
             track_ids: Vec::new(),
         }
     )));
-    let text = notice_text(&engine, "Import empty");
+    let text = notice_text(&mut stream, "Import empty");
     assert!(text.contains("no tracks matched"), "{text}");
     let before = harness::block_on(engine.collections()).expect("collections");
     assert!(before.data.playlists.is_empty());
@@ -267,7 +270,7 @@ fn create_from_link_import_creates_the_playlist_and_rejects_empty_matches() {
             ],
         }
     )));
-    let _ = next_matching(&engine, |kind| {
+    let _ = next_matching(&mut stream, |kind| {
         matches!(
             kind,
             EventKind::Collections(azurose_engine::protocol::event::collections::Event::Updated)
@@ -368,13 +371,14 @@ fn set_album_cover_guards_reject_unknown_album_and_empty_urls_without_network() 
     let _paths = seed(dir.path());
     let (engine, _handle) = harness::start(&dir, harness::base_settings());
 
+    let mut stream = engine.subscribe();
     assert!(engine.send(Command::Library(
         library_command::Command::SetAlbumCoverFromUrls {
             album_key: "Nope\u{1f}Nobody".to_owned(),
             urls: vec!["https://example.invalid/cover.jpg".to_owned()],
         }
     )));
-    let text = notice_text(&engine, "Cover not set");
+    let text = notice_text(&mut stream, "Cover not set");
     assert!(text.contains("album not found"), "{text}");
 
     assert!(engine.send(Command::Library(
@@ -383,7 +387,7 @@ fn set_album_cover_guards_reject_unknown_album_and_empty_urls_without_network() 
             urls: Vec::new(),
         }
     )));
-    let text = notice_text(&engine, "Cover not set");
+    let text = notice_text(&mut stream, "Cover not set");
     assert!(text.contains("no image"), "{text}");
 
     harness::shutdown(&engine);

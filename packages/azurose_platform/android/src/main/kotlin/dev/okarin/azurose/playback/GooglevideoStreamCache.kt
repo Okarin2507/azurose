@@ -8,6 +8,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 
@@ -23,6 +25,7 @@ internal class StreamTempBuffer(
     private val maxBytes: Long = DEFAULT_MAX_ENTRY_BYTES,
 ) {
     private val raf: RandomAccessFile = RandomAccessFile(file, "rw")
+    private val channel: FileChannel = raf.channel
     private var closed: Boolean = false
 
     var bufferedBytes: Long = 0L
@@ -41,9 +44,12 @@ internal class StreamTempBuffer(
         val availableRoom = (maxBytes - bufferedBytes).coerceAtLeast(0L)
         val toWrite = minOf((length - skip).toLong(), availableRoom).toInt()
         if (toWrite <= 0) return bufferedBytes
-        raf.seek(bufferedBytes)
-        raf.write(data, skip, toWrite)
-        bufferedBytes += toWrite.toLong()
+        val buf = ByteBuffer.wrap(data, skip, toWrite)
+        var pos = bufferedBytes
+        while (buf.hasRemaining()) {
+            pos += channel.write(buf, pos).toLong()
+        }
+        bufferedBytes = pos
         return bufferedBytes
     }
 
@@ -55,14 +61,14 @@ internal class StreamTempBuffer(
     fun read(offset: Long, dest: ByteArray, destOffset: Int, length: Int): Int {
         if (closed || offset < 0L || offset >= bufferedBytes || length <= 0) return 0
         val count = minOf(length.toLong(), bufferedBytes - offset).toInt()
-        raf.seek(offset)
-        var readTotal = 0
-        while (readTotal < count) {
-            val n = raf.read(dest, destOffset + readTotal, count - readTotal)
+        val buf = ByteBuffer.wrap(dest, destOffset, count)
+        var pos = offset
+        while (buf.hasRemaining()) {
+            val n = channel.read(buf, pos)
             if (n <= 0) break
-            readTotal += n
+            pos += n.toLong()
         }
-        return readTotal
+        return (pos - offset).toInt()
     }
 
     fun closeAndDelete() {

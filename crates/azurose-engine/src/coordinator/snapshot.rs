@@ -96,14 +96,59 @@ impl Coordinator {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone(),
             power: self.power_tier_announced.then(|| PowerTierSnapshot {
-                profile: super::protocol_power_profile(self.power_profile),
-                tier: super::protocol_render_tier(self.render_tier),
+                profile: protocol_power_profile(self.power_profile),
+                tier: protocol_render_tier(self.render_tier),
             }),
             ytm_compiled: cfg!(feature = "ytm"),
             ytm_auth: self.ytm.auth_ui(),
             ytm_auth_importing: self.ytm.auth_importing(),
             ytm_resolving: self.ytm.resolving_key(),
             ytm_video: self.ytm_video.protocol_state(),
+        }
+    }
+}
+
+pub(super) fn protocol_power_profile(
+    profile: azurose_core::platform::PowerProfile,
+) -> crate::protocol::types::PowerProfile {
+    match profile {
+        azurose_core::platform::PowerProfile::Performance => {
+            crate::protocol::types::PowerProfile::Performance
+        }
+        azurose_core::platform::PowerProfile::PowerSaver => {
+            crate::protocol::types::PowerProfile::PowerSaver
+        }
+        azurose_core::platform::PowerProfile::Unknown => {
+            crate::protocol::types::PowerProfile::Unknown
+        }
+    }
+}
+
+pub(super) fn protocol_render_tier(
+    tier: azurose_core::platform::RenderTier,
+) -> crate::protocol::types::RenderTier {
+    crate::protocol::types::RenderTier {
+        enable_animations: tier.enable_animations,
+        poll_interval_ms: tier.poll_interval_ms,
+        scan_threads: tier.scan_threads,
+    }
+}
+
+pub(super) fn protocol_discord_status(
+    status: azurose_online::DiscordRpcStatus,
+) -> crate::protocol::types::DiscordRpcStatus {
+    match status {
+        azurose_online::DiscordRpcStatus::Disabled => {
+            crate::protocol::types::DiscordRpcStatus::Disabled
+        }
+        azurose_online::DiscordRpcStatus::WaitingForDiscord => {
+            crate::protocol::types::DiscordRpcStatus::WaitingForDiscord
+        }
+        azurose_online::DiscordRpcStatus::Connected => {
+            crate::protocol::types::DiscordRpcStatus::Connected
+        }
+        azurose_online::DiscordRpcStatus::Rejected => {
+            crate::protocol::types::DiscordRpcStatus::Rejected
         }
     }
 }
@@ -153,9 +198,10 @@ mod tests {
                 &mut startup,
                 emitter,
                 FeedCell::new(),
+                crate::queries::QueryCache::new(),
                 platform_events,
                 platform_rx,
-                std::sync::Arc::new(std::sync::RwLock::new(None)),
+                crate::runtime::VideoSurfaceCell::new(),
             )
             .await;
 

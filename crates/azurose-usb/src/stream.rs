@@ -208,6 +208,9 @@ pub const TARGET_QUEUE_US: u64 = 96_000;
 /// so real audio starts at most this much bus time after it arrives.
 const SILENCE_QUEUE_URBS: usize = 8;
 /// How long a paused stream keeps the DAC fed with silence before the bus is stopped.
+#[cfg(target_os = "android")]
+pub const HOT_STANDBY: Duration = Duration::from_secs(15);
+#[cfg(not(target_os = "android"))]
 pub const HOT_STANDBY: Duration = Duration::from_secs(60);
 /// Audio the ring must hold before real audio starts, and again after it ran dry.
 const PREBUFFER_US: u64 = 40_000;
@@ -885,6 +888,11 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
     let mut failed_prime_passes = 0u32;
     let mut standby_since: Option<Instant> = None;
     let mut bus_stopped = false;
+    let mut suspend_forbidden = false;
+    if !shared.paused.load(Ordering::Acquire) {
+        usbfs::forbid_suspend(fd);
+        suspend_forbidden = true;
+    }
     let epoch = Instant::now();
 
     'outer: while !shared.stop.load(Ordering::Acquire) {
@@ -910,6 +918,10 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
             standby_since.get_or_insert_with(Instant::now);
         } else {
             standby_since = None;
+            if !suspend_forbidden {
+                usbfs::forbid_suspend(fd);
+                suspend_forbidden = true;
+            }
             if bus_stopped {
                 // The DAC saw the stream stop: give it time to lock again before the audio.
                 bus_stopped = false;
@@ -1022,7 +1034,11 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
                         fb_since[i] = None;
                     }
                 }
-                bus_stopped = true;
+                if !bus_stopped || suspend_forbidden {
+                    bus_stopped = true;
+                    usbfs::allow_suspend(fd);
+                    suspend_forbidden = false;
+                }
                 watch.disarm();
                 shared.standby.store(false, Ordering::Relaxed);
                 match usbfs::poll_urb_ready(fd, 0) {
@@ -1328,10 +1344,19 @@ fn discard_queued_audio(
 ) -> bool {
     let mut skipped_frames = out.pending.take().map_or(0, |p| out.frames[p]);
     out.real_frames.iter_mut().for_each(|r| *r = 0);
-    let mut queued: Vec<usize> = (0..out.urbs.len()).filter(|&i| out.in_flight[i]).collect();
-    queued.sort_unstable_by_key(|&i| out.seq[i]);
-    let mut cancelled = vec![false; out.urbs.len()];
-    for &i in queued.iter().skip(SEEK_KEEP_URBS) {
+    let mut queued = [0usize; MAX_OUT_URBS];
+    let mut queued_len = 0usize;
+    debug_assert!(out.urbs.len() <= MAX_OUT_URBS);
+    let urb_count = out.urbs.len().min(MAX_OUT_URBS);
+    for i in 0..urb_count {
+        if out.in_flight[i] {
+            queued[queued_len] = i;
+            queued_len += 1;
+        }
+    }
+    queued[..queued_len].sort_unstable_by_key(|&i| out.seq[i]);
+    let mut cancelled = [false; MAX_OUT_URBS];
+    for &i in queued[..queued_len].iter().skip(SEEK_KEEP_URBS) {
         if let Some(urb) = out.urbs[i].as_ref()
             && usbfs::discard_urb(fd, urb).is_ok()
         {
@@ -1341,7 +1366,7 @@ fn discard_queued_audio(
     }
     stamper.skip(skipped_frames);
     let deadline = Instant::now() + Duration::from_millis(100);
-    while (0..out.urbs.len()).any(|i| cancelled[i] && out.in_flight[i]) && Instant::now() < deadline
+    while (0..urb_count).any(|i| cancelled[i] && out.in_flight[i]) && Instant::now() < deadline
     {
         match usbfs::reap_urb_ndelay(fd) {
             Ok(Some(raw)) => {

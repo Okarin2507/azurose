@@ -53,26 +53,23 @@ class _AzuroseLogoPainter extends CustomPainter {
       ..lineTo(256, 138)
       ..lineTo(366, 386);
 
+    // Offset the two clip curves by 9 units each to form the 18-unit wave
+    // cut directly without allocating an offscreen saveLayer + BlendMode.clear.
     final Path topClip = Path()
-      ..moveTo(90, 300)
-      ..cubicTo(156, 268, 204, 268, 256, 300)
-      ..cubicTo(308, 332, 356, 332, 422, 300)
+      ..moveTo(90, 291)
+      ..cubicTo(156, 259, 204, 259, 256, 291)
+      ..cubicTo(308, 323, 356, 323, 422, 291)
       ..lineTo(422, 40)
       ..lineTo(90, 40)
       ..close();
 
     final Path bottomClip = Path()
-      ..moveTo(90, 300)
-      ..cubicTo(156, 268, 204, 268, 256, 300)
-      ..cubicTo(308, 332, 356, 332, 422, 300)
+      ..moveTo(90, 309)
+      ..cubicTo(156, 277, 204, 277, 256, 309)
+      ..cubicTo(308, 341, 356, 341, 422, 309)
       ..lineTo(422, 470)
       ..lineTo(90, 470)
       ..close();
-
-    final Path waveCut = Path()
-      ..moveTo(90, 300)
-      ..cubicTo(156, 268, 204, 268, 256, 300)
-      ..cubicTo(308, 332, 356, 332, 422, 300);
 
     final Paint strokePaint = Paint()
       ..style = PaintingStyle.stroke
@@ -80,8 +77,6 @@ class _AzuroseLogoPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
-
-    canvas.saveLayer(const Rect.fromLTWH(0, 0, 512, 512), Paint());
 
     canvas.save();
     canvas.clipPath(topClip);
@@ -93,15 +88,6 @@ class _AzuroseLogoPainter extends CustomPainter {
     canvas.drawPath(aPath, strokePaint..color = bottomColor);
     canvas.restore();
 
-    final Paint cutPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 18
-      ..strokeCap = StrokeCap.round
-      ..blendMode = BlendMode.clear
-      ..isAntiAlias = true;
-    canvas.drawPath(waveCut, cutPaint);
-
-    canvas.restore();
     canvas.restore();
   }
 

@@ -1,8 +1,10 @@
 //! Page builders: album, artist and track pages from a [`Dataset`] and a [`LibraryFeed`].
 //!
-//! Every builder runs on a blocking thread (the caller holds the cache lock there), reads only
-//! the published `Arc`s and copies at most one page of DTOs. Filter predicates live in
-//! `filters.rs`, scope playback in `scope.rs` and search in `search.rs`.
+//! Every builder runs on a blocking thread, reads only the published `Arc`s (and immutable
+//! cached slices released before building DTOs), and copies at most one page of DTOs. Filter
+//! predicates live in `filters.rs`, scope playback in `scope.rs` and search in `search.rs`.
+
+use std::borrow::Cow;
 
 use azurose_core::library_view::matches_terms;
 
@@ -45,29 +47,31 @@ pub(crate) fn albums_page(
         },
         None => None,
     };
-    let selected: Vec<u32> = if filter.is_active() || members.is_some() {
+    let selected: Cow<'_, [u32]> = if filter.is_active() || members.is_some() {
         let terms = filter_terms(filter.text.as_deref());
         let liked = liked_set(feed);
         let now = now_ms();
         let index = (!terms.is_empty()).then(|| dataset.search_index());
-        order
-            .iter()
-            .copied()
-            .filter(|idx| members.as_ref().is_none_or(|m| m.contains(idx)))
-            .filter(|&idx| {
-                album_matches(
-                    dataset,
-                    index.as_deref(),
-                    idx,
-                    &terms,
-                    filter,
-                    &liked,
-                    now,
-                )
-            })
-            .collect()
+        Cow::Owned(
+            order
+                .iter()
+                .copied()
+                .filter(|idx| members.as_ref().is_none_or(|m| m.contains(idx)))
+                .filter(|&idx| {
+                    album_matches(
+                        dataset,
+                        index.as_deref(),
+                        idx,
+                        &terms,
+                        filter,
+                        &liked,
+                        now,
+                    )
+                })
+                .collect(),
+        )
     } else {
-        order.to_vec()
+        Cow::Borrowed(order)
     };
     let range = window(selected.len(), offset, limit);
     Page {
@@ -94,19 +98,21 @@ pub(crate) fn artists_page(
     limit: u32,
     generation: u64,
 ) -> Page<ArtistSummary> {
-    let selected: Vec<u32> = if filter.is_active() {
+    let selected: Cow<'_, [u32]> = if filter.is_active() {
         let terms = filter_terms(filter.text.as_deref());
         let index = dataset.search_index();
-        order
-            .iter()
-            .copied()
-            .filter(|&idx| {
-                let entry = &index.artists[idx as usize];
-                matches_terms(&terms, &[entry.primary.as_str()])
-            })
-            .collect()
+        Cow::Owned(
+            order
+                .iter()
+                .copied()
+                .filter(|&idx| {
+                    let entry = &index.artists[idx as usize];
+                    matches_terms(&terms, &[entry.primary.as_str()])
+                })
+                .collect(),
+        )
     } else {
-        order.to_vec()
+        Cow::Borrowed(order)
     };
     let range = window(selected.len(), offset, limit);
     Page {

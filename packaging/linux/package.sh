@@ -27,7 +27,7 @@ install -m 644 "$HERE/azurose.desktop" "$STAGE/azurose.desktop"
 cp -R "$HERE/icons" "$STAGE/icons"
 install -m 644 "$ROOT/LICENSE" "$STAGE/LICENSE"
 install -m 644 "$ROOT/NOTICE.md" "$STAGE/NOTICE.md"
-install -m 644 "$ROOT/assets/fonts/Roboto-OFL.txt" "$STAGE/Roboto-OFL.txt"
+install -m 644 "$ROOT/packages/azurose_ui/fonts/roboto/LICENSE.txt" "$STAGE/Roboto-LICENSE.txt"
 
 tar -C "$DIST" -czf "$DIST/$NAME.tar.gz" "$NAME"
 rm -rf "$STAGE"

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -5,6 +6,7 @@ use std::sync::{Arc, RwLock};
 use azurose_core::platform::{LoopStatus, MediaCommand, MediaSession, PlaybackStatus};
 use tokio::sync::mpsc;
 use tracing::{debug, warn};
+use zbus::names::InterfaceName;
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
@@ -348,10 +350,62 @@ impl StateDiff {
             can_seek: prev.can_seek != next.can_seek,
         }
     }
+
+    fn any(&self) -> bool {
+        self.playback_status
+            || self.metadata
+            || self.volume
+            || self.loop_status
+            || self.shuffle
+            || self.can_go_next
+            || self.can_go_previous
+            || self.can_play
+            || self.can_pause
+            || self.can_seek
+    }
+
+    fn changed_properties(&self, state: &MediaSession) -> HashMap<&'static str, Variant<'static>> {
+        let mut changed = HashMap::new();
+        if self.playback_status {
+            changed.insert(
+                "PlaybackStatus",
+                Variant::from(playback_status_str(state.status)),
+            );
+        }
+        if self.metadata {
+            changed.insert("Metadata", Variant::from(metadata_map(state)));
+        }
+        if self.volume {
+            changed.insert("Volume", Variant::from(state.volume));
+        }
+        if self.loop_status {
+            changed.insert("LoopStatus", Variant::from(loop_status_str(state.loop_status)));
+        }
+        if self.shuffle {
+            changed.insert("Shuffle", Variant::from(state.shuffle));
+        }
+        if self.can_go_next {
+            changed.insert("CanGoNext", Variant::from(state.can_go_next));
+        }
+        if self.can_go_previous {
+            changed.insert("CanGoPrevious", Variant::from(state.can_go_previous));
+        }
+        if self.can_play {
+            changed.insert("CanPlay", Variant::from(state.can_play));
+        }
+        if self.can_pause {
+            changed.insert("CanPause", Variant::from(state.can_pause));
+        }
+        if self.can_seek {
+            changed.insert("CanSeek", Variant::from(state.can_seek));
+        }
+        changed
+    }
 }
 
 const MPRIS_PATH: &str = "/org/mpris/MediaPlayer2";
 const MPRIS_BUS_NAME: &str = "org.mpris.MediaPlayer2.azurose";
+const MPRIS_PLAYER_IFACE: &str = "org.mpris.MediaPlayer2.Player";
 
 pub struct MprisService {
     conn: zbus::Connection,
@@ -419,14 +473,20 @@ impl MprisService {
     pub async fn update_state(&self, next: MediaSession) {
         self.position_us
             .store(next.position_us.max(0), Ordering::Relaxed);
-        let diff = {
+        let (diff, snapshot) = {
             let mut guard = match self.state.write() {
                 Ok(g) => g,
                 Err(p) => p.into_inner(),
             };
-            let prev = std::mem::replace(&mut *guard, next);
-            StateDiff::between(&prev, &guard)
+            let diff = StateDiff::between(&guard, &next);
+            *guard = next;
+            let snapshot = if diff.any() { Some(guard.clone()) } else { None };
+            (diff, snapshot)
         };
+        let Some(snapshot) = snapshot else {
+            return;
+        };
+        let changed = diff.changed_properties(&snapshot);
 
         let Ok(iface) = self
             .conn
@@ -436,40 +496,18 @@ impl MprisService {
         else {
             return;
         };
-        let emitter = iface.signal_emitter();
-        let player = iface.get().await;
-
-        if diff.playback_status
-            && let Err(e) = player.playback_status_changed(emitter).await
+        let Ok(iface_name) = InterfaceName::try_from(MPRIS_PLAYER_IFACE) else {
+            return;
+        };
+        if let Err(e) = zbus::fdo::Properties::properties_changed(
+            iface.signal_emitter(),
+            iface_name,
+            changed,
+            Cow::Borrowed(&[]),
+        )
+        .await
         {
-            warn!(error = %e, "Failed emitting MPRIS PlaybackStatus change");
-        }
-        if diff.metadata {
-            let _ = player.metadata_changed(emitter).await;
-        }
-        if diff.volume {
-            let _ = player.volume_changed(emitter).await;
-        }
-        if diff.loop_status {
-            let _ = player.loop_status_changed(emitter).await;
-        }
-        if diff.shuffle {
-            let _ = player.shuffle_changed(emitter).await;
-        }
-        if diff.can_go_next {
-            let _ = player.can_go_next_changed(emitter).await;
-        }
-        if diff.can_go_previous {
-            let _ = player.can_go_previous_changed(emitter).await;
-        }
-        if diff.can_play {
-            let _ = player.can_play_changed(emitter).await;
-        }
-        if diff.can_pause {
-            let _ = player.can_pause_changed(emitter).await;
-        }
-        if diff.can_seek {
-            let _ = player.can_seek_changed(emitter).await;
+            warn!(error = %e, "Failed emitting batched MPRIS PropertiesChanged signal");
         }
     }
 
@@ -486,107 +524,5 @@ impl MprisService {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn trackid_of(id: &str) -> String {
-        let state = MediaSession {
-            track_id: Some(id.to_owned()),
-            ..MediaSession::default()
-        };
-        let map = metadata_map(&state);
-        let val = map.get("mpris:trackid").expect("trackid present");
-        let path = ObjectPath::try_from(val.clone()).expect("trackid is an object path");
-        path.as_str().to_owned()
-    }
-
-    #[test]
-    fn trackid_and_set_position_guards() {
-        let ids = [
-            "/music/Ado/01 唱.flac",
-            "/music/Ado/01 踊.flac",
-            "/music/Ado/01 __.flac",
-            "/music/Ado/01 ..flac",
-            "",
-            "/music/a b/c#d?.flac",
-        ];
-        let mut seen = std::collections::HashSet::new();
-        for id in ids {
-            let path = trackid_of(id);
-            assert!(path.starts_with("/org/azurose/track/"), "{path}");
-            assert!(!path.starts_with("/org/mpris"));
-            assert!(ObjectPath::try_from(path.as_str()).is_ok());
-            assert_eq!(path, track_object_path(id), "stable across calls");
-            assert!(seen.insert(path), "duplicate trackid for {id:?}");
-        }
-        assert!(metadata_map(&MediaSession::default()).is_empty());
-
-        let state = RwLock::new(MediaSession {
-            track_id: Some("/music/a.flac".to_owned()),
-            length_us: 10_000_000,
-            ..MediaSession::default()
-        });
-        let valid_obj = track_object_path("/music/a.flac");
-        let wrong_obj = track_object_path("/music/b.flac");
-        assert!(position_matches_track(&state, &valid_obj, 5_000_000));
-        assert!(!position_matches_track(&state, &valid_obj, -1));
-        assert!(!position_matches_track(&state, &valid_obj, 10_000_001));
-        assert!(!position_matches_track(&state, &wrong_obj, 5_000_000));
-    }
-
-    #[tokio::test]
-    #[ignore = "requires a D-Bus session bus"]
-    async fn mpris_service_registers_on_the_session_bus() {
-        let (service, _commands) = MprisService::start()
-            .await
-            .expect("MPRIS needs a session bus");
-        service
-            .update_state(MediaSession {
-                status: PlaybackStatus::Playing,
-                track_id: Some("/music/test.flac".to_owned()),
-                title: Some("Test".to_owned()),
-                ..MediaSession::default()
-            })
-            .await;
-    }
-
-    #[test]
-    fn a_media_session_maps_to_the_mpris_properties() {
-        let session = MediaSession {
-            status: PlaybackStatus::Playing,
-            track_id: Some("/music/01.flac".to_owned()),
-            title: Some("Title".to_owned()),
-            artist: Some("Artist".to_owned()),
-            album: Some("Album".to_owned()),
-            art_url: Some("file:///covers/a.jpg".to_owned()),
-            length_us: 10_000_000,
-            position_us: 2_000_000,
-            volume: 0.75,
-            can_go_next: true,
-            can_go_previous: false,
-            can_play: true,
-            can_pause: true,
-            can_seek: true,
-            loop_status: LoopStatus::Track,
-            shuffle: true,
-        };
-        assert_eq!(playback_status_str(session.status), "Playing");
-        assert_eq!(loop_status_str(session.loop_status), "Track");
-        let map = metadata_map(&session);
-        for key in [
-            "mpris:trackid",
-            "xesam:title",
-            "xesam:artist",
-            "xesam:album",
-            "mpris:artUrl",
-            "mpris:length",
-        ] {
-            assert!(map.contains_key(key), "missing {key}");
-        }
-        assert!(metadata_map(&MediaSession::default()).is_empty());
-        assert_eq!(loop_status_from_str("Playlist"), LoopStatus::Playlist);
-        assert_eq!(loop_status_from_str("Track"), LoopStatus::Track);
-        assert_eq!(loop_status_from_str("None"), LoopStatus::None);
-        assert_eq!(loop_status_from_str("garbage"), LoopStatus::None);
-    }
-}
+#[path = "mpris_tests.rs"]
+mod tests;

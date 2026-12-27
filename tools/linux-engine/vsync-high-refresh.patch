@@ -23,7 +23,7 @@ index 0ed14d3..e4f9a12 100644
 +static constexpr uint64_t kDefaultFrameIntervalNs = 16666667ULL;
 +static constexpr uint64_t kMinFrameIntervalNs = 2000000ULL;
 +static constexpr uint64_t kMaxFrameIntervalNs = 33333333ULL;
-+static constexpr uint64_t kMinCommitWatchdogNs = 16000000ULL;
++static constexpr uint64_t kMinCommitWatchdogNs = 4000000ULL;
 +static constexpr uint64_t kMinWaylandWatchdogNs = 50000000ULL;
 +
  struct _FlEngine {

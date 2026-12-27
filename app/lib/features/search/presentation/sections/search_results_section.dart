@@ -5,6 +5,8 @@
 /// reserved YouTube Music group and chip stay hidden until P10 (§2.6).
 library;
 
+import 'dart:math' as math;
+
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
@@ -16,6 +18,7 @@ import 'package:azurose/features/search/presentation/sections/search_recents_sec
 import 'package:azurose/features/search/presentation/widgets/search_hit_tile.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -37,10 +40,15 @@ class SearchResultsSection extends ConsumerWidget {
     required this.onRecentSelected,
     required this.onRecentRemoved,
     required this.onRecentsCleared,
+    this.scrollController,
     super.key,
   });
 
   final SearchState state;
+
+  /// Optional controller so keyboard navigation (`Home` / `End`) can bring
+  /// unmounted lazy rows into the viewport before focusing them.
+  final ScrollController? scrollController;
 
   /// The flat visible index carrying the highlight (§4.5 top hit).
   final int highlightedIndex;
@@ -212,7 +220,7 @@ class SearchResultsSection extends ConsumerWidget {
     }
     final SearchResults? results = state.results;
     final Widget progress = state.showProgress
-        ? const LinearProgressIndicator()
+        ? const AzuroseLinearProgress()
         : const SizedBox.shrink();
     // Error with nothing to show: the full error state (§8.1 S8).
     if (state.failed && (results == null || results.isEmpty)) {
@@ -280,28 +288,35 @@ class SearchResultsSection extends ConsumerWidget {
           _chips(l10n, wide),
           progress,
           Expanded(
-            child: ListView(
-              scrollCacheExtent: const ScrollCacheExtent.pixels(640),
-              padding: const EdgeInsets.only(bottom: 16),
-              children: <Widget>[
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1168),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          if (state.failed)
-                            _errorBanner(context, l10n, wide),
-                          ..._groups(context, l10n, results, playingKey, wide),
-                        ],
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final double outer = math.max(
+                  0,
+                  (constraints.maxWidth - 1168) / 2,
+                );
+                return CustomScrollView(
+                  controller: scrollController,
+                  scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+                  slivers: <Widget>[
+                    if (state.failed)
+                      SliverPadding(
+                        padding: EdgeInsets.symmetric(horizontal: outer),
+                        sliver: SliverToBoxAdapter(
+                          child: _errorBanner(context, l10n, wide),
+                        ),
                       ),
+                    ..._groupSlivers(
+                      context,
+                      l10n,
+                      results,
+                      playingKey,
+                      wide,
+                      outer,
                     ),
-                  ),
-                ),
-              ],
+                    const SliverPadding(padding: EdgeInsets.only(bottom: 16)),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -309,12 +324,13 @@ class SearchResultsSection extends ConsumerWidget {
     );
   }
 
-  List<Widget> _groups(
+  List<Widget> _groupSlivers(
     BuildContext context,
     AppLocalizations l10n,
     SearchResults results,
     String? playingKey,
     bool wide,
+    double outerPadding,
   ) {
     final List<SearchHitRef> hits = visibleSearchHits(state);
     // Precomputed once per build (round-1 nit: indexOf per row was O(n^2)).
@@ -323,21 +339,24 @@ class SearchResultsSection extends ConsumerWidget {
     };
     int flatIndexOf(SearchHitRef hit) => indexById[hit.id] ?? 0;
 
-    Widget tileFor(SearchHitRef hit) => wrapRow(
-      hit,
-      flatIndexOf(hit),
-      SearchHitTile(
-        hit: hit,
-        isSelected: flatIndexOf(hit) == highlightedIndex,
-        isPlaying: hit.track?.key == playingKey,
-        focusNode: focusNodeFor(hit),
-        menuController: menuControllerFor(hit),
-        onActivate: (SearchActivation mode) => onActivate(hit, mode),
-        onOpen: () => onOpen(hit),
-        onGoToArtist: onGoToArtist,
-        onTrackTap: () => onTrackTap(hit, flatIndexOf(hit)),
-      ),
-    );
+    Widget tileFor(SearchHitRef hit) {
+      final int flatIndex = flatIndexOf(hit);
+      return wrapRow(
+        hit,
+        flatIndex,
+        SearchHitTile(
+          hit: hit,
+          isSelected: flatIndex == highlightedIndex,
+          isPlaying: hit.track?.key == playingKey,
+          focusNode: focusNodeFor(hit),
+          menuController: menuControllerFor(hit),
+          onActivate: (SearchActivation mode) => onActivate(hit, mode),
+          onOpen: () => onOpen(hit),
+          onGoToArtist: onGoToArtist,
+          onTrackTap: () => onTrackTap(hit, flatIndex),
+        ),
+      );
+    }
 
     bool show(SearchHitKind kind) => switch (state.filter) {
       SearchTypeFilter.all => true,
@@ -352,95 +371,67 @@ class SearchResultsSection extends ConsumerWidget {
         ? null
         : l10n.searchShowAll(total);
 
-    List<Widget> tiles(SearchHitKind kind) => <Widget>[
-      for (final SearchHitRef hit in hits.where(
-        (SearchHitRef h) => h.kind == kind,
-      ))
-        tileFor(hit),
-    ];
+    final Map<SearchHitKind, List<SearchHitRef>> byKind =
+        <SearchHitKind, List<SearchHitRef>>{};
+    for (final SearchHitRef hit in hits) {
+      byKind.putIfAbsent(hit.kind, () => <SearchHitRef>[]).add(hit);
+    }
 
-    final List<Widget> groups = <Widget>[];
-    if (show(SearchHitKind.track) && results.tracks.isNotEmpty) {
-      groups.add(
-        SearchGroupSection(
-          heading: l10n.searchGroupHeading(
-            l10n.libraryTracksTab,
-            results.tracks.length,
-          ),
-          showAllLabel: showAllLabel(
-            results.tracks.length,
-            searchInitialTrackHits,
-            SearchHitKind.track,
-          ),
-          onShowAll: () => onToggleGroup(SearchHitKind.track),
-          truncatedLabel: results.truncated.tracks
-              ? l10n.searchTruncated(results.tracks.length)
-              : null,
+    final List<Widget> slivers = <Widget>[];
+    void addGroup({
+      required SearchHitKind kind,
+      required String label,
+      required int total,
+      required int initial,
+      bool truncated = false,
+    }) {
+      if (!show(kind) || total == 0) {
+        return;
+      }
+      final List<SearchHitRef> groupHits =
+          byKind[kind] ?? const <SearchHitRef>[];
+      slivers.addAll(
+        searchGroupSlivers(
+          context: context,
+          heading: l10n.searchGroupHeading(label, total),
+          itemCount: groupHits.length,
+          itemBuilder: (BuildContext context, int i) => tileFor(groupHits[i]),
+          outerHorizontalPadding: outerPadding,
+          showAllLabel: showAllLabel(total, initial, kind),
+          onShowAll: () => onToggleGroup(kind),
+          truncatedLabel: truncated ? l10n.searchTruncated(total) : null,
           wide: wide,
-          children: tiles(SearchHitKind.track),
         ),
       );
     }
-    if (show(SearchHitKind.album) && results.albums.isNotEmpty) {
-      groups.add(
-        SearchGroupSection(
-          heading: l10n.searchGroupHeading(
-            l10n.libraryAlbumsTab,
-            results.albums.length,
-          ),
-          showAllLabel: showAllLabel(
-            results.albums.length,
-            searchInitialAlbumHits,
-            SearchHitKind.album,
-          ),
-          onShowAll: () => onToggleGroup(SearchHitKind.album),
-          truncatedLabel: results.truncated.albums
-              ? l10n.searchTruncated(results.albums.length)
-              : null,
-          wide: wide,
-          children: tiles(SearchHitKind.album),
-        ),
-      );
-    }
-    if (show(SearchHitKind.artist) && results.artists.isNotEmpty) {
-      groups.add(
-        SearchGroupSection(
-          heading: l10n.searchGroupHeading(
-            l10n.libraryArtistsTab,
-            results.artists.length,
-          ),
-          showAllLabel: showAllLabel(
-            results.artists.length,
-            searchInitialArtistHits,
-            SearchHitKind.artist,
-          ),
-          onShowAll: () => onToggleGroup(SearchHitKind.artist),
-          truncatedLabel: results.truncated.artists
-              ? l10n.searchTruncated(results.artists.length)
-              : null,
-          wide: wide,
-          children: tiles(SearchHitKind.artist),
-        ),
-      );
-    }
-    if (show(SearchHitKind.playlist) && results.playlists.isNotEmpty) {
-      groups.add(
-        SearchGroupSection(
-          heading: l10n.searchGroupHeading(
-            l10n.navPlaylists,
-            results.playlists.length,
-          ),
-          showAllLabel: showAllLabel(
-            results.playlists.length,
-            searchInitialPlaylistHits,
-            SearchHitKind.playlist,
-          ),
-          onShowAll: () => onToggleGroup(SearchHitKind.playlist),
-          wide: wide,
-          children: tiles(SearchHitKind.playlist),
-        ),
-      );
-    }
-    return groups;
+
+    addGroup(
+      kind: SearchHitKind.track,
+      label: l10n.libraryTracksTab,
+      total: results.tracks.length,
+      initial: searchInitialTrackHits,
+      truncated: results.truncated.tracks,
+    );
+    addGroup(
+      kind: SearchHitKind.album,
+      label: l10n.libraryAlbumsTab,
+      total: results.albums.length,
+      initial: searchInitialAlbumHits,
+      truncated: results.truncated.albums,
+    );
+    addGroup(
+      kind: SearchHitKind.artist,
+      label: l10n.libraryArtistsTab,
+      total: results.artists.length,
+      initial: searchInitialArtistHits,
+      truncated: results.truncated.artists,
+    );
+    addGroup(
+      kind: SearchHitKind.playlist,
+      label: l10n.navPlaylists,
+      total: results.playlists.length,
+      initial: searchInitialPlaylistHits,
+    );
+    return slivers;
   }
 }

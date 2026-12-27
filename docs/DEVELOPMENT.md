@@ -23,7 +23,6 @@
 | PipeWire headers (`libpipewire-0.3-dev`, `libspa-0.2-dev`; Arch: `pipewire`) | `pipewire-bridge` feature |
 | `libmpv`, `libasound` | loaded at **runtime** (`libloading`); install the `-dev` packages too if tests should find them |
 | Wayland / X11 / xkbcommon / D-Bus dev files | winit, iced, zbus (CI installs `libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libdbus-1-dev`) |
-| `rsgain` (optional) | ReplayGain scanning from Settings |
 | Flutter 3.50.3 / Dart 3.14.3 | the app in `app/` and the Dart half of the bridge (`flutter_rust_bridge_codegen` shells out to `dart`) |
 | `flutter_rust_bridge_codegen` 2.13.0 | regenerates the bridge bindings; must match the Rust and Dart `flutter_rust_bridge` pins exactly |
 
@@ -213,7 +212,6 @@ cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
   | `fs-watch` | `azurose-core` | Folder watcher (`notify` + `tokio`), `watcher.rs` |
   | `dsd` | `azurose-core` | DSF/DFF probing and DSD→PCM conversion |
   | `rg-scan` | `azurose-core` | In-process Symphonia decoding for ReplayGain (`replaygain::decode`) |
-  | `rsgain` | `azurose-core` | The legacy external `rsgain` runner (process spawning; Linux packages the optional tool) |
   | `fd-io` | `azurose-core` | tag_writer fd backend (Android SAF / iOS security scope) and the ReplayGain apply fd path; scratch files are `.tag-work.*`, `.tag-backup.*` (both swept after one hour) and `.tag-keep.*` (a failed restore's kept original, never swept) |
   | `ytm` | `azurose-online` | YouTube Music code bubble (off until P10; the settings contract types stay in every core build) |
   | `pipewire-bridge` | `azurose-audio-mpv`, `azurose-audio-linux` | PipeWire virtual volume bridge sink for Direct ALSA mode |
@@ -241,16 +239,7 @@ cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
   done
   ```
 
-  `flate2` is deliberately **not** optional: backup ZIPs need deflate on every platform. The
-  ignored ReplayGain harness compares both decoders with rsgain (needs `ffmpeg` and `rsgain`):
-
-  ```bash
-  cargo test -p azurose-core --all-features --test r128_vs_rsgain -- --ignored --nocapture
-  ```
-
-  The `r128_measure_file_matches_rsgain_end_to_end` test decodes the synthetic albums with
-  Symphonia only (FLAC, WAV, MP3, AAC-LC m4a, ALAC m4a, Vorbis, AIFF) and applies the ADR 0003
-  tolerances.
+  `flate2` is deliberately **not** optional: backup ZIPs need deflate on every platform.
 
 - **Panic policy:** `[profile.release]` uses `panic = "unwind"` on every platform, so the core
   `catch_unwind` guards around lofty and Symphonia are effective and no panic can cross a future
@@ -883,9 +872,8 @@ Japanese), keeping the Latin families first, so Han and kana render Japanese for
 sets `FONTCONFIG_FILE` to it before GTK or
 Flutter initialise, unless the user already set that variable. The theme deliberately has no
 family fallback list (it costs PSS even for a Latin-only library). Sizes: compact 400×800, medium
-800×900, large 1440×900 and the primary desktop 1920×1080. `app/test/goldens/scheme_variants/`
-is the O-14 evidence (Tonal Spot, vibrant, expressive × light/dark) from the real default accent
-and a typical cover colour, built in the test only.
+800×900, large 1440×900 and the primary desktop 1920×1080. (The former O-14 scheme-variant
+evidence under `app/test/goldens/scheme_variants/` was removed after Tonal Spot was chosen.)
 
 ```bash
 (cd app && flutter test --tags golden)

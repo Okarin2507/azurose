@@ -135,5 +135,5 @@ azurose_stage_root() {
   done
   install -m 644 "$ROOT/LICENSE" "$licenses/LICENSE"
   install -m 644 "$ROOT/NOTICE.md" "$licenses/NOTICE.md"
-  install -m 644 "$ROOT/assets/fonts/Roboto-OFL.txt" "$licenses/Roboto-OFL.txt"
+  install -m 644 "$ROOT/packages/azurose_ui/fonts/roboto/LICENSE.txt" "$licenses/Roboto-LICENSE.txt"
 }

@@ -32,17 +32,33 @@ final class StatsController extends Notifier<StatsState> {
   int? _pendingLifetimeRequest;
   Timer? _progressTimer;
   bool _disposed = false;
+  bool _hasListeners = true;
+  bool _dirtyOnResume = false;
 
   /// How long a compute may pend before the progress line shows (§8.1: 300 ms).
   static const Duration progressAfter = Duration(milliseconds: 300);
 
   @override
   StatsState build() {
+    ref.onCancel(() {
+      _hasListeners = false;
+    });
+    ref.onResume(() {
+      _hasListeners = true;
+      if (_dirtyOnResume && !_disposed) {
+        _dirtyOnResume = false;
+        unawaited(_reloadTotalsAndSummary());
+        if (state.tab == StatsTab.history) {
+          _ensureLifetimeSources();
+        }
+      }
+    });
     ref.onDispose(() {
       _disposed = true;
       _progressTimer?.cancel();
     });
-    // A new listen or import changes every period's numbers: recompute the open one.
+    // A new listen or import changes every period's numbers: recompute the open one
+    // immediately when Stats is watched, or defer until the user returns to Stats.
     ref.listen<int>(
       projectionProvider.select((ProjectionState s) => s.listensVersion),
       (int? previous, int next) {
@@ -51,6 +67,10 @@ final class StatsController extends Notifier<StatsState> {
             state = state.copyWith(clearLifetimeSources: true);
           }
           _pendingLifetimeRequest = null;
+          if (!_hasListeners) {
+            _dirtyOnResume = true;
+            return;
+          }
           unawaited(_reloadTotalsAndSummary());
           if (!_disposed && state.tab == StatsTab.history) {
             _ensureLifetimeSources();
@@ -449,10 +469,15 @@ final class StatsController extends Notifier<StatsState> {
       }
       fresh[id] = path;
     }
-    if (fresh.isNotEmpty && !_disposed) {
-      state = state.copyWith(
-        coverByTrackId: <String, String?>{...state.coverByTrackId, ...fresh},
-      );
+    if (!_disposed && identical(state.summary, summary)) {
+      final Map<String, String?> pruned = <String, String?>{
+        for (final String id in ids)
+          if (fresh.containsKey(id))
+            id: fresh[id]
+          else if (state.coverByTrackId.containsKey(id))
+            id: state.coverByTrackId[id],
+      };
+      state = state.copyWith(coverByTrackId: pruned);
     }
   }
 

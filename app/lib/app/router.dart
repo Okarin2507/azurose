@@ -10,6 +10,7 @@
 /// (the back rule's step 3) instead of an error screen.
 library;
 
+import 'package:azurose/app/full_player_route_transition.dart';
 import 'package:azurose/app/shell/app_shell.dart';
 import 'package:azurose/app/shell/title_bar.dart';
 import 'package:azurose/app/shell/title_bar_settings.dart';
@@ -31,7 +32,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 /// Keeps a single `SettingsPage` instance alive across `/settings` and
-/// `/settings/:group` on wide windows so `SettingsPaneSwitcher` handles group
+/// `/settings/:group` on wide windows so `PaneSwitcher` handles group
 /// changes without stacking a `MaterialPage` transition (which caused menu
 /// ghosting), while compact windows keep the nested navigator for back navigation.
 class _SettingsRouteHost extends StatelessWidget {
@@ -363,18 +364,29 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
       // bar is still in the tree under the pushed route.
       GoRoute(
         path: PlayerRoutes.fullPlayer,
-        builder: (BuildContext context, GoRouterState state) => Consumer(
-          builder: (BuildContext context, WidgetRef ref, Widget? child) =>
-              FullPlayerPage(
-                titleBar: ref.watch(capabilitiesProvider).isDesktop
-                    ? TitleBar(
-                        showWindowButtons: ref.watch(
-                          titleBarWindowButtonsProvider,
-                        ),
-                      )
-                    : null,
-              ),
-        ),
+        pageBuilder: (BuildContext context, GoRouterState state) {
+          final Widget page = Consumer(
+            builder: (BuildContext context, WidgetRef ref, Widget? child) =>
+                FullPlayerPage(
+                  titleBar: ref.watch(capabilitiesProvider).isDesktop
+                      ? TitleBar(
+                          showWindowButtons: ref.watch(
+                            titleBarWindowButtonsProvider,
+                          ),
+                        )
+                      : null,
+                ),
+          );
+          if (ref.read(capabilitiesProvider).isDesktop) {
+            return MaterialPage<void>(
+              key: state.pageKey,
+              name: state.name ?? state.path,
+              restorationId: state.pageKey.value,
+              child: page,
+            );
+          }
+          return fullPlayerMobilePage(context, state, page);
+        },
       ),
       // S16: onboarding is a bare full screen, outside the shell's chrome.
       GoRoute(

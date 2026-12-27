@@ -27,8 +27,14 @@ Future<void> main(List<String> args) async {
   // WP4.5: read the shot mode once. Unset means the whole harness is absent from the tree; a typo
   // in the step list exits before the bridge starts instead of capturing the wrong screens.
   final ShotPlan? shotPlan = _readShotPlan();
-  // §7.3 rule 3: cap the decoded-image cache; covers are thumbnails, 48 MB is the P4 budget.
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
+  // §7.3 rule 3: cap the decoded-image cache; covers are thumbnails (48 MB desktop, 32 MB mobile).
+  final ImageCache imageCache = PaintingBinding.instance.imageCache;
+  if (Platform.isAndroid || Platform.isIOS) {
+    imageCache.maximumSizeBytes = 32 << 20;
+    imageCache.maximumSize = 256;
+  } else {
+    imageCache.maximumSizeBytes = 48 << 20;
+  }
 
   // WP6.5/WP9.7: on Android the platform plugin starts the Media3 service / engine and
   // adopts this exact engine instance from Dart; on iOS the Swift plugin registers the

@@ -147,7 +147,7 @@ impl Coordinator {
                             .play_next_tracks()
                             .iter()
                             .chain(self.queue.source_tracks().iter())
-                            .filter_map(azurose_core::PlayableTrack::ytm_track)
+                            .filter_map(|t| t.ytm_track())
                             .find(|y| y.key.as_ref() == track_key)
                             .and_then(|y| y.artwork_url.clone())
                     });
@@ -161,19 +161,29 @@ impl Coordinator {
             QueueSection::PlayNext => self.queue.play_next_tracks(),
             QueueSection::Source => self.queue.source_tracks(),
         };
-        // One pass over the albums builds the track -> album-artist index for this page; a
-        // per-row album scan would be quadratic on large libraries (WP5.6 review r1, finding 16).
-        let album_artists: std::collections::HashMap<&str, &str> = self
-            .albums
-            .iter()
-            .flat_map(|album| {
-                album
-                    .tracks
-                    .iter()
-                    .map(move |track| (track.id.as_str(), album.artist.as_str()))
-            })
+        let range = queue_window(tracks.len(), offset, limit);
+        // Only index the <= MAX_QUEUE_PAGE_LIMIT tracks in the requested window rather than
+        // hashing the entire 25k-track library on the coordinator actor for every page fetch.
+        let needed: std::collections::HashSet<&str> = range
+            .clone()
+            .filter_map(|index| tracks[index].local_track().map(|t| t.id.as_str()))
             .collect();
-        let items = queue_window(tracks.len(), offset, limit)
+        let mut album_artists: std::collections::HashMap<&str, &str> =
+            std::collections::HashMap::with_capacity(needed.len());
+        if !needed.is_empty() {
+            'albums: for album in self.albums.iter() {
+                for track in &album.tracks {
+                    let id = track.id.as_str();
+                    if needed.contains(id) {
+                        album_artists.insert(id, album.artist.as_str());
+                        if album_artists.len() == needed.len() {
+                            break 'albums;
+                        }
+                    }
+                }
+            }
+        }
+        let items = range
             .map(|index| QueueItem {
                 position: match section {
                     QueueSection::PlayNext => QueueRef::PlayNext(index as u32),

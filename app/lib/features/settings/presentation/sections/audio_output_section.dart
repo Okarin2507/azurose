@@ -56,8 +56,11 @@ class _AudioOutputSectionState extends ConsumerState<AudioOutputSection> {
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
-    final List<DeviceOption> devices =
-        ref.watch(snapshotProvider)?.platform.devices ?? const <DeviceOption>[];
+    final List<DeviceOption> devices = ref.watch(
+      snapshotProvider.select(
+        (AppSnapshot? s) => s?.platform.devices ?? const <DeviceOption>[],
+      ),
+    );
 
     final List<DropdownMenuEntry<String>> deviceEntries =
         <DropdownMenuEntry<String>>[

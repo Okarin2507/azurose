@@ -230,4 +230,29 @@ final class PlatformState {
     power: power ?? this.power,
     discordStatus: discordStatus ?? this.discordStatus,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlatformState &&
+          identical(devices, other.devices) &&
+          identical(directStatus, other.directStatus) &&
+          identical(streamInfo, other.streamInfo) &&
+          systemDark == other.systemDark &&
+          trayAvailable == other.trayAvailable &&
+          identical(accent, other.accent) &&
+          identical(power, other.power) &&
+          discordStatus == other.discordStatus;
+
+  @override
+  int get hashCode => Object.hash(
+    devices,
+    directStatus,
+    streamInfo,
+    systemDark,
+    trayAvailable,
+    accent,
+    power,
+    discordStatus,
+  );
 }

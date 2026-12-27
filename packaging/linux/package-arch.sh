@@ -41,7 +41,6 @@ depend = mpv
 depend = alsa-lib
 depend = pipewire
 depend = hicolor-icon-theme
-optdepend = rsgain: ReplayGain 2.0 loudness scanning
 optdepend = yt-dlp: YouTube Music streaming and browser cookie import
 optdepend = deno: JavaScript runtime recommended for yt-dlp
 optdepend = nodejs: alternative JavaScript runtime for yt-dlp

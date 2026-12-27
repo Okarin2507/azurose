@@ -22,6 +22,9 @@ use crate::models::{Album, ArtistSummary, UNKNOWN_ARTIST};
 /// transliterated. A small table folds Latin letters that have no decomposition (`đ` → `d`,
 /// `ø` → `o`, …).
 pub fn fold(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     let normalized: String = s.nfkc().collect();
     let lowered = normalized.to_lowercase();
     let mut out = String::with_capacity(lowered.len());

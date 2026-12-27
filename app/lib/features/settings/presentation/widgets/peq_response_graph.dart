@@ -220,6 +220,7 @@ class _PeqResponsePainter extends CustomPainter {
         : anchor.dx;
     final double dy = alignEnd ? anchor.dy - painter.height / 2 : anchor.dy;
     painter.paint(canvas, Offset(dx, dy));
+    painter.dispose();
   }
 
   @override

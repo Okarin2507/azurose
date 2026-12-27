@@ -203,6 +203,10 @@ impl PlatformServices for LinuxPlatform {
         self.send(ServiceMessage::TrayTitle(title));
     }
 
+    fn reclaim_memory(&self) {
+        let _ = crate::trim_malloc();
+    }
+
     fn publish_tray_toggles(&self, toggles: TrayToggles) {
         self.send(ServiceMessage::TrayToggles(toggles));
     }
@@ -418,15 +422,19 @@ async fn service_loop(
                     }
                 }
                 Some(ServiceMessage::TrayTitle(title)) => {
-                    tray_title = title;
-                    if let Some(tray) = services.tray.as_mut() {
-                        tray.update_title(tray_title.clone()).await;
+                    if title != tray_title {
+                        tray_title = title;
+                        if let Some(tray) = services.tray.as_mut() {
+                            tray.update_title(tray_title.clone()).await;
+                        }
                     }
                 }
                 Some(ServiceMessage::TrayToggles(toggles)) => {
-                    tray_toggles = toggles;
-                    if let Some(tray) = services.tray.as_mut() {
-                        tray.update_toggles(toggles).await;
+                    if toggles != tray_toggles {
+                        tray_toggles = toggles;
+                        if let Some(tray) = services.tray.as_mut() {
+                            tray.update_toggles(toggles).await;
+                        }
                     }
                 }
                 Some(ServiceMessage::SetTrayEnabled(enabled)) => {

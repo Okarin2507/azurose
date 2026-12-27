@@ -10,8 +10,8 @@ import 'package:azurose/features/ytm/application/ytm_state.dart';
 import 'package:azurose/features/ytm/presentation/sections/ytm_feed_section.dart';
 import 'package:azurose/features/ytm/presentation/sections/ytm_library_section.dart';
 import 'package:azurose/features/ytm/presentation/sections/ytm_search_section.dart';
-import 'package:azurose/features/ytm/presentation/widgets/ytm_pane_switcher.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The search and section body of `/ytm`.
@@ -102,6 +102,28 @@ class YtmBodySection extends StatelessWidget {
               ),
             ),
           )
+        : feed.section == YtmSection.library
+        ? KeyedSubtree(
+            key: ValueKey<YtmSection>(feed.section),
+            child: YtmLibrarySection(
+              remote: feed.library,
+              signedIn: signedIn,
+              playingKey: playingKey,
+              likedVideoIds: likedVideoIds,
+              onOpenAlbum: onOpenAlbum,
+              onOpenArtist: onOpenArtist,
+              onOpenPlaylist: onOpenPlaylist,
+              onPlayTracks: onPlayTracks,
+              onPlayNext: onPlayNext,
+              onAddToQueue: onAddToQueue,
+              onStartRadio: onStartRadio,
+              onToggleLike: onToggleLike,
+              onOpenInBrowser: onOpenInBrowser,
+              onSignIn: onSignIn,
+              onRetry: onRetryLibrary,
+              onOpenSettings: onOpenSettings,
+            ),
+          )
         : KeyedSubtree(
             key: ValueKey<YtmSection>(feed.section),
             child: SingleChildScrollView(
@@ -132,24 +154,7 @@ class YtmBodySection extends StatelessWidget {
                       onSignIn: onSignIn,
                       onOpenSettings: onOpenSettings,
                     ),
-                    YtmSection.library => YtmLibrarySection(
-                      remote: feed.library,
-                      signedIn: signedIn,
-                      playingKey: playingKey,
-                      likedVideoIds: likedVideoIds,
-                      onOpenAlbum: onOpenAlbum,
-                      onOpenArtist: onOpenArtist,
-                      onOpenPlaylist: onOpenPlaylist,
-                      onPlayTracks: onPlayTracks,
-                      onPlayNext: onPlayNext,
-                      onAddToQueue: onAddToQueue,
-                      onStartRadio: onStartRadio,
-                      onToggleLike: onToggleLike,
-                      onOpenInBrowser: onOpenInBrowser,
-                      onSignIn: onSignIn,
-                      onRetry: onRetryLibrary,
-                      onOpenSettings: onOpenSettings,
-                    ),
+                    YtmSection.library => const SizedBox.shrink(),
                   },
                 ),
               ),
@@ -192,7 +197,7 @@ class YtmBodySection extends StatelessWidget {
                   onSectionSelected: onSectionSelected,
                   onRefresh: onRefresh,
                 ),
-        Expanded(child: YtmPaneSwitcher(child: switchedChild)),
+        Expanded(child: PaneSwitcher(child: switchedChild)),
       ],
     );
   }

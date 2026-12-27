@@ -29,6 +29,7 @@ import 'package:azurose/features/player/presentation/layouts/full_player_wide_la
 import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -145,7 +146,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
           body: Column(
             children: <Widget>[
               if (widget.titleBar != null) widget.titleBar!,
-              const LinearProgressIndicator(),
+              const AzuroseLinearProgress(),
             ],
           ),
         ),

@@ -22,7 +22,7 @@ pub use gpu_policy::{
     find_vulkan_icd_files, resolve_graphics_env, resolve_graphics_env_with_egl,
 };
 pub use linux_platform::LinuxPlatform;
-pub use malloc_tuning::limit_malloc_arenas;
+pub use malloc_tuning::{limit_malloc_arenas, trim_malloc};
 pub use mpris::MprisService;
 pub use portal::{
     FolderPickError, pick_cover_image, pick_listen_export_file, pick_listen_history_files,

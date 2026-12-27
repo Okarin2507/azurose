@@ -1,6 +1,8 @@
-/// Player's public surface: its routes and entry widgets only (§3.8 Dart rule 1).
+/// Player's public surface: its routes, entry widgets and lifecycle hook (§3.8 Dart rule 1).
 library;
 
+export 'package:azurose/features/player/application/video_texture_controller.dart'
+    show videoTextureControllerProvider;
 export 'package:azurose/features/player/presentation/pages/full_player_page.dart';
 export 'package:azurose/features/player/presentation/widgets/full_player_layer.dart';
 export 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';

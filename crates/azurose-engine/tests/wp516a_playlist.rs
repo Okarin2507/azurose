@@ -84,7 +84,7 @@ fn a_deleted_playlist_comes_back_byte_identically_with_its_cover() {
     let bytes = std::fs::read(CollectionsStore::file_path()).expect("collections file");
     assert_eq!(
         bytes,
-        serde_json::to_vec_pretty(&before).expect("serialize the pre-delete data"),
+        serde_json::to_vec(&before).expect("serialize the pre-delete data"),
         "the on-disk format must round-trip exactly"
     );
 }
@@ -318,7 +318,7 @@ fn a_deleted_smart_playlist_comes_back_in_place() {
     let bytes = std::fs::read(CollectionsStore::file_path()).expect("collections file");
     assert_eq!(
         bytes,
-        serde_json::to_vec_pretty(&before).expect("serialize the pre-delete data"),
+        serde_json::to_vec(&before).expect("serialize the pre-delete data"),
         "the on-disk format must round-trip exactly"
     );
 }

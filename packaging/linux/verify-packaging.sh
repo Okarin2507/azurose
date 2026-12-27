@@ -81,7 +81,7 @@ check_tar() {
   for rel in azurose lib/libapp.so lib/libflutter_linux_gtk.so lib/libazurose_bridge.so \
     data/icudtl.dat data/flutter_assets/AssetManifest.json data/flutter_assets/extra.dat \
     data/fontconfig/azurose-fonts.conf install.sh azurose.desktop LICENSE NOTICE.md \
-    Roboto-OFL.txt icons/hicolor/512x512/apps/azurose.png \
+    Roboto-LICENSE.txt icons/hicolor/512x512/apps/azurose.png \
     icons/hicolor/scalable/apps/azurose.svg icons/hicolor/symbolic/apps/azurose-symbolic.svg; do
     has "$list" "/$base/$rel" file || fail "tarball is missing $rel"
   done

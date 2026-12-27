@@ -20,6 +20,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/application/video_texture_controller.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -110,7 +111,7 @@ class MusicVideoSurface extends ConsumerWidget {
                       color: Colors.black.withValues(alpha: 0.42),
                       borderRadius: BorderRadius.circular(cornerRadius ?? 0),
                     ),
-                    child: const Center(child: CircularProgressIndicator()),
+                    child: const Center(child: AzuroseCircularProgress()),
                   ),
                 ),
             ],
@@ -399,7 +400,7 @@ class _GlassVideoPlaceholder extends StatelessWidget {
                 ),
                 if (showSpinner) ...<Widget>[
                   ColoredBox(color: Colors.black.withValues(alpha: 0.45)),
-                  const Center(child: CircularProgressIndicator()),
+                  const Center(child: AzuroseCircularProgress()),
                 ],
               ],
             ),

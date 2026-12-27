@@ -38,7 +38,7 @@ pub fn extract_cover_palette(path: &Path) -> Option<CoverPalette> {
         .ok()?
         .decode()
         .ok()?;
-    let small = img.thumbnail(48, 48).to_rgb8();
+    let small = img.thumbnail(48, 48).into_rgb8();
     Some(extract_cover_palette_from_rgb(
         small.as_raw(),
         small.width(),

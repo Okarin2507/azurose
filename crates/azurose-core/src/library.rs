@@ -12,7 +12,7 @@ use thiserror::Error;
 use crate::collections::CollectionsStore;
 use crate::covers::{delete_unreferenced_covers, delete_unreferenced_covers_with_extra};
 use crate::json_store::{
-    LoadStatus, load_with_backup, load_with_backup_locked, save_atomic_bytes,
+    LoadStatus, load_with_backup_reader, load_with_backup_reader_locked, save_atomic_writer,
 };
 use crate::models::{Album, ReplayGain, Track, UNKNOWN_ALBUM, UNKNOWN_ARTIST};
 use crate::paths::CoverPaths;
@@ -28,16 +28,14 @@ pub enum LibraryError {
     Corrupt,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AlbumDto {
     pub name: Option<String>,
     pub artist: Option<String>,
     pub cover_art: Option<String>,
     pub cover_art_full: Option<String>,
-    #[serde(deserialize_with = "de_i32_lenient")]
     pub year: i32,
-    #[serde(deserialize_with = "de_i64_lenient")]
     pub added_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album_artist: Option<String>,
@@ -46,40 +44,26 @@ pub struct AlbumDto {
     pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TrackDto {
     pub id: Option<String>,
     pub title: Option<String>,
     pub artist: Option<String>,
     pub album: Option<String>,
-    #[serde(deserialize_with = "de_f64_lenient")]
     pub duration: f64,
     pub file_path: Option<String>,
     pub src: Option<String>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_opt_i32_lenient"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub track_number: Option<i32>,
-    #[serde(deserialize_with = "de_i32_lenient")]
     pub disc_number: i32,
     pub codec: Option<String>,
-    #[serde(deserialize_with = "de_i32_lenient")]
     pub sample_rate: i32,
-    #[serde(deserialize_with = "de_i32_lenient")]
     pub bits_per_sample: i32,
-    #[serde(deserialize_with = "de_i32_lenient")]
     pub channels: i32,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_opt_i64_lenient"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mtime: Option<i64>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_opt_i64_lenient"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<i64>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -141,23 +125,23 @@ impl LibraryStore {
     /// Reads `library.json`. A damaged file is recovered from the backup under the write lock; do
     /// not call this while holding [`Self::write_lock`] (use [`Self::load_raw_locked`] there).
     pub fn load_raw() -> Result<LibraryMap, LibraryError> {
-        Self::finish_load(load_with_backup_locked(
+        Self::finish_load(load_with_backup_reader_locked(
             &Self::library_path(),
             &Self::backup_path(),
             &Self::damaged_path(),
             &WRITE_LOCK,
-            parse_library,
+            parse_library_reader,
         ))
     }
 
     /// [`Self::load_raw`] for callers that already hold [`Self::write_lock`] (a read-modify-write).
     /// Calling `load_raw` / `load` while holding the lock would deadlock as soon as recovery runs.
     pub fn load_raw_locked() -> Result<LibraryMap, LibraryError> {
-        Self::finish_load(load_with_backup(
+        Self::finish_load(load_with_backup_reader(
             &Self::library_path(),
             &Self::backup_path(),
             &Self::damaged_path(),
-            parse_library,
+            parse_library_reader,
         ))
     }
 
@@ -176,8 +160,9 @@ impl LibraryStore {
     /// Writes `library.json` atomically (keeping the previous one as `.bak`). The caller holds
     /// [`Self::write_lock`]: a load-modify-save cycle must not interleave with another writer.
     pub fn save_raw(library: &LibraryMap) -> Result<(), LibraryError> {
-        let bytes = serde_json::to_vec(library).map_err(std::io::Error::other)?;
-        save_atomic_bytes(&Self::library_path(), Some(&Self::backup_path()), &bytes)?;
+        save_atomic_writer(&Self::library_path(), Some(&Self::backup_path()), |w| {
+            serde_json::to_writer(w, library).map_err(std::io::Error::other)
+        })?;
         Ok(())
     }
 
@@ -508,8 +493,8 @@ pub(crate) fn try_delete(path: &Path) {
     }
 }
 
-fn parse_library(bytes: &[u8]) -> Option<LibraryMap> {
-    serde_json::from_slice::<LibraryMap>(bytes).ok()
+fn parse_library_reader(reader: std::io::BufReader<std::fs::File>) -> Option<LibraryMap> {
+    serde_json::from_reader::<_, LibraryMap>(reader).ok()
 }
 
 /// Key under which scanned ReplayGain tags live in a track's `extra` (kept by the desktop app too).
@@ -722,8 +707,128 @@ pub fn build_track_map(albums: &[Album]) -> HashMap<&str, &Track> {
     map
 }
 
-fn de_i32_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<i32, D::Error> {
-    Ok(de_opt_i32_lenient(d)?.unwrap_or(0))
+struct LenientI32(i32);
+impl<'de> Deserialize<'de> for LenientI32 {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Self(de_opt_i32_lenient(d)?.unwrap_or(0)))
+    }
+}
+
+struct LenientOptI32(Option<i32>);
+impl<'de> Deserialize<'de> for LenientOptI32 {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Self(de_opt_i32_lenient(d)?))
+    }
+}
+
+struct LenientI64(i64);
+impl<'de> Deserialize<'de> for LenientI64 {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Self(de_opt_i64_lenient(d)?.unwrap_or(0)))
+    }
+}
+
+struct LenientOptI64(Option<i64>);
+impl<'de> Deserialize<'de> for LenientOptI64 {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Self(de_opt_i64_lenient(d)?))
+    }
+}
+
+struct LenientF64(f64);
+impl<'de> Deserialize<'de> for LenientF64 {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Self(de_f64_lenient(d)?))
+    }
+}
+
+// Custom Visitors avoid serde's `#[serde(flatten)]` intermediate Content buffer,
+// cutting peak RAM and parse time substantially on large `library.json` files.
+impl<'de> Deserialize<'de> for AlbumDto {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct AlbumDtoVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for AlbumDtoVisitor {
+            type Value = AlbumDto;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an album object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut dto = AlbumDto::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "name" => dto.name = map.next_value()?,
+                        "artist" => dto.artist = map.next_value()?,
+                        "coverArt" => dto.cover_art = map.next_value()?,
+                        "coverArtFull" => dto.cover_art_full = map.next_value()?,
+                        "year" => dto.year = map.next_value::<LenientI32>()?.0,
+                        "addedAt" => dto.added_at = map.next_value::<LenientI64>()?.0,
+                        "albumArtist" => dto.album_artist = map.next_value()?,
+                        "tracks" => dto.tracks = map.next_value()?,
+                        _ => {
+                            let val = map.next_value::<Value>()?;
+                            dto.extra.insert(key, val);
+                        }
+                    }
+                }
+                Ok(dto)
+            }
+        }
+
+        deserializer.deserialize_map(AlbumDtoVisitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for TrackDto {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct TrackDtoVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for TrackDtoVisitor {
+            type Value = TrackDto;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a track object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut dto = TrackDto::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "id" => dto.id = map.next_value()?,
+                        "title" => dto.title = map.next_value()?,
+                        "artist" => dto.artist = map.next_value()?,
+                        "album" => dto.album = map.next_value()?,
+                        "duration" => dto.duration = map.next_value::<LenientF64>()?.0,
+                        "filePath" => dto.file_path = map.next_value()?,
+                        "src" => dto.src = map.next_value()?,
+                        "trackNumber" => dto.track_number = map.next_value::<LenientOptI32>()?.0,
+                        "discNumber" => dto.disc_number = map.next_value::<LenientI32>()?.0,
+                        "codec" => dto.codec = map.next_value()?,
+                        "sampleRate" => dto.sample_rate = map.next_value::<LenientI32>()?.0,
+                        "bitsPerSample" => dto.bits_per_sample = map.next_value::<LenientI32>()?.0,
+                        "channels" => dto.channels = map.next_value::<LenientI32>()?.0,
+                        "mtime" => dto.mtime = map.next_value::<LenientOptI64>()?.0,
+                        "size" => dto.size = map.next_value::<LenientOptI64>()?.0,
+                        _ => {
+                            let val = map.next_value::<Value>()?;
+                            dto.extra.insert(key, val);
+                        }
+                    }
+                }
+                Ok(dto)
+            }
+        }
+
+        deserializer.deserialize_map(TrackDtoVisitor)
+    }
 }
 
 fn de_opt_i32_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i32>, D::Error> {
@@ -736,10 +841,6 @@ fn de_opt_i32_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i32>, D:
         Some(Value::String(s)) => s.trim().parse::<i32>().ok(),
         _ => None,
     })
-}
-
-fn de_i64_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
-    Ok(de_opt_i64_lenient(d)?.unwrap_or(0))
 }
 
 fn de_opt_i64_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
@@ -1283,6 +1384,51 @@ mod tests {
         assert_eq!(
             after["Greatest Hits"].cover_art_full.as_deref(),
             Some("file:///cover-a.jpg")
+        );
+    }
+
+    #[test]
+    fn custom_dto_deserialize_handles_lenient_fields_nulls_and_extra() {
+        let raw = serde_json::json!({
+            "name": "Echoes",
+            "artist": null,
+            "year": "2024",
+            "addedAt": 1700000000.0,
+            "albumExtra": {"keep": true},
+            "tracks": [{
+                "id": "t1",
+                "duration": "123.5",
+                "filePath": "/music/echoes.flac",
+                "trackNumber": "7",
+                "discNumber": null,
+                "sampleRate": 48000.0,
+                "bitsPerSample": "24",
+                "channels": 2,
+                "replayGain": {"trackGain": -6.5}
+            }]
+        });
+        let dto: AlbumDto = serde_json::from_str(&raw.to_string()).unwrap();
+        assert_eq!(dto.name.as_deref(), Some("Echoes"));
+        assert_eq!(dto.artist, None);
+        assert_eq!(dto.year, 2024);
+        assert_eq!(dto.added_at, 1700000000);
+        assert_eq!(dto.extra["albumExtra"], serde_json::json!({"keep": true}));
+
+        let track = &dto.tracks.as_ref().unwrap()[0];
+        assert_eq!(track.duration, 123.5);
+        assert_eq!(track.track_number, Some(7));
+        assert_eq!(track.disc_number, 0);
+        assert_eq!(track.sample_rate, 48000);
+        assert_eq!(track.bits_per_sample, 24);
+        assert_eq!(track.channels, 2);
+        assert_eq!(track.extra["replayGain"]["trackGain"], -6.5);
+
+        let round_trip: AlbumDto = serde_json::from_value(serde_json::to_value(&dto).unwrap()).unwrap();
+        assert_eq!(round_trip.year, 2024);
+        assert_eq!(round_trip.extra["albumExtra"], serde_json::json!({"keep": true}));
+        assert_eq!(
+            round_trip.tracks.as_ref().unwrap()[0].extra["replayGain"]["trackGain"],
+            -6.5
         );
     }
 }

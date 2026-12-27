@@ -45,7 +45,7 @@ fn write_s16_wav(path: &Path, sample_rate: u32, channels: u16, seconds: f64, amp
 }
 
 /// (c) The in-process scan measures a synthetic fixture and writes gain tags through core's
-/// apply pipeline with the `rsgain` feature off.
+/// apply pipeline.
 #[test]
 fn in_process_scan_writes_gains_through_the_apply_pipeline() {
     let (_guard, dir) = app_dir("rg-scan");

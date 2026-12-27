@@ -4,6 +4,8 @@
 //! inserts at the front of the unplayed region (right after the current item), "Add to queue"
 //! appends at the end. Playback drains the unplayed items before it returns to the source.
 
+use std::sync::Arc;
+
 use azurose_core::PlayableTrack;
 
 use super::model::{Current, PlaybackQueue};
@@ -36,7 +38,8 @@ impl PlaybackQueue {
         } else {
             self.play_next.len()
         };
-        self.play_next.splice(at..at, tracks);
+        self.play_next
+            .splice(at..at, tracks.into_iter().map(Arc::new));
         if let Some(Current::Source(i)) = self.current {
             // The user items now play right after the track that is playing.
             self.source.user_boundary = i + 1;

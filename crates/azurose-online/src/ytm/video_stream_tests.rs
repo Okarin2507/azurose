@@ -1,7 +1,6 @@
 
     use super::*;
-    use serde_json::json;
-    use std::time::{Duration, UNIX_EPOCH};
+    use serde_json::{Value, json};
     use crate::ytm::player::codec_rank;
 
     fn fmt(itag: u32, mime: &str, height: Option<u32>, fps: u32) -> Value {
@@ -21,15 +20,6 @@
         f
     }
 
-    fn player(formats: Vec<Value>) -> String {
-        json!({
-            "playabilityStatus": {"status": "OK"},
-            "videoDetails": {"lengthSeconds": "212"},
-            "streamingData": {"adaptiveFormats": formats},
-        })
-        .to_string()
-    }
-
     /// `AZUROSE_TEST_NET=1 cargo test -p azurose-online -- --ignored resolves_a_real`
     #[test]
     #[ignore = "network"]
@@ -46,72 +36,6 @@
         }
     }
 
-    #[test]
-    fn direct_pick_prefers_h264_within_the_height_cap_and_never_av1() {
-        let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let raw = player(vec![
-            fmt(401, "video/mp4; codecs=\"av01.0.12M.08\"", Some(2160), 30),
-            fmt(248, "video/webm; codecs=\"vp9\"", Some(1080), 30),
-            fmt(137, "video/mp4; codecs=\"avc1.640028\"", Some(1080), 30),
-            fmt(299, "video/mp4; codecs=\"avc1.64002a\"", Some(1080), 60),
-            fmt(136, "video/mp4; codecs=\"avc1.4D401F\"", Some(720), 30),
-            fmt(251, "audio/webm; codecs=\"opus\"", None, 0),
-        ]);
-        let s = parse_direct_video_json(&raw, "dQw4w9WgXcQ", 1080, 3, now).unwrap();
-        assert!(s.video_url.contains("itag=137"));
-        assert!(s.audio_url.contains("itag=251"));
-        assert_eq!((s.height, s.auth_epoch), (1080, 3));
-        assert_eq!(s.acodec, "opus");
-
-        let s = parse_direct_video_json(&raw, "dQw4w9WgXcQ", 720, 0, now).unwrap();
-        assert!(s.video_url.contains("itag=136"));
-
-        // Only AV1 / no audio: nothing usable.
-        let av1_only = player(vec![
-            fmt(401, "video/mp4; codecs=\"av01.0.12M.08\"", Some(1080), 30),
-            fmt(251, "audio/webm; codecs=\"opus\"", None, 0),
-        ]);
-        assert!(parse_direct_video_json(&av1_only, "dQw4w9WgXcQ", 1080, 0, now).is_none());
-        let no_audio = player(vec![fmt(137, "video/mp4; codecs=\"avc1\"", Some(1080), 30)]);
-        assert!(parse_direct_video_json(&no_audio, "dQw4w9WgXcQ", 1080, 0, now).is_none());
-    }
-
-    #[test]
-    fn vp9_is_used_when_no_h264_fits() {
-        let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let raw = player(vec![
-            fmt(247, "video/webm; codecs=\"vp9\"", Some(720), 30),
-            fmt(140, "audio/mp4; codecs=\"mp4a.40.2\"", None, 0),
-        ]);
-        let s = parse_direct_video_json(&raw, "dQw4w9WgXcQ", 1080, 0, now).unwrap();
-        assert_eq!((s.height, s.vcodec.as_str()), (720, "vp9"));
-    }
-
-    #[test]
-    fn ytdlp_requested_formats_give_video_and_audio_urls() {
-        let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let raw = json!({
-            "duration": 213.0,
-            "requested_formats": [
-                {"format_id": "137", "vcodec": "avc1.640028", "acodec": "none", "height": 1080,
-                 "url": "https://rr2---sn-y.googlevideo.com/videoplayback?itag=137&expire=1700007200"},
-                {"format_id": "251", "vcodec": "none", "acodec": "opus", "abr": 129.5, "asr": 48000,
-                 "url": "https://rr2---sn-y.googlevideo.com/videoplayback?itag=251&expire=1700003600"},
-            ]
-        })
-        .to_string();
-        let s = parse_ytdlp_video_json(&raw, "dQw4w9WgXcQ", 1, now).unwrap();
-        assert!(s.video_url.contains("itag=137") && s.audio_url.contains("itag=251"));
-        assert_eq!((s.height, s.abr_kbps, s.asr_hz), (1080, 130, 48000));
-        assert_eq!(s.duration_s, Some(213.0));
-        // The earlier expiry wins.
-        assert!(s.expires_at < UNIX_EPOCH + Duration::from_secs(1_700_003_600));
-
-        let bad_host = raw.replace("rr2---sn-y.googlevideo.com", "evil.example.com");
-        assert!(parse_ytdlp_video_json(&bad_host, "dQw4w9WgXcQ", 1, now).is_err());
-        assert!(video_format_selector(720).contains("height<=720"));
-        assert!(!video_format_selector(720).contains("av01"));
-    }
     // --- Pure-Rust music-video resolver offline tests (mock transport) ---
 
     use std::sync::{Arc, Mutex};

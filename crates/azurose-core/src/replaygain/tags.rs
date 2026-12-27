@@ -15,7 +15,7 @@ use lofty::tag::ItemKey;
 /// Fast conservative check for existing ReplayGain tags using `lofty`.
 ///
 /// Returns `true` only when a non-empty track gain tag (and album gain tag if `require_album`) is
-/// verified; unreadable or unrecognized files return `false` so `rsgain -S` makes the final call.
+/// verified; unreadable or unrecognized files return `false` so the caller rescans them.
 pub fn has_replaygain_tags(path: &Path, require_album: bool) -> bool {
     let Ok(probe) = Probe::open(path) else {
         return false;

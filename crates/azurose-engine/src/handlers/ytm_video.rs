@@ -25,11 +25,7 @@ impl Coordinator {
         &self,
         surface: Option<std::sync::Arc<dyn crate::backend::VideoSurface>>,
     ) {
-        let mut slot = self
-            .video_surface
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *slot = surface;
+        self.video_surface.set(surface);
     }
 
     pub(crate) async fn handle_ytm_video_msg(&mut self, msg: Option<YtmVideoMsg>) {

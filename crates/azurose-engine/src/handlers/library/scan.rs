@@ -290,6 +290,9 @@ impl Coordinator {
         // behind it: they stay queued for the next drain. Incremental work still runs.
         self.drain_pending_work_with(!(cancelled && user_cancelled))
             .await;
+        if !self.is_scan_or_rg_busy() {
+            self.platform.reclaim_memory();
+        }
     }
 
     pub(crate) async fn drain_pending_work(&mut self) {

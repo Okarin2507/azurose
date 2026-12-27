@@ -16,6 +16,7 @@ import 'package:azurose/features/ytm/presentation/widgets/ytm_cookie_header_dial
 import 'package:azurose/features/ytm/presentation/widgets/ytm_cookie_path_dialog.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_error_view.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -146,7 +147,7 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
               ),
               if (busy || account.authImporting) ...<Widget>[
                 const SizedBox(height: 12),
-                const LinearProgressIndicator(),
+                const AzuroseLinearProgress(),
                 const SizedBox(height: 8),
                 Text(l10n.settingsYtmSigningIn, style: text.bodySmall),
               ],
@@ -194,7 +195,7 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        const LinearProgressIndicator(),
+                        const AzuroseLinearProgress(),
                         const SizedBox(height: 6),
                         Text(l10n.ytmDetectingBrowsers, style: text.bodySmall),
                       ],

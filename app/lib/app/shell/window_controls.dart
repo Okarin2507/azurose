@@ -77,8 +77,8 @@ final class WindowControls {
 
   /// Minimises the window. A minimised window counts as not shown for the tray
   /// Toggle (review r1): clicking the tray then restores it instead of hiding it.
-  /// The runner reports no visibility change for iconify, so track it here; our own
-  /// raise() marks it shown again.
+  /// Mark it not shown immediately before the runner's `window-state-event`
+  /// push arrives; de-iconifying via the WM or `raise()` marks it shown again.
   Future<void> minimize() async {
     visible.value = false;
     await _invoke('minimize');

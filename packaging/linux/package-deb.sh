@@ -64,7 +64,7 @@ Priority: optional
 Architecture: ${DEB_ARCH}
 Installed-Size: ${INSTALLED_KB}
 Depends: ${LIBC_DEP}${GLIB_DEP}, libgtk-3-0t64 | libgtk-3-0, libmpv2, libasound2t64 | libasound2, libpipewire-0.3-0
-Recommends: yt-dlp, rsgain
+Recommends: yt-dlp
 Maintainer: Azurose Contributors <azurose@users.noreply.github.com>
 Homepage: https://github.com/Okarin2507/azurose
 Description: Native bit-perfect Linux music player

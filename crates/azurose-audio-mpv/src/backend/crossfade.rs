@@ -108,6 +108,7 @@ pub(super) struct CrossfadeRuntime<S: SpareStream = MpvEngine> {
     pub(super) spare_audio_path: Option<AudioPath>,
     pub(super) spare_position_s: Option<f64>,
     pub(super) spare_duration_s: Option<f64>,
+    pub(super) spare_idle_since: Option<Instant>,
     active: Option<ActiveFade>,
 }
 
@@ -118,6 +119,7 @@ impl<S: SpareStream> CrossfadeRuntime<S> {
             spare_audio_path: None,
             spare_position_s: None,
             spare_duration_s: None,
+            spare_idle_since: None,
             active: None,
         }
     }
@@ -128,7 +130,33 @@ impl<S: SpareStream> CrossfadeRuntime<S> {
 
     pub(super) fn drop_dead_spare(&mut self) {
         self.spare = None;
+        self.spare_idle_since = None;
         self.clear_spare_state();
+    }
+
+    /// Shuts down and frees the idle spare engine (bounded so a stalled libmpv teardown cannot
+    /// block the command loop).
+    pub(super) async fn reap_spare(&mut self) {
+        self.spare_idle_since = None;
+        self.clear_spare_state();
+        if let Some(mut spare) = self.spare.take() {
+            let _ = tokio::time::timeout(super::worker::AUDIO_SHUTDOWN, spare.shutdown()).await;
+        }
+    }
+
+    /// Reaps the spare engine if it has been idle for at least `max_idle`.
+    pub(super) async fn reap_if_idle(&mut self, max_idle: Duration) -> bool {
+        if self.active.is_some() || self.spare.is_none() {
+            return false;
+        }
+        if self
+            .spare_idle_since
+            .is_some_and(|since| since.elapsed() >= max_idle)
+        {
+            self.reap_spare().await;
+            return true;
+        }
+        false
     }
 
     fn clear_spare_state(&mut self) {
@@ -140,6 +168,7 @@ impl<S: SpareStream> CrossfadeRuntime<S> {
     /// Records the fade the worker just started.
     pub(super) fn begin(&mut self, target_item: MediaItem, duration: Duration) {
         self.clear_spare_state();
+        self.spare_idle_since = None;
         self.active = Some(ActiveFade {
             started_at: Instant::now(),
             duration,
@@ -172,6 +201,7 @@ impl<S: SpareStream> CrossfadeRuntime<S> {
             if let Some(spare) = &self.spare {
                 spare.stop_playback();
                 spare.set_volume(0.0);
+                self.spare_idle_since = Some(Instant::now());
             }
             main.set_volume(restore_vol.clamp(0.0, 1.0));
             main.set_mute(muted);
@@ -242,6 +272,7 @@ impl<S: SpareStream> CrossfadeRuntime<S> {
 
     pub(super) async fn shutdown_async(&mut self) {
         self.active = None;
+        self.spare_idle_since = None;
         self.clear_spare_state();
         if let Some(mut spare) = self.spare.take() {
             spare.shutdown().await;
@@ -341,6 +372,7 @@ impl super::worker::BackendWorker {
             self.spare_rx = None;
         }
         self.crossfade.spare = Some(spare);
+        self.crossfade.spare_idle_since = Some(Instant::now());
 
         self.engine.set_volume(base_vol.clamp(0.0, 1.0));
         self.engine.set_mute(muted);

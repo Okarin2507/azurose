@@ -47,6 +47,7 @@ class LenisSmoothScroll extends StatefulWidget {
 class _LenisSmoothScrollState extends State<LenisSmoothScroll>
     with TickerProviderStateMixin {
   late final LenisScrollDriver _driver;
+  bool _disableAnimations = false;
 
   @override
   void initState() {
@@ -54,10 +55,15 @@ class _LenisSmoothScrollState extends State<LenisSmoothScroll>
     _driver = LenisScrollDriver(
       vsync: this,
       axisDirection: () => widget.axisDirection,
-      isAnimationsDisabled: () =>
-          !mounted || MediaQuery.disableAnimationsOf(context),
+      isAnimationsDisabled: () => !mounted || _disableAnimations,
       isActive: () => mounted,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disableAnimations = MediaQuery.disableAnimationsOf(context);
   }
 
   /// Resolves this scrollable's own position.
@@ -98,7 +104,7 @@ class _LenisSmoothScrollState extends State<LenisSmoothScroll>
     if (event is! PointerScrollEvent) {
       return;
     }
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (_disableAnimations) {
       return;
     }
     final HardwareKeyboard keyboard = HardwareKeyboard.instance;

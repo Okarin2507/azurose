@@ -175,6 +175,7 @@ class _PlaylistTrackListSectionState
       return NotificationListener<ScrollNotification>(
         onNotification: _onScroll,
         child: ListView.builder(
+          addAutomaticKeepAlives: false,
           padding: const EdgeInsets.only(bottom: 16),
           scrollCacheExtent: const ScrollCacheExtent.pixels(640),
           itemCount: count + 1,

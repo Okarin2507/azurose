@@ -3,14 +3,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::Value;
 use tracing::debug;
 
-use crate::artwork_lookup::normalize::{
-    is_generic_artist, primary_artist,
-};
-
+use super::search::{self, SongMeta};
 use super::{
     FetchLyricsError, LyricCandidate, LyricQuery, MIN_AUTO_SCORE, MIN_META_PREFILTER,
-    OnlineLyricsResolver, fallback_search_titles, has_lrc_timestamps, is_placeholder_lyrics,
-    normalize_lyric_text, parse_retry_after, rank_candidates, score_candidate, score_metadata,
+    OnlineLyricsResolver, has_lrc_timestamps, is_placeholder_lyrics, normalize_lyric_text,
+    parse_retry_after, rank_candidates, score_candidate, score_metadata,
 };
 
 const MAX_SONG_LOOKUPS: usize = 3;
@@ -23,6 +20,21 @@ struct KugouSong {
     artist: String,
     album: String,
     duration_s: Option<f64>,
+}
+
+impl SongMeta for KugouSong {
+    fn title(&self) -> &str {
+        &self.title
+    }
+    fn artist(&self) -> &str {
+        &self.artist
+    }
+    fn album(&self) -> &str {
+        &self.album
+    }
+    fn duration_s(&self) -> Option<f64> {
+        self.duration_s
+    }
 }
 
 pub(super) fn decode_base64(input: &str) -> Option<Vec<u8>> {
@@ -172,49 +184,9 @@ fn search_ranked_songs(
     cancel: &AtomicBool,
     wait_cooldown: bool,
 ) -> Result<Vec<KugouSong>, FetchLyricsError> {
-    if !query.is_valid() {
-        return Err(FetchLyricsError::InvalidQuery);
-    }
-    let has_artist = !is_generic_artist(&query.artist);
-    let primary = primary_artist(&query.artist);
-    let primary_kw = if has_artist {
-        format!("{} {}", query.artist.trim(), query.title.trim())
-    } else {
-        query.title.trim().to_owned()
-    };
-    let mut songs = search_songs_once(resolver, &primary_kw, cancel, wait_cooldown)?;
-
-    if songs.is_empty() && has_artist && primary != query.artist.trim() {
-        let kw = format!("{primary} {}", query.title.trim());
-        songs = search_songs_once(resolver, &kw, cancel, wait_cooldown)?;
-    }
-
-    if songs.is_empty() {
-        // Track-cleaned title first (Android parity, WP6.6), album-cleaned as last fallback.
-        for cleaned in fallback_search_titles(&query.title) {
-            if !songs.is_empty() {
-                continue;
-            }
-            let kw = if has_artist {
-                format!("{primary} {cleaned}")
-            } else {
-                cleaned
-            };
-            songs = search_songs_once(resolver, &kw, cancel, wait_cooldown)?;
-        }
-    }
-
-    songs.sort_by_key(|s| {
-        std::cmp::Reverse(score_metadata(
-            query,
-            &s.title,
-            &s.artist,
-            &s.album,
-            s.duration_s,
-        ))
-    });
-    songs.truncate(MAX_SONG_LOOKUPS);
-    Ok(songs)
+    search::search_ranked_songs(query, MAX_SONG_LOOKUPS, |kw| {
+        search_songs_once(resolver, kw, cancel, wait_cooldown)
+    })
 }
 
 fn fetch_song_lyric(

@@ -178,11 +178,17 @@ async fn disabling_the_tray_awaits_its_shutdown_before_reporting() {
     messages
         .send(ServiceMessage::TrayTitle(title.clone()))
         .unwrap();
+    // Duplicate title must be skipped before touching the tray backend.
+    messages
+        .send(ServiceMessage::TrayTitle(title.clone()))
+        .unwrap();
     let toggles = TrayToggles {
         minimize_to_tray: false,
         watch_folders: true,
         accent_from_cover: true,
     };
+    messages.send(ServiceMessage::TrayToggles(toggles)).unwrap();
+    // Duplicate toggles must be skipped as well.
     messages.send(ServiceMessage::TrayToggles(toggles)).unwrap();
 
     messages
@@ -193,6 +199,10 @@ async fn disabling_the_tray_awaits_its_shutdown_before_reporting() {
         PlatformEvent::TrayAvailable(false)
     );
     assert_eq!(first.shutdowns(), 1, "the tray service was shut down");
+    // Initial SetTrayEnabled(true) pushes defaults (1), then the first changed update (2);
+    // the duplicate messages sent above must not increment these further.
+    assert_eq!(first.title_updates(), 2, "duplicate TrayTitle is skipped");
+    assert_eq!(first.toggles_updates(), 2, "duplicate TrayToggles is skipped");
     assert_eq!(
         trace.snapshot(),
         vec![
@@ -213,7 +223,9 @@ async fn disabling_the_tray_awaits_its_shutdown_before_reporting() {
     assert_eq!(launcher.len(), 2, "a new tray, not the shut-down one");
     let second = launcher.last().expect("the re-enabled tray");
     assert_eq!(second.title().as_deref(), Some(title.as_str()));
+    assert_eq!(second.title_updates(), 1, "re-enable pushes cached title");
     assert_eq!(second.toggles(), Some(toggles));
+    assert_eq!(second.toggles_updates(), 1, "re-enable pushes cached toggles");
 
     messages.send(ServiceMessage::Shutdown).unwrap();
     tokio::time::timeout(Duration::from_secs(2), loop_task)

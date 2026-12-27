@@ -252,42 +252,10 @@ pub fn parse_liked_songs_page(root: &Value) -> (Vec<YtmTrack>, Option<String>) {
 
 
 /// The visitor id of an Innertube response: the header value wins, else `responseContext`.
-pub fn extract_visitor_id(body: &Value, header_visitor: Option<&str>) -> Option<String> {
-    if let Some(v) = header_visitor.map(str::trim).filter(|s| !s.is_empty()) {
-        return Some(v.to_owned());
-    }
-    body.pointer("/responseContext/visitorData")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
+pub use crate::innertube_http::extract_visitor_id;
 
 /// Whether an error response body reports expired/absent authentication.
-pub fn is_auth_expired_response(bytes: &[u8]) -> bool {
-    let Ok(val) = serde_json::from_slice::<Value>(bytes) else {
-        return false;
-    };
-    if val
-        .pointer("/error/status")
-        .and_then(Value::as_str)
-        .is_some_and(|s| s.eq_ignore_ascii_case("UNAUTHENTICATED"))
-    {
-        return true;
-    }
-    let msg = val
-        .pointer("/error/message")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    msg.contains("unauthenticated")
-        || msg.contains("invalid authentication")
-        || msg.contains("credentials")
-        || msg.contains("cookie")
-        || msg.contains("sapisid")
-        || msg.contains("login required")
-        || msg.contains("session expired")
-}
+pub use crate::innertube_http::is_auth_expired_403 as is_auth_expired_response;
 
 mod artist_lyrics;
 mod feeds;

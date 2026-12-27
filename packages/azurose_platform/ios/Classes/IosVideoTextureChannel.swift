@@ -5,6 +5,29 @@ import Dispatch
 import Flutter
 import Foundation
 import QuartzCore
+import UIKit
+
+/// Weak proxy so `CADisplayLink` does not create a retain cycle with `IosVideoTextureChannel`.
+private final class DisplayLinkProxy: NSObject {
+    weak var target: IosVideoTextureChannel?
+    private let selector: (IosVideoTextureChannel, CADisplayLink) -> Void
+
+    init(
+        target: IosVideoTextureChannel,
+        selector: @escaping (IosVideoTextureChannel, CADisplayLink) -> Void
+    ) {
+        self.target = target
+        self.selector = selector
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        guard let target = target else {
+            link.invalidate()
+            return
+        }
+        selector(target, link)
+    }
+}
 
 /// WP10.4 (iOS): feeds `AVPlayerItemVideoOutput` frames into Flutter's `Texture` widget on the
 /// `dev.okarin.azurose/video` channel, matching `AndroidVideoTextureChannel.kt`.
@@ -25,6 +48,10 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
     private var videoOutput: AVPlayerItemVideoOutput?
     private weak var attachedItem: AVPlayerItem?
     private var displayLink: CADisplayLink?
+    private var isPlaying = false
+    private var inBackground = false
+    private var backgroundObserver: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
     private var lastReportedWidth: Int = 0
     private var lastReportedHeight: Int = 0
 
@@ -41,13 +68,61 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
             self?.handle(call, result: result)
         }
         self.channel = ch
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            self.inBackground = true
+            self.stopDisplayLinkOnMain()
+            self.clearPixelBuffer()
+        }
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            self.inBackground = false
+            self.syncDisplayLinkOnMain()
+            if !self.isPlaying {
+                self.captureCurrentFrameOnMain()
+            }
+        }
+    }
+
+    deinit {
+        if let obs = backgroundObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        if let obs = foregroundObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
+
+    func setPlaying(_ playing: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.isPlaying = playing
+            self.syncDisplayLinkOnMain()
+        }
     }
 
     func dispose() {
         DispatchQueue.main.async { [weak self] in
-            self?.detachTextureOnMain()
-            self?.channel?.setMethodCallHandler(nil)
-            self?.channel = nil
+            guard let self = self else { return }
+            if let obs = self.backgroundObserver {
+                NotificationCenter.default.removeObserver(obs)
+                self.backgroundObserver = nil
+            }
+            if let obs = self.foregroundObserver {
+                NotificationCenter.default.removeObserver(obs)
+                self.foregroundObserver = nil
+            }
+            self.detachTextureOnMain()
+            self.channel?.setMethodCallHandler(nil)
+            self.channel = nil
         }
     }
 
@@ -80,7 +155,7 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
                 let id = registry.register(self)
                 self.textureId = id
                 self.backend?.setVideoTextureAttached(true)
-                self.startDisplayLinkOnMain()
+                self.syncDisplayLinkOnMain()
                 result(id)
             }
         case "setSize":
@@ -117,14 +192,32 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
         item.add(output)
         attachedItem = item
         videoOutput = output
-        if textureId != nil {
+        syncDisplayLinkOnMain()
+    }
+
+    private func syncDisplayLinkOnMain() {
+        if textureId != nil && videoOutput != nil && isPlaying && !inBackground {
             startDisplayLinkOnMain()
+        } else {
+            stopDisplayLinkOnMain()
         }
     }
 
     private func startDisplayLinkOnMain() {
-        guard displayLink == nil, textureId != nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(onDisplayLink(_:)))
+        guard displayLink == nil, textureId != nil, videoOutput != nil, isPlaying, !inBackground else {
+            return
+        }
+        let proxy = DisplayLinkProxy(target: self) { channel, link in
+            channel.onDisplayLink(link)
+        }
+        let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
+        if #available(iOS 15.0, *) {
+            link.preferredFrameRateRange = CAFrameRateRange(
+                minimum: 24,
+                maximum: 60,
+                preferred: 60
+            )
+        }
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -151,7 +244,37 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
         }
     }
 
-    @objc private func onDisplayLink(_ link: CADisplayLink) {
+    private func captureCurrentFrameOnMain() {
+        guard let id = textureId,
+              let output = videoOutput
+        else { return }
+        let itemTime = output.itemTime(forHostTime: CACurrentMediaTime())
+        guard itemTime.isValid else { return }
+        var presentationTime = CMTime.zero
+        guard let buffer = output.copyPixelBuffer(
+            forItemTime: itemTime,
+            itemTimeForDisplay: &presentationTime
+        ) else {
+            return
+        }
+        publishBufferOnMain(buffer, textureId: id)
+    }
+
+    private func publishBufferOnMain(_ buffer: CVPixelBuffer, textureId id: Int64) {
+        bufferLock.lock()
+        latestPixelBuffer = buffer
+        bufferLock.unlock()
+        let width = CVPixelBufferGetWidth(buffer)
+        let height = CVPixelBufferGetHeight(buffer)
+        if width > 0 && height > 0 && (width != lastReportedWidth || height != lastReportedHeight) {
+            lastReportedWidth = width
+            lastReportedHeight = height
+            channel?.invokeMethod("frameMetrics", arguments: ["width": width, "height": height])
+        }
+        textureRegistry?.textureFrameAvailable(id)
+    }
+
+    private func onDisplayLink(_ link: CADisplayLink) {
         guard let id = textureId,
               let output = videoOutput
         else { return }
@@ -167,17 +290,7 @@ final class IosVideoTextureChannel: NSObject, FlutterTexture, @unchecked Sendabl
         ) else {
             return
         }
-        bufferLock.lock()
-        latestPixelBuffer = buffer
-        bufferLock.unlock()
-        let width = CVPixelBufferGetWidth(buffer)
-        let height = CVPixelBufferGetHeight(buffer)
-        if width > 0 && height > 0 && (width != lastReportedWidth || height != lastReportedHeight) {
-            lastReportedWidth = width
-            lastReportedHeight = height
-            channel?.invokeMethod("frameMetrics", arguments: ["width": width, "height": height])
-        }
-        textureRegistry?.textureFrameAvailable(id)
+        publishBufferOnMain(buffer, textureId: id)
     }
 
     private func clearPixelBuffer() {

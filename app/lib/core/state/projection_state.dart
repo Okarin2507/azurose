@@ -375,3 +375,29 @@ QueueState mergeProjectionQueue(QueueState eventQueue, QueueState previous) =>
       currentRef: eventQueue.currentRef,
       clearCurrentRef: eventQueue.currentRef == null,
     );
+
+/// Computes the next `outputDeviceLost` alert after folding [event].
+OutputDeviceLost? nextOutputDeviceLost(
+  OutputDeviceLost? prev,
+  ProjectionEvent event,
+) {
+  if (event.outputDeviceLost != null) {
+    return event.outputDeviceLost;
+  }
+  if (prev == null) {
+    return null;
+  }
+  // Clear once the user switches output, a direct path becomes active, or
+  // the lost device reappears in DevicesUpdated (review WP5.16d I1).
+  if (event.audio != null &&
+      event.audio!.outputChanged &&
+      (event.audio!.outputLabel != prev.deviceId ||
+          event.audio!.isDirect == true)) {
+    return null;
+  }
+  if (event.devices != null &&
+      event.devices!.any((DeviceOption d) => d.id == prev.deviceId)) {
+    return null;
+  }
+  return prev;
+}

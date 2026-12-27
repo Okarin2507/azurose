@@ -19,6 +19,7 @@ import 'package:azurose/features/settings/presentation/widgets/settings_save_fai
 import 'package:azurose/features/settings/presentation/widgets/settings_switch_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_text_entry_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
@@ -93,7 +94,7 @@ class EqualizerSection extends ConsumerWidget {
                 ),
                 loading: () => const Padding(
                   padding: EdgeInsets.all(16),
-                  child: LinearProgressIndicator(),
+                  child: AzuroseLinearProgress(),
                 ),
                 error: (Object error, StackTrace stack) => StateMessage(
                   icon: AzuroseIcons.equalizer,

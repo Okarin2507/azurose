@@ -43,14 +43,13 @@ class YtmArtwork extends StatefulWidget {
   }
 
   /// Decode buckets for the long edge; a resize within one bucket reuses the image.
+  /// Capped at 512 so 16:9 thumbnails stay lean on high-DPR displays.
   static const List<int> _decodeBuckets = <int>[
     64,
     128,
     256,
     384,
     512,
-    768,
-    1024,
   ];
 
   @override
@@ -126,7 +125,8 @@ class _YtmArtworkState extends State<YtmArtwork> {
   @override
   Widget build(BuildContext context) {
     final double dpr = MediaQuery.devicePixelRatioOf(context);
-    final double target = widget.size * dpr;
+    // 5% bucket snap margin (same as CoverImage) avoids jumping up one bucket on rounding.
+    final double target = widget.size * dpr * 0.95;
     final int cache = YtmArtwork._decodeBuckets.firstWhere(
       (int bucket) => bucket >= target,
       orElse: () => YtmArtwork._decodeBuckets.last,

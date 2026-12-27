@@ -17,6 +17,7 @@ import 'package:azurose/features/stats/presentation/widgets/history_off_banner.d
 import 'package:azurose/features/stats/presentation/widgets/recap_due_card.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_period_control.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_dialogs.dart';
+import 'package:azurose/features/stats/presentation/widgets/stats_format.dart';
 import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,32 +33,44 @@ class StatsLayout extends ConsumerStatefulWidget {
 }
 
 class _StatsLayoutState extends ConsumerState<StatsLayout>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+    with TickerProviderStateMixin {
+  TabController? _tabs;
+  Duration? _tabDuration;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final Duration next = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : kTabScrollDuration;
+    if (_tabs != null && next == _tabDuration) {
+      return;
+    }
+    _tabDuration = next;
+    final int index = _tabs?.index ?? ref.read(statsControllerProvider).tab.index;
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     _tabs = TabController(
       length: StatsTab.values.length,
-      initialIndex: ref.read(statsControllerProvider).tab.index,
+      initialIndex: index,
       vsync: this,
-    );
-    _tabs.addListener(_onTabChanged);
+      animationDuration: next,
+    )..addListener(_onTabChanged);
   }
 
   @override
   void dispose() {
-    _tabs.removeListener(_onTabChanged);
-    _tabs.dispose();
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     super.dispose();
   }
 
   void _onTabChanged() {
-    if (!_tabs.indexIsChanging) {
+    final TabController? tabs = _tabs;
+    if (tabs != null && !tabs.indexIsChanging) {
       ref
           .read(statsControllerProvider.notifier)
-          .setTab(StatsTab.values[_tabs.index]);
+          .setTab(StatsTab.values[tabs.index]);
     }
   }
 
@@ -108,14 +121,7 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
 
   Future<void> _removeSource(ListenSource source) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String label = switch (source) {
-      ListenSource.local => l10n.statsSourceLocal,
-      ListenSource.spotify => l10n.statsSourceSpotify,
-      ListenSource.appleMusic => l10n.statsSourceAppleMusic,
-      ListenSource.lastFm => l10n.statsSourceLastFm,
-      ListenSource.listenBrainz => l10n.statsSourceListenBrainz,
-      ListenSource.youTubeMusic => l10n.statsSourceYouTubeMusic,
-    };
+    final String label = statsSourceLabel(l10n, source);
     // The confirmation names the ALL-TIME count for this source: removing it
     // deletes from the whole history, not just the selected period. Never fall
     // back to the selected period's counts when lifetimeSources is still null.
@@ -158,13 +164,14 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
 
   @override
   Widget build(BuildContext context) {
+    final TabController tabs = _tabs!;
     final AppLocalizations l10n = AppLocalizations.of(context);
     ref.listen<StatsState>(statsControllerProvider, (
       StatsState? previous,
       StatsState next,
     ) {
-      if (_tabs.index != next.tab.index) {
-        _tabs.index = next.tab.index;
+      if (tabs.index != next.tab.index) {
+        tabs.index = next.tab.index;
       }
     });
     final StatsState state = ref.watch(statsControllerProvider);
@@ -236,7 +243,7 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
                     StatsPeriodControl(state: state),
                     const SizedBox(height: 8),
                     TabBar(
-                      controller: _tabs,
+                      controller: tabs,
                       isScrollable: compact,
                       tabAlignment: compact
                           ? TabAlignment.start

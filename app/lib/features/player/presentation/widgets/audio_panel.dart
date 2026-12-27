@@ -78,12 +78,20 @@ class AudioPanel extends ConsumerWidget {
         .value
         ?.name
         .trim();
-    final AppSnapshot? snapshot = ref.watch(snapshotProvider);
-    final Track? track = snapshot?.playback.current;
-    final PlatformState platform =
-        snapshot?.platform ?? const PlatformState.empty();
+    final ({Track? track, PlatformState platform, AudioState? audio}) state =
+        ref.watch(
+          snapshotProvider.select(
+            (AppSnapshot? s) => (
+              track: s?.playback.current,
+              platform: s?.platform ?? const PlatformState.empty(),
+              audio: s?.audio,
+            ),
+          ),
+        );
+    final Track? track = state.track;
+    final PlatformState platform = state.platform;
     final AudioState audio =
-        snapshot?.audio ??
+        state.audio ??
         const AudioState(
           volume: 0,
           muted: false,

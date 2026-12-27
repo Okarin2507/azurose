@@ -61,6 +61,7 @@ class RankedTrackRow extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: CoverImage(
                   path: coverPath,
+                  decodeExtent: 44,
                   letter: track.title.isEmpty
                       ? null
                       : track.title[0].toUpperCase(),

@@ -49,4 +49,37 @@ final class Track {
 
   /// Whether this is a local file (tag editing and file dialogs apply only to local tracks).
   final bool isLocal;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Track &&
+          key == other.key &&
+          title == other.title &&
+          artist == other.artist &&
+          album == other.album &&
+          durationS == other.durationS &&
+          codec == other.codec &&
+          sampleRate == other.sampleRate &&
+          bitsPerSample == other.bitsPerSample &&
+          bitrateKbps == other.bitrateKbps &&
+          albumKey == other.albumKey &&
+          artistKey == other.artistKey &&
+          isLocal == other.isLocal;
+
+  @override
+  int get hashCode => Object.hash(
+    key,
+    title,
+    artist,
+    album,
+    durationS,
+    codec,
+    sampleRate,
+    bitsPerSample,
+    bitrateKbps,
+    albumKey,
+    artistKey,
+    isLocal,
+  );
 }

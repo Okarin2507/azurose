@@ -56,6 +56,10 @@ pub trait VideoSurface: Send + Sync {
         let _ = dst;
         None
     }
+
+    /// Registers a push callback fired after a frame is published or visibility changes.
+    /// Passing `None` clears it. Hosts without push support keep the default no-op.
+    fn set_frame_callback(&self, _cb: Option<Arc<dyn Fn() + Send + Sync>>) {}
 }
 
 /// The audio backend contract.

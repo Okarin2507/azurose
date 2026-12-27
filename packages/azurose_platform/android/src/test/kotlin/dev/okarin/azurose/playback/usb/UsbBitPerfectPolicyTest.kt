@@ -1,6 +1,6 @@
 package dev.okarin.azurose.playback.usb
 
-import dev.okarin.azurose.playback.AzuroseMobileBackend
+import dev.okarin.azurose.playback.BackendPolicies
 import dev.okarin.azurose.playback.ReplayGainStage
 import dev.okarin.azurose.playback.UsbFormatKey
 import dev.okarin.azurose.playback.UsbReadyAction
@@ -26,7 +26,7 @@ class UsbBitPerfectPolicyTest {
 
     @Test
     fun directUsbKeepsProcessorsAtUnityAndRoutesReplayGainToHardwareOnly() {
-        val withHardware = AzuroseMobileBackend.replayGainStage(
+        val withHardware = BackendPolicies.replayGainStage(
             direct = true,
             hardwareVolume = true,
             gainDb = -6.0206,
@@ -34,7 +34,7 @@ class UsbBitPerfectPolicyTest {
         assertEquals(ReplayGainStage(1f, 1f, -6.0206f), withHardware)
 
         // A boost also stays away from software scaling: only the DAC Feature Unit sees it.
-        val boost = AzuroseMobileBackend.replayGainStage(
+        val boost = BackendPolicies.replayGainStage(
             direct = true,
             hardwareVolume = true,
             gainDb = 6.0206,
@@ -46,7 +46,7 @@ class UsbBitPerfectPolicyTest {
 
     @Test
     fun directUsbResetsHardwareReplayGainForUntaggedTracks() {
-        val untagged = AzuroseMobileBackend.replayGainStage(
+        val untagged = BackendPolicies.replayGainStage(
             direct = true,
             hardwareVolume = true,
             gainDb = null,
@@ -59,7 +59,7 @@ class UsbBitPerfectPolicyTest {
 
     @Test
     fun directUsbWithoutHardwareVolumeBypassesReplayGainEntirely() {
-        val noHardware = AzuroseMobileBackend.replayGainStage(
+        val noHardware = BackendPolicies.replayGainStage(
             direct = true,
             hardwareVolume = false,
             gainDb = -9.0,
@@ -71,7 +71,7 @@ class UsbBitPerfectPolicyTest {
 
     @Test
     fun sharedOutputUsesProcessorBoostAndVolumeAttenuation() {
-        val attenuation = AzuroseMobileBackend.replayGainStage(
+        val attenuation = BackendPolicies.replayGainStage(
             direct = false,
             hardwareVolume = true,
             gainDb = -6.0206,
@@ -80,7 +80,7 @@ class UsbBitPerfectPolicyTest {
         assertEquals(0.5f, attenuation.volumeAttenuation, 1e-5f)
         assertNull(attenuation.hardwareReplayGainDb)
 
-        val boost = AzuroseMobileBackend.replayGainStage(
+        val boost = BackendPolicies.replayGainStage(
             direct = false,
             hardwareVolume = true,
             gainDb = 6.0206,
@@ -89,7 +89,7 @@ class UsbBitPerfectPolicyTest {
         assertEquals(1f, boost.volumeAttenuation, 0f)
         assertNull(boost.hardwareReplayGainDb)
 
-        val off = AzuroseMobileBackend.replayGainStage(
+        val off = BackendPolicies.replayGainStage(
             direct = false,
             hardwareVolume = false,
             gainDb = null,
@@ -100,27 +100,27 @@ class UsbBitPerfectPolicyTest {
     @Test
     fun leavingDirectReengagesProcessorBoostAndVolumeAttenuation() {
         // Same track, ReplayGain +6.02 dB: direct bypasses, shared re-engages the boost.
-        val directBoost = AzuroseMobileBackend.replayGainStage(true, true, 6.0206)
-        val sharedBoost = AzuroseMobileBackend.replayGainStage(false, true, 6.0206)
+        val directBoost = BackendPolicies.replayGainStage(true, true, 6.0206)
+        val sharedBoost = BackendPolicies.replayGainStage(false, true, 6.0206)
         assertEquals(1f, directBoost.processorBoost, 0f)
         assertTrue(sharedBoost.processorBoost > 1.9f)
 
         // Same track, ReplayGain -6.02 dB: direct bypasses, shared re-engages attenuation.
-        val directCut = AzuroseMobileBackend.replayGainStage(true, false, -6.0206)
-        val sharedCut = AzuroseMobileBackend.replayGainStage(false, false, -6.0206)
+        val directCut = BackendPolicies.replayGainStage(true, false, -6.0206)
+        val sharedCut = BackendPolicies.replayGainStage(false, false, -6.0206)
         assertEquals(1f, directCut.volumeAttenuation, 0f)
         assertTrue(sharedCut.volumeAttenuation < 0.51f)
         // And scaledVolume (the backend's software attenuation) follows the same curve.
         assertEquals(
             sharedCut.volumeAttenuation,
-            AzuroseMobileBackend.scaledVolume(1f, -6.0206, muted = false),
+            BackendPolicies.scaledVolume(1f, -6.0206, muted = false),
             1e-5f,
         )
     }
 
     @Test
     fun directUsbRefusesCrossfadeEvenBeforeTrackMetadataArrives() {
-        val blocked = AzuroseMobileBackend.crossfadeBlockedReason(
+        val blocked = BackendPolicies.crossfadeBlockedReason(
             direct = true,
             currentRate = 0,
             durationMs = 5_000,
@@ -131,54 +131,54 @@ class UsbBitPerfectPolicyTest {
 
     @Test
     fun crossfadePolicyBlocksDsdAndNonPositiveDurationOnSharedOutput() {
-        assertNotNull(AzuroseMobileBackend.crossfadeBlockedReason(false, 2_822_400, 5_000))
-        assertNotNull(AzuroseMobileBackend.crossfadeBlockedReason(false, 5_644_800, 5_000))
-        assertNotNull(AzuroseMobileBackend.crossfadeBlockedReason(false, 44_100, 0))
-        assertNotNull(AzuroseMobileBackend.crossfadeBlockedReason(false, 96_000, -25))
-        assertNull(AzuroseMobileBackend.crossfadeBlockedReason(false, 44_100, 5_000))
-        assertNull(AzuroseMobileBackend.crossfadeBlockedReason(false, 0, 5_000))
+        assertNotNull(BackendPolicies.crossfadeBlockedReason(false, 2_822_400, 5_000))
+        assertNotNull(BackendPolicies.crossfadeBlockedReason(false, 5_644_800, 5_000))
+        assertNotNull(BackendPolicies.crossfadeBlockedReason(false, 44_100, 0))
+        assertNotNull(BackendPolicies.crossfadeBlockedReason(false, 96_000, -25))
+        assertNull(BackendPolicies.crossfadeBlockedReason(false, 44_100, 5_000))
+        assertNull(BackendPolicies.crossfadeBlockedReason(false, 0, 5_000))
     }
 
     @Test
     fun directUsbIntentSurvivesStartupFallbackButLiveSharedSwitchClearsIt() {
         // Engine startup selects saved `usb-direct` (no DAC) -> preferred true; its automatic
         // fallback to `auto` is not live and must keep the preference for replug recovery.
-        assertTrue(AzuroseMobileBackend.nextDirectPreference(false, requestDirect = true, live = false))
-        assertTrue(AzuroseMobileBackend.nextDirectPreference(true, requestDirect = false, live = false))
+        assertTrue(BackendPolicies.nextDirectPreference(false, requestDirect = true, live = false))
+        assertTrue(BackendPolicies.nextDirectPreference(true, requestDirect = false, live = false))
         // A user-initiated switch to a shared device is live and clears the preference.
-        assertFalse(AzuroseMobileBackend.nextDirectPreference(true, requestDirect = false, live = true))
+        assertFalse(BackendPolicies.nextDirectPreference(true, requestDirect = false, live = true))
         // A later direct select turns it back on.
-        assertTrue(AzuroseMobileBackend.nextDirectPreference(false, requestDirect = true, live = true))
-        assertFalse(AzuroseMobileBackend.nextDirectPreference(false, requestDirect = false, live = false))
+        assertTrue(BackendPolicies.nextDirectPreference(false, requestDirect = true, live = true))
+        assertFalse(BackendPolicies.nextDirectPreference(false, requestDirect = false, live = false))
     }
 
     @Test
     fun directUsbTrackGatingDefersUnknownRatesAndFallsBackWhenUnsupported() {
         // Shared output accepts anything; the sink/OS handles it.
-        assertTrue(AzuroseMobileBackend.directUsbAllowsTrack(false, 192_000) { false })
+        assertTrue(BackendPolicies.directUsbAllowsTrack(false, 192_000) { false })
         // Direct USB with an unknown rate defers to the sink's configure error path.
-        assertTrue(AzuroseMobileBackend.directUsbAllowsTrack(true, 0) { false })
+        assertTrue(BackendPolicies.directUsbAllowsTrack(true, 0) { false })
         // Supported rate is allowed; unsupported rate must fall back to shared.
-        assertTrue(AzuroseMobileBackend.directUsbAllowsTrack(true, 96_000) { it == 96_000 })
-        assertFalse(AzuroseMobileBackend.directUsbAllowsTrack(true, 192_000) { it == 96_000 })
+        assertTrue(BackendPolicies.directUsbAllowsTrack(true, 96_000) { it == 96_000 })
+        assertFalse(BackendPolicies.directUsbAllowsTrack(true, 192_000) { it == 96_000 })
     }
 
     @Test
     fun directUsbRetriesAfterUnsupportedRateOnlyForAnotherFormat() {
         val rejected = UsbFormatKey(192_000, 2)
-        assertTrue(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 96_000, 2, rejected))
+        assertTrue(BackendPolicies.shouldRetryDirectUsb(true, false, 96_000, 2, rejected))
         // Same format that just failed is not retried (avoids open/claim churn per track).
-        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 192_000, 2, rejected))
+        assertFalse(BackendPolicies.shouldRetryDirectUsb(true, false, 192_000, 2, rejected))
         // The rejection cache keys on (rate, channels): 96 kHz / 6ch rejected does not block
         // the supported 96 kHz / 2ch track.
         val multichannel = UsbFormatKey(96_000, 6)
-        assertTrue(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 96_000, 2, multichannel))
-        assertTrue(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 96_000, 0, multichannel))
-        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 96_000, 6, multichannel))
-        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, true, 96_000, 2, rejected))
-        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(false, false, 96_000, 2, rejected))
+        assertTrue(BackendPolicies.shouldRetryDirectUsb(true, false, 96_000, 2, multichannel))
+        assertTrue(BackendPolicies.shouldRetryDirectUsb(true, false, 96_000, 0, multichannel))
+        assertFalse(BackendPolicies.shouldRetryDirectUsb(true, false, 96_000, 6, multichannel))
+        assertFalse(BackendPolicies.shouldRetryDirectUsb(true, true, 96_000, 2, rejected))
+        assertFalse(BackendPolicies.shouldRetryDirectUsb(false, false, 96_000, 2, rejected))
         // Unknown rate waits for metadata before attempting a reopen.
-        assertFalse(AzuroseMobileBackend.shouldRetryDirectUsb(true, false, 0, 2, rejected))
+        assertFalse(BackendPolicies.shouldRetryDirectUsb(true, false, 0, 2, rejected))
     }
 
     @Test
@@ -186,26 +186,26 @@ class UsbBitPerfectPolicyTest {
         val format = UsbFormatKey(192_000, 2)
         assertEquals(
             format,
-            AzuroseMobileBackend.rejectedFormatForStreamFailure(
+            BackendPolicies.rejectedFormatForStreamFailure(
                 UsbStreamFailureKind.UnsupportedRate,
                 format,
             ),
         )
         // Disconnects and backend failures must not poison the retry cache for the format.
         assertNull(
-            AzuroseMobileBackend.rejectedFormatForStreamFailure(
+            BackendPolicies.rejectedFormatForStreamFailure(
                 UsbStreamFailureKind.Disconnected,
                 format,
             ),
         )
         assertNull(
-            AzuroseMobileBackend.rejectedFormatForStreamFailure(
+            BackendPolicies.rejectedFormatForStreamFailure(
                 UsbStreamFailureKind.BackendFailed,
                 format,
             ),
         )
         assertNull(
-            AzuroseMobileBackend.rejectedFormatForStreamFailure(
+            BackendPolicies.rejectedFormatForStreamFailure(
                 UsbStreamFailureKind.UnsupportedRate,
                 null,
             ),
@@ -217,22 +217,22 @@ class UsbBitPerfectPolicyTest {
         val supportsStereo96 = { rate: Int, channels: Int -> rate == 96_000 && channels == 2 }
         assertEquals(
             UsbReadyAction.UseUsbPlayer,
-            AzuroseMobileBackend.usbReadyAction(96_000, 2, supportsStereo96),
+            BackendPolicies.usbReadyAction(96_000, 2, supportsStereo96),
         )
         // The track changed between the USB sync and its main-thread completion: close the
         // session instead of starting a USB player for an unsupported format.
         assertEquals(
             UsbReadyAction.CloseSession,
-            AzuroseMobileBackend.usbReadyAction(96_000, 6, supportsStereo96),
+            BackendPolicies.usbReadyAction(96_000, 6, supportsStereo96),
         )
         assertEquals(
             UsbReadyAction.CloseSession,
-            AzuroseMobileBackend.usbReadyAction(192_000, 2, supportsStereo96),
+            BackendPolicies.usbReadyAction(192_000, 2, supportsStereo96),
         )
         // Unknown rates still defer to the sink's configure error path.
         assertEquals(
             UsbReadyAction.UseUsbPlayer,
-            AzuroseMobileBackend.usbReadyAction(0, 2, supportsStereo96),
+            BackendPolicies.usbReadyAction(0, 2, supportsStereo96),
         )
     }
 
@@ -241,70 +241,70 @@ class UsbBitPerfectPolicyTest {
         val none = { _: Int, _: Int -> false }
         assertEquals(
             UsbReadyAction.CloseSession,
-            AzuroseMobileBackend.usbReadyAction(2_822_400, 2, none),
+            BackendPolicies.usbReadyAction(2_822_400, 2, none),
         )
         val stereoPcm = { _: Int, channels: Int -> channels == 2 }
         assertEquals(
             UsbReadyAction.UseUsbPlayer,
-            AzuroseMobileBackend.usbReadyAction(2_822_400, 2, stereoPcm),
+            BackendPolicies.usbReadyAction(2_822_400, 2, stereoPcm),
         )
         assertEquals(
             UsbReadyAction.CloseSession,
-            AzuroseMobileBackend.usbReadyAction(2_822_400, 6, stereoPcm),
+            BackendPolicies.usbReadyAction(2_822_400, 6, stereoPcm),
         )
     }
 
     @Test
     fun usbCloseResetsHardwareReplayGainBeforeReconnectKernel() {
-        assertTrue(AzuroseMobileBackend.shouldResetUsbReplayGainBeforeClose(true, true))
-        assertFalse(AzuroseMobileBackend.shouldResetUsbReplayGainBeforeClose(true, false))
-        assertFalse(AzuroseMobileBackend.shouldResetUsbReplayGainBeforeClose(false, true))
-        assertFalse(AzuroseMobileBackend.shouldResetUsbReplayGainBeforeClose(false, false))
+        assertTrue(BackendPolicies.shouldResetUsbReplayGainBeforeClose(true, true))
+        assertFalse(BackendPolicies.shouldResetUsbReplayGainBeforeClose(true, false))
+        assertFalse(BackendPolicies.shouldResetUsbReplayGainBeforeClose(false, true))
+        assertFalse(BackendPolicies.shouldResetUsbReplayGainBeforeClose(false, false))
     }
 
     @Test
     fun settingsReadsNeverClearDirectUsbPreference() {
         // A stale shared read while Direct is preferred must keep the intent.
-        assertTrue(AzuroseMobileBackend.settingsDirectPreference(previous = true, audioDevice = "auto"))
-        assertTrue(AzuroseMobileBackend.settingsDirectPreference(true, "alsa/hw:CARD=DAC,DEV=0"))
+        assertTrue(BackendPolicies.settingsDirectPreference(previous = true, audioDevice = "auto"))
+        assertTrue(BackendPolicies.settingsDirectPreference(true, "alsa/hw:CARD=DAC,DEV=0"))
         // A usb-direct read arms it; only selectOutput(live = true) clears it.
-        assertTrue(AzuroseMobileBackend.settingsDirectPreference(false, "usb-direct"))
-        assertFalse(AzuroseMobileBackend.settingsDirectPreference(false, "auto"))
+        assertTrue(BackendPolicies.settingsDirectPreference(false, "usb-direct"))
+        assertFalse(BackendPolicies.settingsDirectPreference(false, "auto"))
     }
 
     @Test
     fun usbStreamFailuresClassifyDisconnectRateAndBackendErrors() {
         assertEquals(
             UsbStreamFailureKind.UnsupportedRate,
-            AzuroseMobileBackend.classifyUsbStreamFailure(
+            BackendPolicies.classifyUsbStreamFailure(
                 UsbDriverException.UnsupportedRate("rate"),
                 sessionOpen = true,
             ),
         )
         assertEquals(
             UsbStreamFailureKind.Disconnected,
-            AzuroseMobileBackend.classifyUsbStreamFailure(
+            BackendPolicies.classifyUsbStreamFailure(
                 UsbDriverException.Disconnected("unplugged"),
                 sessionOpen = true,
             ),
         )
         assertEquals(
             UsbStreamFailureKind.Disconnected,
-            AzuroseMobileBackend.classifyUsbStreamFailure(
+            BackendPolicies.classifyUsbStreamFailure(
                 IllegalStateException("driver gone"),
                 sessionOpen = false,
             ),
         )
         assertEquals(
             UsbStreamFailureKind.BackendFailed,
-            AzuroseMobileBackend.classifyUsbStreamFailure(
+            BackendPolicies.classifyUsbStreamFailure(
                 UsbDriverException.Failed("submit failed"),
                 sessionOpen = true,
             ),
         )
         assertEquals(
             UsbStreamFailureKind.BackendFailed,
-            AzuroseMobileBackend.classifyUsbStreamFailure(
+            BackendPolicies.classifyUsbStreamFailure(
                 IllegalStateException("configuration failed"),
                 sessionOpen = true,
             ),
@@ -340,19 +340,19 @@ class UsbBitPerfectPolicyTest {
     fun bitPerfectKindsReflectDirectPcmDsdAndSharedStates() {
         assertEquals(
             BitPerfectKindU.UNKNOWN to "",
-            AzuroseMobileBackend.bitPerfectFor(false, false, false),
+            BackendPolicies.bitPerfectFor(false, false, false),
         )
         assertEquals(
             BitPerfectKindU.DIRECT to "USB DAC (direct)",
-            AzuroseMobileBackend.bitPerfectFor(true, false, false),
+            BackendPolicies.bitPerfectFor(true, false, false),
         )
         assertEquals(
             BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC",
-            AzuroseMobileBackend.bitPerfectFor(true, true, false),
+            BackendPolicies.bitPerfectFor(true, true, false),
         )
         assertEquals(
             BitPerfectKindU.PERFECT to "Bit-perfect · USB DAC (DSD)",
-            AzuroseMobileBackend.bitPerfectFor(true, true, true),
+            BackendPolicies.bitPerfectFor(true, true, true),
         )
         // Any sample alteration on a direct PCM stream demotes Perfect to Direct.
         for (flags in listOf(
@@ -362,7 +362,7 @@ class UsbBitPerfectPolicyTest {
         )) {
             assertEquals(
                 BitPerfectKindU.DIRECT,
-                AzuroseMobileBackend.bitPerfectFor(
+                BackendPolicies.bitPerfectFor(
                     direct = true,
                     specActive = true,
                     dsd = false,
@@ -376,7 +376,7 @@ class UsbBitPerfectPolicyTest {
 
     @Test
     fun bitPerfectVerdictPopulatesCodedReasonsAcrossTheBridge() {
-        val lossy = AzuroseMobileBackend.bitPerfectVerdictFor(
+        val lossy = BackendPolicies.bitPerfectVerdictFor(
             direct = true,
             specActive = true,
             dsd = false,
@@ -385,7 +385,7 @@ class UsbBitPerfectPolicyTest {
         assertEquals(BitPerfectKindU.DIRECT, lossy.kind)
         assertEquals(listOf(BitPerfectReasonU.LOSSY_CODEC), lossy.reasons)
 
-        val truncated = AzuroseMobileBackend.bitPerfectVerdictFor(
+        val truncated = BackendPolicies.bitPerfectVerdictFor(
             direct = true,
             specActive = true,
             dsd = false,
@@ -393,7 +393,7 @@ class UsbBitPerfectPolicyTest {
         )
         assertEquals(listOf(BitPerfectReasonU.BIT_DEPTH_REDUCTION), truncated.reasons)
 
-        val dsdToPcm = AzuroseMobileBackend.bitPerfectVerdictFor(
+        val dsdToPcm = BackendPolicies.bitPerfectVerdictFor(
             direct = true,
             specActive = true,
             dsd = false,
@@ -401,7 +401,7 @@ class UsbBitPerfectPolicyTest {
         )
         assertEquals(listOf(BitPerfectReasonU.RESAMPLING), dsdToPcm.reasons)
 
-        val combined = AzuroseMobileBackend.bitPerfectVerdictFor(
+        val combined = BackendPolicies.bitPerfectVerdictFor(
             direct = true,
             specActive = true,
             dsd = false,
@@ -420,21 +420,21 @@ class UsbBitPerfectPolicyTest {
 
         // Perfect/DSD-perfect/shared verdicts carry no failure reasons.
         assertTrue(
-            AzuroseMobileBackend.bitPerfectVerdictFor(
+            BackendPolicies.bitPerfectVerdictFor(
                 direct = true,
                 specActive = true,
                 dsd = false,
             ).reasons.isEmpty(),
         )
         assertTrue(
-            AzuroseMobileBackend.bitPerfectVerdictFor(
+            BackendPolicies.bitPerfectVerdictFor(
                 direct = true,
                 specActive = true,
                 dsd = true,
             ).reasons.isEmpty(),
         )
         assertTrue(
-            AzuroseMobileBackend.bitPerfectVerdictFor(
+            BackendPolicies.bitPerfectVerdictFor(
                 direct = false,
                 specActive = false,
                 dsd = false,
@@ -457,23 +457,23 @@ class UsbBitPerfectPolicyTest {
 
         assertEquals(
             listOf(BitPerfectReasonU.EQUALIZER),
-            AzuroseMobileBackend.alterationReasonsU("EQ"),
+            BackendPolicies.alterationReasonsU("EQ"),
         )
         assertEquals(
             listOf(BitPerfectReasonU.REPLAY_GAIN),
-            AzuroseMobileBackend.alterationReasonsU("ReplayGain"),
+            BackendPolicies.alterationReasonsU("ReplayGain"),
         )
-        assertTrue(AzuroseMobileBackend.alterationReasonsU(null).isEmpty())
+        assertTrue(BackendPolicies.alterationReasonsU(null).isEmpty())
         assertEquals(
             listOf(BitPerfectReasonU.EQUALIZER, BitPerfectReasonU.REPLAY_GAIN),
-            AzuroseMobileBackend.sharedPathReasonsU(direct = false, peqActive = true, gainDb = -3.5),
+            BackendPolicies.sharedPathReasonsU(direct = false, peqActive = true, gainDb = -3.5),
         )
         assertTrue(
-            AzuroseMobileBackend.sharedPathReasonsU(direct = true, peqActive = true, gainDb = -3.5)
+            BackendPolicies.sharedPathReasonsU(direct = true, peqActive = true, gainDb = -3.5)
                 .isEmpty(),
         )
         assertTrue(
-            AzuroseMobileBackend.bitPerfectVerdictFor(
+            BackendPolicies.bitPerfectVerdictFor(
                 direct = true,
                 specActive = false,
                 dsd = false,
@@ -484,7 +484,7 @@ class UsbBitPerfectPolicyTest {
             input = null,
             output = null,
             alteration = "EQ",
-            bitPerfectReasons = AzuroseMobileBackend.sharedPathReasonsU(
+            bitPerfectReasons = BackendPolicies.sharedPathReasonsU(
                 direct = false,
                 peqActive = true,
                 gainDb = -3.5,

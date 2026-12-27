@@ -33,10 +33,9 @@ class IntegrationsSection extends ConsumerWidget {
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
-    final DiscordRpcStatus? discordStatus = ref
-        .watch(snapshotProvider)
-        ?.platform
-        .discordStatus;
+    final DiscordRpcStatus? discordStatus = ref.watch(
+      snapshotProvider.select((AppSnapshot? s) => s?.platform.discordStatus),
+    );
     final String discordSubtitle = switch (discordStatus) {
       DiscordRpcStatus.connected => l10n.settingsDiscordConnected,
       DiscordRpcStatus.waitingForDiscord => l10n.settingsDiscordWaiting,

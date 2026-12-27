@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::json_store::{LoadStatus, load_with_backup, save_atomic_locked};
+use crate::json_store::{LoadStatus, load_with_backup, save_atomic_writer_locked};
 use crate::paths::CoverPaths;
 
 pub type ExtraMap = Map<String, Value>;
@@ -125,13 +125,11 @@ impl CollectionsStore {
     }
 
     pub fn try_save(data: &CollectionsData) -> std::io::Result<()> {
-        let json = serde_json::to_vec_pretty(data)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        save_atomic_locked(
+        save_atomic_writer_locked(
             &WRITE_LOCK,
             &Self::file_path(),
             Some(&Self::backup_path()),
-            &json,
+            |writer| serde_json::to_writer(writer, data).map_err(std::io::Error::from),
         )
     }
 }

@@ -179,13 +179,18 @@ pub fn parse_playlist_url(raw: &str) -> Result<ParsedPlaylistUrl, PlaylistImport
     Err(PlaylistImportError::InvalidUrl)
 }
 
+fn shared_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(build_innertube_agent)
+}
+
 /// Fetches a public Spotify or YouTube / YouTube Music playlist. Blocking.
 pub fn fetch_remote_playlist(raw_url: &str) -> Result<RemotePlaylist, PlaylistImportError> {
     let parsed = parse_playlist_url(raw_url)?;
-    let agent = build_innertube_agent();
+    let agent = shared_agent();
     match parsed.source {
-        RemotePlaylistSource::Spotify => fetch_spotify_playlist(&agent, &parsed.id),
-        RemotePlaylistSource::YouTubeMusic => fetch_youtube_playlist(&agent, &parsed.id),
+        RemotePlaylistSource::Spotify => fetch_spotify_playlist(agent, &parsed.id),
+        RemotePlaylistSource::YouTubeMusic => fetch_youtube_playlist(agent, &parsed.id),
     }
 }
 

@@ -63,8 +63,10 @@ object MediaStoreSource {
             context.contentResolver.query(
                 MediaStore.Files.getContentUri("external"),
                 arrayOf(MediaStore.Files.FileColumns.DATA),
-                "LOWER(${MediaStore.Files.FileColumns.DATA}) LIKE ? OR " +
-                    "LOWER(${MediaStore.Files.FileColumns.DATA}) LIKE ?",
+                // SQLite LIKE is ASCII case-insensitive by default; omitting LOWER() avoids
+                // per-row case conversion and string allocations on large external file tables.
+                "${MediaStore.Files.FileColumns.DATA} LIKE ? OR " +
+                    "${MediaStore.Files.FileColumns.DATA} LIKE ?",
                 arrayOf("%.dsf", "%.dff"),
                 null,
             )?.use { cursor ->

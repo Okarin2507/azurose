@@ -11,6 +11,7 @@ import 'package:azurose/features/ytm/presentation/sections/ytm_shelf_section.dar
 import 'package:azurose/features/ytm/presentation/widgets/ytm_error_view.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_inline_error.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// One feed's shelves and state.
@@ -68,7 +69,7 @@ class YtmFeedSection extends StatelessWidget {
         if (remote.loading && shelves.isNotEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: LinearProgressIndicator(),
+            child: AzuroseLinearProgress(),
           ),
         for (final YtmShelf shelf in shelves)
           YtmShelfSection(
@@ -105,19 +106,21 @@ class _FeedLoading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Padding(
     padding: EdgeInsets.all(16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        LinearProgressIndicator(),
-        SizedBox(height: 16),
-        SkeletonBox(height: 24, width: 140),
-        SizedBox(height: 12),
-        SkeletonBox(height: 180),
-        SizedBox(height: 20),
-        SkeletonBox(height: 24, width: 180),
-        SizedBox(height: 12),
-        SkeletonBox(height: 180),
-      ],
+    child: SkeletonPulseScope(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          AzuroseLinearProgress(),
+          SizedBox(height: 16),
+          SkeletonBox(height: 24, width: 140),
+          SizedBox(height: 12),
+          SkeletonBox(height: 180),
+          SizedBox(height: 20),
+          SkeletonBox(height: 24, width: 180),
+          SizedBox(height: 12),
+          SkeletonBox(height: 180),
+        ],
+      ),
     ),
   );
 }

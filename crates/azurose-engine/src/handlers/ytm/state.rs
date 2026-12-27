@@ -9,9 +9,9 @@ use std::sync::atomic::AtomicBool;
 
 use azurose_core::{LyricsDoc, LyricsLoader, YtmTrack, is_valid_video_id};
 use azurose_online::ytm::{
-    InnertubeClient, LoadedYtmAuth, PureRustResolver, ResolvedStream, StreamResolver,
-    StreamUrlCache, YtmAuthContext, YtmError, YtmRadioPage, YtmToolStatus,
-    download_ytm_artwork_bytes, resolve_ytm_art_path, save_ytm_art,
+    InnertubeClient, LoadedYtmAuth, ResolvedStream, StreamResolver, StreamUrlCache,
+    YtmAuthContext, YtmError, YtmRadioPage, YtmToolStatus, download_ytm_artwork_bytes,
+    resolve_ytm_art_path, save_ytm_art,
 };
 use tokio::sync::mpsc;
 
@@ -129,7 +129,7 @@ impl YtmState {
     }
 
     pub(crate) fn new() -> Self {
-        Self::with_resolver(Arc::new(PureRustResolver::new()))
+        Self::with_resolver(azurose_online::ytm::shared_resolver())
     }
 
     pub(crate) fn with_resolver(resolver: Arc<dyn StreamResolver>) -> Self {
@@ -169,13 +169,13 @@ impl YtmState {
     }
 }
 
-pub(crate) fn dedup_radio_tracks(
-    existing_queue: &[azurose_core::PlayableTrack],
+pub(crate) fn dedup_radio_tracks<'a>(
+    existing_queue: impl IntoIterator<Item = &'a azurose_core::PlayableTrack>,
     candidates: Vec<YtmTrack>,
     limit: usize,
 ) -> Vec<azurose_core::PlayableTrack> {
     let mut seen: HashSet<String> = existing_queue
-        .iter()
+        .into_iter()
         .filter_map(azurose_core::PlayableTrack::ytm_track)
         .map(|y| y.video_id.clone())
         .collect();

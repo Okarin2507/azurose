@@ -81,10 +81,8 @@ on the machine's fonts, display, clock or library.
 (cd packages/azurose_ui && flutter test --update-goldens --tags golden)
 ```
 
-Review the regenerated PNGs before committing. The O-14 scheme evidence (Tonal Spot, vibrant,
-expressive × light/dark) lives in `app/test/goldens/scheme_variants/`, from the real fallback
-accent (`#FF6B35`) and a typical blue cover accent; it is built in the test only through
-`buildTheme(variant: …)`, never on the app's path.
+Review the regenerated PNGs before committing. (The former O-14 scheme evidence under
+`app/test/goldens/scheme_variants/` was removed after Tonal Spot was chosen.)
 
 `tools/perf/gen_library.py --multilingual` makes the deterministic script-coverage seed
 (Vietnamese, Thai, Japanese, Korean, Chinese, Arabic, Hebrew and one very long Latin title):

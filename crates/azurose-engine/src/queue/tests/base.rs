@@ -46,19 +46,19 @@ pub(crate) fn queue_of(n: usize, start: usize) -> PlaybackQueue {
 pub(crate) fn ids(q: &PlaybackQueue) -> Vec<&str> {
     q.source_tracks()
         .iter()
-        .map(PlayableTrack::runtime_key)
+        .map(|t| t.runtime_key())
         .collect()
 }
 
 pub(crate) fn user_ids(q: &PlaybackQueue) -> Vec<&str> {
-    q.play_next.iter().map(PlayableTrack::runtime_key).collect()
+    q.play_next.iter().map(|t| t.runtime_key()).collect()
 }
 
 /// What plays after the current track, user items first.
 pub(crate) fn upcoming(q: &PlaybackQueue) -> Vec<&str> {
     let mut out: Vec<&str> = q.play_next[q.play_next_pos.min(q.play_next.len())..]
         .iter()
-        .map(PlayableTrack::runtime_key)
+        .map(|t| t.runtime_key())
         .collect();
     let from = match q.current {
         // A user item ends the source line at the gap (`user_boundary`), not at the cursor.
@@ -67,11 +67,7 @@ pub(crate) fn upcoming(q: &PlaybackQueue) -> Vec<&str> {
         None => 0,
     };
     if from < q.source.order.len() {
-        out.extend(
-            q.source.order[from..]
-                .iter()
-                .map(PlayableTrack::runtime_key),
-        );
+        out.extend(q.source.order[from..].iter().map(|t| t.runtime_key()));
     }
     out
 }

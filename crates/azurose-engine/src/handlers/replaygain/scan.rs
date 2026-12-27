@@ -1,6 +1,6 @@
-//! In-process ReplayGain measurement and the optional `rsgain` fallback.
+//! In-process ReplayGain measurement.
 //!
-//! Split from [`super::replaygain`] to keep files under the 600-line rule. Kept free of the
+//! Split from [`super`] to keep files under the 600-line rule. Kept free of the
 //! coordinator so the integration test can drive the pipeline directly.
 
 use std::collections::HashSet;
@@ -203,8 +203,6 @@ pub(crate) struct BatchRunOutcome {
     /// deferral and the coordinator retries them once playback moves on.
     pub(crate) deferred_paths: Vec<PathBuf>,
     pub(crate) modified_paths: Vec<PathBuf>,
-    #[cfg_attr(not(feature = "rsgain"), allow(dead_code))] // only the rsgain fallback consumes the list
-    pub(crate) decode_failed_paths: Vec<PathBuf>,
     pub(crate) errors: Vec<String>,
     pub(crate) cancelled: bool,
 }
@@ -230,7 +228,6 @@ pub(crate) fn run_replay_gain_batches(
         failed: 0,
         deferred_paths: Vec::new(),
         modified_paths: Vec::new(),
-        decode_failed_paths: Vec::new(),
         errors: Vec::new(),
         cancelled: false,
     };
@@ -306,7 +303,6 @@ pub(crate) fn run_replay_gain_batches(
         }
     }
 
-    outcome.decode_failed_paths = decode_failed.iter().map(PathBuf::from).collect();
     outcome
 }
 
@@ -342,49 +338,4 @@ fn apply_report_to_outcome(
             }
         }
     }
-}
-
-#[cfg(feature = "rsgain")]
-pub(super) fn run_rsgain_fallback(
-    batches: &[ReplayGainBatch],
-    threads: usize,
-    cancel: &AtomicBool,
-) -> BatchRunOutcome {
-    use azurose_core::{ReplayGainOptions, run_replaygain_scan};
-
-    let mut outcome = BatchRunOutcome {
-        tagged: 0,
-        skipped: 0,
-        failed: 0,
-        deferred_paths: Vec::new(),
-        modified_paths: Vec::new(),
-        decode_failed_paths: Vec::new(),
-        errors: Vec::new(),
-        cancelled: false,
-    };
-    match run_replaygain_scan(
-        batches,
-        &ReplayGainOptions {
-            max_threads: Some(threads),
-            skip_existing: true,
-            binary: None,
-            report_skips_as_progress: false,
-        },
-        Some(cancel),
-        None,
-    ) {
-        Ok(result) => {
-            outcome.tagged = result.tagged_tracks;
-            outcome.skipped = result.skipped_tracks;
-            outcome.failed = result.failed_tracks;
-            outcome.modified_paths = result.modified_paths;
-            outcome.errors = result.errors;
-            outcome.cancelled = result.cancelled;
-        }
-        Err(error) => {
-            outcome.failed = batches.iter().map(|b| b.files.len()).sum();
-            outcome.errors.push(error.to_string());
-        }
-    }
-    outcome
 }

@@ -27,7 +27,7 @@ if command -v rpmbuild >/dev/null 2>&1; then
   cp -R "$HERE/icons/hicolor" "$WORK/SOURCES/hicolor"
   install -m 644 "$ROOT/LICENSE" "$WORK/SOURCES/LICENSE"
   install -m 644 "$ROOT/NOTICE.md" "$WORK/SOURCES/NOTICE.md"
-  install -m 644 "$ROOT/assets/fonts/Roboto-OFL.txt" "$WORK/SOURCES/Roboto-OFL.txt"
+  install -m 644 "$ROOT/packages/azurose_ui/fonts/roboto/LICENSE.txt" "$WORK/SOURCES/Roboto-LICENSE.txt"
   sed "s|@VERSION@|$VERSION|g" "$HERE/azurose.spec" > "$WORK/SPECS/azurose.spec"
   rpmbuild --define "_topdir $WORK" -bb "$WORK/SPECS/azurose.spec" >/dev/null
   RPM_BUILT=$(find "$WORK/RPMS" -name "azurose-${VERSION}-*.${RAW_ARCH}.rpm" | head -n 1)

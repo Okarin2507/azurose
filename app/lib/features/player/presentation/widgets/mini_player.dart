@@ -73,6 +73,9 @@ class CompactMiniPlayer extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
       child: Material(
         color: scheme.surfaceContainerHigh,
+        animationDuration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         clipBehavior: Clip.antiAlias,

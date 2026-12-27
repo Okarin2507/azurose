@@ -213,6 +213,34 @@ class GooglevideoStreamCacheTest {
     }
 
     @Test
+    fun purgeAsyncDeletesStaleFilesWithoutTouchingActiveInstanceFile() {
+        val url = "https://rr1---sn-a.googlevideo.com/videoplayback?id=ASYNC&c=WEB_REMIX"
+        val payload = ByteArray(16) { (it + 3).toByte() }
+        val server = MultiUrlFakeTransport(mapOf(url to payload))
+        val cacheDir = tempFolder.newFolder("async-purge-cache")
+        val stale = File(cacheDir, "stream-old.buf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+        val coordinator = GooglevideoPreloadCoordinator(
+            cacheDir = cacheDir,
+            transportFactory = { server.createTransport() },
+            chunkBytes = 8L,
+            maxEntryBytes = 64L,
+            purgeAsync = true,
+        )
+        try {
+            coordinator.setCurrentAudioUrl(url)
+            waitUntil("stale file purged asynchronously") { !stale.exists() }
+            val activeBufs = cacheDir.listFiles().orEmpty().filter {
+                it.name.startsWith("stream-") && it.name.endsWith(".buf")
+            }
+            assertEquals(1, activeBufs.size)
+            assertTrue(activeBufs.single().exists())
+        } finally {
+            coordinator.shutdown()
+        }
+    }
+
+    @Test
     fun mvSuppressesNextAudioPreloadUntilNonVideoPlaybackResumes() {
         val urlNext = "https://rr1---sn-a.googlevideo.com/videoplayback?id=NEXT&c=WEB_REMIX"
         val bytesNext = ByteArray(16) { (it + 7).toByte() }

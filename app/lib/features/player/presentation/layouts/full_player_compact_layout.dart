@@ -251,7 +251,8 @@ class _CenterStage extends StatelessWidget {
                     cornerRadius: 20,
                     onSwipePrevious: onSwipePrevious,
                     onSwipeNext: onSwipeNext,
-                    onSwipeDown: onClose,
+                    // Parent CompactPlayerSurface handles interactive drag-to-dismiss.
+                    onSwipeDown: null,
                   )
                 : FullPlayerCover(
                     coverPath: coverPath,
@@ -262,7 +263,7 @@ class _CenterStage extends StatelessWidget {
                     playing: playing,
                     onSwipePrevious: onSwipePrevious,
                     onSwipeNext: onSwipeNext,
-                    onSwipeDown: onClose,
+                    onSwipeDown: null,
                   ),
           );
         },
@@ -302,7 +303,7 @@ class _CenterStage extends StatelessWidget {
       duration: Durations.short4,
       reverseDuration: Durations.short4,
       switchInCurve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
-      switchOutCurve: const Interval(0.0, 0.35, curve: Curves.easeIn),
+      switchOutCurve: const Interval(0.65, 1.0, curve: Curves.easeOut),
       transitionBuilder: (Widget child, Animation<double> animation) =>
           FadeTransition(
             opacity: animation,

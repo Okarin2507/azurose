@@ -61,18 +61,31 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final ProjectionState projection = ref.watch(projectionProvider);
+    final ({
+      ProjectionStatus status,
+      bool restoredFromBackup,
+      bool hasCurrentTrack,
+    })
+    shellProjection = ref.watch(
+      projectionProvider.select(
+        (ProjectionState s) => (
+          status: s.status,
+          restoredFromBackup: s.snapshot?.libraryMeta.restoredFromBackup ?? false,
+          hasCurrentTrack: s.snapshot?.playback.current != null,
+        ),
+      ),
+    );
     _restoredDialog.maybeShow(
       context,
-      projection.snapshot?.libraryMeta.restoredFromBackup ?? false,
+      shellProjection.restoredFromBackup,
       mounted: () => mounted,
       onRescan: () =>
           ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
     );
-    if (projection.status == ProjectionStatus.stopped) {
+    if (shellProjection.status == ProjectionStatus.stopped) {
       return const Scaffold(body: SizedBox.shrink());
     }
-    if (projection.status == ProjectionStatus.failed) {
+    if (shellProjection.status == ProjectionStatus.failed) {
       return Scaffold(
         body: StateMessage(
           icon: AzuroseIcons.close,
@@ -139,7 +152,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                       ),
                     ),
                   ),
-              child: const SupportingPane(),
+              child: const RepaintBoundary(child: SupportingPane()),
             ),
           ],
         ),
@@ -153,31 +166,44 @@ class _AppShellState extends ConsumerState<AppShell> {
                 child: Transform.scale(scale: 0.975 + 0.025 * t, child: child),
               ),
             ),
-            child: const FullPlayerLayer(),
+            child: const RepaintBoundary(child: FullPlayerLayer()),
           ),
         ),
-        if (paneOverlay)
-          Positioned.fill(
-            child: Stack(
+        Positioned.fill(
+          child: _SpringPresence(
+            visible: paneOverlay,
+            snapClosed: paneInline,
+            builder: (BuildContext context, double t, Widget child) => Stack(
               children: <Widget>[
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () =>
-                      ref.read(supportingPaneProvider.notifier).close(),
-                  child: SizedBox.expand(
-                    child: ColoredBox(
-                      color: Theme.of(context).colorScheme.scrim
-                          .withValues(alpha: 0.32),
+                IgnorePointer(
+                  ignoring: !paneOverlay,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () =>
+                        ref.read(supportingPaneProvider.notifier).close(),
+                    child: SizedBox.expand(
+                      child: ColoredBox(
+                        color: Theme.of(context).colorScheme.scrim
+                            .withValues(alpha: 0.32 * t),
+                      ),
                     ),
                   ),
                 ),
-                const Align(
+                Align(
                   alignment: Alignment.centerRight,
-                  child: SupportingPane(elevation: 8),
+                  child: Opacity(
+                    opacity: t,
+                    child: Transform.translate(
+                      offset: Offset((1 - t) * 32, 0),
+                      child: child,
+                    ),
+                  ),
                 ),
               ],
             ),
+            child: const RepaintBoundary(child: SupportingPane(elevation: 8)),
           ),
+        ),
       ],
     );
 
@@ -197,7 +223,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             layerVisible ||
             (capabilities.isIos &&
                 width >= 600 &&
-                projection.snapshot?.playback.current == null),
+                !shellProjection.hasCurrentTrack),
         left: true,
         right: true,
         child: body,
@@ -289,7 +315,9 @@ class _SpringPresenceState extends State<_SpringPresence>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final bool disabled = MediaQuery.disableAnimationsOf(context);
+    final bool disabled =
+        MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.valuesOf(context).enabled;
     if (disabled && !_disabled) {
       _gen++;
       _c.stop();
@@ -331,11 +359,14 @@ class _SpringPresenceState extends State<_SpringPresence>
         Theme.of(context).extension<AzuroseMotion>() ??
         AzuroseMotion.expressive;
     final double start = _c.value.clamp(0.0, 1.0).toDouble();
+    final double velocity = _c.isAnimating ? _c.velocity : 0;
     final int gen = ++_gen;
     _c.stop();
     _c.value = start;
     _c
-        .animateWith(SpringSimulation(motion.spatialDefault, start, target, 0))
+        .animateWith(
+          SpringSimulation(motion.spatialDefault, start, target, velocity),
+        )
         .whenCompleteOrCancel(() {
           if (mounted && gen == _gen) _c.value = target;
         });
@@ -347,7 +378,8 @@ class _SpringPresenceState extends State<_SpringPresence>
       animation: _c,
       child: widget.child,
       builder: (BuildContext context, Widget? child) {
-        if (!widget.visible && !_c.isAnimating && _c.value <= 0.001) {
+        if (!widget.visible &&
+            (_disabled || (!_c.isAnimating && _c.value <= 0.001))) {
           return const SizedBox.shrink();
         }
         final double t = _c.value.clamp(0.0, 1.0).toDouble();

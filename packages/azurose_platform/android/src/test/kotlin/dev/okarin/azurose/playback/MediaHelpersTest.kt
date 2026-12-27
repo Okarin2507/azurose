@@ -49,23 +49,23 @@ class MediaHelpersTest {
 
     @Test
     fun scaledVolumeMuteIsAlwaysZero() {
-        assertEquals(0f, AzuroseMobileBackend.scaledVolume(0.8f, null, muted = true))
-        assertEquals(0f, AzuroseMobileBackend.scaledVolume(0.8f, -6.0, muted = true))
+        assertEquals(0f, BackendPolicies.scaledVolume(0.8f, null, muted = true))
+        assertEquals(0f, BackendPolicies.scaledVolume(0.8f, -6.0, muted = true))
     }
 
     @Test
     fun scaledVolumeAttenuationScalesDownAndBoostPassesThrough() {
-        assertEquals(0.8f, AzuroseMobileBackend.scaledVolume(0.8f, null, muted = false), 1e-6f)
-        assertEquals(0.8f, AzuroseMobileBackend.scaledVolume(0.8f, 6.0, muted = false), 1e-6f)
+        assertEquals(0.8f, BackendPolicies.scaledVolume(0.8f, null, muted = false), 1e-6f)
+        assertEquals(0.8f, BackendPolicies.scaledVolume(0.8f, 6.0, muted = false), 1e-6f)
         // -6.02 dB ≈ ×0.5, applied by player volume (the processor only boosts).
-        val halved = AzuroseMobileBackend.scaledVolume(0.8f, -6.0206, muted = false)
+        val halved = BackendPolicies.scaledVolume(0.8f, -6.0206, muted = false)
         assertTrue("expected ≈0.4 but was $halved", kotlin.math.abs(halved - 0.4f) < 0.001f)
     }
 
     @Test
     fun scaledVolumeClampsEngineVolume() {
-        assertEquals(1f, AzuroseMobileBackend.scaledVolume(1.7f, null, muted = false), 1e-6f)
-        assertEquals(0f, AzuroseMobileBackend.scaledVolume(-0.5f, null, muted = false), 1e-6f)
+        assertEquals(1f, BackendPolicies.scaledVolume(1.7f, null, muted = false), 1e-6f)
+        assertEquals(0f, BackendPolicies.scaledVolume(-0.5f, null, muted = false), 1e-6f)
     }
 
     private fun testSnapshot(
@@ -99,9 +99,9 @@ class MediaHelpersTest {
 
     @Test
     fun mediaServiceRestartGuardStartsOnlyWhenAliveFalseAndNotReleased() {
-        assertTrue(AzuroseMobileBackend.shouldStartMediaServiceForPlayback(released = false, mediaServiceAlive = false))
-        assertFalse(AzuroseMobileBackend.shouldStartMediaServiceForPlayback(released = false, mediaServiceAlive = true))
-        assertFalse(AzuroseMobileBackend.shouldStartMediaServiceForPlayback(released = true, mediaServiceAlive = false))
+        assertTrue(BackendPolicies.shouldStartMediaServiceForPlayback(released = false, mediaServiceAlive = false))
+        assertFalse(BackendPolicies.shouldStartMediaServiceForPlayback(released = false, mediaServiceAlive = true))
+        assertFalse(BackendPolicies.shouldStartMediaServiceForPlayback(released = true, mediaServiceAlive = false))
     }
 
     @Test
@@ -121,13 +121,13 @@ class MediaHelpersTest {
     @Test
     fun fallbackMediaMetadataPopulatesTitleAndDurationWhenSnapshotMatchesKey() {
         val snap = testSnapshot(currentKey = "ytm:abc12345678", currentTitle = "Night Call", durationS = 195.0)
-        val meta = AzuroseMobileBackend.fallbackMediaMetadata("ytm:abc12345678", snap)
+        val meta = BackendPolicies.fallbackMediaMetadata("ytm:abc12345678", snap)
         assertNotNull(meta)
         assertEquals("Night Call", meta!!.title.toString())
         assertEquals(195_000L, meta.durationMs)
 
-        assertNull(AzuroseMobileBackend.fallbackMediaMetadata("ytm:other000000", snap))
-        assertNull(AzuroseMobileBackend.fallbackMediaMetadata("ytm:abc12345678", testSnapshot(currentKey = "ytm:abc12345678", currentTitle = "   ")))
+        assertNull(BackendPolicies.fallbackMediaMetadata("ytm:other000000", snap))
+        assertNull(BackendPolicies.fallbackMediaMetadata("ytm:abc12345678", testSnapshot(currentKey = "ytm:abc12345678", currentTitle = "   ")))
     }
 
     @Test

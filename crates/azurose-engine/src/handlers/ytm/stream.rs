@@ -163,18 +163,26 @@ impl Coordinator {
             }
             Err(YtmError::Cancelled) => {}
             Err(YtmError::AuthExpired) => {
-                self.ytm
-                    .preresolve_failed
-                    .insert((done.video_id, done.auth_epoch));
+                let key = (done.video_id, done.auth_epoch);
+                if !self.ytm.preresolve_failed.contains(&key)
+                    && self.ytm.preresolve_failed.len() >= 256
+                {
+                    self.ytm.preresolve_failed.clear();
+                }
+                self.ytm.preresolve_failed.insert(key);
                 self.expire_ytm_auth(
                     done.auth_epoch,
                     "YouTube session rejected during pre-resolve".to_owned(),
                 );
             }
             Err(_) => {
-                self.ytm
-                    .preresolve_failed
-                    .insert((done.video_id, done.auth_epoch));
+                let key = (done.video_id, done.auth_epoch);
+                if !self.ytm.preresolve_failed.contains(&key)
+                    && self.ytm.preresolve_failed.len() >= 256
+                {
+                    self.ytm.preresolve_failed.clear();
+                }
+                self.ytm.preresolve_failed.insert(key);
             }
         }
     }

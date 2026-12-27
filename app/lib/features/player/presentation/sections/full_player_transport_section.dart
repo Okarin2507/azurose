@@ -23,6 +23,7 @@ import 'package:azurose/features/player/presentation/widgets/expressive_icon_mor
 import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
 import 'package:azurose/features/player/presentation/widgets/volume_controls.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
@@ -206,7 +207,9 @@ class FullPlayerTransportSection extends ConsumerWidget {
                   icon: playback.buffering
                       ? const SizedBox.square(
                           dimension: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: ExcludeSemantics(
+                            child: AzuroseCircularProgress(strokeWidth: 2),
+                          ),
                         )
                       : ExpressivePlayPauseIcon(playing: playing),
                   tooltip: playing

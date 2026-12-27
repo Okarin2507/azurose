@@ -140,7 +140,7 @@ pub(super) fn handle_raw_message(
         MpvEventMsg::FileLoaded => {
             shared.file_loaded.store(true, Ordering::Release);
             let paused = shared.paused.load(Ordering::Acquire);
-            shared.playing.store(!paused, Ordering::Release);
+            shared.set_playing(!paused);
             let _ = out_tx.send(EngineEvent::FileLoaded);
             // mpv reports `pause` only when it changes; a file starting under an unchanged
             // pause=no would otherwise never be announced as playing.
@@ -191,7 +191,7 @@ pub(super) fn handle_raw_message(
             file_error,
         } => {
             shared.file_loaded.store(false, Ordering::Release);
-            shared.playing.store(false, Ordering::Release);
+            shared.set_playing(false);
             if reason == "error" {
                 // The `eof-reached` just before this was the failure, not the end of the track.
                 shared.eof_gen.fetch_add(1, Ordering::AcqRel);
@@ -255,7 +255,7 @@ pub(super) fn handle_raw_message(
                 if let Some(paused) = data.as_bool() {
                     shared.paused.store(paused, Ordering::Release);
                     let loaded = shared.file_loaded.load(Ordering::Acquire);
-                    shared.playing.store(!paused && loaded, Ordering::Release);
+                    shared.set_playing(!paused && loaded);
                     let _ = out_tx.send(EngineEvent::Pause(paused));
                 }
             }

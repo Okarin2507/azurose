@@ -128,12 +128,12 @@ impl Coordinator {
         };
         self.ytm.auth_ui = ui.clone();
         // Keep the signed-in/guest UI state as the only protocol payload.
+        // Do NOT pre-warm QuickJS + 3 MB `base.js` at cold startup for local-only listeners;
+        // warming happens when High quality is enabled in settings, and playback installs lazily
+        // on the first `solve_cipher` call.
         self.emit(EventKind::Ytm(event::ytm::Event::AuthUpdated {
             ui: ui.clone(),
         }));
-        if ui.signed_in {
-            self.warm_ytm_player_if_needed();
-        }
         ui
     }
 

@@ -47,6 +47,7 @@ class LibraryLayout extends ConsumerStatefulWidget {
 class _LibraryLayoutState extends ConsumerState<LibraryLayout>
     with TickerProviderStateMixin {
   late TabController _tabController;
+  Duration? _tabDuration;
   late AnimationController _tabTransition;
   int _shownIndex = 0;
   int _transitionFrom = 0;
@@ -65,12 +66,6 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
     final int initial = widget.initialTabIndex.clamp(0, 2);
     _shownIndex = initial;
     _visited.add(initial);
-    _tabController = TabController(
-      length: 3,
-      vsync: this,
-      initialIndex: initial,
-    );
-    _tabController.addListener(_onTabControllerChanged);
     _tabTransition = AnimationController.unbounded(vsync: this, value: 1)
       ..addStatusListener((AnimationStatus status) {
         if (status == AnimationStatus.completed &&
@@ -80,6 +75,35 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
         }
       });
     _publishTabToTopBar(initial);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final Duration next = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : kTabScrollDuration;
+    if (_tabDuration != null && next == _tabDuration) {
+      return;
+    }
+    final bool hadController = _tabDuration != null;
+    _tabDuration = next;
+    final int index = hadController ? _tabController.index : _shownIndex;
+    if (hadController) {
+      _tabController.removeListener(_onTabControllerChanged);
+      _tabController.dispose();
+    }
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: index,
+      animationDuration: next,
+    )..addListener(_onTabControllerChanged);
+    if (hadController && index != _shownIndex) {
+      _shownIndex = index;
+      _visited.add(index);
+      _publishTabToTopBar(index);
+    }
   }
 
   void _onTabControllerChanged() {
@@ -111,9 +135,16 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
       _tabTransition.value = 1;
       return;
     }
+    // Desktop top bar orders tabs as Albums(0), Tracks(2), Artists(1), so map
+    // raw indices to visual positions before picking slide direction.
+    int visualIndex(int raw) => switch (raw) {
+      2 => 1,
+      1 => 2,
+      _ => raw,
+    };
     final AzuroseMotion motion = AzuroseMotion.of(context);
     _transitionFrom = from;
-    _transitionDirection = to > from ? 1 : -1;
+    _transitionDirection = visualIndex(to) > visualIndex(from) ? 1 : -1;
     _transitionActive = true;
     _tabTransition.value = 0;
     _tabTransition.animateWith(

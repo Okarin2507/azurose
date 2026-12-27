@@ -13,6 +13,7 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/tag_editor/application/tag_editor_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -438,7 +439,7 @@ class _TagEditorDialogState extends ConsumerState<TagEditorDialog> {
                     child: _saving
                         ? const SizedBox.square(
                             dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: AzuroseCircularProgress(strokeWidth: 2),
                           )
                         : Text(l10n.commonSave),
                   ),

@@ -37,6 +37,7 @@ use crate::runtime::EngineOptions;
 pub(crate) struct CoordinatorStart {
     pub(crate) emitter: Emitter,
     pub(crate) feed: Arc<crate::queries::FeedCell>,
+    pub(crate) query_cache: Arc<crate::queries::QueryCache>,
     pub(crate) closed: tokio::sync::watch::Sender<bool>,
     pub(crate) startup: EngineOptions,
     pub(crate) signals: ShutdownSignals,
@@ -47,9 +48,7 @@ pub(crate) struct CoordinatorStart {
     pub(crate) platform_events: PlatformEventSender,
     pub(crate) platform_rx: mpsc::UnboundedReceiver<PlatformEvent>,
     /// Shared active-video surface slot, cloned into the [`Engine`](crate::Engine) handle.
-    pub(crate) video_surface: Arc<
-        std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>,
-    >,
+    pub(crate) video_surface: Arc<crate::runtime::VideoSurfaceCell>,
 }
 
 pub(crate) async fn run(
@@ -63,6 +62,7 @@ pub(crate) async fn run(
         &mut start.startup,
         start.emitter,
         start.feed,
+        start.query_cache,
         start.platform_events.clone(),
         start.platform_rx,
         start.video_surface,
@@ -121,9 +121,10 @@ pub(crate) async fn build(
     startup: &mut EngineOptions,
     emitter: Emitter,
     feed: Arc<crate::queries::FeedCell>,
+    query_cache: Arc<crate::queries::QueryCache>,
     platform_events: PlatformEventSender,
     platform_rx: mpsc::UnboundedReceiver<PlatformEvent>,
-    video_surface: Arc<std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>>,
+    video_surface: Arc<crate::runtime::VideoSurfaceCell>,
 ) -> Coordinator {
     let library_task = tokio::task::spawn_blocking(move || {
         if let Err(e) = LibraryStore::recover_stashed_covers() {
@@ -146,7 +147,16 @@ pub(crate) async fn build(
         }
     });
 
-    let settings = startup.settings.take().unwrap_or_else(AppSettings::load);
+    let settings = match startup.settings.take() {
+        Some(s) => s,
+        None => match tokio::task::spawn_blocking(AppSettings::load).await {
+            Ok(s) => s,
+            Err(err) => {
+                warn!(error = %err, "Loading settings off-thread failed; using defaults");
+                AppSettings::default()
+            }
+        },
+    };
     let startup_undo_window = startup.undo_window;
     let startup_uri_opener = startup.uri_opener.clone();
     let startup_external_feed_expected = startup.external_feed_expected;
@@ -256,6 +266,8 @@ pub(crate) async fn build(
         collections_generation: AtomicU64::new(0),
         stats_generation: AtomicU64::new(0),
         feed,
+        query_cache,
+        last_idle_trim: Instant::now(),
         feed_id: AtomicU64::new(0),
         last_devices: Vec::new(),
         last_stream_info: std::sync::Mutex::new(None),

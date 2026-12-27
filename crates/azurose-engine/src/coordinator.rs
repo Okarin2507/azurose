@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use azurose_core::platform::{PlatformEvent, PlatformServices, PowerProfile, RenderTier};
 use azurose_core::{Album, AppSettings, CollectionsData, PlayStats};
 use azurose_online::{DiscordRpcService, DiscordRpcStatus};
+use snapshot::{protocol_discord_status, protocol_power_profile, protocol_render_tier};
 use tokio::sync::{mpsc, oneshot};
 use tracing::{info, warn};
 
@@ -137,6 +138,10 @@ pub(crate) struct Coordinator {
     /// The slot the coordinator publishes the immutable [`LibraryFeed`] into before emitting a
     /// library/collections/stats event (see `crate::queries`).
     pub(crate) feed: Arc<FeedCell>,
+    /// Shared query cache, used for periodic idle eviction of derived indexes.
+    pub(crate) query_cache: Arc<crate::queries::QueryCache>,
+    /// Throttles idle cache eviction / allocator trimming checks in the 1s housekeeping tick.
+    pub(crate) last_idle_trim: Instant,
     /// Bumped on every feed publish (one monotonic id for the whole feed, see [`LibraryFeed`]).
     pub(crate) feed_id: AtomicU64,
     /// The last `DevicesUpdated` list, so a snapshot can label the selected output.
@@ -162,7 +167,7 @@ pub(crate) struct Coordinator {
     /// The active decoded-video surface (P10), shared with the engine handle so the platform
     /// texture C-ABI can read frames. Cleared as soon as the coordinator drops the surface.
     #[cfg_attr(not(feature = "ytm"), allow(dead_code))] // only the ytm video handler publishes it
-    pub(crate) video_surface: Arc<std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>>,
+    pub(crate) video_surface: Arc<crate::runtime::VideoSurfaceCell>,
     pub(crate) emitter: Emitter,
 }
 
@@ -349,13 +354,25 @@ impl Coordinator {
         );
     }
 
+    pub(crate) fn effective_poll_interval(&self) -> Duration {
+        match self.playback_tick_mode {
+            PlaybackTickMode::Active => Duration::from_millis(self.render_tier.poll_interval_ms),
+            PlaybackTickMode::Unfocused => {
+                Duration::from_millis(self.render_tier.poll_interval_ms.max(500))
+            }
+            PlaybackTickMode::Paused => {
+                Duration::from_millis(self.render_tier.poll_interval_ms.max(1500))
+            }
+        }
+    }
+
     /// Applies the current profile to the backends without announcing a tier.
     ///
     /// Used at bootstrap: the engine needs a poll interval immediately, but the neutral
     /// `Unknown` tier is not announced while the platform may still report the real profile.
     pub(crate) fn set_render_tier(&mut self) {
         self.render_tier = RenderTier::resolve(self.power_profile);
-        let interval = Duration::from_millis(self.render_tier.poll_interval_ms);
+        let interval = self.effective_poll_interval();
         self.backend.set_poll_interval(interval);
     }
 
@@ -555,6 +572,15 @@ impl Coordinator {
                     self.poll_external_mixer_and_save().await;
                     self.expire_hidden_ytm_video();
                     self.flush_pending_undo_covers().await;
+                    if self.last_idle_trim.elapsed() >= Duration::from_secs(30) {
+                        self.last_idle_trim = Instant::now();
+                        if self
+                            .query_cache
+                            .evict_idle_search_index(Duration::from_secs(180))
+                        {
+                            self.platform.reclaim_memory();
+                        }
+                    }
                 }
             }
         }
@@ -568,31 +594,4 @@ pub(crate) fn unix_signal(
     kind: tokio::signal::unix::SignalKind,
 ) -> Option<tokio::signal::unix::Signal> {
     tokio::signal::unix::signal(kind).ok()
-}
-
-fn protocol_power_profile(profile: PowerProfile) -> crate::protocol::types::PowerProfile {
-    match profile {
-        PowerProfile::Performance => crate::protocol::types::PowerProfile::Performance,
-        PowerProfile::PowerSaver => crate::protocol::types::PowerProfile::PowerSaver,
-        PowerProfile::Unknown => crate::protocol::types::PowerProfile::Unknown,
-    }
-}
-
-fn protocol_render_tier(tier: RenderTier) -> crate::protocol::types::RenderTier {
-    crate::protocol::types::RenderTier {
-        enable_animations: tier.enable_animations,
-        poll_interval_ms: tier.poll_interval_ms,
-        scan_threads: tier.scan_threads,
-    }
-}
-
-fn protocol_discord_status(status: DiscordRpcStatus) -> crate::protocol::types::DiscordRpcStatus {
-    match status {
-        DiscordRpcStatus::Disabled => crate::protocol::types::DiscordRpcStatus::Disabled,
-        DiscordRpcStatus::WaitingForDiscord => {
-            crate::protocol::types::DiscordRpcStatus::WaitingForDiscord
-        }
-        DiscordRpcStatus::Connected => crate::protocol::types::DiscordRpcStatus::Connected,
-        DiscordRpcStatus::Rejected => crate::protocol::types::DiscordRpcStatus::Rejected,
-    }
 }
