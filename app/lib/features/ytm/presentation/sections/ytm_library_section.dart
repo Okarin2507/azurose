@@ -79,13 +79,13 @@ class YtmLibrarySection extends StatelessWidget {
           onOpenSettings: onOpenSettings,
         );
       }
-      return const SingleChildScrollView(
-        padding: EdgeInsets.all(16),
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 1440),
-            child: SkeletonPulseScope(
+            constraints: const BoxConstraints(maxWidth: 1440),
+            child: const SkeletonPulseScope(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
