@@ -10,7 +10,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import androidx.media3.common.C
-import androidx.media3.common.Format
 import androidx.media3.common.MediaItem as Media3MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -48,14 +47,12 @@ import uniffi.azurose_bridge.PeqStageU
 import uniffi.azurose_bridge.ReplayGainTagsU
 import uniffi.azurose_bridge.SettingsU
 import uniffi.azurose_bridge.SnapshotU
-import uniffi.azurose_bridge.StreamInfoU
 import uniffi.azurose_bridge.UnitU
 import uniffi.azurose_bridge.UsbHardwareVolumeDto
 import uniffi.azurose_bridge.VolumeApplyU
 import uniffi.azurose_bridge.engineSend
 import uniffi.azurose_bridge.trackById
 import dev.okarin.azurose.playback.dsd.Dsd
-import dev.okarin.azurose.playback.dsp.PeqConfig
 import dev.okarin.azurose.playback.usb.UsbDacController
 import dev.okarin.azurose.playback.usb.UsbKeepAlive
 import dev.okarin.azurose.playback.usb.UsbStatus
@@ -140,9 +137,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
     internal var usbTeardownInProgress: Boolean = false
 
     /** Coalesces ReplayGain dB writes for the DAC Feature Unit (EP0 transfers can take ~1 s). */
-    private val usbRgLock = Any()
-    private var usbRgPendingDb: Float? = null
-    private var usbRgDraining: Boolean = false
+    internal val usbRgLock = Any()
+    internal var usbRgPendingDb: Float? = null
+    internal var usbRgDraining: Boolean = false
 
     @Volatile
     internal var handle: PlayerHandle = factory.create(handlesAudioFocus = true)
@@ -273,7 +270,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
     internal var pendingNextItem: MediaItemU? = null
     internal var pendingNextSeq: Int = -1
     internal var pendingNextDetail: uniffi.azurose_bridge.TrackDetailU? = null
-    private var pendingNextGainDb: Double? = null
+    internal var pendingNextGainDb: Double? = null
 
     // BackendDriven crossfade state (main thread only; mirrors of the running flag above).
     internal var spareHandle: PlayerHandle? = null
@@ -1352,135 +1349,6 @@ class AzuroseMobileBackend private constructor(context: Context) :
         return runCatching { latch.await(3, TimeUnit.SECONDS) }.getOrDefault(false)
     }
 
-    internal fun applyDsp(chain: DspChainU?) {
-        if (released) return
-        applyDspTo(handle, chain)
-        // Recompute ReplayGain immediately when the DSP chain arrives or changes live
-        // (fixes mode toggles taking no effect until the next track, and the startup race
-        // where `load` ran before `setDsp`). Use the passed `chain` rather than reading
-        // `lastDspChain` again so queued updates never race each other.
-        val mode = chain?.replayGainMode ?: "no"
-        currentGainDb = gainDbFor(currentItemGain, currentDetail, mode)
-        pendingNextGainDb = pendingNextItem?.let { gainDbFor(it.gain, pendingNextDetail, mode) }
-        if (fadeActiveMain) {
-            fadeNextGainDb = fadeNextItem?.let { gainDbFor(it.gain, fadeNextDetail, mode) }
-            spareHandle?.let { spare ->
-                spare.replayGain.gain = BackendPolicies.replayGainStage(
-                    direct = spare.usbDirect,
-                    hardwareVolume = false,
-                    gainDb = fadeNextGainDb,
-                ).processorBoost
-            }
-        }
-        applyReplayGainForCurrent()
-    }
-
-    internal fun applyDspTo(target: PlayerHandle, chain: DspChainU?) {
-        // Direct USB bit-perfect: the sink has no processors attached; keep its handles
-        // explicitly disabled as well so a stale config can never leak in on a future swap.
-        if (target.usbDirect) {
-            target.parametricEq.setConfig(PeqConfig())
-            return
-        }
-        val peq = chain?.peq
-        target.parametricEq.setConfig(
-            PeqConfig(
-                enabled = peq != null,
-                effectivePreampDb = peq?.preampDb ?: 0.0,
-                bands = peq?.bands ?: emptyList(),
-            ),
-        )
-    }
-
-    /** Recomputes the per-track gain from the last DSP chain + current item tags (main). */
-    private fun applyReplayGain(item: MediaItemU, detail: uniffi.azurose_bridge.TrackDetailU?) {
-        currentItemGain = item.gain
-        currentGainDb = gainDbFor(item.gain, detail)
-        applyReplayGainForCurrent()
-    }
-
-    /** The peak-limited ReplayGain offset under [mode] (null = untagged/off). */
-    internal fun gainDbFor(
-        itemGain: ReplayGainTagsU?,
-        detail: uniffi.azurose_bridge.TrackDetailU?,
-        mode: String = lastDspChain?.replayGainMode ?: "no",
-    ): Double? = BackendPolicies.gainDbForMode(
-        mode = mode,
-        itemGain = itemGain,
-        detail = detail,
-    )
-
-    private fun applyReplayGainForCurrent() {
-        // Legacy split (see ReplayGainAudioProcessor): boosts go through the processor,
-        // attenuation through player volume at the track boundary. On direct USB both stay
-        // bypassed: the DAC Feature Unit carries the gain offset when it has hardware volume,
-        // otherwise ReplayGain is skipped rather than touching PCM/DSD samples.
-        val stage = BackendPolicies.replayGainStage(
-            direct = handle.usbDirect,
-            hardwareVolume = usbController.hasHardwareVolume(),
-            gainDb = currentGainDb,
-        )
-        handle.replayGain.gain = stage.processorBoost
-        if (handle.usbDirect) {
-            handle.exo.volume = 1f
-            stage.hardwareReplayGainDb?.let(::queueUsbReplayGain)
-        } else {
-            applyVolumeToCurrentPlayer()
-        }
-    }
-
-    /** Coalesces DAC Feature Unit ReplayGain writes onto the serial USB executor. */
-    private fun queueUsbReplayGain(gainDb: Float) {
-        val start = synchronized(usbRgLock) {
-            usbRgPendingDb = gainDb
-            if (usbRgDraining) {
-                false
-            } else {
-                usbRgDraining = true
-                true
-            }
-        }
-        if (!start) return
-        submitUsb {
-            try {
-                while (true) {
-                    val next = synchronized(usbRgLock) {
-                        val pending = usbRgPendingDb
-                        usbRgPendingDb = null
-                        if (pending == null) usbRgDraining = false
-                        pending
-                    } ?: return@submitUsb
-                    usbController.setReplayGainDb(next)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "setReplayGainDb failed: ${e.message}")
-                synchronized(usbRgLock) { usbRgDraining = false }
-            }
-        }
-    }
-
-    /** Runs a blocking USB driver/controller operation on its serial executor. */
-    internal fun submitUsb(task: () -> Unit) {
-        try {
-            usbController.usbControl.execute(task)
-        } catch (_: RejectedExecutionException) {
-            task()
-        }
-    }
-
-    internal fun effectiveVolume(): Float =
-        BackendPolicies.scaledVolume(lastEngineVolume, currentGainDb, isMuted)
-
-    private fun applyVolumeToCurrentPlayer() {
-        // ExoPlayer volume must be set on its application thread; callers include engine
-        // threads (setVolume), so always hop. The assignment is idempotent.
-        main.post {
-            if (handle.usbDirect) return@post // bit-perfect path: the sink never scales samples
-            if (fadeActiveMain) return@post // the fade curve owns both volumes until it ends
-            handle.exo.volume = effectiveVolume()
-        }
-    }
-
     /**
      * Builds the Media3 item for [item], preserving the stream URLs from the engine instead of
      * the metadata-only `playUri` for network tracks. `StreamWithVideo` carries both adaptive
@@ -1522,90 +1390,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
         return builder.build()
     }
 
-    internal fun currentOutputStatus(): OutputStatusU {
-        val direct = handle.usbDirect
-        val spec = if (direct) usbController.activeStreamSpec() else null
-        val sourceRate = currentDetail?.sampleRate ?: cachedAudioFormatU?.rate ?: 0
-        val verdict = BackendPolicies.bitPerfectVerdictFor(
-            direct = direct,
-            specActive = spec != null,
-            dsd = (spec?.dsdRate ?: 0u) > 0u,
-            // `bitsPerSample == 0` is a lossy/unknown source (a lossy decode is never
-            // bit-perfect), and a wire bit depth below the source depth truncates samples.
-            lossy = spec != null && currentBits == 0,
-            bitDepthTruncated = spec != null && currentBits > 0 && spec.bitResolution.toInt() < currentBits,
-            dsdToPcm = spec != null && spec.dsdRate == 0u &&
-                (currentIsDsd || Dsd.isDsdRate(sourceRate)),
-        )
-        return OutputStatusU(
-            directActive = direct,
-            bitPerfectKind = verdict.kind,
-            bitPerfectText = verdict.text,
-            bitPerfectReasons = verdict.reasons,
-            volumeHint = if (direct) {
-                if (usbController.hasHardwareVolume()) "Hardware volume on the DAC" else "Samples stay at 100%"
-            } else {
-                ""
-            },
-            mixerControl = null,
-            bridgeNodeId = null,
-            input = cachedAudioFormatU,
-            output = outputFormatU(spec),
-        )
-    }
-
-    /** The output side of the audio path: the USB stream spec when direct, else unknown (null). */
-    private fun outputFormatU(spec: uniffi.azurose_bridge.UsbStreamSpecDto?): AudioFormatInfoU? {
-        if (!handle.usbDirect) return null
-        val s = spec ?: return cachedAudioFormatU
-        return AudioFormatInfoU(
-            format = if (s.dsdRate > 0u) {
-                "DSD (${Dsd.label(s.dsdRate.toInt())}, ${s.dsdTransport?.name ?: "direct"})"
-            } else {
-                "PCM ${s.bitResolution}-bit (${s.uacVersion})"
-            },
-            rate = s.sampleRate.toInt(),
-            channels = s.channels.toInt(),
-        )
-    }
-
-    /** What still alters the samples on the shared path (nothing on the bit-perfect path). */
-    private fun alterationU(): String? {
-        if (handle.usbDirect) return null
-        return when {
-            lastDspChain?.peq != null -> "EQ"
-            currentGainDb != null && currentGainDb != 0.0 -> "ReplayGain"
-            else -> null
+    /** Runs a blocking USB driver/controller operation on its serial executor. */
+    internal fun submitUsb(task: () -> Unit) {
+        try {
+            usbController.usbControl.execute(task)
+        } catch (_: RejectedExecutionException) {
+            task()
         }
-    }
-
-    internal fun currentStreamInfoU(): StreamInfoU {
-        val alteration = alterationU()
-        return StreamInfoU(
-            input = cachedAudioFormatU,
-            output = outputFormatU(if (handle.usbDirect) usbController.activeStreamSpec() else null),
-            alteration = alteration,
-            bitPerfectReasons = BackendPolicies.sharedPathReasonsU(
-                direct = handle.usbDirect,
-                peqActive = lastDspChain?.peq != null,
-                gainDb = currentGainDb,
-            ),
-        )
-    }
-
-    /** Caches the decoded format (main thread) and optionally reports it to the engine. */
-    internal fun cacheAudioFormat(format: Format?, emitEvent: Boolean) {
-        if (format == null || format.sampleRate <= 0) return
-        val info = AudioFormatInfoU(
-            format = format.codecs?.takeIf { it.isNotEmpty() }
-                ?: format.sampleMimeType?.removePrefix("audio/")?.uppercase()
-                ?: "",
-            rate = format.sampleRate,
-            channels = format.channelCount,
-        )
-        if (info == cachedAudioFormatU) return
-        cachedAudioFormatU = info
-        if (emitEvent) emit(backendEvent("stream_info") { streamInfo = currentStreamInfoU() })
     }
 
     /**
