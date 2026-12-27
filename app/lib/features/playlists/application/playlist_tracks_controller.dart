@@ -132,7 +132,7 @@ final class PlaylistTracksController
 
 /// The rows of one playlist, keyed by the route's identity.
 final playlistTracksProvider =
-    AsyncNotifierProvider.family<
+    AsyncNotifierProvider.autoDispose.family<
       PlaylistTracksController,
       PlaylistTracksState,
       PlaylistRef

@@ -227,7 +227,7 @@ impl BackendWorker {
             Command::SetPaused(paused) => self.engine.set_paused(paused),
             Command::TogglePause => self.engine.toggle_pause(),
             Command::Seek(pos) => self.engine.seek(pos.as_secs_f64()),
-            Command::Stop => self.stop_playback(),
+            Command::Stop => self.stop_playback().await,
             Command::SetVolume(linear, reply) => {
                 let _ = reply.send(self.set_volume_impl(linear));
             }
@@ -441,8 +441,12 @@ impl BackendWorker {
         super::devices::build_output_infos(&mpv_devices, &direct_devices, &self.device)
     }
 
-    fn stop_playback(&mut self) {
+    async fn stop_playback(&mut self) {
         self.engine.stop_playback();
+        if !self.crossfade.is_active() && self.crossfade.spare.is_some() {
+            self.crossfade.reap_spare().await;
+            self.spare_rx = None;
+        }
         self.current = None;
         self.next = None;
         self.current_is_http.store(false, Ordering::Release);
@@ -543,6 +547,10 @@ impl BackendWorker {
     }
 
     async fn tick_impl(&mut self) {
+        const SPARE_IDLE_MAX: Duration = Duration::from_secs(45);
+        if self.crossfade.reap_if_idle(SPARE_IDLE_MAX).await {
+            self.spare_rx = None;
+        }
         if self.dsp_settle_at.is_none() && !self.direct.is_active() {
             // Nothing to settle and no Direct mixer to poll: the 1 s tick has no work.
             return;

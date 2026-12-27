@@ -85,6 +85,7 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
     if (!refresh &&
         existing != null &&
         (existing.value != null || existing.loading)) {
+      _setCollection(browseId, existing);
       return;
     }
     final int? epoch = _authEpoch;
@@ -202,6 +203,7 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
     if (!refresh &&
         existing != null &&
         (existing.value != null || existing.loading)) {
+      _setArtist(browseId, existing);
       return;
     }
     final int? epoch = _authEpoch;
@@ -246,15 +248,47 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
     }
   }
 
+  static const int _maxCachedDetails = 24;
+
+  Map<String, YtmRemote<T>> _putLru<T>(
+    Map<String, YtmRemote<T>> existing,
+    String key,
+    YtmRemote<T> value, {
+    void Function(String victim)? onEvict,
+  }) {
+    final Map<String, YtmRemote<T>> next = <String, YtmRemote<T>>{
+      for (final MapEntry<String, YtmRemote<T>> entry in existing.entries)
+        if (entry.key != key) entry.key: entry.value,
+      key: value,
+    };
+    while (next.length > _maxCachedDetails) {
+      final String? victim = next.entries
+          .where((MapEntry<String, YtmRemote<T>> e) => e.key != key && !e.value.loading)
+          .map((MapEntry<String, YtmRemote<T>> e) => e.key)
+          .firstOrNull;
+      if (victim == null) {
+        break;
+      }
+      next.remove(victim);
+      onEvict?.call(victim);
+    }
+    return next;
+  }
+
   void _setCollection(String browseId, YtmRemote<YtmCollectionDetail> remote) {
     if (_disposed) {
       return;
     }
     state = state.copyWith(
-      collections: <String, YtmRemote<YtmCollectionDetail>>{
-        ...state.collections,
-        browseId: remote,
-      },
+      collections: _putLru(
+        state.collections,
+        browseId,
+        remote,
+        onEvict: (String victim) {
+          _collectionKinds.remove(victim);
+          _collectionGenerations.remove(victim);
+        },
+      ),
     );
   }
 
@@ -263,10 +297,12 @@ final class YtmDetailController extends Notifier<YtmDetailState> {
       return;
     }
     state = state.copyWith(
-      artists: <String, YtmRemote<YtmArtistDetail>>{
-        ...state.artists,
-        browseId: remote,
-      },
+      artists: _putLru(
+        state.artists,
+        browseId,
+        remote,
+        onEvict: _artistGenerations.remove,
+      ),
     );
   }
 

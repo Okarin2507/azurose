@@ -87,13 +87,16 @@ impl PlayTarget {
     fn loadfile_options(&self, start_seconds: f64) -> Option<String> {
         match self {
             Self::LocalFile(_) => None,
-            Self::HttpStream { url } => Some(http_header_options(url)),
+            Self::HttpStream { url } => Some(format!(
+                "demuxer-readahead-secs=1800,demuxer-max-bytes=24MiB,demuxer-max-back-bytes=8MiB,{}",
+                http_header_options(url)
+            )),
             Self::HttpStreamWithVideo {
                 video_url,
                 audio_url,
             } => {
                 let mut options = format!(
-                    "audio-files-append={},{}",
+                    "audio-files-append={},demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB,{}",
                     quote_option_value(audio_url),
                     http_header_options(video_url)
                 );
@@ -586,13 +589,12 @@ impl MpvEngine {
             ("gapless-audio", "weak"),
             ("prefetch-playlist", "yes"),
             ("cache", "auto"),
-            // Allow mpv's demuxer cache to buffer the full active audio stream (bounded by
-            // `demuxer-max-bytes`) instead of stopping at the 20 s default. Once the active
-            // track reaches demuxer EOF, `prefetch-playlist=yes` immediately starts buffering
-            // the appended next track in the background without competing for bandwidth.
-            ("demuxer-readahead-secs", "1800"),
-            ("demuxer-max-bytes", "64MiB"),
-            ("demuxer-max-back-bytes", "32MiB"),
+            // Keep global demuxer defaults modest (local files, video and spare engines);
+            // `loadfile_options` raises readahead to 1800 s for audio-only `HttpStream` and
+            // caps `HttpStreamWithVideo` at 30 s / 20 MiB to avoid 100+ MiB video peaks.
+            ("demuxer-readahead-secs", "60"),
+            ("demuxer-max-bytes", "24MiB"),
+            ("demuxer-max-back-bytes", "8MiB"),
             ("network-timeout", "15"),
             // googlevideo throttles open-ended requests to about real time; bounded 10 MiB
             // range requests download at full speed (fast start, seeks and video switches).
@@ -1213,15 +1215,23 @@ mod tests {
         assert!(target.is_http());
         assert_eq!(target.validate(), Ok(video));
         let expected_ua = format!("user-agent=%{}%{VISIONOS_USER_AGENT}", VISIONOS_USER_AGENT.len());
+        let expected_cache =
+            "demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB";
         assert_eq!(
             target.loadfile_options(0.0).as_deref(),
-            Some(format!("audio-files-append=%{}%{audio},{expected_ua}", audio.len()).as_str())
+            Some(
+                format!(
+                    "audio-files-append=%{}%{audio},{expected_cache},{expected_ua}",
+                    audio.len()
+                )
+                .as_str()
+            )
         );
         assert_eq!(
             target.loadfile_options(12.5).as_deref(),
             Some(
                 format!(
-                    "audio-files-append=%{}%{audio},{expected_ua},start=12.500",
+                    "audio-files-append=%{}%{audio},{expected_cache},{expected_ua},start=12.500",
                     audio.len()
                 )
                 .as_str()
@@ -1244,6 +1254,7 @@ mod tests {
             url: "https://rr1---sn-a.googlevideo.com/videoplayback?itag=251&c=WEB_REMIX".to_owned(),
         };
         let opts = remix.loadfile_options(0.0).expect("WEB_REMIX headers");
+        assert!(opts.contains("demuxer-readahead-secs=1800"));
         assert!(opts.contains(WEB_REMIX_USER_AGENT));
         assert!(opts.contains("referrer="));
         assert!(opts.contains(YTM_MUSIC_REFERER));

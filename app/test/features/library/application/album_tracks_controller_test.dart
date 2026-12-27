@@ -50,6 +50,8 @@ void main() {
       overrides: [bridgeProvider.overrideWithValue(bridge)],
     );
     addTearDown(container.dispose);
+    final sub = container.listen(albumTracksProvider(_albumKey), (_, _) {});
+    addTearDown(sub.close);
 
     await _waitFor(
       () => container.read(libraryGenerationProvider) == 1,
@@ -230,6 +232,8 @@ void main() {
       overrides: [bridgeProvider.overrideWithValue(bridge)],
     );
     addTearDown(container.dispose);
+    final sub = container.listen(albumTracksProvider(_albumKey), (_, _) {});
+    addTearDown(sub.close);
 
     await _waitFor(
       () => container.read(libraryGenerationProvider) == 1,

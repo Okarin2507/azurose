@@ -171,7 +171,7 @@ final class AlbumTracksController extends AsyncNotifier<AlbumTracksState> {
 
 /// The tracks of one album, keyed by its opaque key.
 final albumTracksProvider =
-    AsyncNotifierProvider.family<
+    AsyncNotifierProvider.autoDispose.family<
       AlbumTracksController,
       AlbumTracksState,
       String

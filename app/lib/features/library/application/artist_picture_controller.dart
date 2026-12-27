@@ -13,12 +13,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The picture currently resolved for one artist, keyed by its folded key.
-final artistPictureProvider = FutureProvider.family<ArtistPicture?, String>(
-  (Ref ref, String artistKey) =>
-      ref.read(bridgeProvider).artistPicture(artistKey),
-  retry: (int retryCount, Object error) => null,
-  name: 'artistPicture',
-);
+final artistPictureProvider =
+    FutureProvider.autoDispose.family<ArtistPicture?, String>(
+      (Ref ref, String artistKey) =>
+          ref.read(bridgeProvider).artistPicture(artistKey),
+      retry: (int retryCount, Object error) => null,
+      name: 'artistPicture',
+    );
 
 /// Sends the artist-picture commands (GAP-B3).
 final class ArtistPictureCommands {

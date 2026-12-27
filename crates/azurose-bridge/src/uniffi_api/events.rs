@@ -18,6 +18,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use azurose_engine::protocol::event::EventKind;
+use azurose_engine::protocol::event::audio::Event as AudioEvent;
+use azurose_engine::protocol::event::library::Event as LibraryEvent;
 use azurose_engine::protocol::event::transport::Event as TransportEvent;
 use azurose_engine::{AttachError, Engine, EventStreamError};
 
@@ -109,6 +111,20 @@ fn notify_stopped(sink: &dyn EngineEventSink) {
     });
 }
 
+fn event_affects_session_snapshot(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Transport(
+            TransportEvent::PlaybackState { .. }
+                | TransportEvent::CurrentChanged { .. }
+                | TransportEvent::QueueChanged { .. }
+                | TransportEvent::BufferingChanged(_)
+        ) | EventKind::Audio(
+            AudioEvent::VolumeChanged { .. } | AudioEvent::DirectStatus(_)
+        ) | EventKind::Library(LibraryEvent::Changed { .. })
+    )
+}
+
 async fn forward(
     engine: Arc<Engine>,
     sink: Arc<dyn EngineEventSink>,
@@ -150,12 +166,10 @@ async fn forward(
         }
         match result {
             Ok(event) => {
-                // Position ticks (4 Hz while active) cannot change the session-visible
-                // state by definition; skip the actor snapshot round-trip for them.
-                if matches!(
-                    event.kind,
-                    EventKind::Transport(TransportEvent::Position { .. })
-                ) {
+                // Only events that can affect `SnapshotU::same_session_state` justify an actor
+                // snapshot round-trip; skipping Position (4 Hz), ScanProgress (12 Hz), lyrics,
+                // listens and YTM UI events avoids mobile bridge stalls.
+                if !event_affects_session_snapshot(&event.kind) {
                     continue;
                 }
                 // The event payload is Dart's; the service only needs the resulting state.

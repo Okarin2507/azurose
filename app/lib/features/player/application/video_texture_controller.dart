@@ -8,7 +8,6 @@ library;
 
 import 'dart:async';
 
-import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -136,7 +135,6 @@ final class VideoTextureController extends Notifier<int?> {
   bool _attachFailed = false;
   bool _windowVisible = true;
   bool _engineViewOpen = false;
-  WindowControls? _windowControls;
   int? _textureId;
   Bridge? _bridge;
   int? _width;
@@ -151,9 +149,6 @@ final class VideoTextureController extends Notifier<int?> {
   @override
   int? build() {
     _bridge = ref.read(bridgeProvider);
-    _windowControls = ref.read(windowControlsProvider);
-    _windowVisible = _windowControls!.visible.value;
-    _windowControls!.visible.addListener(_onWindowVisibilityChanged);
     _channel.setMethodCallHandler(_handleNativeCall);
     ref.listen<ProjectionState>(projectionProvider, (
       ProjectionState? previous,
@@ -171,7 +166,6 @@ final class VideoTextureController extends Notifier<int?> {
       _openCount = 0;
       _epoch++;
       _viewEpoch++;
-      _windowControls?.visible.removeListener(_onWindowVisibilityChanged);
       _channel.setMethodCallHandler(null);
       final int? id = _textureId;
       _textureId = null;
@@ -186,12 +180,10 @@ final class VideoTextureController extends Notifier<int?> {
     return null;
   }
 
-  void _onWindowVisibilityChanged() {
-    if (_disposed) {
-      return;
-    }
-    final bool next = _windowControls?.visible.value ?? true;
-    if (next == _windowVisible) {
+  /// Called by `AppLifecycleObserver` (in `app/`) when the desktop window is hidden/minimised
+  /// or restored, so MV decoding stops while invisible without importing `app/` from a feature.
+  void setWindowVisible(bool next) {
+    if (_disposed || next == _windowVisible) {
       return;
     }
     _windowVisible = next;

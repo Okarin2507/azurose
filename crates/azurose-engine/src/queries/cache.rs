@@ -27,6 +27,7 @@ use azurose_core::listens::time::local_day_number;
 use azurose_core::{Album, CollectionsData, PlayStats, SmartPlaylistData, SmartPlaylists};
 
 use super::dataset::{Dataset, TrackPos};
+use crate::protocol::query::TrackPlayStat;
 
 /// One consistent snapshot of everything a library query reads.
 ///
@@ -102,6 +103,8 @@ pub(crate) struct CacheState {
     orders: Orders,
     /// Smart-playlist evaluations, keyed by the state they were computed from.
     smart: HashMap<SmartOrderKey, Arc<[TrackPos]>>,
+    /// Cached sorted play-stats table, keyed by `stats_generation`.
+    sorted_stats: Option<(u64, Arc<[TrackPlayStat]>)>,
     #[cfg(test)]
     smart_evaluations: usize,
 }
@@ -114,9 +117,44 @@ impl Default for CacheState {
             latest_feed_id: 0,
             orders: Orders::default(),
             smart: HashMap::new(),
+            sorted_stats: None,
             #[cfg(test)]
             smart_evaluations: 0,
         }
+    }
+}
+
+impl CacheState {
+    /// Returns the sorted play-stats slice for `feed`, rebuilding only when `stats_generation`
+    /// advances. Avoids cloning and sorting the whole stats table on every paged read.
+    pub(crate) fn stats_rows(&mut self, feed: &LibraryFeed) -> Arc<[TrackPlayStat]> {
+        fn build_rows(feed: &LibraryFeed) -> Arc<[TrackPlayStat]> {
+            let mut rows: Vec<TrackPlayStat> = feed
+                .stats
+                .tracks
+                .iter()
+                .map(|(track_id, stat)| TrackPlayStat {
+                    track_id: track_id.clone(),
+                    plays: stat.count.max(0) as u32,
+                    last_played_ms: stat.last,
+                })
+                .collect();
+            rows.sort_by(|a, b| a.track_id.cmp(&b.track_id));
+            Arc::from(rows)
+        }
+
+        if let Some((gen, rows)) = &self.sorted_stats {
+            if *gen == feed.stats_generation {
+                return Arc::clone(rows);
+            }
+            if feed.stats_generation < *gen {
+                // Stale feed: compute without overwriting the newer cached table.
+                return build_rows(feed);
+            }
+        }
+        let arc = build_rows(feed);
+        self.sorted_stats = Some((feed.stats_generation, Arc::clone(&arc)));
+        arc
     }
 }
 

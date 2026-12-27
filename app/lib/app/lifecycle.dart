@@ -7,6 +7,7 @@ library;
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/features/player/player.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,6 +39,9 @@ class _AppLifecycleObserverState extends ConsumerState<AppLifecycleObserver>
     _windowVisible = _windowControls!.visible.value;
     _windowControls!.visible.addListener(_onWindowVisibilityChanged);
     _apply(WidgetsBinding.instance.lifecycleState, fromInit: true);
+    if (!_windowVisible) {
+      ref.read(videoTextureControllerProvider.notifier).setWindowVisible(false);
+    }
   }
 
   @override
@@ -59,6 +63,7 @@ class _AppLifecycleObserverState extends ConsumerState<AppLifecycleObserver>
     if (!next) {
       _clearImageCache();
     }
+    ref.read(videoTextureControllerProvider.notifier).setWindowVisible(next);
     setState(() => _windowVisible = next);
   }
 

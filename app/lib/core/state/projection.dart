@@ -358,7 +358,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
       playbackFailedTrackKey: failedKey,
       playbackFailedDismissed: failedDismissed,
       lyrics: lyrics,
-      outputDeviceLost: _nextOutputDeviceLost(event),
+      outputDeviceLost: nextOutputDeviceLost(state.outputDeviceLost, event),
       undo: undo,
       undoExpiredToken: undoExpiredToken,
       scanProgress:
@@ -398,29 +398,6 @@ final class ProjectionController extends Notifier<ProjectionState> {
       ytmVideo: ytmVideo,
       ytmCompiled: state.ytmCompiled,
     );
-  }
-
-  OutputDeviceLost? _nextOutputDeviceLost(ProjectionEvent event) {
-    if (event.outputDeviceLost != null) {
-      return event.outputDeviceLost;
-    }
-    final OutputDeviceLost? prev = state.outputDeviceLost;
-    if (prev == null) {
-      return null;
-    }
-    // Clear once the user switches output, a direct path becomes active, or
-    // the lost device reappears in DevicesUpdated (review WP5.16d I1).
-    if (event.audio != null &&
-        event.audio!.outputChanged &&
-        (event.audio!.outputLabel != prev.deviceId ||
-            event.audio!.isDirect == true)) {
-      return null;
-    }
-    if (event.devices != null &&
-        event.devices!.any((DeviceOption d) => d.id == prev.deviceId)) {
-      return null;
-    }
-    return prev;
   }
 
   /// Expires the finished-scan line after five seconds (UX_SPEC §8.4), even

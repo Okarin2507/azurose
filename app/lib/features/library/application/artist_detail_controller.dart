@@ -106,7 +106,11 @@ final class ArtistAlbumsController extends AsyncNotifier<AlbumsState> {
 
 /// One artist's albums, keyed by artist key.
 final artistAlbumsProvider =
-    AsyncNotifierProvider.family<ArtistAlbumsController, AlbumsState, String>(
+    AsyncNotifierProvider.autoDispose.family<
+      ArtistAlbumsController,
+      AlbumsState,
+      String
+    >(
       ArtistAlbumsController.new,
       retry: (int retryCount, Object error) => null,
       name: 'artistAlbums',
@@ -169,7 +173,7 @@ final class ArtistTracksController extends AsyncNotifier<ArtistTracksState> {
 
 /// The artist's top tracks (the collapsed "Most played" list of five).
 final artistMostPlayedProvider =
-    AsyncNotifierProvider.family<
+    AsyncNotifierProvider.autoDispose.family<
       ArtistTracksController,
       ArtistTracksState,
       String
@@ -181,7 +185,7 @@ final artistMostPlayedProvider =
 
 /// The artist's tracks in play-count order (the expanded list, one page).
 final artistTracksProvider =
-    AsyncNotifierProvider.family<
+    AsyncNotifierProvider.autoDispose.family<
       ArtistTracksController,
       ArtistTracksState,
       String

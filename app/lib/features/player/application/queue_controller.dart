@@ -290,8 +290,8 @@ final class QueueController extends AsyncNotifier<QueuePaneState> {
 }
 
 /// The queue pane's controller.
-final AsyncNotifierProvider<QueueController, QueuePaneState> queuePaneProvider =
-    AsyncNotifierProvider<QueueController, QueuePaneState>(
+final queuePaneProvider =
+    AsyncNotifierProvider.autoDispose<QueueController, QueuePaneState>(
       QueueController.new,
       retry: (int retryCount, Object error) => null,
       name: 'queuePane',

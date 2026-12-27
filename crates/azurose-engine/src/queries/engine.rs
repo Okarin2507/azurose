@@ -222,6 +222,28 @@ impl Engine {
         rx.await.map_err(|_| QueryError::Closed)
     }
 
+    /// One cached page of play counters in track-id order, rebuilt only when `stats_generation`
+    /// changes.
+    pub async fn stats_page(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Page<TrackPlayStat>, QueryError> {
+        self.query_library(move |state, feed| {
+            let rows = state.stats_rows(feed);
+            let total = rows.len() as u32;
+            let start = (offset as usize).min(rows.len());
+            let end = start.saturating_add(limit as usize).min(rows.len());
+            Page {
+                items: rows[start..end].to_vec(),
+                offset,
+                total,
+                generation: feed.stats_generation,
+            }
+        })
+        .await
+    }
+
     /// The play stats as track-id-ordered rows plus the generation the snapshot reports.
     pub async fn stats(&self) -> Result<StatsSnapshot, QueryError> {
         let (reply, rx) = oneshot::channel();

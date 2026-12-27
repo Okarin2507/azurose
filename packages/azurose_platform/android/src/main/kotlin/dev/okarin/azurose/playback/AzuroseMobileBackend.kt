@@ -562,6 +562,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
     }
 
+    /** Releases the idle spare ExoPlayer after a grace window so it does not hold RAM forever. */
+    private val spareIdleRelease = Runnable {
+        if (!fadeActiveMain && !released) {
+            releaseSpareOnMain()
+        }
+    }
+
     /** The incoming track never became ready: play the outgoing one out, no fade (legacy stall). */
     private val spareStall = Runnable {
         if (fadeActiveMain && awaitingSpareReady && !released) {
@@ -1156,6 +1163,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
     private fun startFadeOnMain(next: MediaItemU, durMs: Long): Boolean {
         if (released || fadeActiveMain) return false
         if (handle.usbDirect || (usbDirectPreferred && usbController.hasOpenSession())) return false
+        main.removeCallbacks(spareIdleRelease)
         val spare = ensureSpareOnMain() ?: return false
         fadeActiveMain = true
         fadeInProgress = true
@@ -1185,6 +1193,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     private fun ensureSpareOnMain(): PlayerHandle? {
+        main.removeCallbacks(spareIdleRelease)
         val existing = spareHandle
         if (existing != null && existing.usbDirect == handle.usbDirect) return existing
         // Wrong output flavour (or none yet): build the spare to match the main player.
@@ -1290,6 +1299,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
         outgoing.replayGain.gain = 1f
         outgoing.exo.addListener(spareListener)
         spareHandle = outgoing
+        main.removeCallbacks(spareIdleRelease)
+        main.postDelayed(spareIdleRelease, SPARE_IDLE_TIMEOUT_MS)
         spareItemSet = false
         currentItemKey = key
         currentDetail = fadeNextDetail
@@ -1362,6 +1373,18 @@ class AzuroseMobileBackend private constructor(context: Context) :
         spare.exo.clearMediaItems()
         spare.exo.volume = 1f
         spare.replayGain.gain = 1f
+        main.removeCallbacks(spareIdleRelease)
+        main.postDelayed(spareIdleRelease, SPARE_IDLE_TIMEOUT_MS)
+    }
+
+    private fun releaseSpareOnMain() {
+        main.removeCallbacks(spareIdleRelease)
+        val spare = spareHandle ?: return
+        spareHandle = null
+        spareItemSet = false
+        spare.exo.removeListener(spareListener)
+        spare.exo.clearVideoSurface()
+        spare.exo.release()
     }
 
     /** A fade that cannot finish: cancel locally and tell the engine to fall back to gapless. */
@@ -1399,15 +1422,14 @@ class AzuroseMobileBackend private constructor(context: Context) :
         main.removeCallbacks(pollRunnable)
         main.removeCallbacks(fadeTicker)
         main.removeCallbacks(spareStall)
+        main.removeCallbacks(spareIdleRelease)
         videoOutput.reset()
         streamPreloader.shutdown()
         main.post {
             routeWatcher.stop()
             keepAlive.release()
             usbController.release()
-            spareHandle?.exo?.clearVideoSurface()
-            spareHandle?.exo?.release()
-            spareHandle = null
+            releaseSpareOnMain()
             handle.exo.clearVideoSurface()
             handle.exo.release()
         }
@@ -2066,6 +2088,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
         old.exo.setAudioAttributes(PlayerFactory.MUSIC, false)
         old.exo.playWhenReady = false
         old.exo.stop()
+        if (newHandle.usbDirect) {
+            releaseSpareOnMain()
+        }
         old.exo.clearVideoSurface()
         attachVideoSurfaceToHandleOnMain(newHandle)
         syncPollLoopOnMain()
@@ -2427,6 +2452,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
         /** How long the incoming player may take to become ready before the fade is abandoned. */
         const val SPARE_READY_TIMEOUT_MS = 3_000L
+        const val SPARE_IDLE_TIMEOUT_MS = 10_000L
 
         /** Default wait for a blocking USB controller operation on an engine worker thread. */
         private const val USB_CONTROL_TIMEOUT_S = 5L

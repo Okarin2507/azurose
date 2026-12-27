@@ -10,9 +10,60 @@ import UniformTypeIdentifiers
 /// - Caps each upstream HTTP `Range` request at 1 MiB (`chunkBytes`) so YouTube does not throttle
 ///   open-ended range fetches.
 /// - Refuses cross-protocol (HTTPS → HTTP) redirects.
-final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionTaskDelegate,
+/// Shared `URLSessionTaskDelegate` for all `IosGooglevideoLoader` instances so HTTP/2 and TLS
+/// connections are pooled process-wide without retaining individual loaders via `delegate: self`.
+private final class GooglevideoSharedSessionDelegate: NSObject, URLSessionTaskDelegate,
     @unchecked Sendable
 {
+    private let lock = NSLock()
+    private var taskOrigins: [Int: URL] = [:]
+
+    func register(task: URLSessionTask, originalURL: URL) {
+        lock.lock()
+        taskOrigins[task.taskIdentifier] = originalURL
+        lock.unlock()
+    }
+
+    func unregister(task: URLSessionTask) {
+        lock.lock()
+        taskOrigins.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        // Never allow HTTPS → HTTP downgrade on redirects.
+        if request.url?.scheme?.lowercased() != "https" {
+            completionHandler(nil)
+            return
+        }
+        lock.lock()
+        let origin = taskOrigins[task.taskIdentifier]
+        lock.unlock()
+        var redirected = request
+        if let originURL = origin ?? request.url {
+            for (k, v) in IosGooglevideoLoader.headersForGooglevideoUrl(originURL.absoluteString) {
+                redirected.setValue(v, forHTTPHeaderField: k)
+            }
+        }
+        completionHandler(redirected)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        unregister(task: task)
+    }
+}
+
+final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     static let customScheme = "azurose-gv"
     static let chunkBytes: Int64 = 1 << 20 // 1 MiB
     static let maxCachedStreamBytes: Int64 = IosStreamTempBuffer.maxCachedStreamBytes
@@ -29,16 +80,18 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
     static let musicOrigin = "https://music.youtube.com"
     static let musicReferer = "https://music.youtube.com/"
 
-    private let originalURL: URL
-    private let isVideo: Bool
-    private let queue = DispatchQueue(label: "dev.okarin.azurose.googlevideo-loader", qos: .userInitiated)
-    private lazy var session: URLSession = {
+    private static let sharedDelegate = GooglevideoSharedSessionDelegate()
+    private static let sharedSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 60
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        return URLSession(configuration: config, delegate: sharedDelegate, delegateQueue: nil)
     }()
+
+    private let originalURL: URL
+    private let isVideo: Bool
+    private let queue = DispatchQueue(label: "dev.okarin.azurose.googlevideo-loader", qos: .userInitiated)
 
     private struct PendingRequest {
         let loadingRequest: AVAssetResourceLoadingRequest
@@ -131,7 +184,6 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
         for waiter in waiters where !waiter.loadingRequest.isCancelled {
             waiter.loadingRequest.finishLoading(with: cancelErr)
         }
-        session.invalidateAndCancel()
     }
 
     // MARK: - AVAssetResourceLoaderDelegate
@@ -167,27 +219,6 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
             return self.activeTasks.removeValue(forKey: key)
         }
         task?.cancel()
-    }
-
-    // MARK: - URLSessionTaskDelegate
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        // Never allow HTTPS → HTTP downgrade on redirects.
-        if request.url?.scheme?.lowercased() != "https" {
-            completionHandler(nil)
-            return
-        }
-        var redirected = request
-        for (k, v) in Self.headersForGooglevideoUrl(originalURL.absoluteString) {
-            redirected.setValue(v, forHTTPHeaderField: k)
-        }
-        completionHandler(redirected)
     }
 
     // MARK: - Chunked range fetching
@@ -301,7 +332,7 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
         }
 
         let key = ObjectIdentifier(loadingRequest)
-        let task = session.dataTask(with: request) { [weak self] data, response, error in
+        let task = Self.sharedSession.dataTask(with: request) { [weak self] data, response, error in
             guard let self = self else { return }
             self.queue.async {
                 _ = self.withLock { self.activeTasks.removeValue(forKey: key) }
@@ -390,8 +421,20 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
                 self.fetchChunk(loadingRequest: loadingRequest, offset: nextOffset, requestedEnd: requestedEnd)
             }
         }
-        withLock { self.activeTasks[key] = task }
-        task.resume()
+        Self.sharedDelegate.register(task: task, originalURL: originalURL)
+        let shouldResume: Bool = withLock {
+            if self.cancelled || loadingRequest.isCancelled {
+                return false
+            }
+            self.activeTasks[key] = task
+            return true
+        }
+        if shouldResume {
+            task.resume()
+        } else {
+            Self.sharedDelegate.unregister(task: task)
+            task.cancel()
+        }
     }
 
     // MARK: - Full-track temporary buffer & background prefill (audio only)
@@ -456,7 +499,7 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
             request.setValue(value, forHTTPHeaderField: key)
         }
 
-        let task = session.dataTask(with: request) { [weak self] data, response, error in
+        let task = Self.sharedSession.dataTask(with: request) { [weak self] data, response, error in
             guard let self = self else { return }
             self.queue.async {
                 let (waiters, wasCancelled) = self.withLock { () -> ([PendingRequest], Bool) in
@@ -534,11 +577,21 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
                 }
             }
         }
-        withLock {
+        Self.sharedDelegate.register(task: task, originalURL: originalURL)
+        let shouldResume: Bool = withLock {
+            if self.cancelled {
+                return false
+            }
             self.bgTask = task
             self.bgRange = (plan.start, plan.endInclusive)
+            return true
         }
-        task.resume()
+        if shouldResume {
+            task.resume()
+        } else {
+            Self.sharedDelegate.unregister(task: task)
+            task.cancel()
+        }
     }
 
     private func fillContentInfo(

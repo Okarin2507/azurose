@@ -28,19 +28,15 @@ pub struct StatsPage {
 
 /// One page of play counters, in track-id order.
 ///
-/// `limit` is clamped to [`MAX_PAGE_ROWS`]. The engine still assembles its full in-memory stats
-/// payload for the read; the bridge only hands Dart one page, so the FFI payload stays bounded.
+/// `limit` is clamped to [`MAX_PAGE_ROWS`]. Served from the engine's `stats_generation`-keyed
+/// sorted slice cache so paging never clones or re-sorts the whole table per page.
 pub async fn stats(offset: u32, limit: u32) -> Result<StatsPage, BridgeError> {
-    let snapshot = engine()?.stats().await?;
-    let total = snapshot.rows.len() as u32;
-    let start = (offset as usize).min(snapshot.rows.len());
-    let take = (limit.min(MAX_PAGE_ROWS)) as usize;
-    let end = start.saturating_add(take).min(snapshot.rows.len());
+    let page = engine()?.stats_page(offset, limit.min(MAX_PAGE_ROWS)).await?;
     Ok(StatsPage {
-        items: snapshot.rows[start..end].to_vec(),
-        offset,
-        total,
-        generation: snapshot.generation,
+        items: page.items,
+        offset: page.offset,
+        total: page.total,
+        generation: page.generation,
     })
 }
 
