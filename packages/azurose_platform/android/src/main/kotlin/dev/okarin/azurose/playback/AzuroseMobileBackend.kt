@@ -13,10 +13,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
-import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -150,10 +148,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
     internal var started = false
 
     @Volatile
-    private var cachedSnapshot: SnapshotU? = null
+    internal var cachedSnapshot: SnapshotU? = null
 
     @Volatile
-    private var usbVolumeState: UsbHardwareVolumeDto? = null
+    internal var usbVolumeState: UsbHardwareVolumeDto? = null
 
     @Volatile
     internal var settings: SettingsU? = null
@@ -923,34 +921,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
     // EngineEventSink (engine -> session player state)
     // ----------------------------------------------------------------------------------
 
-    override fun onSnapshot(snapshot: SnapshotU) {
-        cachedSnapshot = snapshot
-        main.post { notifySessionStateIfChangedOnMain() }
-    }
+    override fun onSnapshot(snapshot: SnapshotU) = onSnapshotImpl(snapshot)
 
-    override fun onEngineStopped() {
-        cachedSnapshot = null
-        main.post { notifySessionStateIfChangedOnMain() }
-    }
-
-    internal fun currentSessionProjectionOnMain(): SessionStateProjection =
-        SessionStateProjection.from(
-            snapshot = cachedSnapshot,
-            usbDirect = handle.usbDirect,
-            usbVolume = usbVolumeState,
-        )
-
-    private fun notifySessionStateIfChangedOnMain() {
-        val listener = onStateChanged
-        if (listener == null) {
-            lastSessionProjection = null
-            return
-        }
-        val current = currentSessionProjectionOnMain()
-        if (current == lastSessionProjection) return
-        lastSessionProjection = current
-        listener()
-    }
+    override fun onEngineStopped() = onEngineStoppedImpl()
 
     // ----------------------------------------------------------------------------------
     // AzurosePlayerHooks (session player -> engine)
@@ -969,58 +942,17 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     override fun resumeEngine() = sendSafely(EngineCommandU.TOGGLE_PLAY_PAUSE)
 
-    override fun onUserSeek() {
-        // A session-player seek bypasses the engine's SeekSeconds (which cancels fades
-        // itself): cancel locally and inform the engine, exactly like a failed fade, so
-        // its fade state clears and gapless re-arms (legacy `coordinator.onUserSeek()`).
-        if (!fadeInProgress) return
-        fadeAborted = true
-        pendingAbortReason = "seek"
-        main.post {
-            if (fadeActiveMain) {
-                abandonFadeOnMain("seek")
-            } else {
-                pendingAbortReason = null // the ticker/ended path already reported (or engine cancelled)
-            }
-        }
-    }
+    override fun onUserSeek() = onUserSeekImpl()
 
-    override fun setRepeat(mode: Int) {
-        val target = when (mode) {
-            Player.REPEAT_MODE_ALL -> "all"
-            Player.REPEAT_MODE_ONE -> "one"
-            else -> "off"
-        }
-        var current = cachedSnapshot?.repeatMode ?: return
-        // The engine exposes only CycleRepeat: walk off->all->one->off to the target.
-        repeat(3) {
-            if (current == target) return
-            sendSafely(EngineCommandU.CYCLE_REPEAT)
-            current = BackendPolicies.nextRepeat(current)
-        }
-    }
+    override fun setRepeat(mode: Int) = setRepeatImpl(mode)
 
-    override fun setShuffle(enabled: Boolean) {
-        val current = cachedSnapshot ?: return
-        if (current.shuffle != enabled) sendSafely(EngineCommandU.TOGGLE_SHUFFLE)
-    }
+    override fun setShuffle(enabled: Boolean) = setShuffleImpl(enabled)
 
-    override fun setUsbHardwareVolume(normalized: Float): ListenableFuture<*> {
-        val target = normalized.coerceIn(0f, 1f)
-        return try {
-            Futures.submit(Callable {
-                usbController.setHardwareVolume(target)
-                null
-            }, usbController.usbControl)
-        } catch (_: RejectedExecutionException) {
-            Futures.immediateFuture<Any?>(null)
-        }
-    }
+    override fun setUsbHardwareVolume(normalized: Float): ListenableFuture<*> =
+        setUsbHardwareVolumeImpl(normalized)
 
-    override fun stepUsbHardwareVolume(delta: Float): ListenableFuture<*> {
-        val current = usbVolumeState?.normalized ?: 0.5f
-        return setUsbHardwareVolume(current + delta)
-    }
+    override fun stepUsbHardwareVolume(delta: Float): ListenableFuture<*> =
+        stepUsbHardwareVolumeImpl(delta)
 
     // ----------------------------------------------------------------------------------
     // Settings / USB session upkeep (called by the service on applySettings)
@@ -1212,7 +1144,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         return "$screen $saver"
     }
 
-    private fun sendSafely(command: EngineCommandU) {
+    internal fun sendSafely(command: EngineCommandU) {
         try {
             engineSend(command)
         } catch (e: Exception) {
