@@ -100,35 +100,37 @@ fn worker_loop(rx: Receiver<Command>) {
         }
     };
 
-    context.with(|ctx| {
-        let mut bootstrapped = false;
-        let mut installed_id: Option<String> = None;
+    let mut bootstrapped = false;
+    let mut installed_id: Option<String> = None;
 
-        loop {
-            let cmd = match rx.recv_timeout(SOLVER_IDLE_TIMEOUT) {
-                Ok(cmd) => cmd,
-                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
-            };
-            match cmd {
-                Command::Warm {
-                    player_id,
-                    base_js,
-                    cancel,
-                    started,
-                    reply,
-                } => {
-                    started.store(true, Ordering::Release);
-                    if cancel.load(Ordering::Relaxed) {
-                        let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
-                        continue;
-                    }
-                    {
-                        let mut guard = active_cancel
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        *guard = Some(Arc::clone(&cancel));
-                    }
-                    let result = warm_with_runtime(
+    // Keep `context.with` scoped to each command so `runtime.run_gc()` runs after the
+    // `RefCell` borrow on `runtime` is released (calling `run_gc` inside `with` panics).
+    loop {
+        let cmd = match rx.recv_timeout(SOLVER_IDLE_TIMEOUT) {
+            Ok(cmd) => cmd,
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
+        };
+        match cmd {
+            Command::Warm {
+                player_id,
+                base_js,
+                cancel,
+                started,
+                reply,
+            } => {
+                started.store(true, Ordering::Release);
+                if cancel.load(Ordering::Relaxed) {
+                    let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
+                    continue;
+                }
+                {
+                    let mut guard = active_cancel
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = Some(Arc::clone(&cancel));
+                }
+                let result = context.with(|ctx| {
+                    warm_with_runtime(
                         &ctx,
                         origin,
                         &deadline,
@@ -137,36 +139,38 @@ fn worker_loop(rx: Receiver<Command>) {
                         &mut installed_id,
                         &player_id,
                         &base_js,
-                    );
-                    {
-                        let mut guard = active_cancel
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        *guard = None;
-                    }
-                    runtime.run_gc();
-                    let _ = reply.send(result);
+                    )
+                });
+                {
+                    let mut guard = active_cancel
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = None;
                 }
-                Command::Solve {
-                    player_id,
-                    base_js,
-                    cipher,
-                    cancel,
-                    started,
-                    reply,
-                } => {
-                    started.store(true, Ordering::Release);
-                    if cancel.load(Ordering::Relaxed) {
-                        let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
-                        continue;
-                    }
-                    {
-                        let mut guard = active_cancel
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        *guard = Some(Arc::clone(&cancel));
-                    }
-                    let result = solve_with_runtime(
+                runtime.run_gc();
+                let _ = reply.send(result);
+            }
+            Command::Solve {
+                player_id,
+                base_js,
+                cipher,
+                cancel,
+                started,
+                reply,
+            } => {
+                started.store(true, Ordering::Release);
+                if cancel.load(Ordering::Relaxed) {
+                    let _ = reply.send(Err(SOLVER_CANCELLED.to_owned()));
+                    continue;
+                }
+                {
+                    let mut guard = active_cancel
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = Some(Arc::clone(&cancel));
+                }
+                let result = context.with(|ctx| {
+                    solve_with_runtime(
                         &ctx,
                         origin,
                         &deadline,
@@ -176,19 +180,19 @@ fn worker_loop(rx: Receiver<Command>) {
                         &player_id,
                         &base_js,
                         &cipher,
-                    );
-                    {
-                        let mut guard = active_cancel
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        *guard = None;
-                    }
-                    runtime.run_gc();
-                    let _ = reply.send(result);
+                    )
+                });
+                {
+                    let mut guard = active_cancel
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *guard = None;
                 }
+                runtime.run_gc();
+                let _ = reply.send(result);
             }
         }
-    });
+    }
 }
 
 fn fail_pending(rx: Receiver<Command>, message: &str) {

@@ -257,21 +257,18 @@ class _LikedSongsBlock extends StatelessWidget {
               ],
             ),
           ),
-          for (final YtmTrack track in tracks)
+          for (int i = 0; i < tracks.length; i++)
             YtmTrackRow(
-              track: track,
+              track: tracks[i],
               signedIn: signedIn,
-              isLiked: likedVideoIds.contains(track.videoId),
-              isPlaying: playingKey == track.key,
-              onPlay: () {
-                final int index = tracks.indexOf(track);
-                onPlayTracks(tracks, index < 0 ? 0 : index, l10n.ytmLikedSongs);
-              },
-              onPlayNext: () => onPlayNext(track),
-              onAddToQueue: () => onAddToQueue(track),
-              onStartRadio: () => onStartRadio(track),
-              onToggleLike: () => onToggleLike(track),
-              onOpenInBrowser: () => onOpenInBrowser(track),
+              isLiked: likedVideoIds.contains(tracks[i].videoId),
+              isPlaying: playingKey == tracks[i].key,
+              onPlay: () => onPlayTracks(tracks, i, l10n.ytmLikedSongs),
+              onPlayNext: () => onPlayNext(tracks[i]),
+              onAddToQueue: () => onAddToQueue(tracks[i]),
+              onStartRadio: () => onStartRadio(tracks[i]),
+              onToggleLike: () => onToggleLike(tracks[i]),
+              onOpenInBrowser: () => onOpenInBrowser(tracks[i]),
             ),
         ],
       ],

@@ -430,6 +430,7 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
                   },
                   child: ListView.builder(
                     controller: _scrollController,
+                    addAutomaticKeepAlives: false,
                     scrollCacheExtent: ScrollCacheExtent.pixels(
                       width < 600 ? 256 : 640,
                     ),
@@ -437,19 +438,17 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
                         ? const EdgeInsets.fromLTRB(8, 8, 8, 24)
                         : EdgeInsets.zero,
                     itemCount: state.tracks.length,
-                    itemBuilder: (BuildContext context, int index) =>
-                        RepaintBoundary(
-                          child: _row(
-                            context,
-                            l10n,
-                            commands,
-                            caps,
-                            width,
-                            state,
-                            index,
-                            playingKey,
-                          ),
-                        ),
+                    // ListView.builder adds a RepaintBoundary per row automatically.
+                    itemBuilder: (BuildContext context, int index) => _row(
+                      context,
+                      l10n,
+                      commands,
+                      caps,
+                      width,
+                      state,
+                      index,
+                      playingKey,
+                    ),
                   ),
                 ),
               ),
