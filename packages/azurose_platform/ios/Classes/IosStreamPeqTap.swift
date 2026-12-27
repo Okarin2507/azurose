@@ -82,17 +82,24 @@ final class IosStreamPeqProcessor: @unchecked Sendable {
     }
 
     /// Processes a single non-interleaved float32 channel buffer in place.
+    /// Pass `sync: false` when the caller already ran `syncIfNeeded` once for the slice.
     func processChannel(
         _ samples: UnsafeMutablePointer<Float>,
         frameCount: Int,
         channel: Int,
         totalChannels: Int,
-        sampleRate: Double
+        sampleRate: Double,
+        sync: Bool = true
     ) {
         guard frameCount > 0, channel >= 0, channel < totalChannels, sampleRate > 0 else { return }
-        syncIfNeeded(sampleRate: sampleRate, channels: totalChannels)
+        if sync {
+            syncIfNeeded(sampleRate: sampleRate, channels: totalChannels)
+        }
         let isFlat = !enabled || (filters.isEmpty && abs(preampLinear - 1.0) < 1e-6)
-        guard !isFlat else { return }
+        guard !isFlat,
+              totalChannels == configuredChannels,
+              abs(sampleRate - configuredRate) <= 0.5
+        else { return }
 
         let count = filters.count
         let gain = preampLinear
@@ -128,7 +135,10 @@ final class IosStreamPeqProcessor: @unchecked Sendable {
         guard frameCount > 0, channels > 0, sampleRate > 0 else { return }
         syncIfNeeded(sampleRate: sampleRate, channels: channels)
         let isFlat = !enabled || (filters.isEmpty && abs(preampLinear - 1.0) < 1e-6)
-        guard !isFlat else { return }
+        guard !isFlat,
+              channels == configuredChannels,
+              abs(sampleRate - configuredRate) <= 0.5
+        else { return }
 
         let count = filters.count
         let gain = preampLinear
@@ -157,8 +167,10 @@ final class IosStreamPeqProcessor: @unchecked Sendable {
         }
     }
 
-    private func syncIfNeeded(sampleRate: Double, channels: Int) {
-        lock.lock()
+    func syncIfNeeded(sampleRate: Double, channels: Int) {
+        // Non-blocking try() on the CoreAudio real-time thread to avoid priority inversion;
+        // if the control thread holds the lock, apply the update on the next render slice.
+        guard lock.try() else { return }
         let version = pendingVersion
         let needsRebuild = version != appliedVersion
             || abs(sampleRate - configuredRate) > 0.5
@@ -393,6 +405,8 @@ enum IosStreamPeqTap {
                 let buffers = UnsafeMutableAudioBufferListPointer(bufferListInOut)
                 if ctx.isNonInterleaved {
                     let totalChannels = max(ctx.channels, buffers.count)
+                    // Sync once per render slice so Left/Right never observe skewed PEQ configs.
+                    ctx.processor.syncIfNeeded(sampleRate: ctx.sampleRate, channels: totalChannels)
                     for (idx, buf) in buffers.enumerated() {
                         guard let raw = buf.mData else { continue }
                         let ptr = raw.assumingMemoryBound(to: Float.self)
@@ -401,7 +415,8 @@ enum IosStreamPeqTap {
                             frameCount: frames,
                             channel: idx,
                             totalChannels: totalChannels,
-                            sampleRate: ctx.sampleRate
+                            sampleRate: ctx.sampleRate,
+                            sync: false
                         )
                     }
                 } else if let first = buffers.first, let raw = first.mData {

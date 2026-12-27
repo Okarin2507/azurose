@@ -147,7 +147,16 @@ pub(crate) async fn build(
         }
     });
 
-    let settings = startup.settings.take().unwrap_or_else(AppSettings::load);
+    let settings = match startup.settings.take() {
+        Some(s) => s,
+        None => match tokio::task::spawn_blocking(AppSettings::load).await {
+            Ok(s) => s,
+            Err(err) => {
+                warn!(error = %err, "Loading settings off-thread failed; using defaults");
+                AppSettings::default()
+            }
+        },
+    };
     let startup_undo_window = startup.undo_window;
     let startup_uri_opener = startup.uri_opener.clone();
     let startup_external_feed_expected = startup.external_feed_expected;
