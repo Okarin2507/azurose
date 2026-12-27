@@ -272,43 +272,44 @@ fn scan_locked(
         let done = AtomicUsize::new(0);
         let last_emit = Mutex::new(Instant::now());
         let cb_lock = progress.as_deref_mut().map(Mutex::new);
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build()
-            .map_err(std::io::Error::other)?;
-        let outcomes: Vec<(String, Result<Parsed, ParseFailure>)> = pool.install(|| {
-            to_parse
-                .par_iter()
-                .filter_map(|job| {
-                    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-                        return None;
-                    }
-                    let res = parse_guarded(
-                        sources[job.source_idx],
-                        &job.disk_id,
-                        &job.stored_id,
-                        &job.key,
-                    );
-                    let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                    if let Some(ref lock) = cb_lock
-                        && (n == total || n.is_multiple_of(16))
-                        && let Ok(mut t) = last_emit.try_lock()
-                        && (n == total || t.elapsed() >= Duration::from_millis(80))
-                    {
-                        *t = Instant::now();
-                        if let Ok(mut cb) = lock.lock() {
-                            cb(ScanProgress {
-                                phase: ScanPhase::Scanning,
-                                scanned: n,
-                                total,
-                                current_file: job.stored_id.clone(),
-                            });
-                        }
-                    }
-                    Some((job.key.clone(), res))
-                })
-                .collect()
-        });
+        let process_job = |job: &ParseJob| {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return None;
+            }
+            let res = parse_guarded(
+                sources[job.source_idx],
+                &job.disk_id,
+                &job.stored_id,
+                &job.key,
+            );
+            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+            if let Some(ref lock) = cb_lock
+                && (n == total || n.is_multiple_of(16))
+                && let Ok(mut t) = last_emit.try_lock()
+                && (n == total || t.elapsed() >= Duration::from_millis(80))
+            {
+                *t = Instant::now();
+                if let Ok(mut cb) = lock.lock() {
+                    cb(ScanProgress {
+                        phase: ScanPhase::Scanning,
+                        scanned: n,
+                        total,
+                        current_file: job.stored_id.clone(),
+                    });
+                }
+            }
+            Some((job.key.clone(), res))
+        };
+        let outcomes: Vec<(String, Result<Parsed, ParseFailure>)> =
+            if to_parse.len() <= 2 || threads == 1 {
+                to_parse.iter().filter_map(process_job).collect()
+            } else {
+                let pool = rayon::ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    .build()
+                    .map_err(std::io::Error::other)?;
+                pool.install(|| to_parse.par_iter().filter_map(process_job).collect())
+            };
         for (low, outcome) in outcomes {
             match outcome {
                 Ok(parsed) => parsed_results.push(parsed),

@@ -198,11 +198,16 @@ impl ListenStore {
 
     /// Listens with `from_ms <= ts < to_ms`, chronological.
     pub fn range(&self, from_ms: i64, to_ms: i64) -> impl Iterator<Item = &Listen> {
-        self.years.values().flat_map(move |v| {
-            let s = v.partition_point(|l| l.ts < from_ms);
-            let e = v.partition_point(|l| l.ts < to_ms).max(s);
-            v[s..e].iter()
-        })
+        let bounds = (from_ms < to_ms)
+            .then(|| year_of(from_ms)..=year_of(to_ms.saturating_sub(1)));
+        bounds
+            .into_iter()
+            .flat_map(move |range| self.years.range(range))
+            .flat_map(move |(_, v)| {
+                let s = v.partition_point(|l| l.ts < from_ms);
+                let e = v.partition_point(|l| l.ts < to_ms).max(s);
+                v[s..e].iter()
+            })
     }
 
     /// Inserts a listen keeping order; returns its year.

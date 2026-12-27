@@ -414,9 +414,27 @@ where
 
 fn daily_random_key(track_id: &str, playlist_id: u64, day: u64) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ playlist_id ^ day.rotate_left(17);
-    for b in track_id.to_lowercase().bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
+    if track_id.is_ascii() {
+        for b in track_id.bytes() {
+            h ^= b.to_ascii_lowercase() as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    } else if !track_id.contains('Σ') {
+        for c in track_id.chars() {
+            for lc in c.to_lowercase() {
+                let mut buf = [0u8; 4];
+                for &b in lc.encode_utf8(&mut buf).as_bytes() {
+                    h ^= b as u64;
+                    h = h.wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+    } else {
+        // Fall back to `str::to_lowercase` for Greek context-sensitive Final_Sigma ('Σ' -> 'ς').
+        for b in track_id.to_lowercase().bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
     }
     h ^= h >> 30;
     h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
