@@ -1,7 +1,7 @@
 # Contract Fixtures (WP2.1)
 
 Real on-disk data written by the two frozen 1.x apps, used by
-`crates/azurose-core/tests/contracts.rs` to prove that the unified core reads every store,
+`crates/azurose-core/tests/contracts/` (`main.rs`, `android.rs`) to prove that the unified core reads every store,
 writes it back without losing data, and cross-imports backups between platforms.
 
 Everything here is **synthetic**: generated tones, made-up tags and generated covers. No real
@@ -153,5 +153,5 @@ paths; nothing was found.
 ## Regenerating
 
 Use the same app versions, run the steps above, scrub with `tools/scrub.py`, and keep the file
-names. The tests in `contracts.rs` compare structure and values, not bytes, so timestamps and
+names. The tests in `contracts/` compare structure and values, not bytes, so timestamps and
 cover hashes may change as long as the content above is reproduced.

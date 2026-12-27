@@ -31,7 +31,6 @@ import uniffi.azurose_bridge.EngineBackendEventSink
 import uniffi.azurose_bridge.EngineCommandU
 import uniffi.azurose_bridge.EngineEventSink
 import uniffi.azurose_bridge.FadeStepU
-import uniffi.azurose_bridge.ForeignCallErrorU
 import uniffi.azurose_bridge.MediaItemU
 import uniffi.azurose_bridge.MediaSourceU
 import uniffi.azurose_bridge.MobilePlaybackBackend
@@ -280,7 +279,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
     internal var spareItemSet: Boolean = false
 
     @Volatile
-    private var pollIntervalMs: Long = 250L
+    internal var pollIntervalMs: Long = 250L
 
     internal val loadSeq = AtomicInteger(0)
     internal val seekGen = AtomicInteger(0)
@@ -473,7 +472,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
     }
 
-    private fun syncPollLoopOnMain() {
+    internal fun syncPollLoopOnMain() {
         main.removeCallbacks(pollRunnable)
         if (!started || released || pollIntervalMs <= 0) return
         val exo = handle.exo
@@ -624,119 +623,22 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
     }
 
-    override fun togglePause() {
-        val seq = loadSeq.get()
-        main.post {
-            if (seq != loadSeq.get()) return@post // superseded by a newer load or stop
-            if (appliedLoadSeq != seq) {
-                // Enrichment is still in flight: toggle against the in-flight load's autoplay
-                // rather than the previous track/idle `exo.playWhenReady`.
-                val currentlyPaused = pendingPausedOverride ?: !inFlightAutoplay
-                pendingPausedOverride = !currentlyPaused
-            } else {
-                val nowPaused = handle.exo.playWhenReady
-                if (nowPaused && fadeActiveMain) cancelFadeOnMain()
-                handle.exo.playWhenReady = !nowPaused
-                pendingPausedOverride = !handle.exo.playWhenReady
-            }
-        }
-    }
+    override fun togglePause() = togglePauseImpl()
 
-    override fun seek(positionMs: ULong) {
-        val seq = loadSeq.get()
-        val gen = seekGen.incrementAndGet()
-        val ms = positionMs.toLong().coerceAtLeast(0)
-        pendingSeekMs = ms
-        main.post {
-            if (seq != loadSeq.get() || gen != seekGen.get()) return@post
-            if (fadeActiveMain) cancelFadeOnMain()
-            handle.exo.seekTo(ms)
-        }
-    }
+    override fun seek(positionMs: ULong) = seekImpl(positionMs)
 
-    override fun stop() {
-        fadeAborted = true
-        pendingAbortReason = null
-        // Invalidate any in-flight load enrichment so it cannot resurrect playback
-        // after the stop (review race fix).
-        val stopSeq = loadSeq.incrementAndGet()
-        pendingSeekMs = null
-        pendingPausedOverride = null
-        seekGen.incrementAndGet()
-        pauseGen.incrementAndGet()
-        main.post {
-            if (stopSeq != loadSeq.get()) return@post // superseded by a newer load
-            if (fadeActiveMain) cancelFadeOnMain()
-            clearPendingNext()
-            windowNextKey = null
-            streamPreloader.clear()
-            handle.exo.stop()
-        }
-    }
+    override fun stop() = stopImpl()
 
-    override fun setVolume(linear: Double): VolumeApplyU {
-        lastEngineVolume = linear.toFloat().coerceIn(0f, 1f)
-        if (handle.usbDirect && usbController.hasHardwareVolume()) {
-            // EP0 transfers can take ~1 s: never block the coordinator thread on them.
-            // While muted the DAC stays at 0; the new level lands on unmute.
-            submitUsb {
-                usbController.setHardwareVolume(if (isMuted) 0f else lastEngineVolume)
-            }
-            return VolumeApplyU.APPLIED
-        }
-        if (handle.usbDirect) {
-            // The USB sink never scales samples (bit-perfect): volume is locked at 100%.
-            return VolumeApplyU.LOCKED
-        }
-        applyVolumeToCurrentPlayer()
-        return VolumeApplyU.APPLIED
-    }
+    override fun setVolume(linear: Double): VolumeApplyU = setVolumeImpl(linear)
 
-    override fun setMute(muted: Boolean) {
-        isMuted = muted
-        if (handle.usbDirect && usbController.hasHardwareVolume()) {
-            val target = if (muted) 0f else lastEngineVolume
-            submitUsb { usbController.setHardwareVolume(target) }
-            return
-        }
-        main.post {
-            // Mid-fade the curve owns both volumes (it reads the new mute next tick).
-            if (fadeActiveMain) return@post
-            handle.exo.volume = effectiveVolume()
-        }
-    }
+    override fun setMute(muted: Boolean) = setMuteImpl(muted)
 
-    override fun setDsp(chain: DspChainU) {
-        lastDspChain = chain
-        main.post { applyDsp(chain) }
-    }
+    override fun setDsp(chain: DspChainU) = setDspImpl(chain)
 
-    override fun setPollInterval(intervalMs: ULong) {
-        pollIntervalMs = intervalMs.toLong().coerceIn(0, 5_000)
-        postToMain { syncPollLoopOnMain() }
-    }
+    override fun setPollInterval(intervalMs: ULong) = setPollIntervalImpl(intervalMs)
 
-    override fun beginCrossfade(next: MediaItemU, durationMs: ULong): UnitU {
-        // Runs on a wrapper thread (see the trait threading contract): the fade itself is
-        // set up on `main` and this call waits (bounded) for that setup only — the curve
-        // then advances on the handler. Refusals are failures the engine turns into its
-        // gapless fallback; the engine's own policy (same-album, repeat-one, direct) is
-        // the primary gate, these checks defend the audio paths fades cannot run on.
-        if (released) throw ForeignCallErrorU.Failed("backend released")
-        val direct = handle.usbDirect || (usbDirectPreferred && usbController.hasOpenSession())
-        val rate = currentDetail?.sampleRate?.takeIf { it > 0 } ?: cachedAudioFormatU?.rate ?: 0
-        BackendPolicies.crossfadeBlockedReason(direct, rate, durationMs.toLong())?.let {
-            throw ForeignCallErrorU.Failed(it)
-        }
-        val durMs = durationMs.toLong()
-        fadeAborted = false
-        pendingAbortReason = null
-        var failure: String? = "crossfade could not start"
-        val ran = onMainSync { failure = if (startFadeOnMain(next, durMs)) null else failure }
-        if (!ran) throw ForeignCallErrorU.Failed("main thread unavailable for crossfade")
-        failure?.let { throw ForeignCallErrorU.Failed(it) }
-        return UnitU()
-    }
+    override fun beginCrossfade(next: MediaItemU, durationMs: ULong): UnitU =
+        beginCrossfadeImpl(next, durationMs)
 
     // EngineSpare-only surface: caps report BackendDriven, so the engine never calls these
     // (it must not step or complete a backend-driven fade). Safe defaults if it ever does.
@@ -744,19 +646,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     override fun completeCrossfade(baseVol: Double, muted: Boolean): CrossfadeSwapU? = null
 
-    override fun cancelCrossfade(restoreVol: Double, muted: Boolean) {
-        // Synchronous abort flag first (a queued commit can still stand down), then the
-        // main-thread cleanup in FIFO order with the calls around it.
-        fadeAborted = true
-        lastEngineVolume = restoreVol.toFloat().coerceIn(0f, 1f)
-        isMuted = muted
-        main.post {
-            // Engine-initiated cancel: the engine already knows, so a pending user-seek/
-            // reload abort reason is discharged here rather than emitted twice.
-            pendingAbortReason = null
-            cancelFadeOnMain()
-        }
-    }
+    override fun cancelCrossfade(restoreVol: Double, muted: Boolean) =
+        cancelCrossfadeImpl(restoreVol, muted)
 
 
 
