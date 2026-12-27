@@ -26,8 +26,10 @@ internal class GooglevideoPreloadCoordinator(
     private val retryBackoffMs: LongArray = CachedGooglevideoEntry.DEFAULT_RETRY_BACKOFF_MS,
     private val videoHeadBytes: Long = DEFAULT_VIDEO_HEAD_BYTES,
     private val videoAudioHeadBytes: Long = DEFAULT_VIDEO_AUDIO_HEAD_BYTES,
+    purgeAsync: Boolean = false,
 ) {
     private val lock = Object()
+    private val instancePrefix = "$BUF_PREFIX${java.util.UUID.randomUUID().toString().take(8)}-"
     private val fileCounter = AtomicLong(0L)
     private val threadCounter = AtomicInteger(0)
     private val executor: ExecutorService = Executors.newCachedThreadPool { runnable ->
@@ -45,7 +47,11 @@ internal class GooglevideoPreloadCoordinator(
     private var shutDown: Boolean = false
 
     init {
-        prepareAndPurgeCacheDir()
+        if (purgeAsync) {
+            runCatching { executor.execute(::prepareAndPurgeCacheDir) }
+        } else {
+            prepareAndPurgeCacheDir()
+        }
     }
 
     /**
@@ -321,7 +327,7 @@ internal class GooglevideoPreloadCoordinator(
         if (!cacheDir.exists()) {
             cacheDir.mkdirs()
         }
-        val file = File(cacheDir, "$BUF_PREFIX${fileCounter.incrementAndGet()}$BUF_SUFFIX")
+        val file = File(cacheDir, "$instancePrefix${fileCounter.incrementAndGet()}$BUF_SUFFIX")
         return CachedGooglevideoEntry(
             url = url,
             file = file,
@@ -340,8 +346,14 @@ internal class GooglevideoPreloadCoordinator(
                 cacheDir.mkdirs()
                 return
             }
+            if (Thread.currentThread().isInterrupted || synchronized(lock) { shutDown }) return
             cacheDir.listFiles()?.forEach { child ->
-                if (child.isFile && child.name.startsWith(BUF_PREFIX) && child.name.endsWith(BUF_SUFFIX)) {
+                if (Thread.currentThread().isInterrupted || synchronized(lock) { shutDown }) return
+                if (child.isFile &&
+                    child.name.startsWith(BUF_PREFIX) &&
+                    child.name.endsWith(BUF_SUFFIX) &&
+                    !child.name.startsWith(instancePrefix)
+                ) {
                     child.delete()
                 }
             }

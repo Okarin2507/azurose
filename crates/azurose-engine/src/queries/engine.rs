@@ -309,20 +309,13 @@ impl Engine {
     ///
     /// A dropped future leaves a cancellation flag set. A blocking task that has not started yet
     /// checks the flag once and returns without doing any work, so a page the host superseded
-    /// (after a newer event it re-queried) costs nothing. A feed that was already replaced between
-    /// the load and the hand-off is also reloaded in favour of the newest one before spawning.
+    /// (after a newer event it re-queried) costs nothing.
     async fn query_cached<T, F>(&self, f: F) -> Result<T, QueryError>
     where
         T: Send + 'static,
         F: FnOnce(&QueryCache, &LibraryFeed, &AtomicBool) -> Option<T> + Send + 'static,
     {
         let feed = self.feed.load();
-        let newest = self.feed.load();
-        let feed = if newest.feed_id > feed.feed_id {
-            newest
-        } else {
-            feed
-        };
         let cancelled = Arc::new(AtomicBool::new(false));
         let guard = Cancellation(Arc::clone(&cancelled));
         let cache = Arc::clone(&self.query_cache);

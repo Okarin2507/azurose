@@ -38,8 +38,7 @@ object TagWriteAccess {
     fun writeAccessRequest(context: Context, paths: List<String>): IntentSender? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val resolver = context.contentResolver
-        val missing = writableCandidates(paths)
-            .mapNotNull { mediaStoreUri(resolver, it) }
+        val missing = mediaStoreUris(resolver, writableCandidates(paths))
             .filter { uri ->
                 context.checkUriPermission(
                     uri, Process.myPid(), Process.myUid(),
@@ -48,6 +47,33 @@ object TagWriteAccess {
             }
         if (missing.isEmpty()) return null
         return MediaStore.createWriteRequest(resolver, missing).intentSender
+    }
+
+    /** Batched MediaStore row lookup (`WHERE _data IN (...)`), chunked below SQLite's 999 bind limit. */
+    private fun mediaStoreUris(resolver: ContentResolver, paths: List<String>): List<Uri> {
+        if (paths.isEmpty()) return emptyList()
+        val uris = ArrayList<Uri>(paths.size)
+        for (chunk in paths.distinct().chunked(500)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            resolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Audio.Media._ID),
+                "${MediaStore.Audio.Media.DATA} IN ($placeholders)",
+                chunk.toTypedArray(),
+                null,
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    uris.add(
+                        android.content.ContentUris.withAppendedId(
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            c.getLong(0),
+                        ),
+                    )
+                }
+            }
+        }
+        return uris
     }
 
     /** The MediaStore row URI for a real file path, or null when the row is not indexed. */

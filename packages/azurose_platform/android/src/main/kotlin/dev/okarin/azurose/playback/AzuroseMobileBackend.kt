@@ -99,6 +99,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         cacheDir = File(appContext.cacheDir, "azurose-stream-buf"),
         transportFactory = { GooglevideoDataSource.createDefaultRangeTransport() },
         onWarning = { Log.w(TAG, it) },
+        purgeAsync = true,
     )
     internal val factory = PlayerFactory(appContext, streamPreloader)
     internal val mediaSources = PlaybackMediaSources(appContext, streamPreloader)
