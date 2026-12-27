@@ -76,7 +76,7 @@ pub extern "C" fn azurose_video_set_frame_callback(cb: Option<extern "C" fn()>) 
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let wrapped = cb.map(|func| -> Arc<dyn Fn() + Send + Sync> {
             Arc::new(move || {
-                let _ = catch_unwind(AssertUnwindSafe(func));
+                let _ = catch_unwind(AssertUnwindSafe(|| func()));
             })
         });
         if let Some(engine) = crate::api::engine::engine_opt() {
