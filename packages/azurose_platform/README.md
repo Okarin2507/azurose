@@ -57,7 +57,7 @@ Swift 5.9+ source compiled in Swift 5 language mode because Xcode's `SWIFT_VERSI
 accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait with
 `AVAudioEngine` and adds Now Playing + security-scoped library roots:
 
-- `AzuroseIosBackend.swift` — the uniffi `MobilePlaybackBackend`:
+- `AzuroseIosBackend.swift` (+ `AzuroseIosBackend+{Graph,Load,QueueControl,FadeAndDsp,SessionAndPoll}.swift`) — the uniffi `MobilePlaybackBackend`:
   - Graph: `primaryPlayer` + `sparePlayer` → `crossfadeMixer` → `AVAudioUnitEQ` (32 bands,
     bypassed when PEQ is off) → `mainMixerNode` → `outputNode`.
   - **Gapless:** `setNext` schedules the next `AVAudioFile` on the active
