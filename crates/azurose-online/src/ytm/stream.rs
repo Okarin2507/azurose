@@ -1065,9 +1065,9 @@ impl StreamResolver for PureRustResolver {
     }
 }
 
-pub(crate) fn shared_resolver() -> &'static PureRustResolver {
-    static SHARED: OnceLock<PureRustResolver> = OnceLock::new();
-    SHARED.get_or_init(PureRustResolver::new)
+pub fn shared_resolver() -> Arc<PureRustResolver> {
+    static SHARED: OnceLock<Arc<PureRustResolver>> = OnceLock::new();
+    Arc::clone(SHARED.get_or_init(|| Arc::new(PureRustResolver::new())))
 }
 
 pub(crate) fn parse_stream_expiry(url: &str, now: SystemTime) -> SystemTime {

@@ -90,6 +90,14 @@ impl QueryCache {
     pub(crate) fn lock(&self) -> MutexGuard<'_, CacheState> {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
+
+    /// Evicts the folded search index if unused for `max_idle` without blocking active queries.
+    pub(crate) fn evict_idle_search_index(&self, max_idle: std::time::Duration) -> bool {
+        let Ok(state) = self.0.try_lock() else {
+            return false;
+        };
+        state.dataset.evict_search_index_if_idle(max_idle)
+    }
 }
 
 /// The derived state: one dataset plus the orders computed for it.
@@ -143,11 +151,11 @@ impl CacheState {
             Arc::from(rows)
         }
 
-        if let Some((gen, rows)) = &self.sorted_stats {
-            if *gen == feed.stats_generation {
+        if let Some((cached_gen, rows)) = &self.sorted_stats {
+            if *cached_gen == feed.stats_generation {
                 return Arc::clone(rows);
             }
-            if feed.stats_generation < *gen {
+            if feed.stats_generation < *cached_gen {
                 // Stale feed: compute without overwriting the newer cached table.
                 return build_rows(feed);
             }
@@ -377,6 +385,7 @@ impl CacheState {
             latest_feed_id: 0,
             orders: Orders::default(),
             smart: HashMap::new(),
+            sorted_stats: None,
             smart_evaluations: 0,
         }
     }

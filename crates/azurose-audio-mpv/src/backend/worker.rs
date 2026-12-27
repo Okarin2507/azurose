@@ -26,7 +26,7 @@ use super::worker_guard::bridge_rx_after_enter;
 use crate::mpv_engine::{AudioPath, EngineEvent, MpvEngine};
 
 /// How long mpv and the spare may take to shut down before the hardware release runs anyway.
-const AUDIO_SHUTDOWN: Duration = Duration::from_millis(1500);
+pub(super) const AUDIO_SHUTDOWN: Duration = Duration::from_millis(1500);
 /// Bound for releasing the Direct card/reservation and the bridge at shutdown.
 const DIRECT_SHUTDOWN: Duration = Duration::from_secs(5);
 

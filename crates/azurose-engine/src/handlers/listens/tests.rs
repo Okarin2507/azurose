@@ -198,6 +198,7 @@ fn a_listens_count_query_before_load_is_answered_when_the_history_lands() {
             &mut startup,
             emitter,
             FeedCell::new(),
+            crate::queries::QueryCache::new(),
             platform_events,
             platform_rx,
             std::sync::Arc::new(std::sync::RwLock::new(None)),

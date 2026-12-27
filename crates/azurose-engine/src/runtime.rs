@@ -217,6 +217,7 @@ impl Engine {
         let video_surface: Arc<
             std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>,
         > = Arc::new(std::sync::RwLock::new(None));
+        let query_cache = QueryCache::new();
         handle.spawn(coordinator::run(
             command_rx,
             snapshot_rx,
@@ -224,6 +225,7 @@ impl Engine {
             crate::coordinator::CoordinatorStart {
                 emitter: emitter.clone(),
                 feed: Arc::clone(&feed),
+                query_cache: Arc::clone(&query_cache),
                 closed: closed_tx,
                 startup,
                 signals,
@@ -238,7 +240,7 @@ impl Engine {
             snapshots,
             queries,
             feed,
-            query_cache: QueryCache::new(),
+            query_cache,
             emitter,
             events: Mutex::new(Some(events)),
             closed,

@@ -203,6 +203,10 @@ impl PlatformServices for LinuxPlatform {
         self.send(ServiceMessage::TrayTitle(title));
     }
 
+    fn reclaim_memory(&self) {
+        let _ = crate::trim_malloc();
+    }
+
     fn publish_tray_toggles(&self, toggles: TrayToggles) {
         self.send(ServiceMessage::TrayToggles(toggles));
     }

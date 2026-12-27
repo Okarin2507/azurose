@@ -470,6 +470,7 @@ impl Coordinator {
         self.play_tracker.reset(None);
         self.listens.current = None;
         self.on_ytm_video_track_changed();
+        self.platform.reclaim_memory();
         self.emit(EventKind::Transport(
             event::transport::Event::CurrentChanged { track: None },
         ));
