@@ -18,7 +18,8 @@
 //! newer feed.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock, RwLockWriteGuard};
 
 use azurose_core::library_view::{
     LibrarySort, sort_albums, sort_artists, sort_track_positions, sort_tracks,
@@ -78,22 +79,126 @@ impl FeedCell {
 }
 
 /// The query-side cache. One per engine; every entry is derived from a [`LibraryFeed`].
-pub(crate) struct QueryCache(Mutex<CacheState>);
+///
+/// Uses an `RwLock` so warm concurrent reads grab immutable `Arc`s and drop the lock before
+/// running filtering, search, or DTO construction.
+pub(crate) struct QueryCache(RwLock<CacheState>);
 
 impl QueryCache {
     pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self(Mutex::new(CacheState::default())))
+        Arc::new(Self(RwLock::new(CacheState::default())))
     }
 
-    /// Locks the cache. Every caller runs inside `spawn_blocking`, so the lock never sits on a
-    /// runtime worker while a 25 000-track sort runs.
-    pub(crate) fn lock(&self) -> MutexGuard<'_, CacheState> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    /// Exclusive access for cache misses and multi-step helpers (`tracks_page`, `scope_tracks`).
+    /// Every caller runs inside `spawn_blocking`, so the lock never sits on a runtime worker.
+    pub(crate) fn write(&self) -> RwLockWriteGuard<'_, CacheState> {
+        self.0.write().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Returns the immutable `(dataset, library_generation)` for `feed`, dropping the lock
+    /// before the caller filters, searches, or builds DTOs. Returns `None` if `cancelled` fires
+    /// before the write fallback runs.
+    pub(crate) fn dataset_for(
+        &self,
+        feed: &LibraryFeed,
+        cancelled: &AtomicBool,
+    ) -> Option<(Arc<Dataset>, u64)> {
+        {
+            let state = self.0.read().unwrap_or_else(|p| p.into_inner());
+            if let Some(hit) = state.cached_dataset(feed) {
+                return Some(hit);
+            }
+        }
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        let mut state = self.write();
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        let dataset = state.dataset(feed);
+        Some((dataset, state.library_generation()))
+    }
+
+    /// Returns `(dataset, album_order, library_generation)` with a read-first fast path.
+    pub(crate) fn album_query(
+        &self,
+        feed: &LibraryFeed,
+        sort: LibrarySort,
+        cancelled: &AtomicBool,
+    ) -> Option<(Arc<Dataset>, Arc<[u32]>, u64)> {
+        {
+            let state = self.0.read().unwrap_or_else(|p| p.into_inner());
+            if let (Some((dataset, generation)), Some(order)) =
+                (state.cached_dataset(feed), state.cached_album_order(feed, sort))
+            {
+                return Some((dataset, order, generation));
+            }
+        }
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        let mut state = self.write();
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        let dataset = state.dataset(feed);
+        let order = state.album_order(feed, sort);
+        Some((dataset, order, state.library_generation()))
+    }
+
+    /// Returns `(dataset, artist_order, library_generation)` with a read-first fast path.
+    pub(crate) fn artist_query(
+        &self,
+        feed: &LibraryFeed,
+        sort: LibrarySort,
+        cancelled: &AtomicBool,
+    ) -> Option<(Arc<Dataset>, Arc<[u32]>, u64)> {
+        {
+            let state = self.0.read().unwrap_or_else(|p| p.into_inner());
+            if let (Some((dataset, generation)), Some(order)) =
+                (state.cached_dataset(feed), state.cached_artist_order(feed, sort))
+            {
+                return Some((dataset, order, generation));
+            }
+        }
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        let mut state = self.write();
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        let dataset = state.dataset(feed);
+        let order = state.artist_order(feed, sort);
+        Some((dataset, order, state.library_generation()))
+    }
+
+    /// Returns the sorted play-stats slice for `feed` with a read-first fast path.
+    pub(crate) fn stats_rows_for(
+        &self,
+        feed: &LibraryFeed,
+        cancelled: &AtomicBool,
+    ) -> Option<Arc<[TrackPlayStat]>> {
+        {
+            let state = self.0.read().unwrap_or_else(|p| p.into_inner());
+            if let Some(rows) = state.cached_stats_rows(feed) {
+                return Some(rows);
+            }
+        }
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        let mut state = self.write();
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        Some(state.stats_rows(feed))
     }
 
     /// Evicts the folded search index if unused for `max_idle` without blocking active queries.
     pub(crate) fn evict_idle_search_index(&self, max_idle: std::time::Duration) -> bool {
-        let Ok(state) = self.0.try_lock() else {
+        let Ok(state) = self.0.try_read() else {
             return false;
         };
         state.dataset.evict_search_index_if_idle(max_idle)
@@ -192,11 +297,36 @@ impl CacheState {
         self.library_generation
     }
 
+    fn is_feed_warm(&self, feed: &LibraryFeed) -> bool {
+        feed.feed_id <= self.latest_feed_id && feed.library_generation <= self.library_generation
+    }
+
+    fn cached_dataset(&self, feed: &LibraryFeed) -> Option<(Arc<Dataset>, u64)> {
+        self.is_feed_warm(feed)
+            .then(|| (Arc::clone(&self.dataset), self.library_generation))
+    }
+
+    fn cached_album_order(&self, feed: &LibraryFeed, sort: LibrarySort) -> Option<Arc<[u32]>> {
+        let (generation, order) = self.orders.albums.get(&sort)?;
+        (!sort.uses_stats() || *generation == feed.stats_generation).then(|| Arc::clone(order))
+    }
+
+    fn cached_artist_order(&self, feed: &LibraryFeed, sort: LibrarySort) -> Option<Arc<[u32]>> {
+        let (generation, order) = self.orders.artists.get(&sort)?;
+        (!sort.uses_stats() || *generation == feed.stats_generation).then(|| Arc::clone(order))
+    }
+
+    fn cached_stats_rows(&self, feed: &LibraryFeed) -> Option<Arc<[TrackPlayStat]>> {
+        let (cached_gen, rows) = self.sorted_stats.as_ref()?;
+        (*cached_gen == feed.stats_generation).then(|| Arc::clone(rows))
+    }
+
     /// Records `feed` as seen and reports whether it is older than the newest feed this cache has
     /// already observed.
     fn observe(&mut self, feed: &LibraryFeed) -> bool {
         if feed.feed_id > self.latest_feed_id {
             self.latest_feed_id = feed.feed_id;
+            self.prune_orders(feed.stats_generation);
             false
         } else {
             feed.feed_id < self.latest_feed_id

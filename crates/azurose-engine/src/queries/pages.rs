@@ -1,8 +1,8 @@
 //! Page builders: album, artist and track pages from a [`Dataset`] and a [`LibraryFeed`].
 //!
-//! Every builder runs on a blocking thread (the caller holds the cache lock there), reads only
-//! the published `Arc`s and copies at most one page of DTOs. Filter predicates live in
-//! `filters.rs`, scope playback in `scope.rs` and search in `search.rs`.
+//! Every builder runs on a blocking thread, reads only the published `Arc`s (and immutable
+//! cached slices released before building DTOs), and copies at most one page of DTOs. Filter
+//! predicates live in `filters.rs`, scope playback in `scope.rs` and search in `search.rs`.
 
 use std::borrow::Cow;
 
