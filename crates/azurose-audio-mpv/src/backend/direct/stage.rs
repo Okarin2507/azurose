@@ -5,8 +5,8 @@ use std::time::Duration;
 use crate::backend::devices::{SINK_STAGE_EPSILON, direct_gain, sink_stage_after_external_change};
 use crate::mpv_engine::{AudioPath, MpvEngine};
 use azurose_audio_linux::{
-    AlsaDirect, AlsaMixer, AudioFormat, BitPerfectKind as AlsaBitPerfectKind,
-    BitPerfectReason as AlsaBitPerfectReason, HwGain, evaluate_bit_perfect,
+    AlsaDirect, AudioFormat, BitPerfectKind as AlsaBitPerfectKind,
+    BitPerfectReason as AlsaBitPerfectReason, HwGain, MixerReader, evaluate_bit_perfect,
 };
 use azurose_core::backend::{
     AudioFormatInfo, BitPerfectKind, BitPerfectReason, BitPerfectStatus, OutputStatus,
@@ -132,17 +132,31 @@ impl super::DirectOutput {
         let dev = self.device.clone().unwrap_or_default();
 
         let gen_before = self.hw_writer.write_generation();
-        let (hw_vol, hw_mute, hw_params) = tokio::task::spawn_blocking(move || {
+        let mut reader = self.mixer_reader.take();
+        let (hw_vol, hw_mute, hw_params, returned_reader) = tokio::task::spawn_blocking(move || {
             let hw_params = AlsaDirect::read_hw_params(&dev);
             if poll_mixer && let Some(ctrl_name) = ctrl.as_deref() {
-                let (hw_vol, hw_mute) = AlsaMixer::read_state(card, ctrl_name);
-                (hw_vol, hw_mute, hw_params)
+                if reader.as_ref().is_none_or(|r| !r.matches(card, ctrl_name)) {
+                    reader = MixerReader::open(card, ctrl_name);
+                }
+                let state = match reader.as_mut() {
+                    Some(r) => match r.read_state() {
+                        Some(s) => s,
+                        None => {
+                            reader = None;
+                            (None, None)
+                        }
+                    },
+                    None => (None, None),
+                };
+                (state.0, state.1, hw_params, reader)
             } else {
-                (None, None, hw_params)
+                (None, None, hw_params, reader)
             }
         })
         .await
-        .unwrap_or((None, None, None));
+        .unwrap_or((None, None, None, None));
+        self.mixer_reader = returned_reader;
         let gen_after = self.hw_writer.write_generation();
 
         let params_changed = self.last_hw_params != hw_params;

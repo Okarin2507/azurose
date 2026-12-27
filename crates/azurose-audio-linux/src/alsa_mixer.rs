@@ -21,6 +21,8 @@ const CANDIDATES: &[&str] = &[
 
 /// alsa-lib reports a control's mute position (TLV "min is mute") as this dB value (centi-dB).
 const DB_GAIN_MUTE: i64 = -9_999_999;
+/// `SND_CTL_NONBLOCK` from `<alsa/control.h>`: keeps `snd_mixer_handle_events` non-blocking.
+const SND_CTL_NONBLOCK: c_int = 1;
 
 /// PipeWire's (and mpv's) cubic volume curve in dB: `20·log10(level³)`. `0` is silence (`-inf`).
 pub fn cubic_db(level: f64) -> f64 {
@@ -83,8 +85,11 @@ struct AlsaVtable {
     mixer_open: unsafe extern "C" fn(*mut *mut c_void, c_int) -> c_int,
     mixer_close: unsafe extern "C" fn(*mut c_void) -> c_int,
     mixer_attach: unsafe extern "C" fn(*mut c_void, *const c_char) -> c_int,
+    mixer_attach_hctl: unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int,
+    hctl_open: unsafe extern "C" fn(*mut *mut c_void, *const c_char, c_int) -> c_int,
     mixer_selem_register: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> c_int,
     mixer_load: unsafe extern "C" fn(*mut c_void) -> c_int,
+    mixer_handle_events: unsafe extern "C" fn(*mut c_void) -> c_int,
     selem_id_malloc: unsafe extern "C" fn(*mut *mut c_void) -> c_int,
     selem_id_free: unsafe extern "C" fn(*mut c_void),
     selem_id_set_index: unsafe extern "C" fn(*mut c_void, c_uint),
@@ -126,8 +131,11 @@ fn vtable() -> Option<&'static AlsaVtable> {
                 mixer_open: sym!(b"snd_mixer_open\0"),
                 mixer_close: sym!(b"snd_mixer_close\0"),
                 mixer_attach: sym!(b"snd_mixer_attach\0"),
+                mixer_attach_hctl: sym!(b"snd_mixer_attach_hctl\0"),
+                hctl_open: sym!(b"snd_hctl_open\0"),
                 mixer_selem_register: sym!(b"snd_mixer_selem_register\0"),
                 mixer_load: sym!(b"snd_mixer_load\0"),
+                mixer_handle_events: sym!(b"snd_mixer_handle_events\0"),
                 selem_id_malloc: sym!(b"snd_mixer_selem_id_malloc\0"),
                 selem_id_free: sym!(b"snd_mixer_selem_id_free\0"),
                 selem_id_set_index: sym!(b"snd_mixer_selem_id_set_index\0"),
@@ -174,6 +182,14 @@ impl<'a> Drop for MixerSession<'a> {
 
 impl<'a> MixerSession<'a> {
     fn open(card: i32, with_id: bool) -> Option<Self> {
+        Self::open_mode(card, with_id, false)
+    }
+
+    fn open_nonblocking(card: i32, with_id: bool) -> Option<Self> {
+        Self::open_mode(card, with_id, true)
+    }
+
+    fn open_mode(card: i32, with_id: bool, nonblocking: bool) -> Option<Self> {
         let vt = vtable()?;
         let hw_name = CString::new(format!("hw:{card}")).ok()?;
         unsafe {
@@ -187,7 +203,19 @@ impl<'a> MixerSession<'a> {
                 return None;
             }
             session.mixer = mixer;
-            if (vt.mixer_attach)(session.mixer, hw_name.as_ptr()) < 0
+            let attached = if nonblocking {
+                let mut hctl: *mut c_void = ptr::null_mut();
+                if (vt.hctl_open)(&raw mut hctl, hw_name.as_ptr(), SND_CTL_NONBLOCK) < 0
+                    || hctl.is_null()
+                {
+                    return None;
+                }
+                // `snd_mixer_attach_hctl` takes ownership of `hctl` and closes it on error.
+                (vt.mixer_attach_hctl)(session.mixer, hctl)
+            } else {
+                (vt.mixer_attach)(session.mixer, hw_name.as_ptr())
+            };
+            if attached < 0
                 || (vt.mixer_selem_register)(session.mixer, ptr::null_mut(), ptr::null_mut()) < 0
                 || (vt.mixer_load)(session.mixer) < 0
             {
@@ -276,6 +304,91 @@ unsafe fn write_elem_target(
     }
 }
 
+#[allow(clippy::unnecessary_cast)]
+unsafe fn read_elem_state(
+    vt: &AlsaVtable,
+    elem: *mut c_void,
+) -> (Option<HwVolume>, Option<bool>) {
+    unsafe {
+        let mut vol = None;
+        let mut muted = None;
+        let mut db: c_long = 0;
+        if let Some((audible, max, _)) = db_range(vt, elem)
+            && (vt.get_playback_db)(elem, 0, &raw mut db) == 0
+        {
+            let db = db as i64;
+            vol = Some(HwVolume::Db {
+                cur: if db < audible {
+                    f64::NEG_INFINITY
+                } else {
+                    db as f64 / 100.0
+                },
+                min: audible as f64 / 100.0,
+                max: max as f64 / 100.0,
+            });
+        } else {
+            let (mut rmin, mut rmax, mut raw): (c_long, c_long, c_long) = (0, 0, 0);
+            if (vt.get_playback_vol_range)(elem, &raw mut rmin, &raw mut rmax) == 0
+                && rmax > rmin
+                && (vt.get_playback_vol)(elem, 0, &raw mut raw) == 0
+            {
+                vol = Some(HwVolume::Raw(raw_to_level(
+                    rmin as i64,
+                    rmax as i64,
+                    raw as i64,
+                )));
+            }
+        }
+        if (vt.has_playback_switch)(elem) != 0 {
+            let mut val: c_int = 1;
+            if (vt.get_playback_switch)(elem, 0, &raw mut val) == 0 {
+                muted = Some(val == 0);
+            }
+        }
+        (vol, muted)
+    }
+}
+
+/// Persistent read-only `snd_mixer_t` handle that refreshes control state via
+/// `snd_mixer_handle_events` instead of re-opening/loading the mixer on every tick.
+pub struct MixerReader {
+    card: i32,
+    control: String,
+    session: MixerSession<'static>,
+}
+
+// SAFETY: `MixerReader` is `!Sync` (raw pointers) and only allows exclusive access via
+// `&mut self` / `self`; `hw:` `snd_mixer_t` handles carry no thread-local affinity.
+unsafe impl Send for MixerReader {}
+
+impl MixerReader {
+    pub fn open(card: i32, control: impl Into<String>) -> Option<Self> {
+        let control = control.into();
+        let session = MixerSession::open_nonblocking(card, true)?;
+        Some(Self {
+            card,
+            control,
+            session,
+        })
+    }
+
+    pub fn matches(&self, card: i32, control: &str) -> bool {
+        self.card == card && self.control == control
+    }
+
+    /// Processes pending ALSA control events and reads `(volume, muted)`. Returns `None` if
+    /// the handle errored or the control disappeared so the caller can drop and reopen it.
+    pub fn read_state(&mut self) -> Option<(Option<HwVolume>, Option<bool>)> {
+        unsafe {
+            if (self.session.vt.mixer_handle_events)(self.session.mixer) < 0 {
+                return None;
+            }
+            let elem = self.session.find_playback_vol_elem(&self.control)?;
+            Some(read_elem_state(self.session.vt, elem))
+        }
+    }
+}
+
 pub struct AlsaMixer;
 
 impl AlsaMixer {
@@ -305,47 +418,13 @@ impl AlsaMixer {
     }
 
     /// Reads playback volume and mute switch in a single `snd_mixer_t` open/load/close cycle.
-    #[allow(clippy::unnecessary_cast)]
     pub fn read_state(card: i32, control: &str) -> (Option<HwVolume>, Option<bool>) {
-        let mut vol = None;
-        let mut muted = None;
+        let mut out = (None, None);
         Self::with_elem(card, control, |vt, elem| unsafe {
-            let mut db: c_long = 0;
-            if let Some((audible, max, _)) = db_range(vt, elem)
-                && (vt.get_playback_db)(elem, 0, &raw mut db) == 0
-            {
-                let db = db as i64;
-                vol = Some(HwVolume::Db {
-                    cur: if db < audible {
-                        f64::NEG_INFINITY
-                    } else {
-                        db as f64 / 100.0
-                    },
-                    min: audible as f64 / 100.0,
-                    max: max as f64 / 100.0,
-                });
-            } else {
-                let (mut rmin, mut rmax, mut raw): (c_long, c_long, c_long) = (0, 0, 0);
-                if (vt.get_playback_vol_range)(elem, &raw mut rmin, &raw mut rmax) == 0
-                    && rmax > rmin
-                    && (vt.get_playback_vol)(elem, 0, &raw mut raw) == 0
-                {
-                    vol = Some(HwVolume::Raw(raw_to_level(
-                        rmin as i64,
-                        rmax as i64,
-                        raw as i64,
-                    )));
-                }
-            }
-            if (vt.has_playback_switch)(elem) != 0 {
-                let mut val: c_int = 1;
-                if (vt.get_playback_switch)(elem, 0, &raw mut val) == 0 {
-                    muted = Some(val == 0);
-                }
-            }
-            vol.is_some() || muted.is_some()
+            out = read_elem_state(vt, elem);
+            out.0.is_some() || out.1.is_some()
         });
-        (vol, muted)
+        out
     }
 
     pub fn read_volume(card: i32, control: &str) -> Option<HwVolume> {

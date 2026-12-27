@@ -62,6 +62,7 @@ pub(super) struct DirectOutput {
     current_gain: Option<ReplayGainTags>,
     hw_baseline: Option<(u64, Option<HwVolume>, Option<bool>)>,
     hw_writer: writer::HwWriter,
+    mixer_reader: Option<azurose_audio_linux::MixerReader>,
     reservation: Option<DeviceReservation>,
     bridge: Option<azurose_audio_linux::PipeWireBridge>,
     bridge_node_id: Option<u32>,
@@ -87,6 +88,7 @@ impl DirectOutput {
             current_gain: None,
             hw_baseline: None,
             hw_writer: writer::HwWriter::real(),
+            mixer_reader: None,
             reservation: None,
             bridge: None,
             bridge_node_id: None,
@@ -142,6 +144,9 @@ impl DirectOutput {
     }
 
     async fn release_card(&mut self) {
+        if let Some(reader) = self.mixer_reader.take() {
+            let _ = tokio::task::spawn_blocking(move || drop(reader)).await;
+        }
         if let (Some(card), Some(control)) = (self.card, self.control.clone()) {
             let gain = HwGain::new(self.sink_vol, cubic_db(self.sink_vol));
             self.hw_writer.push_gain(card, control.clone(), gain);
