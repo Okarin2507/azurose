@@ -2,8 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::{Listen, ListenSource, norm_key, time};
 use crate::models::split_artists;
@@ -17,11 +18,12 @@ const SAME_SOURCE_WINDOW_MS: i64 = 1_000;
 #[derive(Debug, Clone, Default)]
 pub struct ListenStore {
     /// Keyed by **UTC** calendar year (so a file never moves with the machine's time zone);
-    /// each Vec is sorted by `ts`.
-    years: BTreeMap<i32, Vec<Listen>>,
+    /// each Vec is sorted by `ts` and shared via `Arc` so cloning `ListenStore` only bumps
+    /// refcounts and `Arc::make_mut` clones only mutated years.
+    years: BTreeMap<i32, Arc<Vec<Listen>>>,
     /// Per year: valid-JSON lines that did not parse as a [`Listen`] (e.g. an unknown `Src`
     /// written by a newer build). They are written back verbatim by `save_years`.
-    raw: BTreeMap<i32, Vec<String>>,
+    raw: BTreeMap<i32, Arc<Vec<String>>>,
     /// Years whose file could not be read (I/O error); `save_years` never rewrites them.
     poisoned: BTreeSet<i32>,
     version: u64,
@@ -112,6 +114,9 @@ impl ListenStore {
         let Ok(rd) = fs::read_dir(dir) else {
             return store;
         };
+        let mut years_buf: BTreeMap<i32, Vec<Listen>> = BTreeMap::new();
+        let mut raw_buf: BTreeMap<i32, Vec<String>> = BTreeMap::new();
+        let mut line_buf: Vec<u8> = Vec::new();
         for entry in rd.flatten() {
             let path = entry.path();
             // Only `<digits>.jsonl`; `.bak` / `.tmp` siblings are ignored.
@@ -124,8 +129,8 @@ impl ListenStore {
             else {
                 continue;
             };
-            let bytes = match fs::read(&path) {
-                Ok(b) => b,
+            let file = match fs::File::open(&path) {
+                Ok(f) => f,
                 Err(e) => {
                     if e.kind() != io::ErrorKind::NotFound {
                         crate::error_log::write(
@@ -137,42 +142,71 @@ impl ListenStore {
                     continue;
                 }
             };
-            // Lossy: a torn multi-byte tail must not discard the whole file.
-            let text = String::from_utf8_lossy(&bytes);
-            for line in text.lines() {
-                let line = line.trim();
-                if line.is_empty() {
-                    continue;
-                }
-                match serde_json::from_str::<Listen>(line) {
-                    // Re-bucketed by its own (UTC) year.
-                    Ok(l) => store.years.entry(year_of(l.ts)).or_default().push(l),
-                    // Well-formed JSON we cannot model (newer build): keep it verbatim.
-                    // Torn / garbage fragments are not valid JSON and are dropped.
-                    Err(_) => {
-                        if serde_json::from_str::<serde::de::IgnoredAny>(line).is_ok() {
-                            store
-                                .raw
-                                .entry(file_year)
-                                .or_default()
-                                .push(line.to_string());
+            let mut reader = BufReader::with_capacity(64 * 1024, file);
+            // Stage per file so a mid-file I/O error discards partial (including cross-year)
+            // entries instead of leaking them into non-poisoned year buckets.
+            let mut file_listens: Vec<Listen> = Vec::new();
+            let mut file_raw: Vec<String> = Vec::new();
+            let mut read_ok = true;
+            loop {
+                line_buf.clear();
+                match reader.read_until(b'\n', &mut line_buf) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        // Lossy: a torn multi-byte tail must not discard the whole file.
+                        let text = String::from_utf8_lossy(&line_buf);
+                        let line = text.trim();
+                        if line.is_empty() {
+                            continue;
                         }
+                        match serde_json::from_str::<Listen>(line) {
+                            // Re-bucketed by its own (UTC) year once the whole file reads cleanly.
+                            Ok(l) => file_listens.push(l),
+                            // Well-formed JSON we cannot model (newer build): keep it verbatim.
+                            // Torn / garbage fragments are not valid JSON and are dropped.
+                            Err(_) => {
+                                if serde_json::from_str::<serde::de::IgnoredAny>(line).is_ok() {
+                                    file_raw.push(line.to_string());
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        crate::error_log::write(
+                            "listens",
+                            &format!("cannot read {}: {e}", path.display()),
+                        );
+                        store.poisoned.insert(file_year);
+                        read_ok = false;
+                        break;
                     }
                 }
             }
+            if read_ok {
+                for l in file_listens {
+                    years_buf.entry(year_of(l.ts)).or_default().push(l);
+                }
+                if !file_raw.is_empty() {
+                    raw_buf.entry(file_year).or_default().extend(file_raw);
+                }
+            }
         }
-        for v in store.years.values_mut() {
+        for (y, mut v) in years_buf {
             v.sort_by_key(|l| l.ts);
+            store.years.insert(y, Arc::new(v));
+        }
+        for (y, v) in raw_buf {
+            store.raw.insert(y, Arc::new(v));
         }
         store
     }
 
     pub fn len(&self) -> usize {
-        self.years.values().map(Vec::len).sum()
+        self.years.values().map(|v| v.len()).sum()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.years.values().all(Vec::is_empty)
+        self.years.values().all(|v| v.is_empty())
     }
 
     /// Bumped on every mutation (cache invalidation for summaries).
@@ -213,7 +247,7 @@ impl ListenStore {
     /// Inserts a listen keeping order; returns its year.
     pub fn push_local(&mut self, listen: Listen) -> i32 {
         let year = year_of(listen.ts);
-        let v = self.years.entry(year).or_default();
+        let v = Arc::make_mut(self.years.entry(year).or_default());
         let pos = v.partition_point(|l| l.ts <= listen.ts);
         v.insert(pos, listen);
         self.version += 1;
@@ -356,24 +390,28 @@ impl ListenStore {
         }
 
         for (y, i, id) in id_patches {
-            if let Some(o) = self.years.get_mut(&y).and_then(|v| v.get_mut(i)) {
-                o.id = Some(id);
+            if let Some(arc) = self.years.get_mut(&y)
+                && i < arc.len()
+            {
+                Arc::make_mut(arc)[i].id = Some(id);
                 touched.push(y);
             }
         }
         report.added = accepted.len();
         for (l, ..) in accepted {
             let y = year_of(l.ts);
-            self.years.entry(y).or_default().push(l);
+            Arc::make_mut(self.years.entry(y).or_default()).push(l);
             touched.push(y);
-        }
-        for v in self.years.values_mut() {
-            if !v.is_sorted_by_key(|l| l.ts) {
-                v.sort_by_key(|l| l.ts);
-            }
         }
         touched.sort_unstable();
         touched.dedup();
+        for &y in &touched {
+            if let Some(arc) = self.years.get_mut(&y)
+                && !arc.is_sorted_by_key(|l| l.ts)
+            {
+                Arc::make_mut(arc).sort_by_key(|l| l.ts);
+            }
+        }
         report.years = touched;
         if !report.years.is_empty() {
             self.version += 1;
@@ -398,8 +436,8 @@ impl ListenStore {
                 continue;
             }
             let path = year_file(dir, y);
-            let listens = self.years.get(&y).map_or(&[][..], Vec::as_slice);
-            let raw = self.raw.get(&y).map_or(&[][..], Vec::as_slice);
+            let listens = self.years.get(&y).map_or(&[][..], |v| v.as_slice());
+            let raw = self.raw.get(&y).map_or(&[][..], |v| v.as_slice());
             if listens.is_empty() && raw.is_empty() {
                 match fs::remove_file(&path) {
                     Ok(()) => {}
@@ -437,8 +475,8 @@ impl ListenStore {
             if self.poisoned.contains(&y) {
                 continue;
             }
-            let listens = self.years.get(&y).map_or(&[][..], Vec::as_slice);
-            let raw = self.raw.get(&y).map_or(&[][..], Vec::as_slice);
+            let listens = self.years.get(&y).map_or(&[][..], |v| v.as_slice());
+            let raw = self.raw.get(&y).map_or(&[][..], |v| v.as_slice());
             if listens.is_empty() && raw.is_empty() {
                 continue;
             }
@@ -451,11 +489,11 @@ impl ListenStore {
     pub fn remove_source(&mut self, src: ListenSource) -> Vec<i32> {
         let mut touched = Vec::new();
         for (&y, v) in self.years.iter_mut() {
-            let before = v.len();
-            v.retain(|l| l.src != src);
-            if v.len() != before {
-                touched.push(y);
+            if !v.iter().any(|l| l.src == src) {
+                continue;
             }
+            Arc::make_mut(v).retain(|l| l.src != src);
+            touched.push(y);
         }
         self.years.retain(|_, v| !v.is_empty());
         if !touched.is_empty() {
