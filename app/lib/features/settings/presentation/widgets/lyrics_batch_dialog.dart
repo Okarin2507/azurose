@@ -115,9 +115,17 @@ class _LyricsBatchDialogState extends ConsumerState<LyricsBatchDialog> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ThemeData theme = Theme.of(context);
-    final ProjectionState projection = ref.watch(projectionProvider);
-    final LyricsBatchProgress? progress = projection.lyricsBatchProgress;
-    final LyricsBatchSummary? summary = projection.lyricsBatchFinished;
+    final ({LyricsBatchProgress? progress, LyricsBatchSummary? summary}) batch =
+        ref.watch(
+          projectionProvider.select(
+            (ProjectionState s) => (
+              progress: s.lyricsBatchProgress,
+              summary: s.lyricsBatchFinished,
+            ),
+          ),
+        );
+    final LyricsBatchProgress? progress = batch.progress;
+    final LyricsBatchSummary? summary = batch.summary;
     final AppSettings? settings = ref
         .watch(settingsForLyricsBatchProvider)
         .value;

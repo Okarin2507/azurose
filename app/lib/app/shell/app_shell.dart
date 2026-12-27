@@ -61,18 +61,31 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final ProjectionState projection = ref.watch(projectionProvider);
+    final ({
+      ProjectionStatus status,
+      bool restoredFromBackup,
+      bool hasCurrentTrack,
+    })
+    shellProjection = ref.watch(
+      projectionProvider.select(
+        (ProjectionState s) => (
+          status: s.status,
+          restoredFromBackup: s.snapshot?.libraryMeta.restoredFromBackup ?? false,
+          hasCurrentTrack: s.snapshot?.playback.current != null,
+        ),
+      ),
+    );
     _restoredDialog.maybeShow(
       context,
-      projection.snapshot?.libraryMeta.restoredFromBackup ?? false,
+      shellProjection.restoredFromBackup,
       mounted: () => mounted,
       onRescan: () =>
           ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
     );
-    if (projection.status == ProjectionStatus.stopped) {
+    if (shellProjection.status == ProjectionStatus.stopped) {
       return const Scaffold(body: SizedBox.shrink());
     }
-    if (projection.status == ProjectionStatus.failed) {
+    if (shellProjection.status == ProjectionStatus.failed) {
       return Scaffold(
         body: StateMessage(
           icon: AzuroseIcons.close,
@@ -197,7 +210,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             layerVisible ||
             (capabilities.isIos &&
                 width >= 600 &&
-                projection.snapshot?.playback.current == null),
+                !shellProjection.hasCurrentTrack),
         left: true,
         right: true,
         child: body,

@@ -111,6 +111,20 @@ final class PlaybackState {
     durationS: durationS ?? this.durationS,
     buffering: buffering ?? this.buffering,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlaybackState &&
+          current == other.current &&
+          playing == other.playing &&
+          positionS == other.positionS &&
+          durationS == other.durationS &&
+          buffering == other.buffering;
+
+  @override
+  int get hashCode =>
+      Object.hash(current, playing, positionS, durationS, buffering);
 }
 
 /// One row address in the two-section queue (WP5.4, O-15): its section plus
@@ -311,6 +325,36 @@ final class AudioState {
 
   /// Coded not-bit-perfect reasons (GAP-E8); empty when perfect or unknown.
   final List<BitPerfectReason> bitPerfectReasons;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! AudioState) return false;
+    if (volume != other.volume ||
+        muted != other.muted ||
+        outputLabel != other.outputLabel ||
+        bitPerfectStatus != other.bitPerfectStatus ||
+        isDirect != other.isDirect ||
+        bitPerfectKind != other.bitPerfectKind ||
+        bitPerfectReasons.length != other.bitPerfectReasons.length) {
+      return false;
+    }
+    for (int i = 0; i < bitPerfectReasons.length; i++) {
+      if (bitPerfectReasons[i] != other.bitPerfectReasons[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    volume,
+    muted,
+    outputLabel,
+    bitPerfectStatus,
+    isDirect,
+    bitPerfectKind,
+    Object.hashAll(bitPerfectReasons),
+  );
 }
 
 /// Library counts and generation.

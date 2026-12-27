@@ -20,6 +20,20 @@ class FullPlayerGlassTabs extends StatelessWidget {
 
   final bool onDarkBackdrop;
 
+  static Color? _cachedDarkSeed;
+  static ColorScheme? _cachedDarkScheme;
+
+  static ColorScheme _darkSchemeFor(Color seed) {
+    if (_cachedDarkSeed != seed || _cachedDarkScheme == null) {
+      _cachedDarkSeed = seed;
+      _cachedDarkScheme = ColorScheme.fromSeed(
+        seedColor: seed,
+        brightness: Brightness.dark,
+      );
+    }
+    return _cachedDarkScheme!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final ThemeData base = Theme.of(context);
@@ -27,10 +41,7 @@ class FullPlayerGlassTabs extends StatelessWidget {
     if (onDarkBackdrop) {
       final ColorScheme darkScheme = base.brightness == Brightness.dark
           ? scheme
-          : ColorScheme.fromSeed(
-              seedColor: scheme.primary,
-              brightness: Brightness.dark,
-            );
+          : _darkSchemeFor(scheme.primary);
       final Color glassFill = Color.alphaBlend(
         darkScheme.primary.withValues(alpha: 0.12),
         darkScheme.surfaceContainerLow,

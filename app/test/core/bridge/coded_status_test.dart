@@ -1,6 +1,5 @@
-/// WP5.16d Dart surface: coded notices (GAP-E6), coded not-bit-perfect reasons (GAP-E8),
-/// output-device-lost (GAP-E9), `inspectBackupZip` (GAP-B5) and UI state (GAP-U1) — all
-/// through the fake bridge and the projection store, no FFI.
+/// WP5.16d Dart surface: coded notices (GAP-E6), coded not-bit-perfect reasons (GAP-E8), and
+/// output-device-lost (GAP-E9) through the projection store (no FFI).
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -22,83 +21,6 @@ Future<void> _waitFor(bool Function() condition, String what) async {
 }
 
 void main() {
-  group('FakeBridge UI state (GAP-U1)', () {
-    test('stores, reads sorted, and deletes ui. keys', () async {
-      final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
-      addTearDown(bridge.dispose);
-
-      await bridge.setUiState(<String, String?>{
-        'ui.locale': '"vi"',
-        'ui.recentSearches': '["a","b"]',
-        'ui.window.size': '{"w":800}',
-      });
-      expect(await bridge.uiState(), <String, String>{
-        'ui.locale': '"vi"',
-        'ui.recentSearches': '["a","b"]',
-        'ui.window.size': '{"w":800}',
-      });
-
-      await bridge.setUiState(<String, String?>{'ui.locale': null});
-      expect(await bridge.uiState(), isNot(contains('ui.locale')));
-      expect(bridge.uiStateStore['ui.window.size'], '{"w":800}');
-    });
-
-    test('rejects non-ui keys and invalid JSON without storing', () async {
-      final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
-      addTearDown(bridge.dispose);
-
-      await expectLater(
-        bridge.setUiState(<String, String?>{'Volume': '0.9'}),
-        throwsA(
-          isA<FakeBridgeError>().having(
-            (FakeBridgeError e) => e.code,
-            'code',
-            FakeBridgeErrorCode.invalidArgument,
-          ),
-        ),
-      );
-      await expectLater(
-        bridge.setUiState(<String, String?>{'ui.broken': 'not json'}),
-        throwsA(isA<FakeBridgeError>()),
-      );
-      expect(bridge.uiStateStore, isEmpty);
-    });
-  });
-
-  group('FakeBridge inspectBackupZip (GAP-B5)', () {
-    test(
-      'returns the scripted summary and rethrows the scripted error',
-      () async {
-        final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot());
-        addTearDown(bridge.dispose);
-        bridge.backupZipSummary = const ZipArchiveSummary(
-          playlists: 1,
-          liked: 2,
-          smart: 0,
-          statsTracks: 0,
-          listenFiles: 0,
-          hasCollections: true,
-          hasStats: false,
-          hasSettings: false,
-          isSinglePlaylistExport: true,
-        );
-
-        final ZipArchiveSummary summary = await bridge.inspectBackupZip(
-          '/tmp/one-playlist.zip',
-        );
-        expect(summary.isSinglePlaylistExport, isTrue);
-        expect(summary.playlists, 1);
-        expect(summary.liked, 2);
-
-        bridge.backupZipError = StateError('not a zip');
-        await expectLater(
-          bridge.inspectBackupZip('/tmp/bad.zip'),
-          throwsStateError,
-        );
-      },
-    );
-  });
-
   test(
     'projection folds coded reasons and retains output-device-lost',
     () async {

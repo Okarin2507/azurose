@@ -62,7 +62,7 @@ void main() {
       );
     });
 
-    test('a palette for another track is stale and dropped', () {
+    test('a palette for another track holds the current seed until replaced', () {
       expect(
         seedForAccent(
           accent: const AccentState(
@@ -72,7 +72,7 @@ void main() {
           currentTrackKey: '/music/one.flac',
           accentFromCover: true,
         ),
-        defaultAccentSeed,
+        isNull,
       );
     });
 

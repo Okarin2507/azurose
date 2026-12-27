@@ -360,6 +360,9 @@ class DesktopPlayerBar extends ConsumerWidget {
 
         return Material(
           color: scheme.surfaceContainer,
+          animationDuration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
           child: DecoratedBox(
             decoration: BoxDecoration(
               border: Border(

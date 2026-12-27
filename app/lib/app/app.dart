@@ -24,6 +24,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Caches the most recent `(seed, brightness)` themes so unrelated `AzuroseApp` rebuilds
+/// (locale, power tier, animation setting) do not rerun `ColorScheme.fromSeed` twice.
+final class _ThemePairCache {
+  int? seed;
+  ThemeData? light;
+  ThemeData? dark;
+}
+
+final _ThemePairCache _themeCache = _ThemePairCache();
+
 /// The running app.
 class AzuroseApp extends ConsumerWidget {
   const AzuroseApp({required this.themeSetup, super.key});
@@ -31,6 +41,26 @@ class AzuroseApp extends ConsumerWidget {
   /// The seed and the colour-scheme preference read at bootstrap; the live
   /// theme controller starts from it and keys its family entry by it.
   final ThemeSetup themeSetup;
+
+  static final PageTransitionsTheme _pageTransitions = () {
+    // Review r1: the MediaQuery override alone left page transitions animating; the
+    // theme's builder returns pages unanimated when animations are disabled.
+    // WP9.7: iOS detail routes keep the native Cupertino horizontal transition and
+    // left-edge back-swipe inside the Material 3 Expressive shell (the builder adds
+    // the back-gesture detector to MaterialPageRoute); every other platform keeps the
+    // animations-aware fade. The Cupertino builder is the stock Material default for
+    // iOS, read here without importing a Cupertino widget into the app layer.
+    final PageTransitionsBuilder iosPageTransitions =
+        const PageTransitionsTheme().builders[TargetPlatform.iOS]!;
+    return PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        for (final TargetPlatform platform in TargetPlatform.values)
+          platform: platform == TargetPlatform.iOS
+              ? iosPageTransitions
+              : const AnimationsAwarePageTransitionsBuilder(),
+      },
+    );
+  }();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -56,32 +86,22 @@ class AzuroseApp extends ConsumerWidget {
       ),
     );
     final bool animationsEnabled = animationsSetting && tierAnimations;
-    final Color seed = Color(0xFF000000 | effective.seed);
-    // Review r1: the MediaQuery override alone left page transitions animating; the
-    // theme's builder returns pages unanimated when animations are disabled.
-    // WP9.7: iOS detail routes keep the native Cupertino horizontal transition and
-    // left-edge back-swipe inside the Material 3 Expressive shell (the builder adds
-    // the back-gesture detector to MaterialPageRoute); every other platform keeps the
-    // animations-aware fade. The Cupertino builder is the stock Material default for
-    // iOS, read here without importing a Cupertino widget into the app layer.
-    final PageTransitionsBuilder iosPageTransitions =
-        const PageTransitionsTheme().builders[TargetPlatform.iOS]!;
-    final PageTransitionsTheme pageTransitions = PageTransitionsTheme(
-      builders: <TargetPlatform, PageTransitionsBuilder>{
-        for (final TargetPlatform platform in TargetPlatform.values)
-          platform: platform == TargetPlatform.iOS
-              ? iosPageTransitions
-              : const AnimationsAwarePageTransitionsBuilder(),
-      },
-    );
-    final ThemeData light = buildTheme(
-      seed: seed,
-      brightness: Brightness.light,
-    ).copyWith(pageTransitionsTheme: pageTransitions);
-    final ThemeData dark = buildTheme(
-      seed: seed,
-      brightness: Brightness.dark,
-    ).copyWith(pageTransitionsTheme: pageTransitions);
+    if (_themeCache.seed != effective.seed ||
+        _themeCache.light == null ||
+        _themeCache.dark == null) {
+      final Color seed = Color(0xFF000000 | effective.seed);
+      _themeCache.seed = effective.seed;
+      _themeCache.light = buildTheme(
+        seed: seed,
+        brightness: Brightness.light,
+      ).copyWith(pageTransitionsTheme: _pageTransitions);
+      _themeCache.dark = buildTheme(
+        seed: seed,
+        brightness: Brightness.dark,
+      ).copyWith(pageTransitionsTheme: _pageTransitions);
+    }
+    final ThemeData light = _themeCache.light!;
+    final ThemeData dark = _themeCache.dark!;
     return AppShutdownObserver(
       child: AppLifecycleObserver(
         child: MaterialApp.router(
@@ -89,6 +109,10 @@ class AzuroseApp extends ConsumerWidget {
               AppLocalizations.of(context).appTitle,
           theme: light,
           darkTheme: dark,
+          // Decision #7 ([MOT-01]): skip the root 200ms AnimatedTheme rebuild storm on every
+          // track change; prominent player surfaces (FullPlayerBackdrop, PlayerBar) animate
+          // their colours locally without rebuilding the entire widget tree at 60–360 fps.
+          themeAnimationDuration: Duration.zero,
           themeMode: switch (effective.colorScheme) {
             ColorSchemePreference.system =>
               effective.systemDark == null

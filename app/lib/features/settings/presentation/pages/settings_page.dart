@@ -71,8 +71,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PlatformCapabilities capabilities = ref.watch(capabilitiesProvider);
-    final PlatformState platform =
-        ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty();
+    final PlatformState platform = ref.watch(
+      snapshotProvider.select(
+        (AppSnapshot? s) => s?.platform ?? const PlatformState.empty(),
+      ),
+    );
     final bool ytmCompiled = ref.watch(
       projectionProvider.select((ProjectionState state) => state.ytmCompiled),
     );

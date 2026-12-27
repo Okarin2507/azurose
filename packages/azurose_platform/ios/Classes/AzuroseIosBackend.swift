@@ -938,7 +938,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         fadeDurationS = 0
         fadeStartUptime = 0
         loadEpoch &+= 1
-        streamPlayer.stop()
+        if !Self.isStreamSource(item.source) {
+            streamPlayer.stop()
+        }
         activePcmPump?.stop()
         activePcmPump = nil
         if engine.isRunning {
@@ -1123,7 +1125,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
 
     private static func streamAudioURL(for item: MediaItemU) -> URL? {
         switch item.source {
-        case .stream(let urlStr), .streamWithVideo(let urlStr, _):
+        case .stream(let urlStr), .streamWithVideo(_, let urlStr):
             guard let url = URL(string: urlStr), url.scheme?.lowercased() == "https" else {
                 return nil
             }
@@ -1143,6 +1145,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         guard let audioURL = URL(string: audioUrlString),
               audioURL.scheme?.lowercased() == "https"
         else {
+            streamPlayer.stop()
             failLoadLocked(item: item, reason: "Invalid stream URL", kind: "network")
             return
         }

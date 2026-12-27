@@ -40,9 +40,17 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()
 
+    private struct PendingRequest {
+        let loadingRequest: AVAssetResourceLoadingRequest
+        let offset: Int64
+        let requestedEnd: Int64?
+    }
+
     private let lock = NSLock()
     private var activeTasks: [ObjectIdentifier: URLSessionDataTask] = [:]
     private var bgTask: URLSessionDataTask?
+    private var bgRange: (start: Int64, endInclusive: Int64)?
+    private var waitingRequests: [PendingRequest] = []
     private var cachedContentLength: Int64?
     private var cachedContentType: String?
     private let tempBuffer: IosStreamTempBuffer?
@@ -101,7 +109,7 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
     }
 
     func cancelAll() {
-        let tasks: [URLSessionDataTask] = withLock {
+        let (tasks, waiters): ([URLSessionDataTask], [PendingRequest]) = withLock {
             self.cancelled = true
             self.onFullyLoadedCallback = nil
             var list = Array(self.activeTasks.values)
@@ -109,12 +117,19 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
             if let bg = self.bgTask {
                 list.append(bg)
                 self.bgTask = nil
+                self.bgRange = nil
             }
+            let pending = self.waitingRequests
+            self.waitingRequests.removeAll()
             self.tempBuffer?.closeAndRemove()
-            return list
+            return (list, pending)
         }
         for task in tasks {
             task.cancel()
+        }
+        let cancelErr = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
+        for waiter in waiters where !waiter.loadingRequest.isCancelled {
+            waiter.loadingRequest.finishLoading(with: cancelErr)
         }
         session.invalidateAndCancel()
     }
@@ -147,7 +162,10 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
         didCancel loadingRequest: AVAssetResourceLoadingRequest
     ) {
         let key = ObjectIdentifier(loadingRequest)
-        let task: URLSessionDataTask? = withLock { self.activeTasks.removeValue(forKey: key) }
+        let task: URLSessionDataTask? = withLock {
+            self.waitingRequests.removeAll { ObjectIdentifier($0.loadingRequest) == key }
+            return self.activeTasks.removeValue(forKey: key)
+        }
         task?.cancel()
     }
 
@@ -214,10 +232,17 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
         if let dataRequest = loadingRequest.dataRequest,
            let cachedSlice = readCachedPrefix(offset: offset, requestedEnd: requestedEnd)
         {
+            let infoMeta: (Int64?, String?) = withLock {
+                (self.cachedContentLength, self.cachedContentType)
+            }
+            if let infoRequest = loadingRequest.contentInformationRequest,
+               let knownLen = infoMeta.0
+            {
+                fillContentInfo(infoRequest, length: knownLen, contentType: infoMeta.1)
+            }
             dataRequest.respond(with: cachedSlice)
             let nextOffset = offset + Int64(cachedSlice.count)
-            let knownTotal = withLock { self.cachedContentLength }
-            if let knownTotal, nextOffset >= knownTotal {
+            if let knownTotal = infoMeta.0, nextOffset >= knownTotal {
                 loadingRequest.finishLoading()
                 return
             }
@@ -227,6 +252,31 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
             }
             fetchChunk(loadingRequest: loadingRequest, offset: nextOffset, requestedEnd: requestedEnd)
             return
+        }
+
+        // Single-flight coalescing: if the background fill is already fetching the range that
+        // covers `offset`, wait for it to land in `tempBuffer` instead of issuing a duplicate
+        // parallel HTTP request for the same 1 MiB chunk.
+        if !isVideo, loadingRequest.dataRequest != nil {
+            let coalesced: Bool = withLock {
+                guard let buffer = tempBuffer, !buffer.isClosed,
+                      bgTask != nil, let range = bgRange,
+                      offset >= range.start, offset <= range.endInclusive
+                else {
+                    return false
+                }
+                waitingRequests.append(
+                    PendingRequest(
+                        loadingRequest: loadingRequest,
+                        offset: offset,
+                        requestedEnd: requestedEnd
+                    )
+                )
+                return true
+            }
+            if coalesced {
+                return
+            }
         }
 
         let maxChunkEnd = offset + Self.chunkBytes - 1
@@ -377,7 +427,7 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
     private func scheduleBackgroundFillOnQueue() {
         guard let buffer = tempBuffer else { return }
         let plan: (start: Int64, endInclusive: Int64)? = withLock {
-            guard !cancelled, bgTask == nil, !fullyLoadedNotified else { return nil }
+            guard !cancelled, !buffer.isClosed, bgTask == nil, !fullyLoadedNotified else { return nil }
             if let total = cachedContentLength {
                 guard total > 0, total <= Self.maxCachedStreamBytes else { return nil }
                 let frontier = buffer.contiguousBytes
@@ -409,14 +459,34 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
         let task = session.dataTask(with: request) { [weak self] data, response, error in
             guard let self = self else { return }
             self.queue.async {
-                self.withLock { self.bgTask = nil }
-                guard !self.withLock({ self.cancelled }) else { return }
+                let (waiters, wasCancelled) = self.withLock { () -> ([PendingRequest], Bool) in
+                    self.bgTask = nil
+                    self.bgRange = nil
+                    let list = self.waitingRequests
+                    self.waitingRequests.removeAll()
+                    return (list, self.cancelled)
+                }
+                guard !wasCancelled else {
+                    let cancelErr = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
+                    for waiter in waiters where !waiter.loadingRequest.isCancelled {
+                        waiter.loadingRequest.finishLoading(with: cancelErr)
+                    }
+                    return
+                }
                 guard error == nil,
                       let http = response as? HTTPURLResponse,
                       http.statusCode == 200 || http.statusCode == 206,
                       let bytes = data, !bytes.isEmpty
                 else {
-                    // Best-effort background fill: never fail active AVPlayer requests.
+                    // Best-effort background fill: wake any coalesced AVPlayer requests so they
+                    // fall back to direct fetching instead of stalling.
+                    for waiter in waiters {
+                        self.fetchChunk(
+                            loadingRequest: waiter.loadingRequest,
+                            offset: waiter.offset,
+                            requestedEnd: waiter.requestedEnd
+                        )
+                    }
                     return
                 }
                 let totalLength = Self.parseTotalLength(http: http, fallbackDataCount: bytes.count, offset: plan.start)
@@ -430,6 +500,13 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
                 guard let total = totalLength ?? self.withLock({ self.cachedContentLength }),
                       total > 0, total <= Self.maxCachedStreamBytes
                 else {
+                    for waiter in waiters {
+                        self.fetchChunk(
+                            loadingRequest: waiter.loadingRequest,
+                            offset: waiter.offset,
+                            requestedEnd: waiter.requestedEnd
+                        )
+                    }
                     return
                 }
                 let delivered: Data
@@ -440,12 +517,27 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, URLSe
                     delivered = bytes
                 }
                 self.appendContiguousCacheOnQueue(offset: plan.start, data: delivered, totalLength: total)
+                // Start the next sequential chunk before draining waiters so any waiter that
+                // finishes the newly cached chunk immediately coalesces onto the next bgTask.
                 if !self.isFullyLoaded {
                     self.scheduleBackgroundFillOnQueue()
                 }
+                for waiter in waiters where !waiter.loadingRequest.isCancelled {
+                    if let infoRequest = waiter.loadingRequest.contentInformationRequest {
+                        self.fillContentInfo(infoRequest, length: total, contentType: contentType)
+                    }
+                    self.fetchChunk(
+                        loadingRequest: waiter.loadingRequest,
+                        offset: waiter.offset,
+                        requestedEnd: waiter.requestedEnd
+                    )
+                }
             }
         }
-        withLock { self.bgTask = task }
+        withLock {
+            self.bgTask = task
+            self.bgRange = (plan.start, plan.endInclusive)
+        }
         task.resume()
     }
 

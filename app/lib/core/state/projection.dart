@@ -187,6 +187,16 @@ final class ProjectionController extends Notifier<ProjectionState> {
     }
     final AppSnapshot snapshot = state.snapshot!;
     _appliedSeq = event.seq;
+    if (event.positionS != null) {
+      _setPosition(event.positionS!);
+    }
+
+    // A position tick is the only change: it goes to the ValueNotifier above and stops here, so
+    // no PlaybackState allocation or provider rebuild runs four times a second (§7.3 rule 4).
+    if (!eventChangesProjectionState(event)) {
+      return;
+    }
+
     if (event.scanProgress != null) {
       _scanFinishTimer?.cancel();
       _scanFinishTimer = null;
@@ -194,17 +204,20 @@ final class ProjectionController extends Notifier<ProjectionState> {
       _scheduleScanFinishClear();
     }
 
-    final PlaybackState playback = snapshot.playback.copyWith(
-      current: event.current,
-      clearCurrent: event.currentChanged && event.current == null,
-      playing: event.playing,
-      durationS: event.durationS,
-      buffering: event.buffering,
-    );
-
-    if (event.positionS != null) {
-      _setPosition(event.positionS!);
-    }
+    final bool playbackChanged =
+        event.currentChanged ||
+        event.playing != null ||
+        event.durationS != null ||
+        event.buffering != null;
+    final PlaybackState playback = playbackChanged
+        ? snapshot.playback.copyWith(
+            current: event.current,
+            clearCurrent: event.currentChanged && event.current == null,
+            playing: event.playing,
+            durationS: event.durationS,
+            buffering: event.buffering,
+          )
+        : snapshot.playback;
 
     final bool quitRequested = state.quitRequested || event.quitRequested;
     final WindowAction? windowAction = event.windowAction ?? state.windowAction;
@@ -233,12 +246,6 @@ final class ProjectionController extends Notifier<ProjectionState> {
     final int? lyricsBatchJobId = progressJobId ?? state.lyricsBatchJobId;
     final bool staleSummary =
         progressJobId != null && progressJobId != state.lyricsBatchJobId;
-
-    // A position tick is the only change: it goes to the ValueNotifier above and stops here, so
-    // no provider rebuild runs four times a second (§7.3 rule 4).
-    if (!eventChangesProjectionState(event)) {
-      return;
-    }
 
     AudioState audio = snapshot.audio;
     final AudioPatch? patch = event.audio;
@@ -318,17 +325,28 @@ final class ProjectionController extends Notifier<ProjectionState> {
         statsGeneration: event.statsChanged
             ? snapshot.statsGeneration + 1
             : null,
-        platform: snapshot.platform.copyWith(
-          devices: event.devices,
-          directStatus: event.directStatus,
-          streamInfo: event.streamInfo,
-          clearStreamInfo: event.streamInfoChanged && event.streamInfo == null,
-          systemDark: event.systemDark,
-          trayAvailable: event.trayAvailable,
-          accent: event.accent,
-          power: event.power,
-          discordStatus: event.discordStatus,
-        ),
+        platform:
+            (event.devices != null ||
+                event.directStatus != null ||
+                event.streamInfoChanged ||
+                event.systemDark != null ||
+                event.trayAvailable != null ||
+                event.accent != null ||
+                event.power != null ||
+                event.discordStatus != null)
+            ? snapshot.platform.copyWith(
+                devices: event.devices,
+                directStatus: event.directStatus,
+                streamInfo: event.streamInfo,
+                clearStreamInfo:
+                    event.streamInfoChanged && event.streamInfo == null,
+                systemDark: event.systemDark,
+                trayAvailable: event.trayAvailable,
+                accent: event.accent,
+                power: event.power,
+                discordStatus: event.discordStatus,
+              )
+            : snapshot.platform,
         // Keep the snapshot's YouTube Music slice in sync with ProjectionState's YTM fields so
         // `state.snapshot!.ytm*` never goes stale relative to `state.ytm*`.
         ytmAuth: ytmAuth,

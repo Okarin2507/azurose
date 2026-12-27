@@ -206,7 +206,11 @@ class _LibrarySectionState extends ConsumerState<LibrarySection> {
         visibleRows(
           SettingsGroupId.library,
           capabilities,
-          ref.watch(snapshotProvider)?.platform ?? const PlatformState.empty(),
+          ref.watch(
+            snapshotProvider.select(
+              (AppSnapshot? s) => s?.platform ?? const PlatformState.empty(),
+            ),
+          ),
           ytmCompiled: ref.watch(
             projectionProvider.select(
               (ProjectionState state) => state.ytmCompiled,

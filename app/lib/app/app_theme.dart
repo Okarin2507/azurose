@@ -117,9 +117,10 @@ final class AppThemeState {
 /// The seed Rust's `scheme_seed` derives for [accent], or null to keep the
 /// current seed (no accent reported yet).
 ///
-/// Mirrors the Rust rule exactly: the palette accent wins only when
-/// accent-from-cover is on and the palette is vivid; a palette that belongs
-/// to a different track than [currentTrackKey] is stale and dropped.
+/// Mirrors the Rust rule for the current track: the palette accent wins only
+/// when accent-from-cover is on and the palette is vivid; a palette that
+/// belongs to a different track than [currentTrackKey] is held (returns null)
+/// until the new track's palette arrives.
 int? seedForAccent({
   required AccentState? accent,
   required String? currentTrackKey,
@@ -134,7 +135,10 @@ int? seedForAccent({
     return defaultAccentSeed;
   }
   if (accent.trackId != null && accent.trackId != currentTrackKey) {
-    return defaultAccentSeed;
+    // Hold the previous track's seed until the new track's AccentPaletteChanged arrives
+    // (the engine immediately sends `palette: None` for tracks without artwork), avoiding
+    // a transient flash to the default orange accent on every track change.
+    return null;
   }
   final CoverPalette? palette = accent.palette;
   if (palette == null || !palette.vivid) {
