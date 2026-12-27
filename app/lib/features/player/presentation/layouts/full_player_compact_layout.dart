@@ -251,7 +251,8 @@ class _CenterStage extends StatelessWidget {
                     cornerRadius: 20,
                     onSwipePrevious: onSwipePrevious,
                     onSwipeNext: onSwipeNext,
-                    onSwipeDown: onClose,
+                    // Parent CompactPlayerSurface handles interactive drag-to-dismiss.
+                    onSwipeDown: null,
                   )
                 : FullPlayerCover(
                     coverPath: coverPath,
@@ -262,7 +263,7 @@ class _CenterStage extends StatelessWidget {
                     playing: playing,
                     onSwipePrevious: onSwipePrevious,
                     onSwipeNext: onSwipeNext,
-                    onSwipeDown: onClose,
+                    onSwipeDown: null,
                   ),
           );
         },
