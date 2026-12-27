@@ -232,11 +232,12 @@ impl Coordinator {
             && !self.shutting_down
             && let Some(art_id) =
                 listen_art_cache::listen_art_id(&listen.artist, &listen.album, &listen.title)
-            && listen_art_cache::resolve_listen_art_path(&art_id).is_none()
         {
             let src_path = CoverPaths::ytm_art_path(vid);
             tokio::task::spawn_blocking(move || {
-                if let Ok(bytes) = std::fs::read(&src_path) {
+                if listen_art_cache::resolve_listen_art_path(&art_id).is_none()
+                    && let Ok(bytes) = std::fs::read(&src_path)
+                {
                     let _ = listen_art_cache::save_listen_art(&art_id, &bytes);
                 }
             });
