@@ -477,14 +477,20 @@ void main() {
         containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
         await tester.pumpAndSettle();
 
+        final double startDy = tester
+            .getTopLeft(find.byType(FullPlayerCover))
+            .dy;
         final TestGesture shortDrag = await tester.startGesture(
           tester.getCenter(find.byType(FullPlayerCover)),
         );
+        await shortDrag.moveBy(const Offset(0, 25));
+        await tester.pump();
         await shortDrag.moveBy(const Offset(0, 60));
         await tester.pump();
         final double midDy = tester
             .getTopLeft(find.byType(FullPlayerCover))
             .dy;
+        expect(midDy, greaterThan(startDy));
         await shortDrag.up();
         await tester.pumpAndSettle();
         expect(find.byType(FullPlayerPage), findsOneWidget);

@@ -6,6 +6,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The Stats page header.
@@ -65,7 +66,7 @@ class StatsHeaderSection extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                const LinearProgressIndicator(),
+                const AzuroseLinearProgress(),
                 const SizedBox(height: 4),
                 Text(
                   l10n.statsImporting(state.importingFile!),

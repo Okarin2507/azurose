@@ -14,6 +14,7 @@ import 'package:azurose/features/stats/presentation/sections/overview_section.da
 import 'package:azurose/features/stats/presentation/sections/rankings_section.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_pane_switcher.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The Stats tab content for the current controller [state].
@@ -89,7 +90,7 @@ class StatsBodySection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          if (state.showProgress) const LinearProgressIndicator(),
+          if (state.showProgress) const AzuroseLinearProgress(),
           const SizedBox(height: 12),
           Text(
             l10n.statsCalculating,
@@ -170,7 +171,7 @@ class StatsBodySection extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           if (state.pending && mismatch) ...<Widget>[
-            const LinearProgressIndicator(),
+            const AzuroseLinearProgress(),
             const SizedBox(height: 12),
           ],
           if (state.failed)

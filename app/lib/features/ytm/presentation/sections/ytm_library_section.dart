@@ -12,6 +12,7 @@ import 'package:azurose/features/ytm/presentation/widgets/ytm_error_view.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_inline_error.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_track_row.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The YouTube Music library tab body.
@@ -82,7 +83,7 @@ class YtmLibrarySection extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              LinearProgressIndicator(),
+              AzuroseLinearProgress(),
               SizedBox(height: 16),
               SkeletonBox(height: 56),
               SizedBox(height: 12),
@@ -102,7 +103,7 @@ class YtmLibrarySection extends StatelessWidget {
         if (remote.loading)
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: LinearProgressIndicator(),
+            child: AzuroseLinearProgress(),
           ),
         if (remote.error != null)
           YtmInlineError(

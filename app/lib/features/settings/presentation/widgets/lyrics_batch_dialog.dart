@@ -13,26 +13,19 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/application/lyrics_batch_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_text_entry_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Opens the O6 dialog.
 Future<void> showLyricsBatchDialog(BuildContext context) {
   final Widget body = const LyricsBatchDialog();
-  if (MediaQuery.sizeOf(context).width < 600) {
-    return showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) => Dialog.fullscreen(child: body),
-    );
-  }
-  return showDialog<void>(
-    context: context,
-    builder: (BuildContext dialogContext) => Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 720),
-        child: body,
-      ),
-    ),
+  return showAzuroseAdaptiveDialog<void>(
+    context,
+    maxWidth: 620,
+    maxHeight: 720,
+    child: body,
   );
 }
 
@@ -201,7 +194,7 @@ class _LyricsBatchDialogState extends ConsumerState<LyricsBatchDialog> {
                         onPressed: running ? null : _addFolder,
                       ),
                     ),
-                    if (!_loaded) const LinearProgressIndicator(),
+                    if (!_loaded) const AzuroseLinearProgress(),
                     if (_targets.isEmpty && _loaded)
                       Text(
                         l10n.lyricsBatchNoTargets,
@@ -249,7 +242,7 @@ class _LyricsBatchDialogState extends ConsumerState<LyricsBatchDialog> {
                     ),
                     if (running) ...<Widget>[
                       const SizedBox(height: 12),
-                      LinearProgressIndicator(
+                      AzuroseLinearProgress(
                         value: progress.discoveredTotal > 0
                             ? progress.processed / progress.discoveredTotal
                             : null,

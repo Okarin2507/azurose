@@ -11,6 +11,7 @@ import 'package:azurose/features/ytm/presentation/sections/ytm_collection_header
 import 'package:azurose/features/ytm/presentation/widgets/ytm_detail_scaffold.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_inline_error.dart';
 import 'package:azurose/features/ytm/ytm.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -124,7 +125,7 @@ class YtmCollectionDetailPage extends ConsumerWidget {
                     ),
                     const SizedBox(height: 12),
                     if (remote?.loading == true)
-                      const LinearProgressIndicator(),
+                      const AzuroseLinearProgress(),
                     if (tracks.isEmpty && remote?.loading != true)
                       Padding(
                         padding: const EdgeInsets.all(24),

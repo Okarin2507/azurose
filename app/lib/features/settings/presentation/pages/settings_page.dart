@@ -26,6 +26,7 @@ import 'package:azurose/features/settings/presentation/widgets/settings_pane_swi
 import 'package:azurose/features/settings/presentation/widgets/settings_search_field.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -258,7 +259,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           loading: () => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              const LinearProgressIndicator(),
+              const AzuroseLinearProgress(),
               Expanded(
                 child: SkeletonPulseScope(
                   child: ListView(

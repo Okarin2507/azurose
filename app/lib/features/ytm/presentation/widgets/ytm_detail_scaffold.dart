@@ -17,6 +17,7 @@ import 'package:azurose/features/ytm/presentation/widgets/ytm_error_view.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_track_row.dart';
 import 'package:azurose/features/ytm/ytm.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -204,9 +205,9 @@ class _YtmDetailScaffoldState<T> extends ConsumerState<YtmDetailScaffold<T>> {
           : const Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                LinearProgressIndicator(),
+                AzuroseLinearProgress(),
                 SizedBox(height: 24),
-                Center(child: CircularProgressIndicator()),
+                ExcludeSemantics(child: Center(child: AzuroseCircularProgress())),
               ],
             );
     } else {

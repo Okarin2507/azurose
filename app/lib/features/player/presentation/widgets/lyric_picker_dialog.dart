@@ -8,6 +8,8 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/application/lyric_picker_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
+import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,20 +20,11 @@ Future<void> showLyricPicker(
   LyricsSaveTarget target = LyricsSaveTarget.sidecar,
 }) {
   final Widget body = LyricPickerDialog(track: track, target: target);
-  if (MediaQuery.sizeOf(context).width < 600) {
-    return showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) => Dialog.fullscreen(child: body),
-    );
-  }
-  return showDialog<void>(
-    context: context,
-    builder: (BuildContext dialogContext) => Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720, maxHeight: 760),
-        child: body,
-      ),
-    ),
+  return showAzuroseAdaptiveDialog<void>(
+    context,
+    maxWidth: 720,
+    maxHeight: 760,
+    child: body,
   );
 }
 
@@ -164,7 +157,7 @@ class _LyricPickerDialogState extends ConsumerState<LyricPickerDialog> {
                 ),
               ],
             ),
-            if (_searching || _applying) const LinearProgressIndicator(),
+            if (_searching || _applying) const AzuroseLinearProgress(),
             const SizedBox(height: 8),
             Expanded(
               child: _searching
