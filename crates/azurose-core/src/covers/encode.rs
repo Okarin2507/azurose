@@ -82,17 +82,17 @@ fn capped_dims(w: u32, h: u32, max_edge: u32) -> (u32, u32) {
     }
 }
 
-fn resize_pixels<P>(
-    buf: ImageBuffer<P, Vec<u8>>,
+fn resize_pixels_ref<P>(
+    buf: &ImageBuffer<P, Vec<u8>>,
     dst_w: u32,
     dst_h: u32,
-) -> Result<Vec<u8>, CoverError>
+) -> Result<std::borrow::Cow<'_, [u8]>, CoverError>
 where
     P: Pixel<Subpixel = u8>,
     ImageBuffer<P, Vec<u8>>: IntoImageView,
 {
     if (dst_w, dst_h) == (buf.width(), buf.height()) {
-        return Ok(buf.into_raw());
+        return Ok(std::borrow::Cow::Borrowed(buf.as_raw().as_slice()));
     }
     let pixel_type = buf
         .pixel_type()
@@ -100,9 +100,9 @@ where
     let mut dst = FirImage::new(dst_w, dst_h, pixel_type);
     let opts = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Mitchell));
     Resizer::new()
-        .resize(&buf, &mut dst, &opts)
+        .resize(buf, &mut dst, &opts)
         .map_err(|e| CoverError::Image(e.to_string()))?;
-    Ok(dst.into_vec())
+    Ok(std::borrow::Cow::Owned(dst.into_vec()))
 }
 
 /// Encodes a full-size cover fitted within `max_edge`. Opaque images become JPEG; images with
@@ -113,9 +113,16 @@ pub(crate) fn encode_capped_full_with_ext(
     quality: u8,
 ) -> Result<(Vec<u8>, &'static str), CoverError> {
     if img.color().has_alpha() {
-        let rgba = img.to_rgba8();
+        let owned;
+        let rgba = match img.as_rgba8() {
+            Some(buf) => buf,
+            None => {
+                owned = img.to_rgba8();
+                &owned
+            }
+        };
         let (dw, dh) = capped_dims(rgba.width(), rgba.height(), max_edge);
-        let pixels = resize_pixels(rgba, dw, dh)?;
+        let pixels = resize_pixels_ref(rgba, dw, dh)?;
         let mut out = Vec::new();
         PngEncoder::new(&mut out)
             .write_image(&pixels, dw, dh, ColorType::Rgba8.into())
@@ -132,9 +139,16 @@ pub fn encode_capped_jpeg(
     max_edge: u32,
     quality: u8,
 ) -> Result<Vec<u8>, CoverError> {
-    let rgb = img.to_rgb8();
+    let owned;
+    let rgb = match img.as_rgb8() {
+        Some(buf) => buf,
+        None => {
+            owned = img.to_rgb8();
+            &owned
+        }
+    };
     let (dw, dh) = capped_dims(rgb.width(), rgb.height(), max_edge);
-    let pixels = resize_pixels(rgb, dw, dh)?;
+    let pixels = resize_pixels_ref(rgb, dw, dh)?;
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, quality)
         .encode(&pixels, dw, dh, ColorType::Rgb8.into())

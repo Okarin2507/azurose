@@ -106,8 +106,8 @@ struct _AzuroseVideoTexture {
   GMutex mutex;
   uint8_t* pixels;
   size_t capacity;
-  uint32_t last_width;
-  uint32_t last_height;
+  // Packed `(uint64_t{width} << 32) | height` so main/raster threads never read a torn pair.
+  uint64_t last_size;
   gboolean active;
 };
 
@@ -136,8 +136,9 @@ static gboolean azurose_video_texture_copy_pixels(FlPixelBufferTexture* texture,
                                            &frame_width, &frame_height, &generation);
       if (result > 0 && self->pixels != nullptr &&
           static_cast<size_t>(result) <= self->capacity) {
-        self->last_width = frame_width;
-        self->last_height = frame_height;
+        const uint64_t packed_size =
+            (static_cast<uint64_t>(frame_width) << 32) | frame_height;
+        __atomic_store_n(&self->last_size, packed_size, __ATOMIC_RELEASE);
         *out_buffer = self->pixels;
         *width = frame_width;
         *height = frame_height;
@@ -202,8 +203,7 @@ static void azurose_video_texture_init(AzuroseVideoTexture* self) {
   g_mutex_init(&self->mutex);
   self->pixels = nullptr;
   self->capacity = 0;
-  self->last_width = 0;
-  self->last_height = 0;
+  self->last_size = 0;
   self->active = TRUE;
 }
 
@@ -220,8 +220,7 @@ void azurose_video_texture_clear(AzuroseVideoTexture* texture) {
   // Only stop publishing frames here: the pixel buffer may still be read by Flutter's
   // raster thread and is freed in finalize once the registrar drops its reference.
   texture->active = FALSE;
-  texture->last_width = 0;
-  texture->last_height = 0;
+  __atomic_store_n(&texture->last_size, 0, __ATOMIC_RELEASE);
   g_mutex_unlock(&texture->mutex);
 }
 
@@ -319,26 +318,24 @@ gboolean pump_frame(gpointer user_data) {
     // Hidden/pending: reset so showing the same frame again marks it once and Dart
     // restores the glass loading placeholder until the next real frame lands.
     self->last_generation = 0;
-    g_mutex_lock(&self->texture->mutex);
-    self->texture->last_width = 0;
-    self->texture->last_height = 0;
-    g_mutex_unlock(&self->texture->mutex);
+    __atomic_store_n(&self->texture->last_size, 0, __ATOMIC_RELEASE);
     emit_frame_metrics(self, FALSE, 0.0, 0, 0);
     return G_SOURCE_CONTINUE;
   }
-  if (generation != self->last_generation && self->registrar != nullptr) {
+  const bool new_generation = generation != self->last_generation;
+  if (new_generation && self->registrar != nullptr) {
     if (fl_texture_registrar_mark_texture_frame_available(
             self->registrar, FL_TEXTURE(self->texture))) {
       self->last_generation = generation;
     }
   }
-  uint32_t frame_width = 0;
-  uint32_t frame_height = 0;
-  g_mutex_lock(&self->texture->mutex);
-  frame_width = self->texture->last_width;
-  frame_height = self->texture->last_height;
-  g_mutex_unlock(&self->texture->mutex);
-  if (frame_width > 0 && frame_height > 0) {
+  const uint64_t packed_size =
+      __atomic_load_n(&self->texture->last_size, __ATOMIC_ACQUIRE);
+  const uint32_t frame_width = static_cast<uint32_t>(packed_size >> 32);
+  const uint32_t frame_height = static_cast<uint32_t>(packed_size & 0xFFFFFFFFu);
+  if (frame_width > 0 && frame_height > 0 &&
+      (new_generation || !self->metrics_initialized ||
+       !self->reported_has_frame)) {
     // Prefer the surface-size-independent source/cropped aspect from VideoFrameSlot::aspect()
     // so Flutter's layout never oscillates against mpv's even-rounded render_size().
     double aspect =

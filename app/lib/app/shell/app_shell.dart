@@ -365,7 +365,8 @@ class _SpringPresenceState extends State<_SpringPresence>
       animation: _c,
       child: widget.child,
       builder: (BuildContext context, Widget? child) {
-        if (!widget.visible && !_c.isAnimating && _c.value <= 0.001) {
+        if (!widget.visible &&
+            (_disabled || (!_c.isAnimating && _c.value <= 0.001))) {
           return const SizedBox.shrink();
         }
         final double t = _c.value.clamp(0.0, 1.0).toDouble();

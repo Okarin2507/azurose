@@ -304,17 +304,18 @@ impl AlsaMixer {
         None
     }
 
-    // c_long is i64 on x86_64/aarch64 but i32 on 32-bit Linux targets.
+    /// Reads playback volume and mute switch in a single `snd_mixer_t` open/load/close cycle.
     #[allow(clippy::unnecessary_cast)]
-    pub fn read_volume(card: i32, control: &str) -> Option<HwVolume> {
-        let mut out = None;
+    pub fn read_state(card: i32, control: &str) -> (Option<HwVolume>, Option<bool>) {
+        let mut vol = None;
+        let mut muted = None;
         Self::with_elem(card, control, |vt, elem| unsafe {
             let mut db: c_long = 0;
             if let Some((audible, max, _)) = db_range(vt, elem)
                 && (vt.get_playback_db)(elem, 0, &raw mut db) == 0
             {
                 let db = db as i64;
-                out = Some(HwVolume::Db {
+                vol = Some(HwVolume::Db {
                     cur: if db < audible {
                         f64::NEG_INFINITY
                     } else {
@@ -323,38 +324,36 @@ impl AlsaMixer {
                     min: audible as f64 / 100.0,
                     max: max as f64 / 100.0,
                 });
-                return true;
+            } else {
+                let (mut rmin, mut rmax, mut raw): (c_long, c_long, c_long) = (0, 0, 0);
+                if (vt.get_playback_vol_range)(elem, &raw mut rmin, &raw mut rmax) == 0
+                    && rmax > rmin
+                    && (vt.get_playback_vol)(elem, 0, &raw mut raw) == 0
+                {
+                    vol = Some(HwVolume::Raw(raw_to_level(
+                        rmin as i64,
+                        rmax as i64,
+                        raw as i64,
+                    )));
+                }
             }
-            let (mut rmin, mut rmax, mut raw): (c_long, c_long, c_long) = (0, 0, 0);
-            if (vt.get_playback_vol_range)(elem, &raw mut rmin, &raw mut rmax) == 0
-                && rmax > rmin
-                && (vt.get_playback_vol)(elem, 0, &raw mut raw) == 0
-            {
-                out = Some(HwVolume::Raw(raw_to_level(
-                    rmin as i64,
-                    rmax as i64,
-                    raw as i64,
-                )));
-                return true;
-            }
-            false
-        });
-        out
-    }
-
-    pub fn read_muted(card: i32, control: &str) -> Option<bool> {
-        let mut out = None;
-        Self::with_elem(card, control, |vt, elem| unsafe {
             if (vt.has_playback_switch)(elem) != 0 {
                 let mut val: c_int = 1;
                 if (vt.get_playback_switch)(elem, 0, &raw mut val) == 0 {
-                    out = Some(val == 0);
-                    return true;
+                    muted = Some(val == 0);
                 }
             }
-            false
+            vol.is_some() || muted.is_some()
         });
-        out
+        (vol, muted)
+    }
+
+    pub fn read_volume(card: i32, control: &str) -> Option<HwVolume> {
+        Self::read_state(card, control).0
+    }
+
+    pub fn read_muted(card: i32, control: &str) -> Option<bool> {
+        Self::read_state(card, control).1
     }
 
     pub fn write_gain(card: i32, control: &str, gain: HwGain) -> bool {

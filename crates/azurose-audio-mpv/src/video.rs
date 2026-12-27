@@ -408,15 +408,9 @@ impl VideoFrameSlot {
             let src_start = (y0 + row) * stride + x0_bytes;
             let src_row = &source[src_start..src_start + out_row_bytes];
             let dst_row = &mut dst[row * out_row_bytes..(row + 1) * out_row_bytes];
-            for (src_px, dst_px) in src_row
-                .as_chunks::<VIDEO_BYTES_PER_PIXEL>()
-                .0
-                .iter()
-                .zip(dst_row.as_chunks_mut::<VIDEO_BYTES_PER_PIXEL>().0.iter_mut())
-            {
-                dst_px[0] = src_px[0];
-                dst_px[1] = src_px[1];
-                dst_px[2] = src_px[2];
+            // Bulk row memcpy first, then force opaque alpha on the documented `rgb0` padding byte.
+            dst_row.copy_from_slice(src_row);
+            for dst_px in dst_row.as_chunks_mut::<VIDEO_BYTES_PER_PIXEL>().0 {
                 dst_px[3] = 0xFF;
             }
         }

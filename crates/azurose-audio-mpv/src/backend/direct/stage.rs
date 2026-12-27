@@ -135,11 +135,8 @@ impl super::DirectOutput {
         let (hw_vol, hw_mute, hw_params) = tokio::task::spawn_blocking(move || {
             let hw_params = AlsaDirect::read_hw_params(&dev);
             if poll_mixer && let Some(ctrl_name) = ctrl.as_deref() {
-                (
-                    AlsaMixer::read_volume(card, ctrl_name),
-                    AlsaMixer::read_muted(card, ctrl_name),
-                    hw_params,
-                )
+                let (hw_vol, hw_mute) = AlsaMixer::read_state(card, ctrl_name);
+                (hw_vol, hw_mute, hw_params)
             } else {
                 (None, None, hw_params)
             }

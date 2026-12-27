@@ -1100,6 +1100,8 @@ pub struct StreamUrlCache {
 }
 
 impl StreamUrlCache {
+    const MAX_ENTRIES: usize = 128;
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -1119,6 +1121,19 @@ impl StreamUrlCache {
     pub fn insert(&mut self, stream: ResolvedStream) {
         self.retain_unexpired(SystemTime::now());
         let key = (stream.video_id.clone(), stream.quality, stream.auth_epoch);
+        if !self.entries.contains_key(&key) {
+            while self.entries.len() >= Self::MAX_ENTRIES {
+                let oldest = self
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, v)| v.expires_at)
+                    .map(|(k, _)| k.clone());
+                let Some(evict) = oldest else {
+                    break;
+                };
+                self.entries.remove(&evict);
+            }
+        }
         self.entries.insert(key, stream);
     }
 

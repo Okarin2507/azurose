@@ -223,10 +223,7 @@ impl DirectOutput {
         let (control, has_db, sink_vol, sink_muted) = tokio::task::spawn_blocking(move || {
             let control = AlsaMixer::find_control(card);
             let (hw, hw_muted) = match control.as_deref() {
-                Some(ctrl) => (
-                    AlsaMixer::read_volume(card, ctrl),
-                    AlsaMixer::read_muted(card, ctrl),
-                ),
+                Some(ctrl) => AlsaMixer::read_state(card, ctrl),
                 None => (None, None),
             };
             let has_db = matches!(hw, Some(HwVolume::Db { .. }));
