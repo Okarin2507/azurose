@@ -14,7 +14,6 @@ Requires:       gtk3
 Requires:       (mpv-libs or libmpv2)
 Requires:       (alsa-lib or libasound2)
 Recommends:     yt-dlp
-Recommends:     rsgain
 
 %description
 Azurose is a native Linux music player featuring gapless and Direct ALSA
@@ -36,7 +35,7 @@ mkdir -p "%{buildroot}%{_datadir}/icons"
 cp -a "%{_sourcedir}/hicolor" "%{buildroot}%{_datadir}/icons/hicolor"
 install -D -m 644 "%{_sourcedir}/LICENSE" "%{buildroot}%{_datadir}/licenses/azurose/LICENSE"
 install -D -m 644 "%{_sourcedir}/NOTICE.md" "%{buildroot}%{_datadir}/licenses/azurose/NOTICE.md"
-install -D -m 644 "%{_sourcedir}/Roboto-OFL.txt" "%{buildroot}%{_datadir}/licenses/azurose/Roboto-OFL.txt"
+install -D -m 644 "%{_sourcedir}/Roboto-LICENSE.txt" "%{buildroot}%{_datadir}/licenses/azurose/Roboto-LICENSE.txt"
 
 %post
 update-desktop-database %{_datadir}/applications >/dev/null 2>&1 || :
@@ -53,4 +52,4 @@ gtk-update-icon-cache -q -t %{_datadir}/icons/hicolor >/dev/null 2>&1 || :
 %{_datadir}/icons/hicolor/*/apps/azurose*
 %license %{_datadir}/licenses/azurose/LICENSE
 %license %{_datadir}/licenses/azurose/NOTICE.md
-%license %{_datadir}/licenses/azurose/Roboto-OFL.txt
+%license %{_datadir}/licenses/azurose/Roboto-LICENSE.txt

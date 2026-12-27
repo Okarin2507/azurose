@@ -84,11 +84,6 @@ pub use replaygain::{
     apply_replay_gain_results, has_replaygain_tags, is_rsgain_supported,
     plan_replaygain_batches, read_replaygain_tags,
 };
-#[cfg(feature = "rsgain")]
-pub use replaygain::{
-    ReplayGainError, ReplayGainOptions, ReplayGainProgress, ReplayGainResult,
-    parse_rsgain_version, probe_rsgain, probe_rsgain_cmd, run_replaygain_scan,
-};
 pub use scanner::{
     DirectoryWalker, ExternalFeed, FeedRoot, Gone, KeyCase, PrunePolicy, ROOT_PREFIX, RootEvidence,
     RootStatus, RootWalker, SAF_PREFIX, SafFile, ScanOptions, ScanPhase, ScanProgress, ScanResult,

@@ -83,7 +83,7 @@ pub struct AppSettings {
     pub watch_folders: bool,
     /// Full library scan on startup; manual RESCAN and the folder watcher stay available.
     pub scan_on_startup: bool,
-    /// Automatically apply ReplayGain 2.0 tags via `rsgain` when tracks are added or updated.
+    /// Automatically apply ReplayGain 2.0 tags in process when tracks are added or updated.
     pub auto_replay_gain: bool,
     /// Record a local listening history; also shows the Stats tab and the recaps.
     pub listening_stats: bool,

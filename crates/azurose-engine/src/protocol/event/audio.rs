@@ -21,8 +21,7 @@ pub enum Event {
     /// Output chip data for the active audio path.
     DirectStatus(DirectStatus),
     StreamInfoUpdated(StreamInfo),
-    /// ReplayGain availability. In-process `r128` is always available; the optional `rsgain`
-    /// fallback may not be.
+    /// ReplayGain scanner availability (`rg-scan`).
     ReplayGainStatus {
         available: bool,
     },

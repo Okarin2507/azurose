@@ -21,7 +21,6 @@ crates/azurose-core/src/smart.rs
 crates/azurose-core/src/tag_writer.rs
 crates/azurose-core/src/zip_archive/reader.rs
 crates/azurose-core/tests/contracts.rs
-crates/azurose-core/tests/r128_vs_rsgain.rs
 crates/azurose-online/src/artwork_lookup/artist.rs
 crates/azurose-online/src/discord_rpc/worker.rs
 crates/azurose-online/src/lyrics_lookup/mod.rs
@@ -33,7 +32,6 @@ crates/azurose-online/src/ytm/stream.rs
 # Oversized after phase/p6 merged dev (WP6.2 foreign-backend wiring, WP6.4 ReplayGain
 # queue/gates); split when a WP next touches them.
 crates/azurose-bridge/src/api/engine.rs
-crates/azurose-engine/src/handlers/replaygain.rs
 # Carried over unchanged from legacy/android/rust/azurose-usb when the crate moved in WP6.1.
 crates/azurose-usb/src/descriptors.rs
 crates/azurose-usb/src/format.rs

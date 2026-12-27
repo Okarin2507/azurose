@@ -15,9 +15,6 @@ dsd = []
 fs-watch = ["dep:notify", "dep:tokio"]
 # `replaygain::decode`: in-process Symphonia decoding for the ReplayGain scan (ADR 0003 R1).
 rg-scan = ["dep:symphonia"]
-# The legacy external `rsgain` runner (process spawning). The code is portable `std::process`,
-# but only Linux packages the optional `rsgain` tool; see docs/DEVELOPMENT.md and README.md.
-rsgain = []
 # The tag_writer fd backend (Android SAF descriptors, iOS security-scoped files): `write_fd`,
 # `RewriteTarget` and the ReplayGain apply fd path. The path backend stays in every build.
 fd-io = []

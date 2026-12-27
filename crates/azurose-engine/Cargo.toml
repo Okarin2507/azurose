@@ -13,8 +13,6 @@ rust-version.workspace = true
 default = ["rg-scan"]
 # In-process ReplayGain measurement (`azurose_core::replaygain::decode`).
 rg-scan = ["azurose-core/rg-scan"]
-# Optional external `rsgain` fallback, used only when the in-process path cannot measure a file.
-rsgain = ["azurose-core/rsgain"]
 # Off by default; hosts opt in (`azurose-bridge` enables it on non-iOS targets).
 ytm = ["azurose-online/ytm"]
 

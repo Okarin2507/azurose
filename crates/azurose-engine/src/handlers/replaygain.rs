@@ -1,9 +1,7 @@
 //! ReplayGain scanning through core's in-process `r128` pipeline.
 //!
 //! Owner decision (2026-12-12): measure with `azurose_core::replaygain::decode::measure_file`
-//! (core feature `rg-scan`) and write through `apply_replay_gain_results`; the legacy external
-//! `rsgain` runner is only an optional fallback behind the engine feature `rsgain` (off by
-//! default), used when the in-process path cannot measure a file.
+//! (core feature `rg-scan`) and write through `apply_replay_gain_results`.
 //!
 //! Port of the coordinator half of `legacy/desktop-iced/src/controller/replaygain.rs`; the
 //! planning, progress, cancellation, deferred-auto-RG and notice semantics are preserved.
@@ -27,8 +25,6 @@ use scan::BatchRunOutcome;
 use scan::format_replaygain_notice;
 #[cfg(feature = "rg-scan")]
 use scan::run_replay_gain_batches;
-#[cfg(feature = "rsgain")]
-use scan::run_rsgain_fallback;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReplayGainKind {
@@ -141,7 +137,7 @@ impl ReplayGainState {
 
 /// Whether any ReplayGain measurement backend is compiled in.
 pub(crate) fn replay_gain_available() -> bool {
-    cfg!(feature = "rg-scan") || cfg!(feature = "rsgain")
+    cfg!(feature = "rg-scan")
 }
 
 impl Coordinator {
@@ -436,8 +432,6 @@ impl Coordinator {
             }));
         }
 
-        #[cfg(feature = "rsgain")]
-        let threads = self.render_tier.scan_threads;
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_worker = Arc::clone(&cancel);
         let active_watch = Arc::clone(&self.replaygain.active_playback);
@@ -448,8 +442,7 @@ impl Coordinator {
 
         tokio::task::spawn_blocking(move || {
             #[cfg(feature = "rg-scan")]
-            #[cfg_attr(not(feature = "rsgain"), allow(unused_mut))]
-            let mut run = run_replay_gain_batches(
+            let run = run_replay_gain_batches(
                 &plan.batches,
                 &cancel_worker,
                 move || match active_watch.lock() {
@@ -463,18 +456,12 @@ impl Coordinator {
                 },
             );
             #[cfg(not(feature = "rg-scan"))]
-            #[allow(unused_mut)]
-            let mut run = BatchRunOutcome {
+            let run = BatchRunOutcome {
                 tagged: 0,
                 skipped: 0,
                 failed: plan.total_tracks(),
                 deferred_paths: Vec::new(),
                 modified_paths: Vec::new(),
-                decode_failed_paths: plan
-                    .batches
-                    .iter()
-                    .flat_map(|b| b.files.iter().cloned())
-                    .collect(),
                 errors: vec!["the in-process ReplayGain decoder is not compiled in".to_owned()],
                 cancelled: false,
             };
@@ -482,38 +469,6 @@ impl Coordinator {
             let _ = &cancel_worker;
             #[cfg(not(feature = "rg-scan"))]
             let _ = &active_watch;
-
-            // Optional fallback: only files the in-process path could not measure.
-            #[cfg(feature = "rsgain")]
-            if !cancel_worker.load(Ordering::Relaxed) {
-                let decode_failed = run.decode_failed_paths.len();
-                let fallback: Vec<azurose_core::ReplayGainBatch> = plan
-                    .batches
-                    .iter()
-                    .filter_map(|batch| {
-                        let files: Vec<PathBuf> = batch
-                            .files
-                            .iter()
-                            .filter(|p| run.decode_failed_paths.contains(p))
-                            .cloned()
-                            .collect();
-                        (!files.is_empty()).then_some(azurose_core::ReplayGainBatch {
-                            files,
-                            album_mode: batch.album_mode,
-                        })
-                    })
-                    .collect();
-                if !fallback.is_empty() {
-                    let fb = run_rsgain_fallback(&fallback, threads, &cancel_worker);
-                    run.errors.clear();
-                    run.tagged += fb.tagged;
-                    run.skipped += fb.skipped;
-                    run.failed = run.failed.saturating_sub(decode_failed) + fb.failed;
-                    run.modified_paths.extend(fb.modified_paths);
-                    run.errors.extend(fb.errors);
-                    run.cancelled |= fb.cancelled;
-                }
-            }
 
             let _ = tx.send(RgMsg::Done(Some(ReplayGainOutcome {
                 kind,
