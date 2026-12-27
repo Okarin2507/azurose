@@ -134,8 +134,8 @@ fn state_diff_batches_only_changed_properties() {
         track_id: Some("/music/02.flac".to_owned()),
         title: Some("Two".to_owned()),
         volume: 0.8,
-        shuffle: true,
-        can_seek: true,
+        shuffle: !base.shuffle,
+        can_seek: !base.can_seek,
         ..base.clone()
     };
     let changed = StateDiff::between(&base, &next).changed_properties(&next);

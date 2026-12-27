@@ -37,6 +37,9 @@ mod apply_mode_tests;
 mod apply_tests;
 
 #[cfg(test)]
+mod apply_fd_tests;
+
+#[cfg(test)]
 mod tags_tests;
 
 #[cfg(test)]
