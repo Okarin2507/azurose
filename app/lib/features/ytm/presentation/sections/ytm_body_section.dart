@@ -10,8 +10,8 @@ import 'package:azurose/features/ytm/application/ytm_state.dart';
 import 'package:azurose/features/ytm/presentation/sections/ytm_feed_section.dart';
 import 'package:azurose/features/ytm/presentation/sections/ytm_library_section.dart';
 import 'package:azurose/features/ytm/presentation/sections/ytm_search_section.dart';
-import 'package:azurose/features/ytm/presentation/widgets/ytm_pane_switcher.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The search and section body of `/ytm`.
@@ -197,7 +197,7 @@ class YtmBodySection extends StatelessWidget {
                   onSectionSelected: onSectionSelected,
                   onRefresh: onRefresh,
                 ),
-        Expanded(child: YtmPaneSwitcher(child: switchedChild)),
+        Expanded(child: PaneSwitcher(child: switchedChild)),
       ],
     );
   }

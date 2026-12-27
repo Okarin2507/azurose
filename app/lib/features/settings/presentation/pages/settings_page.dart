@@ -22,11 +22,11 @@ import 'package:azurose/features/settings/presentation/layouts/settings_wide_lay
 import 'package:azurose/features/settings/presentation/sections/settings_search_results_section.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_group_list.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_group_section.dart';
-import 'package:azurose/features/settings/presentation/widgets/settings_pane_switcher.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_search_field.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -187,7 +187,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 onSelect: selectGroup,
               ),
               searchField: searchField,
-              content: SettingsPaneSwitcher(
+              content: PaneSwitcher(
                 child: KeyedSubtree(
                   key: searching
                       ? const ValueKey<String>('settings-search')

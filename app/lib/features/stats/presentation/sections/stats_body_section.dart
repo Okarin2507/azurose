@@ -12,9 +12,9 @@ import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/presentation/sections/history_section.dart';
 import 'package:azurose/features/stats/presentation/sections/overview_section.dart';
 import 'package:azurose/features/stats/presentation/sections/rankings_section.dart';
-import 'package:azurose/features/stats/presentation/widgets/stats_pane_switcher.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The Stats tab content for the current controller [state].
@@ -39,7 +39,8 @@ class StatsBodySection extends StatelessWidget {
   final ValueChanged<ListenSource> onRemoveSource;
 
   @override
-  Widget build(BuildContext context) => StatsPaneSwitcher(
+  Widget build(BuildContext context) => PaneSwitcher(
+    expand: false,
     child: KeyedSubtree(
       key: ValueKey<(StatsTab, RecapPeriod)>((
         state.tab,

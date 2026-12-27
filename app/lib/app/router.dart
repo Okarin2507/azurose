@@ -32,7 +32,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 /// Keeps a single `SettingsPage` instance alive across `/settings` and
-/// `/settings/:group` on wide windows so `SettingsPaneSwitcher` handles group
+/// `/settings/:group` on wide windows so `PaneSwitcher` handles group
 /// changes without stacking a `MaterialPage` transition (which caused menu
 /// ghosting), while compact windows keep the nested navigator for back navigation.
 class _SettingsRouteHost extends StatelessWidget {

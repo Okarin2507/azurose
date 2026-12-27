@@ -12,8 +12,8 @@ import 'package:azurose/features/playlists/presentation/layouts/playlists_wide_l
 import 'package:azurose/features/playlists/presentation/pages/playlist_detail_page.dart';
 import 'package:azurose/features/playlists/presentation/sections/playlist_master_section.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlists_header_bar.dart';
-import 'package:azurose/features/playlists/presentation/widgets/playlists_pane_switcher.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The Expanded and wider Playlists destination.
@@ -87,7 +87,7 @@ class PlaylistsWideSection extends StatelessWidget {
               onRename: onRename,
               onEditSmart: onEditSmart,
             ),
-            detail: PlaylistsPaneSwitcher(
+            detail: PaneSwitcher(
               child: KeyedSubtree(
                 key: ValueKey<PlaylistRef?>(selected),
                 child: detail,
