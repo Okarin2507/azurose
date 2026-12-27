@@ -5,7 +5,7 @@
 //! uploads it to a GPU texture. The UI also reports the on-screen surface size so mpv never
 //! scales video above what is shown.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -206,6 +206,15 @@ struct CropState {
 /// The latest rendered frame plus the sizes both sides agree on.
 static NEXT_SLOT_ID: AtomicU64 = AtomicU64::new(1);
 
+#[derive(Default)]
+struct FrameNotifier(Mutex<Option<Arc<dyn Fn() + Send + Sync>>>);
+
+impl std::fmt::Debug for FrameNotifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FrameNotifier").finish()
+    }
+}
+
 #[derive(Debug)]
 pub struct VideoFrameSlot {
     /// Unique per slot (never reused), so a GPU texture can tell slots apart.
@@ -228,6 +237,7 @@ pub struct VideoFrameSlot {
     /// The picture was shown once (bar detection settled); later re-detections never hide
     /// it again.
     revealed: AtomicBool,
+    on_frame: FrameNotifier,
 }
 
 impl VideoFrameSlot {
@@ -245,6 +255,7 @@ impl VideoFrameSlot {
             visible_frame: AtomicBool::new(false),
             crop: Mutex::new(CropState::default()),
             revealed: AtomicBool::new(false),
+            on_frame: FrameNotifier::default(),
         }
     }
 
@@ -295,6 +306,7 @@ impl VideoFrameSlot {
 
     pub(crate) fn deactivate(&self) {
         self.active.store(false, Ordering::Release);
+        self.notify_frame();
     }
 
     /// Runs `f` on the current frame with its generation.
@@ -322,6 +334,18 @@ impl VideoFrameSlot {
     /// decoding and frames are rendered as tiny thumbnails, so showing it again is instant.
     pub fn set_hidden(&self, hidden: bool) {
         self.hidden.store(hidden, Ordering::Release);
+        self.notify_frame();
+    }
+
+    pub fn set_frame_callback(&self, cb: Option<Arc<dyn Fn() + Send + Sync>>) {
+        let prev = std::mem::replace(&mut *self.on_frame.0.lock().unwrap_or_else(|p| p.into_inner()), cb);
+        drop(prev);
+    }
+    fn notify_frame(&self) {
+        let cb = self.on_frame.0.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let Some(cb) = cb {
+            cb();
+        }
     }
 
     pub fn is_hidden(&self) -> bool {
@@ -537,6 +561,8 @@ impl VideoFrameSlot {
             None => Duration::from_millis(33),
         };
         *pacing = Some((now, interval));
+        drop(pacing);
+        self.notify_frame();
     }
 
     /// When the UI should look for the next frame: about one frame interval after the last

@@ -16,6 +16,7 @@ using GenerationFn = uint64_t (*)();
 using AspectFn = float (*)();
 using CopyRgbaFn = int32_t (*)(uint8_t*, size_t, uint32_t*, uint32_t*, uint64_t*);
 using SetSurfaceSizeFn = void (*)(uint32_t, uint32_t);
+using SetFrameCallbackFn = void (*)(void (*)());
 
 constexpr uint32_t kFramePumpMs = 8;
 constexpr double kAspectChangeEpsilon = 0.015;
@@ -44,6 +45,7 @@ struct VideoApi {
   AspectFn aspect = nullptr;
   CopyRgbaFn copy_rgba = nullptr;
   SetSurfaceSizeFn set_surface_size = nullptr;
+  SetFrameCallbackFn set_frame_callback = nullptr;
 
   VideoApi() {
     void* handle = nullptr;
@@ -64,6 +66,8 @@ struct VideoApi {
     copy_rgba = reinterpret_cast<CopyRgbaFn>(resolve("azurose_video_copy_rgba"));
     set_surface_size =
         reinterpret_cast<SetSurfaceSizeFn>(resolve("azurose_video_set_surface_size"));
+    set_frame_callback =
+        reinterpret_cast<SetFrameCallbackFn>(resolve("azurose_video_set_frame_callback"));
   }
 };
 
@@ -234,6 +238,8 @@ struct _AzuroseVideoSession {
   gboolean metrics_initialized;
   gboolean reported_has_frame;
   double reported_aspect;
+  uint8_t crop_retry_count;
+  gboolean timer_is_fast;
 };
 
 namespace {
@@ -279,8 +285,137 @@ void stop_timer(AzuroseVideoSession* self) {
   }
 }
 
-void drop_texture(AzuroseVideoSession* self) {
+gboolean pump_frame_step(AzuroseVideoSession* self,
+                         bool* out_retry_fast,
+                         bool* out_retry_crop);
+gboolean pump_frame(gpointer user_data);
+
+constexpr uint32_t kCropRetryMs = 100;
+constexpr uint8_t kMaxCropRetries = 12;
+
+GMutex g_session_mutex;
+AzuroseVideoSession* g_active_session = nullptr;
+bool g_pump_scheduled = false;
+
+gboolean pump_frame_retry(gpointer user_data) {
+  AzuroseVideoSession* self = static_cast<AzuroseVideoSession*>(user_data);
+  self->timer_id = 0;
+  self->timer_is_fast = FALSE;
+  if (self->texture == nullptr || self->suspended) {
+    return G_SOURCE_REMOVE;
+  }
+  bool retry_fast = false;
+  bool retry_crop = false;
+  pump_frame_step(self, &retry_fast, &retry_crop);
+  if (retry_fast) {
+    self->timer_is_fast = TRUE;
+    self->timer_id = g_timeout_add(kFramePumpMs, pump_frame_retry, self);
+  } else if (retry_crop) {
+    self->crop_retry_count++;
+    self->timer_is_fast = FALSE;
+    self->timer_id = g_timeout_add(kCropRetryMs, pump_frame_retry, self);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+void schedule_push_retry(AzuroseVideoSession* self,
+                         bool retry_fast,
+                         bool retry_crop) {
+  if (!retry_fast && !retry_crop) {
+    return;
+  }
+  if (self->timer_id != 0) {
+    // Allow an 8 ms fast retry (failed mark) to preempt a pending 100 ms crop retry.
+    if (retry_fast && !self->timer_is_fast) {
+      stop_timer(self);
+    } else {
+      return;
+    }
+  }
+  if (retry_fast) {
+    self->timer_is_fast = TRUE;
+    self->timer_id = g_timeout_add(kFramePumpMs, pump_frame_retry, self);
+  } else if (retry_crop) {
+    self->crop_retry_count++;
+    self->timer_is_fast = FALSE;
+    self->timer_id = g_timeout_add(kCropRetryMs, pump_frame_retry, self);
+  }
+}
+
+gboolean pump_frame_push(gpointer /*user_data*/) {
+  g_mutex_lock(&g_session_mutex);
+  g_pump_scheduled = false;
+  AzuroseVideoSession* self = g_active_session;
+  g_mutex_unlock(&g_session_mutex);
+  if (self != nullptr && self->texture != nullptr) {
+    // Each fresh push notification after going idle gets a full crop-settle window
+    // so long startup buffering (>1.2 s) never exhausts retries before frame 1 arrives.
+    if (self->timer_id == 0) {
+      self->crop_retry_count = 0;
+    }
+    bool retry_fast = false;
+    bool retry_crop = false;
+    pump_frame_step(self, &retry_fast, &retry_crop);
+    schedule_push_retry(self, retry_fast, retry_crop);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+void on_rust_frame_ready() {
+  // `g_active_session` is only non-null while attached and unsuspended under `g_session_mutex`,
+  // so we never dereference `session->suspended` from non-GTK threads.
+  g_mutex_lock(&g_session_mutex);
+  const bool schedule = g_active_session != nullptr && !g_pump_scheduled;
+  if (schedule) {
+    g_pump_scheduled = true;
+  }
+  g_mutex_unlock(&g_session_mutex);
+  if (schedule) {
+    g_idle_add_full(G_PRIORITY_HIGH_IDLE, pump_frame_push, nullptr, nullptr);
+  }
+}
+
+void start_frame_delivery(AzuroseVideoSession* self) {
+  if (self->texture == nullptr || self->suspended) {
+    return;
+  }
+  self->crop_retry_count = 0;
+  VideoApi& api = video_api();
+  if (api.set_frame_callback != nullptr) {
+    stop_timer(self);
+    g_mutex_lock(&g_session_mutex);
+    g_active_session = self;
+    g_mutex_unlock(&g_session_mutex);
+    api.set_frame_callback(on_rust_frame_ready);
+    bool retry_fast = false;
+    bool retry_crop = false;
+    pump_frame_step(self, &retry_fast, &retry_crop);
+    schedule_push_retry(self, retry_fast, retry_crop);
+    return;
+  }
+  if (self->timer_id == 0) {
+    self->timer_id = g_timeout_add(kFramePumpMs, pump_frame, self);
+  }
+}
+
+void stop_frame_delivery(AzuroseVideoSession* self, bool clear_callback) {
   stop_timer(self);
+  g_mutex_lock(&g_session_mutex);
+  const bool was_active = (g_active_session == self);
+  if (was_active) {
+    g_active_session = nullptr;
+  }
+  g_mutex_unlock(&g_session_mutex);
+  if (clear_callback && was_active) {
+    VideoApi& api = video_api();
+    if (api.set_frame_callback != nullptr) {
+      api.set_frame_callback(nullptr);
+    }
+  }
+}
+
+void drop_texture(AzuroseVideoSession* self) {
+  stop_frame_delivery(self, true);
   self->last_generation = 0;
   self->metrics_initialized = FALSE;
   self->reported_has_frame = FALSE;
@@ -303,8 +438,9 @@ void drop_texture(AzuroseVideoSession* self) {
   }
 }
 
-gboolean pump_frame(gpointer user_data) {
-  AzuroseVideoSession* self = static_cast<AzuroseVideoSession*>(user_data);
+gboolean pump_frame_step(AzuroseVideoSession* self,
+                         bool* out_retry_fast,
+                         bool* out_retry_crop) {
   if (self->texture == nullptr) {
     self->timer_id = 0;
     return G_SOURCE_REMOVE;
@@ -320,13 +456,19 @@ gboolean pump_frame(gpointer user_data) {
     self->last_generation = 0;
     __atomic_store_n(&self->texture->last_size, 0, __ATOMIC_RELEASE);
     emit_frame_metrics(self, FALSE, 0.0, 0, 0);
+    if (out_retry_crop != nullptr && self->crop_retry_count < kMaxCropRetries) {
+      *out_retry_crop = true;
+    }
     return G_SOURCE_CONTINUE;
   }
+  self->crop_retry_count = 0;
   const bool new_generation = generation != self->last_generation;
   if (new_generation && self->registrar != nullptr) {
     if (fl_texture_registrar_mark_texture_frame_available(
             self->registrar, FL_TEXTURE(self->texture))) {
       self->last_generation = generation;
+    } else if (out_retry_fast != nullptr) {
+      *out_retry_fast = true;
     }
   }
   const uint64_t packed_size =
@@ -349,6 +491,11 @@ gboolean pump_frame(gpointer user_data) {
     emit_frame_metrics(self, TRUE, aspect, frame_width, frame_height);
   }
   return G_SOURCE_CONTINUE;
+}
+
+gboolean pump_frame(gpointer user_data) {
+  return pump_frame_step(static_cast<AzuroseVideoSession*>(user_data), nullptr,
+                         nullptr);
 }
 
 void respond_null(FlMethodCall* method_call) {
@@ -389,10 +536,8 @@ void video_method_call(FlMethodChannel* channel,
         self->metrics_initialized = FALSE;
         self->reported_has_frame = FALSE;
         self->reported_aspect = 0.0;
-        stop_timer(self);
-        if (!self->suspended) {
-          self->timer_id = g_timeout_add(kFramePumpMs, pump_frame, self);
-        }
+        stop_frame_delivery(self, false);
+        start_frame_delivery(self);
         result = fl_value_new_int(
             fl_texture_get_id(FL_TEXTURE(self->texture)));
         response =
@@ -469,9 +614,9 @@ void azurose_video_session_set_suspended(AzuroseVideoSession* session,
   }
   session->suspended = suspended;
   if (suspended) {
-    stop_timer(session);
-  } else if (session->texture != nullptr && session->timer_id == 0) {
-    session->timer_id = g_timeout_add(kFramePumpMs, pump_frame, session);
+    stop_frame_delivery(session, true);
+  } else {
+    start_frame_delivery(session);
   }
 }
 

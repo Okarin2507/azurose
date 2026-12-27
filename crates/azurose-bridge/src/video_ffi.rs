@@ -1,11 +1,11 @@
 //! C-ABI frame bridge for the Linux Flutter `FlPixelBufferTexture` (WP10.4).
 //!
 //! mpv renders into the active backend's [`VideoSurface`] (`azurose_audio_mpv::VideoFrameSlot`);
-//! the Linux runner polls [`azurose_video_generation`] from a lightweight 16 ms timer that only
-//! exists while a music video is shown, copies a frame into its own reusable pixel buffer
-//! through [`azurose_video_copy_rgba`] and marks the texture available. The symbols are resolved
-//! dynamically by the runner (`dlsym`), so no hard link to `libazurose_bridge.so` is needed at
-//! CMake link time.
+//! the Linux runner registers a push callback through [`azurose_video_set_frame_callback`],
+//! copies each new frame into its reusable pixel buffer through [`azurose_video_copy_rgba`],
+//! and marks the texture available (falling back to a timer only on older bridges). The symbols
+//! are resolved dynamically by the runner (`dlsym`), so no hard link to `libazurose_bridge.so`
+//! is needed at CMake link time.
 //!
 //! The runner supplies its own RGBA pixel buffer and [`azurose_video_copy_rgba`] converts the
 //! current `rgb0` frame directly into it, with no thread-local staging allocation: nothing is
@@ -64,6 +64,25 @@ pub extern "C" fn azurose_video_set_surface_size(width: u32, height: u32) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Some(surface) = active_surface() {
             surface.set_surface_size(width, height);
+        }
+    }));
+}
+
+/// Registers (or clears with `None`) a process-lifetime C callback invoked whenever the active
+/// video surface publishes a new frame or changes visibility. Stored on the engine so it
+/// survives attach-before-surface, slot swaps, and late detach.
+#[unsafe(no_mangle)]
+pub extern "C" fn azurose_video_set_frame_callback(cb: Option<extern "C" fn()>) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let wrapped = cb.map(|func| -> Arc<dyn Fn() + Send + Sync> {
+            Arc::new(move || {
+                let _ = catch_unwind(AssertUnwindSafe(func));
+            })
+        });
+        if let Some(engine) = crate::api::engine::engine_opt() {
+            engine.set_video_frame_callback(wrapped);
+        } else if let Some(surface) = active_surface() {
+            surface.set_frame_callback(wrapped);
         }
     }));
 }

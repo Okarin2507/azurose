@@ -48,9 +48,7 @@ pub(crate) struct CoordinatorStart {
     pub(crate) platform_events: PlatformEventSender,
     pub(crate) platform_rx: mpsc::UnboundedReceiver<PlatformEvent>,
     /// Shared active-video surface slot, cloned into the [`Engine`](crate::Engine) handle.
-    pub(crate) video_surface: Arc<
-        std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>,
-    >,
+    pub(crate) video_surface: Arc<crate::runtime::VideoSurfaceCell>,
 }
 
 pub(crate) async fn run(
@@ -126,7 +124,7 @@ pub(crate) async fn build(
     query_cache: Arc<crate::queries::QueryCache>,
     platform_events: PlatformEventSender,
     platform_rx: mpsc::UnboundedReceiver<PlatformEvent>,
-    video_surface: Arc<std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>>,
+    video_surface: Arc<crate::runtime::VideoSurfaceCell>,
 ) -> Coordinator {
     let library_task = tokio::task::spawn_blocking(move || {
         if let Err(e) = LibraryStore::recover_stashed_covers() {

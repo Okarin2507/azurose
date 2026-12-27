@@ -124,6 +124,65 @@ impl EngineOptions {
     }
 }
 
+/// Shared active decoded-video surface plus the host's process-wide frame callback.
+///
+/// Storing the callback alongside the surface ensures attach-before-surface, rapid
+/// `None -> Some(slot2)` swaps, and late detaches never drop registration or leave a
+/// departing slot firing into a detached runner. Lock order is always `frame_cb` -> `surface`.
+#[derive(Default)]
+pub(crate) struct VideoSurfaceCell {
+    surface: std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>,
+    frame_cb: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+impl VideoSurfaceCell {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub(crate) fn get(&self) -> Option<Arc<dyn crate::backend::VideoSurface>> {
+        self.surface.try_read().ok().and_then(|slot| slot.clone())
+    }
+
+    pub(crate) fn set(&self, next: Option<Arc<dyn crate::backend::VideoSurface>>) {
+        let prev = {
+            let cb = self.frame_cb.lock().unwrap_or_else(|p| p.into_inner());
+            let prev = {
+                let mut slot = self.surface.write().unwrap_or_else(|p| p.into_inner());
+                std::mem::replace(&mut *slot, next.clone())
+            };
+            if let Some(ref prev_s) = prev {
+                let same = next.as_ref().is_some_and(|n| Arc::ptr_eq(prev_s, n));
+                if !same {
+                    prev_s.set_frame_callback(None);
+                }
+            }
+            if let Some(ref next_s) = next {
+                next_s.set_frame_callback(cb.clone());
+            }
+            prev
+        };
+        drop(prev);
+    }
+
+    pub(crate) fn set_frame_callback(&self, cb: Option<Arc<dyn Fn() + Send + Sync>>) {
+        let prev_cb = {
+            let mut guard = self.frame_cb.lock().unwrap_or_else(|p| p.into_inner());
+            let prev = std::mem::replace(&mut *guard, cb.clone());
+            let active = self
+                .surface
+                .read()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone();
+            if let Some(surface) = active {
+                surface.set_frame_callback(cb);
+            }
+            prev
+        };
+        drop(prev_cb);
+    }
+}
+
 /// A running engine: the command sender, the event broadcaster and the coordinator's runtime.
 ///
 /// `Engine` owns the `azurose-rt` runtime; dropping the last handle shuts the runtime down with a
@@ -156,8 +215,8 @@ pub struct Engine {
     /// the same arm as a platform implementation's own events (WP5.8).
     platform_events: PlatformEventSender,
     app_dir: PathBuf,
-    /// Active decoded-video surface (P10), synchronized from the coordinator.
-    video_surface: Arc<std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>>,
+    /// Active decoded-video surface and host frame callback (P10).
+    video_surface: Arc<VideoSurfaceCell>,
 }
 
 struct RuntimeGuard(Option<Runtime>);
@@ -214,9 +273,7 @@ impl Engine {
         let platform_events = PlatformEventSender::new(move |event| {
             let _ = platform_tx.send(event);
         });
-        let video_surface: Arc<
-            std::sync::RwLock<Option<Arc<dyn crate::backend::VideoSurface>>>,
-        > = Arc::new(std::sync::RwLock::new(None));
+        let video_surface = VideoSurfaceCell::new();
         let query_cache = QueryCache::new();
         handle.spawn(coordinator::run(
             command_rx,
@@ -322,10 +379,13 @@ impl Engine {
     /// The active decoded-video surface, if a music video is currently drawing. Reads the
     /// shared slot non-blockingly: `None` when no video is active or the slot is being updated.
     pub fn video_surface(&self) -> Option<Arc<dyn crate::backend::VideoSurface>> {
-        self.video_surface
-            .try_read()
-            .ok()
-            .and_then(|slot| slot.clone())
+        self.video_surface.get()
+    }
+
+    /// Registers (or clears with `None`) the host's process-wide frame-ready callback.
+    /// Survives attach-before-surface and slot swaps across active videos.
+    pub fn set_video_frame_callback(&self, cb: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.video_surface.set_frame_callback(cb);
     }
 
     /// Whether the coordinator has stopped. A stopped engine cannot be revived: `send` and every
