@@ -583,6 +583,7 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         audioQueue.async { [weak self] in
             guard let self = self, !self.released else { return }
             self.videoTextureAttached = attached
+            self.videoTextureChannel?.setPlaying(self.localPlaying)
             self.streamPlayer.setVideoEnabled(self.videoEnabled && self.videoTextureAttached)
         }
     }
@@ -695,8 +696,17 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     private func setLocalPlayingLocked(_ playing: Bool) {
+        let wasPlaying = localPlaying
         localPlaying = playing
         withLock { self.lockedPlaying = playing }
+        if playing != wasPlaying {
+            videoTextureChannel?.setPlaying(playing)
+        }
+        if playing && !wasPlaying && !released {
+            schedulePollLocked()
+        } else if !playing && wasPlaying {
+            pollToken &+= 1
+        }
     }
 
     private static func uptime() -> Double {
@@ -1703,6 +1713,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     }
 
     private func finishActivePlaybackAtEndLocked() {
+        if !streamPlayer.isActive && engine.isRunning {
+            engine.pause()
+        }
         setLocalPlayingLocked(false)
         currentBasePositionS = currentDurationS
         currentAnchorUptime = Self.uptime()
@@ -1746,6 +1759,9 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
                 cancelCrossfadeLocked(restoreVol: lockedVolumeValue(), muted: lockedMutedValue())
             }
             activeNode.pause()
+            if engine.isRunning {
+                engine.pause()
+            }
             setLocalPlayingLocked(false)
             log.info("paused at \(self.currentBasePositionS)")
             emit(makeEvent(kind: "pause", paused: true))
@@ -2424,10 +2440,10 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
         let state: (started: Bool, released: Bool, interval: UInt64) = withLock {
             (self.started, self.released, self.lockedPollIntervalMs)
         }
-        guard state.started, !state.released, state.interval > 0 else { return }
+        guard state.started, !state.released, state.interval > 0, localPlaying else { return }
         let delay = Double(min(state.interval, 5_000)) / 1000.0
         audioQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self = self, self.pollToken == token else { return }
+            guard let self = self, self.pollToken == token, self.localPlaying else { return }
             self.pollLocked()
             self.schedulePollLocked()
         }

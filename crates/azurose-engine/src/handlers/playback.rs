@@ -287,6 +287,9 @@ impl Coordinator {
     pub(crate) fn set_playback_tick_mode(&mut self, mode: PlaybackTickMode) {
         let prev = self.playback_tick_mode;
         self.playback_tick_mode = mode;
+        if mode != prev {
+            self.backend.set_poll_interval(self.effective_poll_interval());
+        }
         if should_emit_on_tick_mode_change(prev, mode, self.is_playing) {
             self.emit_playback();
         }

@@ -250,6 +250,8 @@ pub(super) struct SharedState {
     pub current_entry_id: AtomicI64,
     /// Playing = a file is loaded and mpv is not paused. Drives the time-pos poll.
     pub playing: AtomicBool,
+    /// Wakes the `time-pos` poll loop on play/pause transitions so paused/spare engines park.
+    pub playing_tx: watch::Sender<bool>,
     /// mpv's last reported `pause`.
     pub paused: AtomicBool,
     /// A file is loaded (`FileLoaded` seen, no `EndFile`/stop since). An idle mpv reports
@@ -285,11 +287,13 @@ pub(super) struct SharedState {
 
 impl SharedState {
     pub(super) fn new() -> Self {
+        let (playing_tx, _playing_rx) = watch::channel(false);
         Self {
             next_request_id: AtomicU64::new(2000),
             load_request_id: AtomicU64::new(0),
             current_entry_id: AtomicI64::new(-1),
             playing: AtomicBool::new(false),
+            playing_tx,
             paused: AtomicBool::new(false),
             file_loaded: AtomicBool::new(false),
             current_is_http: AtomicBool::new(false),
@@ -369,11 +373,25 @@ impl SharedState {
         }
     }
 
+    pub(super) fn set_playing(&self, playing: bool) {
+        self.playing_tx.send_if_modified(|cur| {
+            // Serialize the AtomicBool update under the watch channel's write lock so
+            // `playing` and the watch value can never diverge under concurrent callers.
+            self.playing.store(playing, Ordering::Release);
+            if *cur != playing {
+                *cur = playing;
+                true
+            } else {
+                false
+            }
+        });
+    }
+
     pub(super) fn reset_playback(&self) {
         self.eof_gen.fetch_add(1, Ordering::AcqRel);
         self.load_request_id.store(0, Ordering::Release);
         self.current_entry_id.store(-1, Ordering::Release);
-        self.playing.store(false, Ordering::Release);
+        self.set_playing(false);
         self.paused.store(false, Ordering::Release);
         self.file_loaded.store(false, Ordering::Release);
         self.current_is_http.store(false, Ordering::Release);
@@ -621,6 +639,7 @@ impl MpvEngine {
 
         let (poll_tx, mut poll_rx) = watch::channel(Some(self.poll_interval));
         self.poll_cfg = Some(poll_tx);
+        let mut playing_rx = self.shared.playing_tx.subscribe();
         let shared_poll = Arc::clone(&self.shared);
         let lib_poll = Arc::clone(&client);
         tokio::spawn(async move {
@@ -628,10 +647,30 @@ impl MpvEngine {
                 let Some(wait) = *poll_rx.borrow_and_update() else {
                     break;
                 };
+                if !*playing_rx.borrow_and_update() {
+                    tokio::select! {
+                        res = playing_rx.changed() => {
+                            if res.is_err() {
+                                break;
+                            }
+                        }
+                        res = poll_rx.changed() => {
+                            if res.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 tokio::select! {
                     _ = tokio::time::sleep(wait) => {
                         if shared_poll.playing.load(Ordering::Acquire) {
                             lib_poll.get_property(TIME_POS_REQUEST_ID, "time-pos");
+                        }
+                    }
+                    res = playing_rx.changed() => {
+                        if res.is_err() {
+                            break;
                         }
                     }
                     res = poll_rx.changed() => {

@@ -349,13 +349,25 @@ impl Coordinator {
         );
     }
 
+    pub(crate) fn effective_poll_interval(&self) -> Duration {
+        match self.playback_tick_mode {
+            PlaybackTickMode::Active => Duration::from_millis(self.render_tier.poll_interval_ms),
+            PlaybackTickMode::Unfocused => {
+                Duration::from_millis(self.render_tier.poll_interval_ms.max(500))
+            }
+            PlaybackTickMode::Paused => {
+                Duration::from_millis(self.render_tier.poll_interval_ms.max(1500))
+            }
+        }
+    }
+
     /// Applies the current profile to the backends without announcing a tier.
     ///
     /// Used at bootstrap: the engine needs a poll interval immediately, but the neutral
     /// `Unknown` tier is not announced while the platform may still report the real profile.
     pub(crate) fn set_render_tier(&mut self) {
         self.render_tier = RenderTier::resolve(self.power_profile);
-        let interval = Duration::from_millis(self.render_tier.poll_interval_ms);
+        let interval = self.effective_poll_interval();
         self.backend.set_poll_interval(interval);
     }
 

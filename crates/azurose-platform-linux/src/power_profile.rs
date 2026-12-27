@@ -9,7 +9,10 @@ use zbus::proxy::Builder as ProxyBuilder;
 pub use azurose_core::platform::{PowerProfile, RenderTier};
 
 /// How often the CPU's own power state is read again (sysfs gives no change notification).
-const CPU_POLL: Duration = Duration::from_secs(5);
+/// When PPD is active on D-Bus, poll less frequently to cut sysfs reads while still catching
+/// TLP/auto-cpufreq overrides.
+const CPU_POLL_WITH_PPD: Duration = Duration::from_secs(30);
+const CPU_POLL_NO_PPD: Duration = Duration::from_secs(15);
 
 /// Whether the CPU itself is set to save power, whoever set it (power-profiles-daemon, TLP,
 /// auto-cpufreq, cpupower, a desktop applet): the ACPI platform profile is `low-power`, every
@@ -73,9 +76,15 @@ pub struct PowerProfileMonitor;
 impl PowerProfileMonitor {
     pub async fn start() -> (PowerProfile, mpsc::UnboundedReceiver<PowerProfile>) {
         let (ppd_initial, mut ppd_rx) = Self::start_ppd().await;
-        let mut cpu = tokio::task::spawn_blocking(cpu_power_saving)
-            .await
-            .unwrap_or(false);
+        // Short-circuit sysfs reads whenever PPD already reports PowerSaver, since
+        // `effective(PowerSaver, _)` is always PowerSaver.
+        let mut cpu = if ppd_initial == PowerProfile::PowerSaver {
+            false
+        } else {
+            tokio::task::spawn_blocking(cpu_power_saving)
+                .await
+                .unwrap_or(false)
+        };
         let initial = effective(ppd_initial, cpu);
         debug!(
             profile = initial.label(),
@@ -89,18 +98,49 @@ impl PowerProfileMonitor {
             let mut ppd = ppd_initial;
             let mut current = initial;
             let mut ppd_open = true;
-            let mut poll = tokio::time::interval(CPU_POLL);
+            let mut poll_period = if ppd_initial != PowerProfile::Unknown {
+                CPU_POLL_WITH_PPD
+            } else {
+                CPU_POLL_NO_PPD
+            };
+            let mut poll = tokio::time::interval(poll_period);
             poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             poll.tick().await;
             loop {
                 tokio::select! {
                     _ = tx.closed() => break,
                     next = ppd_rx.recv(), if ppd_open => match next {
-                        Some(p) => ppd = p,
-                        None => ppd_open = false,
+                        Some(p) => {
+                            let left_power_saver = ppd == PowerProfile::PowerSaver
+                                && p != PowerProfile::PowerSaver;
+                            ppd = p;
+                            if left_power_saver {
+                                cpu = tokio::task::spawn_blocking(cpu_power_saving)
+                                    .await
+                                    .unwrap_or(cpu);
+                            }
+                        }
+                        None => {
+                            ppd_open = false;
+                            let was_power_saver = ppd == PowerProfile::PowerSaver;
+                            ppd = PowerProfile::Unknown;
+                            if was_power_saver {
+                                cpu = tokio::task::spawn_blocking(cpu_power_saving)
+                                    .await
+                                    .unwrap_or(cpu);
+                            }
+                            if poll_period != CPU_POLL_NO_PPD {
+                                poll_period = CPU_POLL_NO_PPD;
+                                poll = tokio::time::interval(poll_period);
+                                poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                                poll.tick().await;
+                            }
+                        }
                     },
                     _ = poll.tick() => {
-                        cpu = tokio::task::spawn_blocking(cpu_power_saving).await.unwrap_or(cpu);
+                        if ppd != PowerProfile::PowerSaver {
+                            cpu = tokio::task::spawn_blocking(cpu_power_saving).await.unwrap_or(cpu);
+                        }
                     }
                 }
                 let next = effective(ppd, cpu);

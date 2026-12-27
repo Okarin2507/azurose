@@ -230,6 +230,7 @@ struct _AzuroseVideoSession {
   FlTextureRegistrar* registrar;
   AzuroseVideoTexture* texture;
   guint timer_id;
+  gboolean suspended;
   uint64_t last_generation;
   gboolean metrics_initialized;
   gboolean reported_has_frame;
@@ -392,7 +393,9 @@ void video_method_call(FlMethodChannel* channel,
         self->reported_has_frame = FALSE;
         self->reported_aspect = 0.0;
         stop_timer(self);
-        self->timer_id = g_timeout_add(kFramePumpMs, pump_frame, self);
+        if (!self->suspended) {
+          self->timer_id = g_timeout_add(kFramePumpMs, pump_frame, self);
+        }
         result = fl_value_new_int(
             fl_texture_get_id(FL_TEXTURE(self->texture)));
         response =
@@ -460,6 +463,19 @@ AzuroseVideoSession* azurose_video_session_new(FlEngine* engine) {
   fl_method_channel_set_method_call_handler(self->channel, video_method_call,
                                             self, nullptr);
   return self;
+}
+
+void azurose_video_session_set_suspended(AzuroseVideoSession* session,
+                                         gboolean suspended) {
+  if (session == nullptr || session->suspended == suspended) {
+    return;
+  }
+  session->suspended = suspended;
+  if (suspended) {
+    stop_timer(session);
+  } else if (session->texture != nullptr && session->timer_id == 0) {
+    session->timer_id = g_timeout_add(kFramePumpMs, pump_frame, session);
+  }
 }
 
 void azurose_video_session_dispose(AzuroseVideoSession* session) {

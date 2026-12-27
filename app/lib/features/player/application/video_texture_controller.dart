@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -133,6 +134,9 @@ final class VideoTextureController extends Notifier<int?> {
   bool _disposed = false;
   bool _attachInFlight = false;
   bool _attachFailed = false;
+  bool _windowVisible = true;
+  bool _engineViewOpen = false;
+  WindowControls? _windowControls;
   int? _textureId;
   Bridge? _bridge;
   int? _width;
@@ -147,6 +151,9 @@ final class VideoTextureController extends Notifier<int?> {
   @override
   int? build() {
     _bridge = ref.read(bridgeProvider);
+    _windowControls = ref.read(windowControlsProvider);
+    _windowVisible = _windowControls!.visible.value;
+    _windowControls!.visible.addListener(_onWindowVisibilityChanged);
     _channel.setMethodCallHandler(_handleNativeCall);
     ref.listen<ProjectionState>(projectionProvider, (
       ProjectionState? previous,
@@ -164,14 +171,46 @@ final class VideoTextureController extends Notifier<int?> {
       _openCount = 0;
       _epoch++;
       _viewEpoch++;
+      _windowControls?.visible.removeListener(_onWindowVisibilityChanged);
       _channel.setMethodCallHandler(null);
       final int? id = _textureId;
       _textureId = null;
       if (id != null) {
         unawaited(_invokeVoid('detach'));
       }
+      if (_engineViewOpen) {
+        _engineViewOpen = false;
+        unawaited(_guard(() => _activeBridge.ytmSetVideoView(false)));
+      }
     });
     return null;
+  }
+
+  void _onWindowVisibilityChanged() {
+    if (_disposed) {
+      return;
+    }
+    final bool next = _windowControls?.visible.value ?? true;
+    if (next == _windowVisible) {
+      return;
+    }
+    _windowVisible = next;
+    if (!next) {
+      if (_textureId != null || _attachInFlight) {
+        unawaited(_detachTexture());
+      }
+      if (_engineViewOpen) {
+        _engineViewOpen = false;
+        unawaited(_guard(() => _activeBridge.ytmSetVideoView(false)));
+      }
+    } else if (_openCount > 0) {
+      _attachFailed = false;
+      _syncVideo(_video);
+      if (!_engineViewOpen) {
+        _engineViewOpen = true;
+        unawaited(_guard(() => _activeBridge.ytmSetVideoView(true)));
+      }
+    }
   }
 
   Future<Object?> _handleNativeCall(MethodCall call) async {
@@ -202,7 +241,11 @@ final class VideoTextureController extends Notifier<int?> {
       return;
     }
     _attachFailed = false;
+    if (!_windowVisible) {
+      return;
+    }
     _syncVideo(_video);
+    _engineViewOpen = true;
     await _guard(() => _activeBridge.ytmSetVideoView(true));
   }
 
@@ -224,12 +267,15 @@ final class VideoTextureController extends Notifier<int?> {
     }
     await _detachTexture();
     if (_disposed || _openCount > 0 || viewEpoch != _viewEpoch) {
-      if (!_disposed && _openCount > 0 && _video.shown) {
+      if (!_disposed && _openCount > 0 && _windowVisible && _video.shown) {
         _syncVideo(_video);
       }
       return;
     }
-    await _guard(() => _activeBridge.ytmSetVideoView(false));
+    if (_engineViewOpen) {
+      _engineViewOpen = false;
+      await _guard(() => _activeBridge.ytmSetVideoView(false));
+    }
   }
 
   /// Cover / Video toggle (`ytmSetVideoActive`).
@@ -239,7 +285,7 @@ final class VideoTextureController extends Notifier<int?> {
 
   void _syncVideo(YtmVideoInfo video) {
     _video = video;
-    if (video.shown && _openCount > 0) {
+    if (video.shown && _openCount > 0 && _windowVisible) {
       if (_textureId == null && !_attachInFlight && !_attachFailed) {
         _attachTexture();
       }
@@ -274,11 +320,11 @@ final class VideoTextureController extends Notifier<int?> {
         return;
       }
       _attachInFlight = false;
-      if (epoch != _epoch || !_video.shown || _openCount == 0) {
+      if (epoch != _epoch || !_video.shown || _openCount == 0 || !_windowVisible) {
         if (id != null) {
           await _invokeVoid('detach');
         }
-        if (!_disposed && _video.shown && _openCount > 0) {
+        if (!_disposed && _video.shown && _openCount > 0 && _windowVisible) {
           _syncVideo(_video);
         }
         return;

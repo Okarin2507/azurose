@@ -201,13 +201,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
         attach = { surface ->
             postToMain {
                 if (!released && videoOutput.enabled && videoOutput.surface === surface) {
-                    handle.exo.setVideoSurface(surface)
+                    attachVideoSurfaceToHandleOnMain(handle)
                 }
             }
         },
         detach = {
             postToMain {
-                if (!released) handle.exo.clearVideoSurface()
+                if (!released) attachVideoSurfaceToHandleOnMain(handle)
             }
         },
     )
@@ -399,7 +399,12 @@ class AzuroseMobileBackend private constructor(context: Context) :
                         emit(backendEvent("file_loaded"))
                     }
                     emit(backendEvent("buffering") { buffering = false })
-                    cacheAudioFormat(handle.exo.audioFormat, emitEvent = false)
+                    cacheAudioFormat(handle.exo.audioFormat, emitEvent = true)
+                    val durMs = handle.exo.duration
+                    if (durMs > 0 && durMs != C.TIME_UNSET && durMs != lastEmittedDurationMs) {
+                        lastEmittedDurationMs = durMs
+                        emit(backendEvent("duration") { durationS = durMs / 1000.0 })
+                    }
                 }
                 Player.STATE_BUFFERING -> emit(backendEvent("buffering") { buffering = true })
                 Player.STATE_ENDED -> {
@@ -423,6 +428,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 }
                 else -> Unit
             }
+            syncPollLoopOnMain()
+            syncUsbKeepAliveOnMain()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            syncPollLoopOnMain()
+            syncUsbKeepAliveOnMain()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -438,6 +450,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
             }
             // STATE_ENDED also flips playWhenReady bookkeeping in ExoPlayer; the engine
             // handles Ended/pause ordering, so report the pause verbatim.
+            syncUsbKeepAliveOnMain()
             emit(backendEvent("pause") { paused = !playWhenReady })
         }
 
@@ -556,9 +569,30 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
     }
 
+    private fun syncPollLoopOnMain() {
+        main.removeCallbacks(pollRunnable)
+        if (!started || released || pollIntervalMs <= 0) return
+        val exo = handle.exo
+        if (exo.isPlaying || exo.playbackState == Player.STATE_BUFFERING) {
+            main.post(pollRunnable)
+        }
+    }
+
+    private fun syncUsbKeepAliveOnMain() {
+        val exo = handle.exo
+        val state = exo.playbackState
+        val activePlayback = exo.playWhenReady &&
+            (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
+        val shouldRun = !released &&
+            handle.usbDirect &&
+            settings?.androidUsbKeepAlive == true &&
+            activePlayback
+        if (shouldRun) keepAlive.start() else keepAlive.stop()
+    }
+
     private val pollRunnable = object : Runnable {
         override fun run() {
-            if (!started) return
+            if (!started || released) return
             val exo = handle.exo
             val state = exo.playbackState
             if (state == Player.STATE_READY || state == Player.STATE_BUFFERING) {
@@ -575,7 +609,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
                     emit(backendEvent("duration") { durationS = durMs / 1000.0 })
                 }
             }
-            if (pollIntervalMs > 0) main.postDelayed(this, pollIntervalMs)
+            if (pollIntervalMs > 0 && (exo.isPlaying || state == Player.STATE_BUFFERING)) {
+                main.postDelayed(this, pollIntervalMs)
+            }
         }
     }
 
@@ -591,6 +627,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     init {
         handle.exo.addListener(playerListener)
+        attachVideoSurfaceToHandleOnMain(handle)
         usbController.onHardwareVolumeChanged = { v ->
             usbVolumeState = v
             main.post { notifySessionStateIfChangedOnMain() }
@@ -639,8 +676,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         this.sink = sink
         started = true
         applyUsbSettings()
-        main.removeCallbacks(pollRunnable)
-        main.post(pollRunnable)
+        postToMain { syncPollLoopOnMain() }
     }
 
     override fun isRunning(): Boolean = started
@@ -648,8 +684,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
     override fun ensureRunning(): Boolean {
         if (!started) {
             started = true
-            main.removeCallbacks(pollRunnable)
-            main.post(pollRunnable)
+            postToMain { syncPollLoopOnMain() }
         }
         return true
     }
@@ -1072,10 +1107,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     override fun setPollInterval(intervalMs: ULong) {
         pollIntervalMs = intervalMs.toLong().coerceIn(0, 5_000)
-        if (started && pollIntervalMs > 0) {
-            main.removeCallbacks(pollRunnable)
-            main.post(pollRunnable)
-        }
+        postToMain { syncPollLoopOnMain() }
     }
 
     override fun beginCrossfade(next: MediaItemU, durationMs: ULong): UnitU {
@@ -1407,14 +1439,29 @@ class AzuroseMobileBackend private constructor(context: Context) :
     }
 
     /**
-     * Re-attaches the active video surface to a swapped/committed player, or clears it when
-     * video output is disabled/no surface is present (main thread).
+     * Re-attaches the active video surface to a swapped/committed player and toggles
+     * `C.TRACK_TYPE_VIDEO` accordingly so hidden/backgrounded players do not fetch or
+     * hardware-decode video into a placeholder surface (main thread).
      */
     private fun attachVideoSurfaceToHandleOnMain(target: PlayerHandle) {
         val surface = videoOutput.surface
-        if (videoOutput.enabled && surface != null) {
+        val active = videoOutput.enabled && surface != null
+        val params = target.exo.trackSelectionParameters
+        if (active) {
             target.exo.setVideoSurface(surface)
+            if (params.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)) {
+                target.exo.trackSelectionParameters = params
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                    .build()
+            }
         } else {
+            if (!params.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO)) {
+                target.exo.trackSelectionParameters = params
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .build()
+            }
             target.exo.clearVideoSurface()
         }
     }
@@ -1567,7 +1614,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (modeChanged) rejectedUsbFormat = null
         usbController.dsdMode = newMode
         if (handle.usbDirect) {
-            if (s.androidUsbKeepAlive) keepAlive.start() else keepAlive.stop()
+            postToMain { syncUsbKeepAliveOnMain() }
             // The route decides which renderer/sink config a DSD track needs: re-prepare
             // the current DSD track when the mode changes (legacy rebuilt the primary).
             if (modeChanged && isCurrentTrackDsd()) {
@@ -1814,7 +1861,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         if (handle.usbDirect) return
         val swapped = onMainSync {
             swapHandle(createUsbHandle())
-            if (settings?.androidUsbKeepAlive == true) keepAlive.start()
+            syncUsbKeepAliveOnMain()
         }
         if (!swapped) Log.w(TAG, "USB player swap did not run on the main thread in time")
     }
@@ -1893,7 +1940,7 @@ class AzuroseMobileBackend private constructor(context: Context) :
         }
         usbController.invalidateStreamSpec()
         swapHandle(createUsbHandle())
-        if (settings?.androidUsbKeepAlive == true) keepAlive.start()
+        syncUsbKeepAliveOnMain()
         // Status is emitted when the rebuilt sink configures its new stream
         // (onStreamConfigured), never with the old route's stale OutputStatusU.
     }
@@ -2021,6 +2068,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
         old.exo.stop()
         old.exo.clearVideoSurface()
         attachVideoSurfaceToHandleOnMain(newHandle)
+        syncPollLoopOnMain()
+        syncUsbKeepAliveOnMain()
         onPlayerSwapped?.invoke(newHandle.exo)
         notifySessionStateIfChangedOnMain()
         old.exo.release()

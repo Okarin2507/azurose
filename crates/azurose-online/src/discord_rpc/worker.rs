@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
-use tokio::time::{Instant, MissedTickBehavior, interval_at, sleep_until};
+use tokio::time::{Instant, sleep_until};
 use tracing::debug;
 
 use crate::artwork_lookup::{
@@ -23,7 +23,8 @@ use super::{
     adjusted_presence, should_send_presence,
 };
 
-const RECONNECT_INTERVAL: Duration = Duration::from_secs(15);
+const RECONNECT_MIN: Duration = Duration::from_secs(15);
+const RECONNECT_MAX: Duration = Duration::from_secs(60);
 const PRESENCE_RETRY_THROTTLE: Duration = Duration::from_secs(3);
 
 enum ConnectStep {
@@ -61,7 +62,7 @@ struct WorkerState<'a> {
     rejected: bool,
     current_status: Option<DiscordRpcStatus>,
     status_tx: mpsc::UnboundedSender<DiscordRpcStatus>,
-    override_sockets: Option<Vec<PathBuf>>,
+    candidate_sockets: Vec<PathBuf>,
     cmd_rx: &'a mut mpsc::UnboundedReceiver<RpcCommand>,
     artwork_enabled: bool,
     artwork_providers: ArtworkProviders,
@@ -347,12 +348,7 @@ impl<'a> WorkerState<'a> {
         self.last_sent = None;
         self.pending_flush = None;
 
-        let paths: Vec<PathBuf> = match &self.override_sockets {
-            Some(list) => list.clone(),
-            None => candidate_socket_paths(),
-        };
-
-        for path in paths {
+        for path in self.candidate_sockets.clone() {
             let client_id = self.client_id.clone();
             let outcome = {
                 let mut fut = std::pin::pin!(connect_and_handshake(&path, &client_id));
@@ -455,7 +451,7 @@ pub(super) async fn run_rpc_worker(
         rejected: false,
         current_status: None,
         status_tx,
-        override_sockets,
+        candidate_sockets: override_sockets.unwrap_or_else(candidate_socket_paths),
         cmd_rx: &mut cmd_rx,
         artwork_enabled: artwork.enabled,
         artwork_providers: artwork.providers,
@@ -469,11 +465,14 @@ pub(super) async fn run_rpc_worker(
         artwork_rx: &mut artwork_rx,
     };
 
-    let mut reconnect_tick = interval_at(Instant::now() + RECONNECT_INTERVAL, RECONNECT_INTERVAL);
-    reconnect_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut reconnect_delay = RECONNECT_MIN;
+    let mut next_reconnect = Instant::now() + reconnect_delay;
 
     if !state.connect_until_done().await {
         return;
+    }
+    if state.stream.is_none() && !state.rejected {
+        next_reconnect = Instant::now() + reconnect_delay;
     }
 
     loop {
@@ -502,6 +501,8 @@ pub(super) async fn run_rpc_worker(
                         if !state.connect_until_done().await {
                             return;
                         }
+                        reconnect_delay = RECONNECT_MIN;
+                        next_reconnect = Instant::now() + reconnect_delay;
                     }
                 }
                 ConnectedSelect::Cmd(Some(RpcCommand::SetArtworkEnabled(enabled))) => {
@@ -537,11 +538,15 @@ pub(super) async fn run_rpc_worker(
                             .await
                         {
                             state.drop_connection();
+                            reconnect_delay = RECONNECT_MIN;
+                            next_reconnect = Instant::now() + reconnect_delay;
                         }
                     }
                 }
                 ConnectedSelect::Read(Ok(0) | Err(_)) => {
                     state.drop_connection();
+                    reconnect_delay = RECONNECT_MIN;
+                    next_reconnect = Instant::now() + reconnect_delay;
                 }
                 ConnectedSelect::Read(Ok(_)) => {
                     let mut conn = state.stream.take().expect("just put back");
@@ -549,6 +554,8 @@ pub(super) async fn run_rpc_worker(
                     state.stream = Some(conn);
                     if !ok {
                         state.drop_connection();
+                        reconnect_delay = RECONNECT_MIN;
+                        next_reconnect = Instant::now() + reconnect_delay;
                     }
                 }
             }
@@ -562,9 +569,14 @@ pub(super) async fn run_rpc_worker(
                         if is_active
                             && !state.rejected
                             && state.last_attempt.is_none_or(|t| t.elapsed() >= PRESENCE_RETRY_THROTTLE)
-                            && !state.connect_until_done().await
                         {
-                            return;
+                            if !state.connect_until_done().await {
+                                return;
+                            }
+                            if state.stream.is_some() {
+                                reconnect_delay = RECONNECT_MIN;
+                                next_reconnect = Instant::now() + reconnect_delay;
+                            }
                         }
                     }
                     Some(RpcCommand::SetClientId(next_id)) => {
@@ -574,6 +586,8 @@ pub(super) async fn run_rpc_worker(
                             if !state.connect_until_done().await {
                                 return;
                             }
+                            reconnect_delay = RECONNECT_MIN;
+                            next_reconnect = Instant::now() + reconnect_delay;
                         }
                     }
                     Some(RpcCommand::SetArtworkEnabled(enabled)) => {
@@ -589,10 +603,18 @@ pub(super) async fn run_rpc_worker(
                         state.on_artwork_finished(art_gen, key, art_outcome).await;
                     }
                 }
-                _ = reconnect_tick.tick() => {
-                    if !state.rejected && !state.connect_until_done().await {
-                        return;
+                _ = sleep_until(next_reconnect) => {
+                    if !state.rejected {
+                        if !state.connect_until_done().await {
+                            return;
+                        }
+                        if state.stream.is_some() {
+                            reconnect_delay = RECONNECT_MIN;
+                        } else {
+                            reconnect_delay = (reconnect_delay * 2).min(RECONNECT_MAX);
+                        }
                     }
+                    next_reconnect = Instant::now() + reconnect_delay;
                 }
             }
         }
@@ -639,7 +661,7 @@ mod tests {
             rejected: false,
             current_status: None,
             status_tx,
-            override_sockets: None,
+            candidate_sockets: Vec::new(),
             cmd_rx: &mut cmd_rx,
             artwork_enabled: true,
             artwork_providers: providers,

@@ -29,6 +29,8 @@ struct _MyApplication {
   // normal geometry (and maximized state) is saved here and restored on exit.
   gboolean mini_mode;
   gboolean in_mini_transition;
+  gboolean window_hidden;
+  gboolean window_iconified;
   int saved_width;
   int saved_height;
   int saved_x;
@@ -391,13 +393,20 @@ static void push_window_visibility(MyApplication* self, gboolean visible) {
 static void window_shown(GtkWidget* widget, gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   if (!self->in_mini_transition) {
-    push_window_visibility(self, TRUE);
+    self->window_hidden = FALSE;
+    const gboolean hidden_or_iconified =
+        self->window_hidden || self->window_iconified;
+    azurose_video_session_set_suspended(self->video_session,
+                                        hidden_or_iconified);
+    push_window_visibility(self, !hidden_or_iconified);
   }
 }
 
 static void window_hidden(GtkWidget* widget, gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   if (!self->in_mini_transition) {
+    self->window_hidden = TRUE;
+    azurose_video_session_set_suspended(self->video_session, TRUE);
     push_window_visibility(self, FALSE);
   }
 }
@@ -408,6 +417,17 @@ static gboolean window_state_event(GtkWidget* widget,
                                    GdkEventWindowState* event,
                                    gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
+  if ((event->changed_mask & GDK_WINDOW_STATE_ICONIFIED) != 0) {
+    self->window_iconified =
+        (event->new_window_state & GDK_WINDOW_STATE_ICONIFIED) != 0;
+    const gboolean hidden_or_iconified =
+        self->window_hidden || self->window_iconified;
+    azurose_video_session_set_suspended(self->video_session,
+                                        hidden_or_iconified);
+    if (!self->in_mini_transition) {
+      push_window_visibility(self, !hidden_or_iconified);
+    }
+  }
   if (self->window_channel != nullptr &&
       (event->changed_mask & GDK_WINDOW_STATE_MAXIMIZED) != 0) {
     const bool maximized =
@@ -621,6 +641,8 @@ static void my_application_init(MyApplication* self) {
   self->video_session = nullptr;
   self->mini_mode = FALSE;
   self->in_mini_transition = FALSE;
+  self->window_hidden = FALSE;
+  self->window_iconified = FALSE;
   self->saved_width = 1280;
   self->saved_height = 720;
   self->saved_x = 0;

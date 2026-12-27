@@ -208,6 +208,9 @@ pub const TARGET_QUEUE_US: u64 = 96_000;
 /// so real audio starts at most this much bus time after it arrives.
 const SILENCE_QUEUE_URBS: usize = 8;
 /// How long a paused stream keeps the DAC fed with silence before the bus is stopped.
+#[cfg(target_os = "android")]
+pub const HOT_STANDBY: Duration = Duration::from_secs(15);
+#[cfg(not(target_os = "android"))]
 pub const HOT_STANDBY: Duration = Duration::from_secs(60);
 /// Audio the ring must hold before real audio starts, and again after it ran dry.
 const PREBUFFER_US: u64 = 40_000;
@@ -885,6 +888,11 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
     let mut failed_prime_passes = 0u32;
     let mut standby_since: Option<Instant> = None;
     let mut bus_stopped = false;
+    let mut suspend_forbidden = false;
+    if !shared.paused.load(Ordering::Acquire) {
+        usbfs::forbid_suspend(fd);
+        suspend_forbidden = true;
+    }
     let epoch = Instant::now();
 
     'outer: while !shared.stop.load(Ordering::Acquire) {
@@ -910,6 +918,10 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
             standby_since.get_or_insert_with(Instant::now);
         } else {
             standby_since = None;
+            if !suspend_forbidden {
+                usbfs::forbid_suspend(fd);
+                suspend_forbidden = true;
+            }
             if bus_stopped {
                 // The DAC saw the stream stop: give it time to lock again before the audio.
                 bus_stopped = false;
@@ -1022,7 +1034,11 @@ fn run_iso_loop(params: IsoStreamParams, shared: Arc<StreamShared>) {
                         fb_since[i] = None;
                     }
                 }
-                bus_stopped = true;
+                if !bus_stopped || suspend_forbidden {
+                    bus_stopped = true;
+                    usbfs::allow_suspend(fd);
+                    suspend_forbidden = false;
+                }
                 watch.disarm();
                 shared.standby.store(false, Ordering::Relaxed);
                 match usbfs::poll_urb_ready(fd, 0) {
