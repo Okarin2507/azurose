@@ -7,6 +7,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'scroll_test_helpers.dart';
+
 Widget _host(
   Widget child, {
   TargetPlatform platform = TargetPlatform.linux,
@@ -72,16 +74,6 @@ Future<void> _scroll(
   );
 }
 
-Future<void> _pumpUntil(
-  WidgetTester tester,
-  bool Function() condition, {
-  int frames = 240,
-}) async {
-  for (int i = 0; i < frames && !condition(); i++) {
-    await tester.pump(const Duration(milliseconds: 16));
-  }
-}
-
 ScrollPosition _positionOf(WidgetTester tester, Finder list) => tester
     .state<ScrollableState>(
       find.descendant(of: list, matching: find.byType(Scrollable)),
@@ -119,7 +111,7 @@ void main() {
       expect(controller.offset, 0);
       expect(controller.position.isScrollingNotifier.value, isTrue);
 
-      await _pumpUntil(tester, () => controller.offset == 300);
+      await pumpUntil(tester, () => controller.offset == 300, frames: 240);
       expect(controller.offset, 300);
       expect(controller.position.isScrollingNotifier.value, isFalse);
 
@@ -158,7 +150,7 @@ void main() {
       await tester.pump();
       expect(position.pixels, greaterThan(0));
       expect(position.pixels, lessThan(100));
-      await _pumpUntil(tester, () => position.pixels == 100);
+      await pumpUntil(tester, () => position.pixels == 100, frames: 240);
       expect(position.pixels, 100);
       await tester.pump(const Duration(milliseconds: 130));
     });
@@ -197,12 +189,12 @@ void main() {
       final ScrollPosition secondPosition = _positionOf(tester, second);
 
       await _scroll(tester, tester.getCenter(first), const Offset(0, 40));
-      await _pumpUntil(tester, () => firstPosition.pixels == 100);
+      await pumpUntil(tester, () => firstPosition.pixels == 100, frames: 240);
       expect(firstPosition.pixels, 100);
       expect(secondPosition.pixels, 0);
 
       await _scroll(tester, tester.getCenter(second), const Offset(0, 40));
-      await _pumpUntil(tester, () => secondPosition.pixels == 100);
+      await pumpUntil(tester, () => secondPosition.pixels == 100, frames: 240);
       expect(secondPosition.pixels, 100);
       expect(firstPosition.pixels, 100);
       await tester.pump(const Duration(milliseconds: 130));
@@ -257,7 +249,7 @@ void main() {
       final double afterLift = controller.offset;
       expect(afterLift, greaterThan(90));
 
-      await _pumpUntil(tester, () => !position.isScrollingNotifier.value);
+      await pumpUntil(tester, () => !position.isScrollingNotifier.value, frames: 240);
       expect(position.isScrollingNotifier.value, isFalse);
       expect(controller.offset, greaterThan(300));
       final double settled = controller.offset;
@@ -304,7 +296,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 56));
       await tester.pump(const Duration(milliseconds: 16));
       expect(controller.offset, greaterThan(90));
-      await _pumpUntil(tester, () => !position.isScrollingNotifier.value);
+      await pumpUntil(tester, () => !position.isScrollingNotifier.value, frames: 240);
       expect(controller.offset, greaterThan(300));
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
@@ -465,7 +457,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
         expect(inner.offset, greaterThan(0));
         expect(inner.offset, lessThan(100));
-        await _pumpUntil(tester, () => (inner.offset - 100).abs() < 0.01);
+        await pumpUntil(tester, () => (inner.offset - 100).abs() < 0.01, frames: 240);
         expect(inner.offset, closeTo(100, 0.01));
         await tester.pumpAndSettle();
         expect(tester.binding.transientCallbackCount, 0);
