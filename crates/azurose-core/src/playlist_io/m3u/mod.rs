@@ -540,3 +540,5 @@ pub fn import_m3u_file(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod container_tests;

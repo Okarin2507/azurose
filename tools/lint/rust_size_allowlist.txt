@@ -9,7 +9,6 @@ crates/azurose-audio-mpv/src/mpv_engine/mod.rs
 crates/azurose-core/src/library.rs
 crates/azurose-core/src/listens/recap.rs
 crates/azurose-core/src/peq.rs
-crates/azurose-core/src/playlist_io/m3u/tests.rs
 crates/azurose-core/src/replaygain/apply_tests.rs
 crates/azurose-core/tests/contracts.rs
 crates/azurose-online/src/artwork_lookup/artist.rs
