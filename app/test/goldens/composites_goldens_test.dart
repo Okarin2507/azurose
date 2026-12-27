@@ -190,7 +190,7 @@ void main() {
     addTearDown(mouse.removePointer);
     await mouse.addPointer(location: Offset.zero);
     await mouse.moveTo(tester.getCenter(find.byType(AlbumCard).first));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.byIcon(AzuroseIcons.playArrow), findsOneWidget);
     await expectGolden(tester, key, 'widgets/album_card_states.png');
   });

@@ -152,7 +152,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                       ),
                     ),
                   ),
-              child: const SupportingPane(),
+              child: const RepaintBoundary(child: SupportingPane()),
             ),
           ],
         ),
@@ -166,31 +166,44 @@ class _AppShellState extends ConsumerState<AppShell> {
                 child: Transform.scale(scale: 0.975 + 0.025 * t, child: child),
               ),
             ),
-            child: const FullPlayerLayer(),
+            child: const RepaintBoundary(child: FullPlayerLayer()),
           ),
         ),
-        if (paneOverlay)
-          Positioned.fill(
-            child: Stack(
+        Positioned.fill(
+          child: _SpringPresence(
+            visible: paneOverlay,
+            snapClosed: paneInline,
+            builder: (BuildContext context, double t, Widget child) => Stack(
               children: <Widget>[
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () =>
-                      ref.read(supportingPaneProvider.notifier).close(),
-                  child: SizedBox.expand(
-                    child: ColoredBox(
-                      color: Theme.of(context).colorScheme.scrim
-                          .withValues(alpha: 0.32),
+                IgnorePointer(
+                  ignoring: !paneOverlay,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () =>
+                        ref.read(supportingPaneProvider.notifier).close(),
+                    child: SizedBox.expand(
+                      child: ColoredBox(
+                        color: Theme.of(context).colorScheme.scrim
+                            .withValues(alpha: 0.32 * t),
+                      ),
                     ),
                   ),
                 ),
-                const Align(
+                Align(
                   alignment: Alignment.centerRight,
-                  child: SupportingPane(elevation: 8),
+                  child: Opacity(
+                    opacity: t,
+                    child: Transform.translate(
+                      offset: Offset((1 - t) * 32, 0),
+                      child: child,
+                    ),
+                  ),
                 ),
               ],
             ),
+            child: const RepaintBoundary(child: SupportingPane(elevation: 8)),
           ),
+        ),
       ],
     );
 

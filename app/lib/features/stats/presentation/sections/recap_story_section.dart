@@ -305,11 +305,50 @@ class _RecapStorySectionState extends ConsumerState<RecapStorySection> {
                           children: <Widget>[
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 24),
-                              child: RecapSlides(
-                                kind: slides[_index],
-                                summary: state.summary!,
-                                coverByTrackId: state.coverByTrackId,
-                              ),
+                              child: MediaQuery.disableAnimationsOf(context)
+                                  ? RecapSlides(
+                                      kind: slides[_index],
+                                      summary: state.summary!,
+                                      coverByTrackId: state.coverByTrackId,
+                                    )
+                                  : AnimatedSwitcher(
+                                      duration: Durations.medium1,
+                                      switchInCurve: const Interval(
+                                        0.3,
+                                        1.0,
+                                        curve: Curves.easeOutCubic,
+                                      ),
+                                      switchOutCurve: const Interval(
+                                        0.7,
+                                        1.0,
+                                        curve: Curves.easeOut,
+                                      ),
+                                      transitionBuilder:
+                                          (
+                                            Widget child,
+                                            Animation<double> animation,
+                                          ) => FadeTransition(
+                                            opacity: animation,
+                                            child: SlideTransition(
+                                              position: Tween<Offset>(
+                                                begin: const Offset(0, 0.025),
+                                                end: Offset.zero,
+                                              ).animate(animation),
+                                              child: child,
+                                            ),
+                                          ),
+                                      child: KeyedSubtree(
+                                        key: ValueKey<(RecapSlideKind, int)>((
+                                          slides[_index],
+                                          _index,
+                                        )),
+                                        child: RecapSlides(
+                                          kind: slides[_index],
+                                          summary: state.summary!,
+                                          coverByTrackId: state.coverByTrackId,
+                                        ),
+                                      ),
+                                    ),
                             ),
                             // Tap zones over the slide (§4.9): left third
                             // back, the rest forward. Inside the scroll
