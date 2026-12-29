@@ -50,14 +50,14 @@ internal data class PickerIntentSpec(
  * Android document, export and SAF-folder picker for [AzurosePlatformPlugin].
  *
  * Design notes for broad OEM compatibility (Xiaomi HyperOS / MIUI, Samsung OneUI, Pixel, AOSP):
- * - Non-image imports (`playlist`, `history`, `peq`, `audio`) use `*/*` instead of narrow
- *   `EXTRA_MIME_TYPES` lists so OEM file managers (especially HyperOS / MIUI) do not grey out
- *   `.m3u8`, `.m3u`, `.jsonl`, `.apo`, `.dsf`, `.dff`, `.opus` or `.zip` files. The Rust engine
- *   and Dart callers validate extensions and contents.
+ * - Non-image imports (`playlist`, `history`, `peq`, `audio`) use the wildcard MIME type instead
+ *   of narrow `EXTRA_MIME_TYPES` lists so OEM file managers (especially HyperOS / MIUI) do not
+ *   grey out `.m3u8`, `.m3u`, `.jsonl`, `.apo`, `.dsf`, `.dff`, `.opus` or `.zip` files. The Rust
+ *   engine and Dart callers validate extensions and contents.
  * - Never gates launch on `Intent.resolveActivity()` (which can falsely return null under
  *   Android 11+ package visibility or customized OEM ROMs). Instead tries each candidate intent
  *   with `startActivityForResult` and falls back from `ACTION_OPEN_DOCUMENT` to
- *   `ACTION_GET_CONTENT` (and from `image/*` to `*/*`) on `ActivityNotFoundException` or
+ *   `ACTION_GET_CONTENT` (and from image MIME to wildcard MIME) on `ActivityNotFoundException` or
  *   `SecurityException`.
  * - Picked `content://` URIs are copied on a background IO executor into `<cacheDir>/picked_imports`
  *   with sanitized filenames, MIME/magic-byte extension recovery when providers strip extensions,
