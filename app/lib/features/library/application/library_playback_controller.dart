@@ -126,6 +126,24 @@ final class LibraryPlaybackController {
     unavailableText: unavailableText,
   );
 
+  /// Android "Add music": requests media permissions and refreshes the MediaStore/SAF
+  /// library feed so empty-library recovery scans the device's music.
+  Future<void> requestAndroidMusicAccess({
+    required String deniedText,
+    required String refreshFailedText,
+  }) async {
+    final AndroidPermissions? permissions =
+        await AndroidPlatform.requestPermissions();
+    if (permissions == null || !permissions.audio) {
+      _showError(deniedText);
+      return;
+    }
+    final bool refreshed = await AndroidPlatform.refreshLibraryFeed() ?? false;
+    if (!refreshed) {
+      _showError(refreshFailedText);
+    }
+  }
+
   /// iOS "Add files": the picked files are copied into the app's Documents
   /// folder, which is then scanned as a library folder.
   Future<AddMusicOutcome> pickAndImportIosFiles({

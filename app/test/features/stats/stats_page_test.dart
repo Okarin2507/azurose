@@ -128,6 +128,7 @@ void main() {
       fixtureEmptySummary(),
       listensTotal: 0,
     );
+    bridge.pickersError = MissingPluginException('no picker');
     expect(find.text('No listens yet'), findsOneWidget);
     expect(find.textContaining('half of a track'), findsOneWidget);
     await tester.tap(find.text('Import history…'));
@@ -155,6 +156,25 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('Importing music.jsonl'), findsNothing);
+  });
+
+  testWidgets('no listens yet: native file picker imports directly', (
+    WidgetTester tester,
+  ) async {
+    final FakeBridge bridge = await _openStats(
+      tester,
+      fixtureEmptySummary(),
+      listensTotal: 0,
+    );
+    bridge.pickedHistoryFiles = <String>['/cache/picked/music.jsonl'];
+    await tester.tap(find.text('Import history…'));
+    await _pumpUntil(
+      tester,
+      () => find.textContaining('Importing music.jsonl').evaluate().isNotEmpty,
+    );
+    expect(_hasCall(bridge, 'pickListenHistoryFiles'), isTrue);
+    expect(_hasCall(bridge, 'importListens'), isTrue);
+    expect(find.widgetWithText(TextField, 'File path'), findsNothing);
   });
 
   testWidgets(

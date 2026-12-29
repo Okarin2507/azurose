@@ -20,7 +20,15 @@ enum _IosSource { folder, files }
 Future<void> addMusic(BuildContext context, WidgetRef ref) async {
   final AppLocalizations l10n = AppLocalizations.of(context);
   final LibraryPlaybackController playback = ref.read(libraryPlaybackProvider);
-  if (ref.read(capabilitiesProvider).isIos) {
+  final PlatformCapabilities capabilities = ref.read(capabilitiesProvider);
+  if (capabilities.isAndroid) {
+    await playback.requestAndroidMusicAccess(
+      deniedText: l10n.settingsAndroidMusicAccessDenied,
+      refreshFailedText: l10n.settingsAndroidMusicRefreshFailed,
+    );
+    return;
+  }
+  if (capabilities.isIos) {
     final _IosSource? source = await showModalBottomSheet<_IosSource>(
       context: context,
       useRootNavigator: true,

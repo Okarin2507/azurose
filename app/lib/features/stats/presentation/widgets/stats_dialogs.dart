@@ -29,6 +29,15 @@ Future<({String path, bool csv})?> showStatsExportDialog(BuildContext context) {
   );
 }
 
+/// Asks which format to export history as before opening the native save picker; null
+/// when cancelled.
+Future<bool?> showStatsExportFormatDialog(BuildContext context) {
+  return showDialog<bool>(
+    context: context,
+    builder: (BuildContext context) => const _StatsExportFormatDialog(),
+  );
+}
+
 Future<String?> _showPathDialog(
   BuildContext context, {
   required String title,
@@ -228,6 +237,61 @@ class _StatsExportDialogState extends State<_StatsExportDialog> {
               : () =>
                     Navigator.of(context)
                         .pop((path: _path.text.trim(), csv: _csv)),
+          child: Text(l10n.settingsExportHistory),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatsExportFormatDialog extends StatefulWidget {
+  const _StatsExportFormatDialog();
+
+  @override
+  State<_StatsExportFormatDialog> createState() =>
+      _StatsExportFormatDialogState();
+}
+
+class _StatsExportFormatDialogState extends State<_StatsExportFormatDialog> {
+  bool _csv = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.settingsExportHistory),
+      content: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          return DropdownMenu<bool>(
+            key: ValueKey<bool>(_csv),
+            width: constraints.maxWidth,
+            initialSelection: _csv,
+            label: Text(l10n.settingsHistoryFormat),
+            dropdownMenuEntries: <DropdownMenuEntry<bool>>[
+              DropdownMenuEntry<bool>(
+                value: false,
+                label: l10n.settingsHistoryFormatJsonl,
+              ),
+              DropdownMenuEntry<bool>(
+                value: true,
+                label: l10n.settingsHistoryFormatCsv,
+              ),
+            ],
+            onSelected: (bool? value) {
+              if (value != null) {
+                setState(() => _csv = value);
+              }
+            },
+          );
+        },
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.commonCancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_csv),
           child: Text(l10n.settingsExportHistory),
         ),
       ],

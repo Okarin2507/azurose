@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.net.JvmTestUri
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
@@ -370,5 +371,41 @@ class AzurosePlatformPluginTest {
         backendReady = false
         plugin.onAttachedToActivity(FakeBinding(Activity()))
         assertEquals(1, starts)
+    }
+
+    @Test
+    fun documentPickerSurvivesConfigChangeAndCancelsOnRealDetach() {
+        val plugin = plugin()
+        val firstBinding = FakeBinding(Activity())
+        plugin.onAttachedToActivity(firstBinding)
+        plugin.documentPicker.startIntent = { _, _, _ -> }
+        plugin.documentPicker.extractResultUris = { listOf(JvmTestUri("content://doc/1")) }
+        plugin.documentPicker.stageImportUris = { _, _, _ -> listOf("/cache/backup.zip") }
+
+        val result = FakeResult()
+        plugin.documentPicker.pickDocuments("playlist", multiple = false, result = result)
+        assertFalse(result.completed)
+
+        plugin.onDetachedFromActivityForConfigChanges()
+        assertFalse(result.completed)
+
+        val secondBinding = FakeBinding(Activity())
+        plugin.onReattachedToActivityForConfigChanges(secondBinding)
+        assertTrue(
+            secondBinding.activityResultAdded.single().onActivityResult(
+                AndroidDocumentPicker.PICK_DOCUMENTS_REQUEST,
+                Activity.RESULT_OK,
+                Intent(),
+            ),
+        )
+        assertTrue(result.completed)
+        assertEquals(listOf("/cache/backup.zip"), result.successValue)
+
+        val secondResult = FakeResult()
+        plugin.documentPicker.pickDocuments("image", multiple = false, result = secondResult)
+        assertFalse(secondResult.completed)
+        plugin.onDetachedFromActivity()
+        assertTrue(secondResult.completed)
+        assertEquals(emptyList<String>(), secondResult.successValue)
     }
 }

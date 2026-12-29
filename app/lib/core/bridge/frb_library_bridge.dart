@@ -6,6 +6,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/platform/android_pickers.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/platform/ios_pickers.dart';
 import 'package:azurose/src/rust/api/library.dart' as rust;
@@ -182,9 +183,11 @@ mixin FrbLibraryQueries implements Bridge {
       rust.scanFolders(folders: folders);
 
   @override
-  Future<List<String>> pickMusicFolders() => HostOs.detect() == HostOs.ios
-      ? pickIosFolders()
-      : rust.pickMusicFolders();
+  Future<List<String>> pickMusicFolders() => switch (HostOs.detect()) {
+    HostOs.ios => pickIosFolders(),
+    HostOs.android => pickAndroidFolders(),
+    _ => rust.pickMusicFolders(),
+  };
 }
 
 rust_player.QueueSectionDto _queueSection(QueueSection section) =>

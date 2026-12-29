@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
+import 'package:azurose/features/stats/application/stats_picker_controller.dart';
 import 'package:azurose/features/stats/presentation/sections/stats_body_section.dart';
 import 'package:azurose/features/stats/presentation/sections/stats_header_section.dart';
 import 'package:azurose/features/stats/presentation/widgets/history_off_banner.dart';
@@ -47,7 +48,8 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
       return;
     }
     _tabDuration = next;
-    final int index = _tabs?.index ?? ref.read(statsControllerProvider).tab.index;
+    final int index =
+        _tabs?.index ?? ref.read(statsControllerProvider).tab.index;
     _tabs?.removeListener(_onTabChanged);
     _tabs?.dispose();
     _tabs = TabController(
@@ -82,27 +84,77 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
   }
 
   Future<void> _importHistory() async {
-    final String? path = await showStatsImportDialog(context);
-    if (path == null || path.isEmpty || !mounted) {
+    final List<String> paths;
+    try {
+      paths = await ref.read(statsPickerControllerProvider).pickHistoryFiles();
+    } on PickerUnavailable {
+      if (!mounted) {
+        return;
+      }
+      final String? path = await showStatsImportDialog(context);
+      if (path == null || path.isEmpty || !mounted) {
+        return;
+      }
+      final bool ok = await _controller.importHistory(<String>[path]);
+      if (!ok && mounted) {
+        _snack(AppLocalizations.of(context).statsActionFailed);
+      }
+      return;
+    } on Object catch (error) {
+      debugPrint('StatsLayout import picker failed: $error');
+      if (mounted) {
+        _snack(AppLocalizations.of(context).settingsPickerFailed);
+      }
       return;
     }
-    final bool ok = await _controller.importHistory(<String>[path]);
+    if (paths.isEmpty || !mounted) {
+      return;
+    }
+    final bool ok = await _controller.importHistory(paths);
     if (!ok && mounted) {
       _snack(AppLocalizations.of(context).statsActionFailed);
     }
   }
 
   Future<void> _exportHistory() async {
-    final ({String path, bool csv})? picked = await showStatsExportDialog(
-      context,
-    );
-    if (picked == null || !mounted) {
+    final bool? csv = await showStatsExportFormatDialog(context);
+    if (csv == null || !mounted) {
       return;
     }
-    final bool ok = await _controller.exportHistory(
-      picked.path,
-      csv: picked.csv,
-    );
+    final String? path;
+    try {
+      path = await ref
+          .read(statsPickerControllerProvider)
+          .pickExportFile(csv: csv);
+    } on PickerUnavailable {
+      if (!mounted) {
+        return;
+      }
+      final ({String path, bool csv})? picked = await showStatsExportDialog(
+        context,
+      );
+      if (picked == null || !mounted) {
+        return;
+      }
+      final bool ok = await _controller.exportHistory(
+        picked.path,
+        csv: picked.csv,
+      );
+      if (!ok && mounted) {
+        _snack(AppLocalizations.of(context).statsActionFailed);
+      }
+      return;
+    } on Object catch (error) {
+      debugPrint('StatsLayout export picker failed: $error');
+      if (mounted) {
+        _snack(AppLocalizations.of(context).settingsPickerFailed);
+      }
+      return;
+    }
+    if (path == null || !mounted) {
+      return;
+    }
+    final bool ok = await _controller.exportHistory(path, csv: csv);
     if (!ok && mounted) {
       _snack(AppLocalizations.of(context).statsActionFailed);
     }

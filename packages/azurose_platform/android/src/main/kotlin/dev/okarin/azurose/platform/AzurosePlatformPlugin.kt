@@ -113,6 +113,14 @@ class AzurosePlatformPlugin :
     private var pendingCode = -1
     private var pendingResult: Result? = null
     private var pendingYtmSignIn: Result? = null
+    internal val documentPicker: AndroidDocumentPicker by lazy {
+        AndroidDocumentPicker(
+            contextProvider = { appContext },
+            activityProvider = { activity },
+            runOnMain = { task -> runOnMain(task) },
+            runOnIo = { task -> runOnIo(task) },
+        )
+    }
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
@@ -137,6 +145,7 @@ class AzurosePlatformPlugin :
         channel = null
         completePendingPermissions()
         completePendingYtmSignIn()
+        documentPicker.dispose()
         io.shutdown()
     }
 
@@ -182,6 +191,7 @@ class AzurosePlatformPlugin :
             // listener; complete it with the current state instead of leaving Dart waiting.
             completePendingPermissions()
             completePendingYtmSignIn()
+            documentPicker.cancelPending()
         }
     }
 
@@ -195,6 +205,9 @@ class AzurosePlatformPlugin :
     // ---- YouTube Music embedded WebView sign-in (WP10.2c) ---------------------------------
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (documentPicker.onActivityResult(requestCode, resultCode, data)) {
+            return true
+        }
         if (requestCode != YTM_SIGN_IN_REQUEST) return false
         val result = pendingYtmSignIn
         if (result == null) {
@@ -340,6 +353,25 @@ class AzurosePlatformPlugin :
                 "checkPermissions" -> checkPermissions(result)
                 "requestPermissions" -> requestPermissions(result)
                 "signInYtm" -> signInYtm(result)
+                "pickAndroidDocuments" -> {
+                    val kind = call.argument<String>("kind")
+                    val multiple = call.argument<Boolean>("multiple") ?: false
+                    if (kind.isNullOrBlank()) {
+                        result.error("bad_arguments", "Missing document kind.", null)
+                    } else {
+                        documentPicker.pickDocuments(kind, multiple, result)
+                    }
+                }
+                "pickAndroidExportFile" -> {
+                    val name = call.argument<String>("name")
+                    val mimeType = call.argument<String>("mimeType") ?: "*/*"
+                    if (name.isNullOrBlank()) {
+                        result.error("bad_arguments", "Missing export file name.", null)
+                    } else {
+                        documentPicker.pickExportFile(name, mimeType, result)
+                    }
+                }
+                "pickAndroidMusicFolder" -> documentPicker.pickMusicFolder(result)
                 else -> result.notImplemented()
             }
         }
