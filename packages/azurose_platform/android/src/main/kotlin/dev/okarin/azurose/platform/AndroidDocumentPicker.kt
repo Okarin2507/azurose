@@ -37,12 +37,14 @@ internal data class PickerIntentSpec(
     val suggestedTitle: String?,
     val flags: Int,
 ) {
-    fun toIntent(): Intent = Intent(action).apply {
-        if (openable) addCategory(Intent.CATEGORY_OPENABLE)
-        if (type != null) this.type = type
-        if (allowMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        if (suggestedTitle != null) putExtra(Intent.EXTRA_TITLE, suggestedTitle)
-        addFlags(flags)
+    fun toIntent(factory: (String) -> Intent = { Intent(it) }): Intent {
+        val intent = factory(action)
+        if (openable) intent.addCategory(Intent.CATEGORY_OPENABLE)
+        if (type != null) intent.setType(type)
+        if (allowMultiple) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        if (suggestedTitle != null) intent.putExtra(Intent.EXTRA_TITLE, suggestedTitle)
+        intent.addFlags(flags)
+        return intent
     }
 }
 

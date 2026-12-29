@@ -93,6 +93,64 @@ class AndroidDocumentPickerTest {
     }
 
     @Test
+    fun toIntentAppliesTypeFlagsCategoriesAndExtrasWithoutShadowing() {
+        var recordedAction: String? = null
+        var recordedType: String? = null
+        var recordedFlags = 0
+        val recordedCategories = mutableListOf<String>()
+        val recordedBooleans = mutableMapOf<String, Boolean>()
+        val recordedStrings = mutableMapOf<String, String?>()
+
+        val spec = PickerIntentSpec(
+            action = Intent.ACTION_CREATE_DOCUMENT,
+            type = "application/zip",
+            openable = true,
+            allowMultiple = true,
+            suggestedTitle = "azurose-backup.zip",
+            flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
+        spec.toIntent { act ->
+            recordedAction = act
+            object : Intent() {
+                override fun addCategory(category: String): Intent {
+                    recordedCategories.add(category)
+                    return this
+                }
+
+                override fun setType(type: String?): Intent {
+                    recordedType = type
+                    return this
+                }
+
+                override fun putExtra(name: String, value: Boolean): Intent {
+                    recordedBooleans[name] = value
+                    return this
+                }
+
+                override fun putExtra(name: String, value: String?): Intent {
+                    recordedStrings[name] = value
+                    return this
+                }
+
+                override fun addFlags(flags: Int): Intent {
+                    recordedFlags = recordedFlags or flags
+                    return this
+                }
+            }
+        }
+
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, recordedAction)
+        assertEquals("application/zip", recordedType)
+        assertEquals(listOf(Intent.CATEGORY_OPENABLE), recordedCategories)
+        assertEquals(true, recordedBooleans[Intent.EXTRA_ALLOW_MULTIPLE])
+        assertEquals("azurose-backup.zip", recordedStrings[Intent.EXTRA_TITLE])
+        assertEquals(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            recordedFlags,
+        )
+    }
+
+    @Test
     fun pickDocumentsFallsBackWhenOpenDocumentIsMissingOnOemRom() {
         val picker = picker()
         val tried = mutableListOf<PickerIntentSpec>()
