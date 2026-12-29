@@ -438,9 +438,9 @@ internal class AndroidDocumentPicker(
         private const val EXPORT_TIMEOUT_SECONDS = 180L
         private const val CLOSE_WRITE_SETTLE_MS = 120L
 
-        internal const val PICK_DOCUMENTS_REQUEST = 0x5A91
-        internal const val PICK_EXPORT_REQUEST = 0x5A92
-        internal const val PICK_FOLDER_REQUEST = 0x5A93
+        internal const val PICK_DOCUMENTS_REQUEST = 0x5AA0
+        internal const val PICK_EXPORT_REQUEST = 0x5AA1
+        internal const val PICK_FOLDER_REQUEST = 0x5AA2
 
         internal val SUPPORTED_KINDS = setOf("image", "playlist", "history", "peq", "audio")
 
