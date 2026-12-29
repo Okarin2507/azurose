@@ -26,6 +26,7 @@ android {
 
     defaultConfig {
         minSdk = 28
+        consumerProguardFiles("consumer-rules.pro")
         // Only English resources ship (the app's policy, carried from the legacy app).
         @Suppress("DEPRECATION")
         resourceConfigurations += "en"
