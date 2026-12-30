@@ -155,7 +155,7 @@ class AlbumHeaderSection extends StatelessWidget {
               label: Text(l10n.playerShuffle),
             ),
             if (!compact && onQueue != null)
-              IconButton(
+              IconButton.filledTonal(
                 tooltip: l10n.actionAddToQueue,
                 icon: const Icon(AzuroseIcons.queueMusic),
                 onPressed: playEnabled ? onQueue : null,
@@ -271,7 +271,7 @@ class AlbumHeaderSection extends StatelessWidget {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: FilledButton.tonalIcon(
                               onPressed: playEnabled ? onShuffle : null,
@@ -283,12 +283,19 @@ class AlbumHeaderSection extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (onQueue != null) ...<Widget>[
+                            const SizedBox(width: 8),
+                            IconButton.filledTonal(
+                              tooltip: l10n.actionAddToQueue,
+                              icon: const Icon(AzuroseIcons.queueMusic),
+                              onPressed: playEnabled ? onQueue : null,
+                            ),
+                          ],
                         ],
                       ),
                     ],
                   ),
                 ),
-                if (menu != null) Positioned(top: 4, right: 4, child: menu!),
               ],
             ),
           );

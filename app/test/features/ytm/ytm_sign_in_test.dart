@@ -16,7 +16,7 @@ import '../../support/fake_bridge.dart';
 import 'ytm_test_support.dart';
 
 Future<void> _openSignIn(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Sign in').first);
+  await tester.tap(find.text('Sign in').first);
   await tester.pumpAndSettle();
   expect(find.byType(YtmSignInDialog), findsOneWidget);
 }

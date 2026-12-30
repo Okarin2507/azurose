@@ -53,6 +53,7 @@ arrow_back e5c4
 chevron_right e5cc
 check e668
 close e5cd
+delete e92e
 # Shell chrome (WP5.1: borderless title bar, rail menu, output chip)
 menu e5d2
 minimize e931
@@ -63,3 +64,4 @@ speaker e32d
 playlist_add e03b
 open_in_full f1ce
 keyboard_arrow_down e313
+smart_display f06a

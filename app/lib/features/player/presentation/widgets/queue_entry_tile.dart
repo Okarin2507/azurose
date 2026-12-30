@@ -178,11 +178,24 @@ class QueueEntryTile extends StatelessWidget {
           // then dismiss the wrong track (round 2, fix 2).
           key: ValueKey<(QueueRef, String)>((itemRef, item.track.key)),
           direction: DismissDirection.endToStart,
-          background: Container(
-            color: scheme.errorContainer,
-            alignment: Alignment.centerRight,
-            padding: const EdgeInsets.only(right: 16),
-            child: Icon(AzuroseIcons.close, color: scheme.onErrorContainer),
+          background: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Icon(
+                    AzuroseIcons.delete,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                ),
+              ),
+            ),
           ),
           confirmDismiss: (DismissDirection direction) async {
             onRemoveRow(itemRef, item.track.title);

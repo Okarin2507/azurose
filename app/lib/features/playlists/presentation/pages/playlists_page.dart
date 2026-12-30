@@ -1,6 +1,6 @@
 /// Playlists (S5, UX_SPEC §4.4): Favorites, custom playlists and smart playlists in labelled
-/// sections, with the header ⋮ menu (new playlist, new smart playlist, import file, import link,
-/// backup and restore).
+/// sections, with the header ⋮ menu for Spotify / YouTube Music link import (whole-app file
+/// backup and import live exclusively in Settings).
 ///
 /// On Expanded (>= 840 dp) the page is a master-detail pair: the list on the left and the S6 pane
 /// on the right. Compact and Medium keep the pushed S6 route. Every row menu is
@@ -15,15 +15,12 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
-import 'package:azurose/features/playlists/application/playlist_import_controller.dart';
 import 'package:azurose/features/playlists/presentation/sections/playlist_master_section.dart';
 import 'package:azurose/features/playlists/presentation/sections/playlists_wide_section.dart';
-import 'package:azurose/features/playlists/presentation/widgets/playlist_backup_import_dialog.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_link_import_dialog.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlists_loading_skeleton.dart';
 import 'package:azurose/features/playlists/presentation/widgets/smart_playlist_dialog.dart';
 import 'package:azurose/features/playlists/playlists.dart';
-import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -49,10 +46,6 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
 
   void _notify(String text) =>
       ref.read(actionSnackBarProvider).show(SnackMessage(text: text));
-
-  void _notifyError(String text) => ref
-      .read(actionSnackBarProvider)
-      .show(SnackMessage(text: text, isError: true));
 
   String _route(PlaylistRef playlist) => switch (playlist.kind) {
     PlaylistDetailKind.liked => PlaylistsRoutes.liked,
@@ -92,60 +85,6 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
     }
   }
 
-  Future<void> _importFile() async {
-    final PlaylistImportActions actions = ref.read(
-      playlistImportActionsProvider,
-    );
-    final String? path;
-    try {
-      path = await actions.pickFile();
-    } on Object catch (error) {
-      debugPrint('PlaylistsPage import picker failed: $error');
-      if (mounted) {
-        _notifyError(_l10n.playlistImportPickerFailed);
-      }
-      return;
-    }
-    if (path == null || !mounted) {
-      return;
-    }
-    final String lower = path.toLowerCase();
-    if (lower.endsWith('.m3u') || lower.endsWith('.m3u8')) {
-      if (await actions.importM3u(path) && mounted) {
-        _notify(_l10n.playlistImportStarted);
-      }
-      return;
-    }
-    if (!lower.endsWith('.zip')) {
-      _notifyError(_l10n.playlistImportUnsupportedFile);
-      return;
-    }
-    final ZipArchiveSummary summary;
-    try {
-      summary = await actions.inspect(path);
-    } on Object catch (error) {
-      debugPrint('PlaylistsPage backup inspection failed: $error');
-      if (mounted) {
-        _notifyError(_l10n.playlistImportFailed);
-      }
-      return;
-    }
-    if (!mounted) {
-      return;
-    }
-    bool replace = false;
-    if (!summary.isSinglePlaylistExport) {
-      final bool? choice = await showBackupImportDialog(context, summary);
-      if (choice == null || !mounted) {
-        return;
-      }
-      replace = choice;
-    }
-    if (await actions.importZip(path, replace: replace) && mounted) {
-      _notify(_l10n.playlistImportStarted);
-    }
-  }
-
   Future<void> _importLink() async {
     final String? name = await showPlaylistLinkImportDialog(context);
     if (name != null && mounted) {
@@ -168,49 +107,18 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
               : AppBar(
                   title: Text(l10n.navPlaylists),
                   actions: <Widget>[
-                    IconButton(
-                      icon: const Icon(AzuroseIcons.add),
-                      tooltip: l10n.actionNewPlaylist,
-                      onPressed: _newPlaylist,
-                    ),
                     PopupMenuButton<String>(
                       tooltip: l10n.actionMoreOptions,
                       onSelected: (String value) {
-                        switch (value) {
-                          case 'new':
-                            unawaited(_newPlaylist());
-                          case 'smart':
-                            unawaited(showSmartPlaylistDialog(context));
-                          case 'import':
-                            unawaited(_importFile());
-                          case 'link':
-                            unawaited(_importLink());
-                          case 'backup':
-                            GoRouter.of(context)
-                                .go(SettingsRoutes.group('backup'));
+                        if (value == 'link') {
+                          unawaited(_importLink());
                         }
                       },
                       itemBuilder: (BuildContext context) =>
                           <PopupMenuEntry<String>>[
                             PopupMenuItem<String>(
-                              value: 'new',
-                              child: Text(l10n.actionNewPlaylist),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'smart',
-                              child: Text(l10n.actionNewSmartPlaylist),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'import',
-                              child: Text(l10n.playlistImportFile),
-                            ),
-                            PopupMenuItem<String>(
                               value: 'link',
                               child: Text(l10n.playlistImportLink),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'backup',
-                              child: Text(l10n.playlistsBackupRestore),
                             ),
                           ],
                     ),
@@ -276,10 +184,7 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                   onEditSmart: (SmartPlaylistData playlist) => unawaited(
                     showSmartPlaylistDialog(context, existing: playlist),
                   ),
-                  onImport: () => unawaited(_importFile()),
                   onImportLink: () => unawaited(_importLink()),
-                  onOpenBackup: () =>
-                      GoRouter.of(context).go(SettingsRoutes.group('backup')),
                 );
               },
             ),

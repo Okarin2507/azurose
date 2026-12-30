@@ -271,8 +271,6 @@ class _UpNextTabState extends ConsumerState<UpNextTab> {
             if (showFooter)
               QueueFooterSection(
                 pane: pane,
-                canSave: canSave,
-                onSave: () => unawaited(_saveFlow(l10n)),
                 overflowMenu: _selection.isEmpty ? overflowMenu : null,
               ),
           ],

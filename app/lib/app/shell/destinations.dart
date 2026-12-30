@@ -77,7 +77,7 @@ List<AdaptiveDestination> buildDestinations(
   _destination(AzuroseIcons.libraryMusic, l10n.navLibrary),
   _destination(AzuroseIcons.queueMusic, l10n.navPlaylists),
   _destination(AzuroseIcons.history, l10n.navStats),
-  if (ytmEnabled) _destination(AzuroseIcons.musicNote, l10n.navYtMusic),
+  if (ytmEnabled) _destination(AzuroseIcons.smartDisplay, l10n.navYtMusic),
   _destination(AzuroseIcons.settings, l10n.navSettings),
 ];
 
@@ -91,7 +91,7 @@ List<AdaptiveDestination> buildRailDestinations(
   _destination(AzuroseIcons.libraryMusic, l10n.navLibrary),
   _destination(AzuroseIcons.queueMusic, l10n.navPlaylists),
   if (ytmEnabled)
-    _destination(AzuroseIcons.musicNote, l10n.navYtMusic)
+    _destination(AzuroseIcons.smartDisplay, l10n.navYtMusic)
   else
     _destination(AzuroseIcons.history, l10n.navStats),
   if (ytmEnabled) _destination(AzuroseIcons.history, l10n.navStats),

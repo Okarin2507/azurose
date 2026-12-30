@@ -24,7 +24,6 @@ class YtmHeaderSection extends StatelessWidget {
     required this.onSubmitSearch,
     required this.onClearSearch,
     required this.onRefresh,
-    required this.onAccountTap,
     required this.onSignIn,
     required this.onDismissReauth,
     required this.onDismissConnect,
@@ -40,7 +39,6 @@ class YtmHeaderSection extends StatelessWidget {
   final VoidCallback onSubmitSearch;
   final VoidCallback onClearSearch;
   final VoidCallback onRefresh;
-  final VoidCallback onAccountTap;
   final VoidCallback onSignIn;
   final VoidCallback onDismissReauth;
   final VoidCallback onDismissConnect;
@@ -73,17 +71,15 @@ class YtmHeaderSection extends StatelessWidget {
       onChanged: onQueryChanged,
       onSubmitted: (_) => onSubmitSearch(),
     );
-    final Widget titleWithStatus = _YtmTitleWithAuthDot(
-      title: l10n.ytmTitle,
+    final Widget titleText = Text(
+      l10n.ytmTitle,
       style:
           (compact
                   ? Theme.of(context).textTheme.titleLarge
                   : Theme.of(context).textTheme.headlineSmall)
               ?.copyWith(fontWeight: FontWeight.w700),
-      account: account,
-      compact: compact,
-      l10n: l10n,
-      onAccountTap: onAccountTap,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -94,7 +90,7 @@ class YtmHeaderSection extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(gutter, 8, 4, 4),
             child: Row(
               children: <Widget>[
-                Expanded(child: titleWithStatus),
+                Expanded(child: titleText),
                 IconButton(
                   icon: const Icon(AzuroseIcons.refresh),
                   tooltip: l10n.ytmReload,
@@ -118,7 +114,7 @@ class YtmHeaderSection extends StatelessWidget {
                 );
                 return Row(
                   children: <Widget>[
-                    Expanded(child: titleWithStatus),
+                    Expanded(child: titleText),
                     const SizedBox(width: 16),
                     SizedBox(width: searchWidth, height: 40, child: searchBar),
                   ],
@@ -145,101 +141,6 @@ class YtmHeaderSection extends StatelessWidget {
             dismissTooltip: l10n.ytmDismiss,
             onDismiss: onDismissConnect,
           ),
-      ],
-    );
-  }
-}
-
-/// Destination title paired with a subtle tappable status dot indicating
-/// signed-in (soft primary halo), expired (error halo) or guest (faint ring).
-class _YtmTitleWithAuthDot extends StatelessWidget {
-  const _YtmTitleWithAuthDot({
-    required this.title,
-    required this.style,
-    required this.account,
-    required this.compact,
-    required this.l10n,
-    required this.onAccountTap,
-  });
-
-  final String title;
-  final TextStyle? style;
-  final YtmAuthState account;
-  final bool compact;
-  final AppLocalizations l10n;
-  final VoidCallback onAccountTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final bool needsReauth = account.needsReauth != null;
-    final String? accountName = account.accountName?.trim();
-    final String tooltip = needsReauth
-        ? l10n.settingsYtmAccountExpired
-        : account.signedIn
-        ? (accountName != null && accountName.isNotEmpty
-              ? l10n.settingsYtmAccountSignedIn(accountName)
-              : l10n.ytmAccount)
-        : l10n.ytmSignIn;
-
-    final Widget dot;
-    if (needsReauth || account.signedIn) {
-      final Color tone = needsReauth ? scheme.error : scheme.primary;
-      dot = Container(
-        width: 14,
-        height: 14,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: tone.withValues(alpha: 0.18),
-        ),
-        alignment: Alignment.center,
-        child: Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: tone),
-        ),
-      );
-    } else {
-      dot = Container(
-        width: 8,
-        height: 8,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
-            width: 1.5,
-          ),
-        ),
-      );
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Flexible(
-          child: Text(
-            title,
-            style: style,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        const SizedBox(width: 4),
-        Tooltip(
-          message: tooltip,
-          child: Semantics(
-            button: true,
-            child: InkResponse(
-              onTap: onAccountTap,
-              radius: compact ? 24 : 14,
-              child: SizedBox(
-                width: compact ? 48 : 24,
-                height: compact ? 48 : 24,
-                child: Center(child: dot),
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }

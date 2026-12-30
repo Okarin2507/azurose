@@ -421,7 +421,10 @@ void main() {
       tester,
     );
 
-    await tester.tap(find.text('Save as playlist'));
+    expect(find.text('Save as playlist'), findsNothing);
+    await tester.tap(find.byIcon(AzuroseIcons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save queue as playlist…'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
     final TextField field = tester.widget(find.byType(TextField));

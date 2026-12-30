@@ -350,16 +350,17 @@ class _AnimatedLyricRow extends StatelessWidget {
                     )
                   : const SizedBox(width: 20, height: 20))
             : AnimatedSwitcher(
-                duration: duration,
+                duration: const Duration(milliseconds: 240),
+                reverseDuration: Duration.zero,
                 switchInCurve: Curves.easeOutBack,
-                switchOutCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.linear,
                 transitionBuilder:
                     (Widget child, Animation<double> animation) =>
                         FadeTransition(
                           opacity: animation,
                           child: ScaleTransition(
                             scale: Tween<double>(
-                              begin: 0.55,
+                              begin: 0.6,
                               end: 1.0,
                             ).animate(animation),
                             child: child,

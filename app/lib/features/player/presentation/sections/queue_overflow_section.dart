@@ -86,6 +86,7 @@ class QueueOverflowSection extends ConsumerWidget {
     ];
     return ActionMenuButton(
       tooltip: l10n.queueOpenMenu,
+      icon: AzuroseIcons.settings,
       sections: <UiMenuSection>[UiMenuSection(actions: actions)],
     );
   }

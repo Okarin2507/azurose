@@ -1,7 +1,6 @@
-/// The wide Playlists action header (D-33, WP5.22), matching the legacy iced
-/// 1.0 `browse.rs` Playlists bar: one crisp row with New playlist, New smart
-/// playlist, Import and Spotify / YT Music actions on the left and the
-/// custom / smart count on the right.
+/// The wide Playlists action header (D-33, WP5.22): New playlist, New smart
+/// playlist, and Spotify / YouTube Music link import on the left, with the
+/// custom / smart count on the right. Whole-app backup/import live in Settings.
 ///
 /// Dumb: every action is a callback supplied by `PlaylistsPage`.
 library;
@@ -17,9 +16,7 @@ class PlaylistsHeaderBar extends StatelessWidget {
     required this.smartCount,
     required this.onCreatePlaylist,
     required this.onCreateSmart,
-    required this.onImport,
     required this.onImportLink,
-    this.onOpenBackup,
     super.key,
   });
 
@@ -27,9 +24,7 @@ class PlaylistsHeaderBar extends StatelessWidget {
   final int smartCount;
   final VoidCallback onCreatePlaylist;
   final VoidCallback onCreateSmart;
-  final VoidCallback onImport;
   final VoidCallback onImportLink;
-  final VoidCallback? onOpenBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -67,30 +62,13 @@ class PlaylistsHeaderBar extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Tooltip(
-                      message: l10n.playlistImportFile,
-                      child: OutlinedButton.icon(
-                        onPressed: onImport,
-                        icon: const Icon(AzuroseIcons.playlistAdd),
-                        label: Text(l10n.playlistImportFile),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Tooltip(
                       message: l10n.playlistImportLink,
                       child: OutlinedButton.icon(
                         onPressed: onImportLink,
-                        icon: const Icon(AzuroseIcons.musicNote),
+                        icon: const Icon(AzuroseIcons.smartDisplay),
                         label: Text(l10n.playlistImportLink),
                       ),
                     ),
-                    if (onOpenBackup != null) ...<Widget>[
-                      const SizedBox(width: 6),
-                      IconButton(
-                        tooltip: l10n.playlistsBackupRestore,
-                        onPressed: onOpenBackup,
-                        icon: const Icon(AzuroseIcons.folderOpen),
-                      ),
-                    ],
                   ],
                 ),
               ),

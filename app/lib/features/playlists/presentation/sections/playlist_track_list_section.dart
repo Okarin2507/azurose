@@ -24,6 +24,7 @@ class PlaylistTrackListSection extends ConsumerStatefulWidget {
     this.playingKey,
     this.coverArt,
     this.smartRules,
+    this.showHeaderMenu = true,
     super.key,
   });
 
@@ -36,6 +37,7 @@ class PlaylistTrackListSection extends ConsumerStatefulWidget {
   final String? playingKey;
   final String? coverArt;
   final List<SmartRuleData>? smartRules;
+  final bool showHeaderMenu;
 
   @override
   ConsumerState<PlaylistTrackListSection> createState() =>
@@ -147,6 +149,7 @@ class _PlaylistTrackListSectionState
     coverArt: widget.coverArt,
     trackCovers: _trackCovers(),
     smartRules: widget.smartRules,
+    showMenu: widget.showHeaderMenu,
   );
 
   Widget _row(int index, int occurrence) {

@@ -1,5 +1,5 @@
-/// The S5 header imports (WP5.18, UX_SPEC §4.4, §6.2 group 9, GAP-B4/B5): an M3U/M3U8 file, a
-/// single-playlist ZIP, a full backup (Merge/Replace) and a Spotify / YouTube Music link.
+/// The S5 header imports: Spotify / YouTube Music link import lives in
+/// Playlists, while whole-app file/backup import lives exclusively in Settings.
 @TestOn('vm')
 library;
 
@@ -8,6 +8,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/presentation/pages/playlists_page.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,21 +24,12 @@ CollectionsSnapshot _collections() => const CollectionsSnapshot(
   smart: <SmartPlaylistData>[],
 );
 
-ZipArchiveSummary _summary({bool single = false}) => ZipArchiveSummary(
-  playlists: single ? 1 : 2,
-  liked: single ? 0 : 5,
-  smart: 0,
-  statsTracks: 0,
-  listenFiles: 0,
-  hasCollections: true,
-  hasStats: false,
-  hasSettings: false,
-  isSinglePlaylistExport: single,
-);
-
-Future<(FakeBridge, ProviderContainer)> _pumpPage(WidgetTester tester) async {
+Future<(FakeBridge, ProviderContainer)> _pumpPage(
+  WidgetTester tester, {
+  Size size = const Size(1000, 800),
+}) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(1000, 800);
+  tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
   final FakeBridge bridge = FakeBridge(currentSnapshot: testSnapshot(seq: 1));
   bridge.collectionsResult = _collections();
@@ -63,8 +55,8 @@ Future<(FakeBridge, ProviderContainer)> _pumpPage(WidgetTester tester) async {
 List<BridgeCall> _calls(FakeBridge bridge, String name) =>
     bridge.calls.where((BridgeCall call) => call.name == name).toList();
 
-/// D-33: wide Playlists shows the actions directly in its header bar; the
-/// narrow AppBar keeps the overflow menu.
+/// Wide Playlists shows the link-import button in its header bar; compact keeps
+/// it in the AppBar overflow menu.
 Future<void> _tapHeaderAction(WidgetTester tester, String label) async {
   if (find.byType(AppBar).evaluate().isNotEmpty) {
     await tester.tap(
@@ -83,83 +75,34 @@ Future<void> _tapHeaderAction(WidgetTester tester, String label) async {
 }
 
 void main() {
-  testWidgets('an M3U8 file imports as a playlist', (
-    WidgetTester tester,
-  ) async {
-    final (FakeBridge bridge, ProviderContainer container) = await _pumpPage(
-      tester,
-    );
-    bridge.pickedImportFile = '/tmp/list.m3u8';
+  testWidgets(
+    'compact Playlists hides AppBar + and exposes only link import in ⋮',
+    (WidgetTester tester) async {
+      await _pumpPage(tester, size: const Size(400, 800));
 
-    await _tapHeaderAction(tester, 'Import playlist or backup…');
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(AzuroseIcons.add),
+        ),
+        findsNothing,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byTooltip('More options'),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(
-      _calls(bridge, 'importPlaylistM3u').single.argument,
-      '/tmp/list.m3u8',
-    );
-    expect(
-      container.read(actionSnackBarProvider).current.value!.text,
-      'Importing…',
-    );
-  });
-
-  testWidgets('a single-playlist ZIP imports without a choice', (
-    WidgetTester tester,
-  ) async {
-    final (FakeBridge bridge, _) = await _pumpPage(tester);
-    bridge.pickedImportFile = '/tmp/list.zip';
-    bridge.backupZipSummary = _summary(single: true);
-
-    await _tapHeaderAction(tester, 'Import playlist or backup…');
-
-    expect(find.text('Import this backup?'), findsNothing);
-    expect(_calls(bridge, 'importBackupZip').single.argument, <String, Object>{
-      'path': '/tmp/list.zip',
-      'replace': false,
-    });
-  });
-
-  testWidgets('a full backup merges', (WidgetTester tester) async {
-    final (FakeBridge bridge, _) = await _pumpPage(tester);
-    bridge.pickedImportFile = '/tmp/backup.zip';
-    bridge.backupZipSummary = _summary();
-
-    await _tapHeaderAction(tester, 'Import playlist or backup…');
-
-    expect(find.text('Import this backup?'), findsOneWidget);
-    await tester.tap(find.text('Merge'));
-    await tester.pumpAndSettle();
-
-    expect(_calls(bridge, 'importBackupZip').single.argument, <String, Object>{
-      'path': '/tmp/backup.zip',
-      'replace': false,
-    });
-  });
-
-  testWidgets('a full backup replaces after the §8.3 confirmation', (
-    WidgetTester tester,
-  ) async {
-    final (FakeBridge bridge, _) = await _pumpPage(tester);
-    bridge.pickedImportFile = '/tmp/backup.zip';
-    bridge.backupZipSummary = _summary();
-
-    await _tapHeaderAction(tester, 'Import playlist or backup…');
-
-    await tester.tap(find.text('Replace'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Replace your favorites and playlists with the backup?'),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.text('Replace').last);
-    await tester.pumpAndSettle();
-
-    expect(_calls(bridge, 'importBackupZip').single.argument, <String, Object>{
-      'path': '/tmp/backup.zip',
-      'replace': true,
-    });
-  });
+      expect(
+        find.text('Import from Spotify or YouTube Music link…'),
+        findsOneWidget,
+      );
+      expect(find.text('Import playlist or backup…'), findsNothing);
+      expect(find.text('Backup and restore'), findsNothing);
+    },
+  );
 
   testWidgets('a link preview creates the matched playlist', (
     WidgetTester tester,

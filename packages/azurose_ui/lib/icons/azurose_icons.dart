@@ -218,6 +218,11 @@ abstract final class AzuroseIcons {
     fontFamily: _family,
     fontPackage: _package,
   );
+  static const IconData delete = IconData(
+    0xe92e,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
   // Shell chrome (WP5.1: borderless title bar, rail menu, output chip)
   static const IconData menu = IconData(
     0xe5d2,
@@ -259,6 +264,11 @@ abstract final class AzuroseIcons {
   );
   static const IconData keyboardArrowDown = IconData(
     0xe313,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
+  static const IconData smartDisplay = IconData(
+    0xf06a,
     fontFamily: _family,
     fontPackage: _package,
   );
@@ -308,6 +318,7 @@ abstract final class AzuroseIcons {
     'chevron_right': chevronRight,
     'check': check,
     'close': close,
+    'delete': delete,
     'menu': menu,
     'minimize': minimize,
     'maximize': maximize,
@@ -316,5 +327,6 @@ abstract final class AzuroseIcons {
     'playlist_add': playlistAdd,
     'open_in_full': openInFull,
     'keyboard_arrow_down': keyboardArrowDown,
+    'smart_display': smartDisplay,
   };
 }
