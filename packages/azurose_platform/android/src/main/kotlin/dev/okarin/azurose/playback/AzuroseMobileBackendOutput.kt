@@ -1,15 +1,119 @@
 package dev.okarin.azurose.playback
 
+import android.content.Context
+import android.media.AudioManager
+import android.os.Build
+import android.util.Log
 import dev.okarin.azurose.playback.usb.UsbStatus
+import java.util.concurrent.Callable
 import java.util.concurrent.atomic.AtomicBoolean
 import uniffi.azurose_bridge.OutputChangeU
 import uniffi.azurose_bridge.OutputErrorU
 import uniffi.azurose_bridge.OutputInfoU
 import uniffi.azurose_bridge.OutputRequestU
 
-// Output selection, enumeration, and legacy output-id migration helpers extracted from
-// AzuroseMobileBackend (CLN-20). Every method keeps the exact threading contract documented on
-// AzuroseMobileBackend.
+// Output selection, enumeration, volume sync across Shared <-> Direct USB transitions, and legacy
+// output-id migration helpers extracted from AzuroseMobileBackend (CLN-20). Every method keeps the
+// exact threading contract documented on AzuroseMobileBackend.
+
+internal fun AzuroseMobileBackend.readSystemMediaVolume(): Pair<Float, Boolean> {
+    val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        ?: return 0.5f to false
+    return runCatching {
+        val min = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            am.getStreamMinVolume(AudioManager.STREAM_MUSIC)
+        } else {
+            0
+        }
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val muted = am.isStreamMute(AudioManager.STREAM_MUSIC) || cur <= min
+        val span = (max - min).coerceAtLeast(1)
+        val frac = ((cur - min).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+        frac to muted
+    }.getOrElse { 0.5f to false }
+}
+
+internal fun AzuroseMobileBackend.syncSystemMediaVolume(
+    targetFraction: Float,
+    capToCurrent: Boolean,
+): Boolean {
+    val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+    return runCatching {
+        val min = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            am.getStreamMinVolume(AudioManager.STREAM_MUSIC)
+        } else {
+            0
+        }
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val targetStep = BackendPolicies.sharedSystemStreamStep(
+            targetFraction = targetFraction,
+            minIndex = min,
+            maxIndex = max,
+            capToCurrentIndex = if (capToCurrent) cur else null,
+        )
+        if (targetStep != cur) {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
+        }
+        true
+    }.onFailure {
+        Log.w(AzuroseMobileBackend.TAG, "Could not sync STREAM_MUSIC volume: ${it.message}")
+    }.getOrDefault(false)
+}
+
+/**
+ * Matches the DAC's hardware volume to the current effective shared listening level
+ * (`STREAM_MUSIC * appVolume`) before switching into Direct USB so toggling bit-perfect never
+ * causes a sudden volume jump. When [runOnUsbExecutor] is true, blocks briefly on `usbControl`
+ * so the EP0 write completes before the USB player starts; pass false when already running on
+ * `usbControl` (e.g. inside `resyncUsbSession`).
+ */
+internal fun AzuroseMobileBackend.syncDirectVolumeOnEnter(runOnUsbExecutor: Boolean): Float? {
+    if (!handle.usbDirect) {
+        preDirectAppVolume = lastEngineVolume.coerceIn(0f, 1f)
+    }
+    if (!usbController.hasHardwareVolume()) {
+        return null
+    }
+    val (sysVol, sysMuted) = readSystemMediaVolume()
+    val target = BackendPolicies.directHardwareVolumeFromShared(
+        systemFraction = sysVol,
+        appVolume = preDirectAppVolume,
+        muted = isMuted || sysMuted,
+    )
+    lastEngineVolume = target
+    lastDirectHardwareVolume = target
+    val applyVol = {
+        usbController.setHardwareVolume(if (isMuted) 0f else target)
+        Unit
+    }
+    if (runOnUsbExecutor) {
+        onUsbControlSync(Callable { applyVol() })
+    } else {
+        applyVol()
+    }
+    return target
+}
+
+/**
+ * Syncs Android's `STREAM_MUSIC` and the app software scalar when leaving Direct USB (either via
+ * user toggle or physical cable unplug) so returning to shared playback keeps the same loudness.
+ */
+internal fun AzuroseMobileBackend.syncSharedVolumeOnLeave(unplugged: Boolean): Float {
+    val dacVol = (lastDirectHardwareVolume ?: usbVolumeState?.normalized ?: lastEngineVolume)
+        .coerceIn(0f, 1f)
+    val synced = syncSystemMediaVolume(dacVol, capToCurrent = unplugged)
+    val nextAppVol = BackendPolicies.sharedVolumeAfterLeavingDirect(
+        dacVolume = dacVol,
+        preDirectAppVolume = preDirectAppVolume,
+        systemVolumeSynced = synced,
+    )
+    lastEngineVolume = nextAppVol
+    lastDirectHardwareVolume = null
+    applyVolumeToCurrentPlayer()
+    return nextAppVol
+}
 
 internal fun AzuroseMobileBackend.selectOutputImpl(request: OutputRequestU): OutputChangeU {
     isMuted = request.muted
@@ -24,17 +128,25 @@ internal fun AzuroseMobileBackend.selectOutputImpl(request: OutputRequestU): Out
         live = request.live,
     )
     if (!direct) {
-        // Stop the USB sink first, but hold shared playback until the DAC's exclusive claim
-        // is released and the kernel driver reattached: starting system output earlier can
-        // route it to a still-detached USB DAC.
+        val wasDirect = handle.usbDirect
+        // Stop the USB sink first and always pause live output switches so leaving Direct USB
+        // never plays unexpectedly while the kernel driver reattaches or at a mismatched volume.
         val usbCloseDone = AtomicBoolean(false)
-        val swap = swapToShared(deferPlaybackUntil = usbCloseDone)
+        val swap = swapToShared(
+            deferPlaybackUntil = if (request.live) null else usbCloseDone,
+            pausePlayback = request.live,
+        )
         markUsbTeardownIfLive(swap.swapped, "Leaving USB Direct")
         waitForUsbClose(reconnectKernel = true)
         usbCloseDone.set(true)
-        if (swap.swapped && swap.wasPlaying) resumeSharedPlayback()
-        applyVolumeToCurrentPlayer()
-        return OutputChangeU(status = currentOutputStatus(), volume = null, muted = null)
+        if (!request.live && swap.swapped && swap.wasPlaying) resumeSharedPlayback()
+        val syncedVol = if (wasDirect) {
+            syncSharedVolumeOnLeave(unplugged = false).toDouble()
+        } else {
+            applyVolumeToCurrentPlayer()
+            null
+        }
+        return OutputChangeU(status = currentOutputStatus(), volume = syncedVol, muted = null)
     }
     val trackRate = currentDetail?.sampleRate ?: cachedAudioFormatU?.rate ?: 0
     val trackChannels = currentDetail?.channels?.takeIf { it > 0 }
@@ -48,15 +160,15 @@ internal fun AzuroseMobileBackend.selectOutputImpl(request: OutputRequestU): Out
     }
     return when (val st = syncStatus) {
         is UsbStatus.Ready, is UsbStatus.Active -> {
-            ensureUsbPlayer()
-            if (usbController.hasHardwareVolume()) {
-                submitUsb {
-                    usbController.setHardwareVolume(
-                        if (isMuted) 0f else lastEngineVolume.coerceIn(0f, 1f),
-                    )
-                }
-            }
-            OutputChangeU(status = currentOutputStatus(), volume = null, muted = null)
+            // Sync DAC hardware volume to the shared listening level BEFORE activating the USB
+            // player, and pause live switches into Direct USB / bit-perfect mode.
+            val syncedVol = syncDirectVolumeOnEnter(runOnUsbExecutor = true)
+            ensureUsbPlayer(pausePlayback = request.live)
+            OutputChangeU(
+                status = currentOutputStatus(),
+                volume = syncedVol?.toDouble(),
+                muted = null,
+            )
         }
         is UsbStatus.PermissionRequired -> throw OutputErrorU.Backend(
             "USB permission required for ${st.device}; grant it from the USB dialog",

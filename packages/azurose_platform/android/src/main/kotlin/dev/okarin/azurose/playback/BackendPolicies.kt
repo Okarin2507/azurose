@@ -400,6 +400,59 @@ internal object BackendPolicies {
         return (engineVolume.coerceIn(0f, 1f) * attenuation).coerceIn(0f, 1f)
     }
 
+    /**
+     * Target DAC hardware volume (`0..1`) when entering Direct USB from shared output: matches the
+     * effective shared listening level (`STREAM_MUSIC * appVolume`) instead of jumping to 100%
+     * when the app scalar is 1.0 while the phone's media volume was turned down. Pure.
+     */
+    internal fun directHardwareVolumeFromShared(
+        systemFraction: Float,
+        appVolume: Float,
+        muted: Boolean,
+    ): Float {
+        if (muted) return 0f
+        val sys = if (systemFraction.isFinite()) systemFraction.coerceIn(0f, 1f) else 0f
+        val app = if (appVolume.isFinite()) appVolume.coerceIn(0f, 1f) else 0f
+        return (sys * app).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Converts a normalized `0..1` volume level into an Android `STREAM_MUSIC` index in
+     * `[minIndex, maxIndex]`. When [capToCurrentIndex] is non-null (cable unplug falling back to
+     * phone speaker), never raises the destination route above its current step. Pure.
+     */
+    internal fun sharedSystemStreamStep(
+        targetFraction: Float,
+        minIndex: Int,
+        maxIndex: Int,
+        capToCurrentIndex: Int? = null,
+    ): Int {
+        if (maxIndex <= minIndex) return minIndex
+        val norm = if (targetFraction.isFinite()) targetFraction.coerceIn(0f, 1f) else 0f
+        val desired = (minIndex + ((maxIndex - minIndex) * norm).roundToInt())
+            .coerceIn(minIndex, maxIndex)
+        return if (capToCurrentIndex != null) {
+            minOf(desired, capToCurrentIndex.coerceIn(minIndex, maxIndex))
+        } else {
+            desired
+        }
+    }
+
+    /**
+     * App software volume scalar to apply after leaving Direct USB: when Android's `STREAM_MUSIC`
+     * was synced to the DAC level, restore the pre-Direct app volume so shared playback is not
+     * double-attenuated; otherwise keep the DAC level on the software scalar to prevent a jump.
+     */
+    internal fun sharedVolumeAfterLeavingDirect(
+        dacVolume: Float,
+        preDirectAppVolume: Float,
+        systemVolumeSynced: Boolean,
+    ): Float {
+        val fallback = if (dacVolume.isFinite()) dacVolume.coerceIn(0f, 1f) else 0.5f
+        if (!systemVolumeSynced) return fallback
+        return if (preDirectAppVolume.isFinite()) preDirectAppVolume.coerceIn(0f, 1f) else 1f
+    }
+
     internal fun shouldStartMediaServiceForPlayback(
         released: Boolean,
         mediaServiceAlive: Boolean,

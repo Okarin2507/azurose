@@ -177,13 +177,17 @@ class _LyricsTabState extends ConsumerState<LyricsTab> {
               style: text.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
-          TextButton(
+          IconButton(
             onPressed: () => _openPicker(current),
-            child: Text(l10n.lyricsSearchOnline),
+            icon: const Icon(AzuroseIcons.search, size: 20),
+            tooltip: l10n.lyricsSearchOnline,
+            visualDensity: VisualDensity.compact,
           ),
-          TextButton(
+          IconButton(
             onPressed: () => unawaited(_reload(currentKey)),
-            child: Text(l10n.lyricsReload),
+            icon: const Icon(AzuroseIcons.refresh, size: 20),
+            tooltip: l10n.lyricsReload,
+            visualDensity: VisualDensity.compact,
           ),
         ],
       ),

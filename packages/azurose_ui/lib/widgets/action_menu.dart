@@ -286,9 +286,6 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
                 enabled: action.enabled,
                 leading: action.icon == null ? null : Icon(action.icon),
                 title: Text(action.label),
-                trailing: action.shortcut == null
-                    ? null
-                    : Text(action.shortcut!, style: text.labelSmall),
                 textColor: danger ? scheme.error : null,
                 iconColor: danger ? scheme.error : null,
                 onTap: action.enabled

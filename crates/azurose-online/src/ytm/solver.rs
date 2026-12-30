@@ -33,18 +33,20 @@ pub(crate) const SOLVER_CANCELLED: &str = "cancelled";
 enum Command {
     Warm {
         player_id: String,
-        base_js: Arc<str>,
+        base_js: Option<Arc<str>>,
+        preprocessed_js: Option<Arc<str>>,
         cancel: Arc<AtomicBool>,
         started: Arc<AtomicBool>,
-        reply: Sender<Result<(), String>>,
+        reply: Sender<Result<Option<String>, String>>,
     },
     Solve {
         player_id: String,
-        base_js: Arc<str>,
+        base_js: Option<Arc<str>>,
+        preprocessed_js: Option<Arc<str>>,
         cipher: SignatureCipher,
         cancel: Arc<AtomicBool>,
         started: Arc<AtomicBool>,
-        reply: Sender<Result<String, String>>,
+        reply: Sender<Result<(String, Option<String>), String>>,
     },
 }
 
@@ -59,6 +61,14 @@ fn spawn_worker() -> Result<Sender<Command>, String> {
         .spawn(move || worker_loop(rx))
         .map_err(|e| format!("failed to start signature solver: {e}"))?;
     Ok(tx)
+}
+
+#[derive(Default)]
+struct SolverState {
+    env_ready: bool,
+    bootstrapped: bool,
+    installed_id: Option<String>,
+    installed_preprocessed: Option<String>,
 }
 
 fn worker_loop(rx: Receiver<Command>) {
@@ -100,11 +110,11 @@ fn worker_loop(rx: Receiver<Command>) {
         }
     };
 
-    let mut bootstrapped = false;
-    let mut installed_id: Option<String> = None;
+    let mut state = SolverState::default();
 
     // Keep `context.with` scoped to each command so `runtime.run_gc()` runs after the
     // `RefCell` borrow on `runtime` is released (calling `run_gc` inside `with` panics).
+    // Always deliver `reply` *before* `runtime.run_gc()` so GC pauses never delay playback.
     loop {
         let cmd = match rx.recv_timeout(SOLVER_IDLE_TIMEOUT) {
             Ok(cmd) => cmd,
@@ -114,6 +124,7 @@ fn worker_loop(rx: Receiver<Command>) {
             Command::Warm {
                 player_id,
                 base_js,
+                preprocessed_js,
                 cancel,
                 started,
                 reply,
@@ -130,15 +141,16 @@ fn worker_loop(rx: Receiver<Command>) {
                     *guard = Some(Arc::clone(&cancel));
                 }
                 let result = context.with(|ctx| {
-                    warm_with_runtime(
+                    ensure_installed(
                         &ctx,
                         origin,
                         &deadline,
                         &cancel,
-                        &mut bootstrapped,
-                        &mut installed_id,
+                        &mut state,
                         &player_id,
-                        &base_js,
+                        base_js.as_deref(),
+                        preprocessed_js.as_deref(),
+                        false,
                     )
                 });
                 {
@@ -147,12 +159,13 @@ fn worker_loop(rx: Receiver<Command>) {
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     *guard = None;
                 }
-                runtime.run_gc();
                 let _ = reply.send(result);
+                runtime.run_gc();
             }
             Command::Solve {
                 player_id,
                 base_js,
+                preprocessed_js,
                 cipher,
                 cancel,
                 started,
@@ -175,10 +188,10 @@ fn worker_loop(rx: Receiver<Command>) {
                         origin,
                         &deadline,
                         &cancel,
-                        &mut bootstrapped,
-                        &mut installed_id,
+                        &mut state,
                         &player_id,
-                        &base_js,
+                        base_js.as_deref(),
+                        preprocessed_js.as_deref(),
                         &cipher,
                     )
                 });
@@ -188,8 +201,8 @@ fn worker_loop(rx: Receiver<Command>) {
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     *guard = None;
                 }
-                runtime.run_gc();
                 let _ = reply.send(result);
+                runtime.run_gc();
             }
         }
     }
@@ -251,40 +264,110 @@ if (typeof globalThis.XMLHttpRequest === "undefined") globalThis.XMLHttpRequest 
 "ok";
 "#;
 
+fn ensure_env(
+    ctx: &rquickjs::Ctx<'_>,
+    origin: Instant,
+    deadline: &AtomicU64,
+    cancel: &AtomicBool,
+    state: &mut SolverState,
+) -> Result<(), String> {
+    if state.env_ready {
+        return Ok(());
+    }
+    let _ = eval_to_string(ctx, origin, deadline, cancel, ENV_SETUP, SOLVE_TIMEOUT_MS)?;
+    state.env_ready = true;
+    Ok(())
+}
+
 fn bootstrap(
     ctx: &rquickjs::Ctx<'_>,
     origin: Instant,
     deadline: &AtomicU64,
     cancel: &AtomicBool,
-    bootstrapped: &mut bool,
+    state: &mut SolverState,
 ) -> Result<(), String> {
-    if *bootstrapped {
-        return Ok(());
+    if state.bootstrapped {
+        return ensure_env(ctx, origin, deadline, cancel, state);
     }
     let script = format!("{}\n;\"ok\"", decipher::solver_bootstrap());
     let out = eval_to_string(ctx, origin, deadline, cancel, &script, INSTALL_TIMEOUT_MS)?;
     if out != "ok" {
         return Err("signature solver bootstrap did not complete".to_owned());
     }
-    let _ = eval_to_string(ctx, origin, deadline, cancel, ENV_SETUP, SOLVE_TIMEOUT_MS)?;
-    *bootstrapped = true;
+    ensure_env(ctx, origin, deadline, cancel, state)?;
+    state.bootstrapped = true;
     Ok(())
 }
 
-fn install(
+fn install_preprocessed(
     ctx: &rquickjs::Ctx<'_>,
     origin: Instant,
     deadline: &AtomicU64,
     cancel: &AtomicBool,
+    state: &mut SolverState,
     player_id: &str,
-    base_js: &str,
+    preprocessed_js: &str,
 ) -> Result<(), String> {
-    let script = decipher::install_program(base_js, player_id)?;
-    let out = eval_to_string(ctx, origin, deadline, cancel, &script, INSTALL_TIMEOUT_MS)?;
+    ensure_env(ctx, origin, deadline, cancel, state)?;
+    let script = decipher::install_preprocessed_program(preprocessed_js, player_id)?;
+    let out = eval_to_string(ctx, origin, deadline, cancel, &script, SOLVE_TIMEOUT_MS)?;
     if out.trim_matches('"') != "ok" {
-        return Err("signature solver did not install the player".to_owned());
+        return Err("preprocessed player snippet did not install".to_owned());
     }
     Ok(())
+}
+
+fn install_full(
+    ctx: &rquickjs::Ctx<'_>,
+    origin: Instant,
+    deadline: &AtomicU64,
+    cancel: &AtomicBool,
+    state: &mut SolverState,
+    player_id: &str,
+    base_js: &str,
+) -> Result<String, String> {
+    bootstrap(ctx, origin, deadline, cancel, state)?;
+    let script = decipher::extract_preprocessed_program(base_js, player_id)?;
+    let preprocessed = eval_to_string(ctx, origin, deadline, cancel, &script, INSTALL_TIMEOUT_MS)?;
+    if preprocessed.is_empty() {
+        return Err("signature solver did not install the player".to_owned());
+    }
+    Ok(preprocessed)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ensure_installed(
+    ctx: &rquickjs::Ctx<'_>,
+    origin: Instant,
+    deadline: &AtomicU64,
+    cancel: &AtomicBool,
+    state: &mut SolverState,
+    player_id: &str,
+    base_js: Option<&str>,
+    preprocessed_js: Option<&str>,
+    force_reinstall: bool,
+) -> Result<Option<String>, String> {
+    if !force_reinstall && state.installed_id.as_deref() == Some(player_id) {
+        return Ok(if preprocessed_js.is_none() {
+            state.installed_preprocessed.clone()
+        } else {
+            None
+        });
+    }
+    if let Some(pre) = preprocessed_js
+        && install_preprocessed(ctx, origin, deadline, cancel, state, player_id, pre).is_ok()
+    {
+        state.installed_id = Some(player_id.to_owned());
+        state.installed_preprocessed = Some(pre.to_owned());
+        return Ok(None);
+    }
+    let Some(base) = base_js else {
+        return Err("cached preprocessed player failed and full base.js is not loaded".to_owned());
+    };
+    let extracted = install_full(ctx, origin, deadline, cancel, state, player_id, base)?;
+    state.installed_id = Some(player_id.to_owned());
+    state.installed_preprocessed = Some(extracted.clone());
+    Ok(Some(extracted))
 }
 
 fn eval_solver_program(
@@ -301,50 +384,47 @@ fn eval_solver_program(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn warm_with_runtime(
-    ctx: &rquickjs::Ctx<'_>,
-    origin: Instant,
-    deadline: &AtomicU64,
-    cancel: &AtomicBool,
-    bootstrapped: &mut bool,
-    installed_id: &mut Option<String>,
-    player_id: &str,
-    base_js: &str,
-) -> Result<(), String> {
-    bootstrap(ctx, origin, deadline, cancel, bootstrapped)?;
-    if installed_id.as_deref() != Some(player_id) {
-        install(ctx, origin, deadline, cancel, player_id, base_js)?;
-        *installed_id = Some(player_id.to_owned());
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
 fn solve_with_runtime(
     ctx: &rquickjs::Ctx<'_>,
     origin: Instant,
     deadline: &AtomicU64,
     cancel: &AtomicBool,
-    bootstrapped: &mut bool,
-    installed_id: &mut Option<String>,
+    state: &mut SolverState,
     player_id: &str,
-    base_js: &str,
+    base_js: Option<&str>,
+    preprocessed_js: Option<&str>,
     cipher: &SignatureCipher,
-) -> Result<String, String> {
-    bootstrap(ctx, origin, deadline, cancel, bootstrapped)?;
-    if installed_id.as_deref() != Some(player_id) {
-        install(ctx, origin, deadline, cancel, player_id, base_js)?;
-        *installed_id = Some(player_id.to_owned());
-    }
+) -> Result<(String, Option<String>), String> {
+    let mut extracted = ensure_installed(
+        ctx,
+        origin,
+        deadline,
+        cancel,
+        state,
+        player_id,
+        base_js,
+        preprocessed_js,
+        false,
+    )?;
     let mut output = eval_solver_program(ctx, origin, deadline, cancel, player_id, cipher)?;
     if output.trim() == decipher::CACHE_MISS {
         // The isolate lost the installed player (e.g. a fresh worker): install and retry once.
-        install(ctx, origin, deadline, cancel, player_id, base_js)?;
-        *installed_id = Some(player_id.to_owned());
+        extracted = ensure_installed(
+            ctx,
+            origin,
+            deadline,
+            cancel,
+            state,
+            player_id,
+            base_js,
+            preprocessed_js,
+            true,
+        )?;
         output = eval_solver_program(ctx, origin, deadline, cancel, player_id, cipher)?;
     }
     let responses = decipher::parse_responses(&output)?;
-    decipher::deciphered_url(cipher, &responses)
+    let url = decipher::deciphered_url(cipher, &responses)?;
+    Ok((url, extracted))
 }
 
 static WORKER: OnceLock<Mutex<Option<Sender<Command>>>> = OnceLock::new();
@@ -415,35 +495,40 @@ where
     Err(last_err)
 }
 
-/// Pre-bootstraps QuickJS and installs `base_js` for `player_id` on the shared solver thread so
-/// the first signed-in High-quality `WEB_REMIX` resolve does not pay the one-time AST install.
-pub(crate) fn warm_player(
+/// Pre-bootstraps QuickJS and installs `player_id` from `preprocessed_js` (fast path, skips
+/// `lib.min.js`/`core.min.js` and the 3 MB AST parse) or `base_js` (returns the newly extracted
+/// preprocessed snippet so the caller can persist it on disk).
+pub(crate) fn warm_player_with_cache(
     player_id: &str,
-    base_js: Arc<str>,
+    base_js: Option<Arc<str>>,
+    preprocessed_js: Option<Arc<str>>,
     cancel: &AtomicBool,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let pid = player_id.to_owned();
     run_on_worker(cancel, |job_cancel, job_started, reply| Command::Warm {
         player_id: pid.clone(),
-        base_js: Arc::clone(&base_js),
+        base_js: base_js.clone(),
+        preprocessed_js: preprocessed_js.clone(),
         cancel: job_cancel,
         started: job_started,
         reply,
     })
 }
 
-/// Solve `cipher` with the vendored embedded solver. Blocking; installs `base_js` once per
-/// `player_id` on the shared worker thread and aborts promptly if `cancel` is set.
-pub(crate) fn solve_cipher(
+/// Solve `cipher` using `preprocessed_js` when available, falling back to `base_js` extraction.
+/// Returns `(solved_url, newly_extracted_preprocessed_js)`.
+pub(crate) fn solve_cipher_with_cache(
     player_id: &str,
-    base_js: Arc<str>,
+    base_js: Option<Arc<str>>,
+    preprocessed_js: Option<Arc<str>>,
     cipher: &SignatureCipher,
     cancel: &AtomicBool,
-) -> Result<String, String> {
+) -> Result<(String, Option<String>), String> {
     let pid = player_id.to_owned();
     run_on_worker(cancel, |job_cancel, job_started, reply| Command::Solve {
         player_id: pid.clone(),
-        base_js: Arc::clone(&base_js),
+        base_js: base_js.clone(),
+        preprocessed_js: preprocessed_js.clone(),
         cipher: cipher.clone(),
         cancel: job_cancel,
         started: job_started,
@@ -451,46 +536,18 @@ pub(crate) fn solve_cipher(
     })
 }
 
-/// A tiny synthetic `base.js` matching `yt_dlp_ejs`'s model shape for offline tests.
-///
-/// Its transform reverses `n` with a `T` prefix and appends `-S` to `s`.
+/// Solve `cipher` with the vendored embedded solver from full `base_js`.
 #[cfg(test)]
-pub(crate) const FAKE_PLAYER_JS: &str = r#"var _yt_player={signatureTimestamp:12345};
-(function(g) {
-"use strict";
-var model;
-Object.alr = function() { return "yes"; };
-g.qL = function(a, b) {
-  var q = a.indexOf("?") >= 0 ? a.slice(a.indexOf("?") + 1) : "";
-  this.map = {};
-  var pairs = q ? q.split("&") : [];
-  for (var i = 0; i < pairs.length; i++) {
-    var kv = pairs[i].split("=");
-    if (kv.length) this.map[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || "");
-  }
-};
-g.qL.prototype.set = function(k, v) {
-  if (v === undefined || v === null) delete this.map[k];
-  else this.map[k] = String(v);
-};
-g.qL.prototype.get = function(k) {
-  return Object.prototype.hasOwnProperty.call(this.map, k) ? this.map[k] : null;
-};
-g.qL.prototype.clone = function() { return this; };
-g.qL.prototype.transform = function() {
-  var n = this.get("n");
-  if (n !== null) this.map["n"] = "T" + n.split("").reverse().join("");
-  var s = this.get("s");
-  if (s !== null) this.map["s"] = s + "-S";
-};
-model = function(a, b, c) {
-  Object.alr("alr", "yes");
-  var u = new g.qL(a, true);
-  if (b) u.set(b, c);
-  return u;
-};
-})(_yt_player);
-"#;
+pub(crate) fn solve_cipher(
+    player_id: &str,
+    base_js: Arc<str>,
+    cipher: &SignatureCipher,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    solve_cipher_with_cache(player_id, Some(base_js), None, cipher, cancel).map(|(url, _)| url)
+}
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::FAKE_PLAYER_JS;

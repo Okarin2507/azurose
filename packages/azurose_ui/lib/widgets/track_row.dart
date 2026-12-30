@@ -35,6 +35,7 @@ class TrackRow extends StatefulWidget {
     this.menu,
     this.menuController,
     this.actions = const <Widget>[],
+    this.enableLongPressMenu = true,
     this.focusNode,
     super.key,
   });
@@ -88,6 +89,11 @@ class TrackRow extends StatefulWidget {
   /// Row buttons such as the heart and the add-to-playlist button. They appear
   /// on hover, on focus and on the playing row (UX_SPEC §4.2).
   final List<Widget> actions;
+
+  /// Whether long-pressing opens [menuController] when [onToggleSelected] is
+  /// null. Editable compact reorderable rows disable this so long-press starts
+  /// a drag instead of competing with the menu.
+  final bool enableLongPressMenu;
 
   /// Optional external focus node, so a list can own keyboard traversal.
   final FocusNode? focusNode;
@@ -211,6 +217,9 @@ class _TrackRowState extends State<TrackRow> {
   VoidCallback? get _longPress {
     if (widget.onToggleSelected != null) {
       return widget.onToggleSelected;
+    }
+    if (!widget.enableLongPressMenu) {
+      return null;
     }
     return widget.menuController == null ? null : _openMenu;
   }

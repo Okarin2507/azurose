@@ -13,8 +13,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// One page of play counters, in track-id order.
 ///
-/// `limit` is clamped to [`MAX_PAGE_ROWS`]. The engine still assembles its full in-memory stats
-/// payload for the read; the bridge only hands Dart one page, so the FFI payload stays bounded.
+/// `limit` is clamped to [`MAX_PAGE_ROWS`]. Served from the engine's `stats_generation`-keyed
+/// sorted slice cache so paging never clones or re-sorts the whole table per page.
 Future<StatsPage> stats({required int offset, required int limit}) =>
     RustLib.instance.api.crateApiStatsStats(offset: offset, limit: limit);
 

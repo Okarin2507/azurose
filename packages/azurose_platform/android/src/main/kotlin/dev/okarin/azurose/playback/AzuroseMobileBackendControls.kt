@@ -63,6 +63,7 @@ internal fun AzuroseMobileBackend.stopImpl() {
 internal fun AzuroseMobileBackend.setVolumeImpl(linear: Double): VolumeApplyU {
     lastEngineVolume = linear.toFloat().coerceIn(0f, 1f)
     if (handle.usbDirect && usbController.hasHardwareVolume()) {
+        lastDirectHardwareVolume = lastEngineVolume
         // EP0 transfers can take ~1 s: never block the coordinator thread on them.
         // While muted the DAC stays at 0; the new level lands on unmute.
         submitUsb {

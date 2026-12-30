@@ -11,6 +11,7 @@ import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_now_playing_row.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_row_tile.dart';
+import 'package:azurose_ui/adaptive/window_size_class.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -54,6 +55,9 @@ class QueueEntryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final bool compact =
+        WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
+        WindowSizeClass.compact;
     switch (entry.kind) {
       case QueueEntryKind.nowPlaying:
         return KeyedSubtree(
@@ -70,7 +74,8 @@ class QueueEntryTile extends StatelessWidget {
               ),
               Row(
                 children: <Widget>[
-                  if (entry.ref != null) _dragHandle(flatIndex, l10n),
+                  if (!compact && entry.ref != null)
+                    _dragHandle(flatIndex, l10n),
                   Expanded(
                     child: Builder(
                       builder: (BuildContext rowContext) => Focus(
@@ -129,29 +134,33 @@ class QueueEntryTile extends StatelessWidget {
         final int start = isSource ? pane.sourceStart : pane.playNextStart;
         final int lastIndex =
             (isSource ? queue.sourceLen : queue.playNextLen) - 1;
+        final Widget tile = QueueRowTile(
+          item: item,
+          number: isSource ? itemRef.index + 1 : null,
+          isSelected: isSelected,
+          canMoveUp: itemRef.index > start,
+          canMoveDown: itemRef.index < lastIndex,
+          onTap: () => onTapRow(itemRef),
+          onToggleSelected: () => onToggleRow(itemRef),
+          onRemove: () => onRemoveRow(itemRef, item.track.title),
+        );
         final Widget rowWidget = KeyedSubtree(
           key: ValueKey<QueueRef>(itemRef),
           child: Builder(
             builder: (BuildContext rowContext) => Focus(
               onKeyEvent: (FocusNode node, KeyEvent event) =>
                   _scopedRowKey(rowContext, event, itemRef),
-              child: Row(
-                children: <Widget>[
-                  _dragHandle(flatIndex, l10n),
-                  Expanded(
-                    child: QueueRowTile(
-                      item: item,
-                      number: isSource ? itemRef.index + 1 : null,
-                      isSelected: isSelected,
-                      canMoveUp: itemRef.index > start,
-                      canMoveDown: itemRef.index < lastIndex,
-                      onTap: () => onTapRow(itemRef),
-                      onToggleSelected: () => onToggleRow(itemRef),
-                      onRemove: () => onRemoveRow(itemRef, item.track.title),
+              child: compact
+                  ? ReorderableDelayedDragStartListener(
+                      index: flatIndex,
+                      child: tile,
+                    )
+                  : Row(
+                      children: <Widget>[
+                        _dragHandle(flatIndex, l10n),
+                        Expanded(child: tile),
+                      ],
                     ),
-                  ),
-                ],
-              ),
             ),
           ),
         );

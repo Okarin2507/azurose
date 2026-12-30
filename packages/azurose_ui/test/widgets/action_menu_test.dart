@@ -214,6 +214,7 @@ void main() {
                     UiMenuAction(
                       label: 'Play',
                       icon: AzuroseIcons.playArrow,
+                      shortcut: 'Enter',
                       onSelected: () => played++,
                     ),
                   ],
@@ -230,6 +231,8 @@ void main() {
 
     expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.text('Play'), findsOneWidget);
+    // Compact bottom sheets never display desktop keyboard shortcut hints.
+    expect(find.text('Enter'), findsNothing);
     await tester.tap(find.text('Play'));
     await tester.pumpAndSettle();
     expect(played, 1);

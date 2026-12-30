@@ -76,6 +76,13 @@ internal fun AzuroseMobileBackend.resyncUsbSession() {
     }
     if (st is UsbStatus.Ready || st is UsbStatus.Active) {
         rejectedUsbFormat = null
+        // Sync DAC hardware volume while still on the serial USB executor, before swapping
+        // into Direct USB on `main`.
+        val syncedVol = if (!handle.usbDirect) {
+            syncDirectVolumeOnEnter(runOnUsbExecutor = false)
+        } else {
+            null
+        }
         main.post {
             if (released || !usbDirectPreferred) return@post
             if (!usbController.hasOpenSession()) return@post
@@ -91,7 +98,15 @@ internal fun AzuroseMobileBackend.resyncUsbSession() {
                 }
             ) {
                 UsbReadyAction.UseUsbPlayer -> {
-                    ensureUsbPlayer()
+                    ensureUsbPlayer(pausePlayback = !wasDirect)
+                    if (syncedVol != null) {
+                        emit(
+                            backendEvent("volume") {
+                                volume = syncedVol.toDouble()
+                                muted = isMuted
+                            },
+                        )
+                    }
                     emitStatusNow()
                 }
                 UsbReadyAction.CloseSession -> {
@@ -216,19 +231,21 @@ internal fun AzuroseMobileBackend.waitForUsbClose(reconnectKernel: Boolean) {
 
 internal fun AzuroseMobileBackend.onUsbDetachedWhileActive() {
     if (!handle.usbDirect) return
-    Log.i(AzuroseMobileBackend.TAG, "USB DAC detached while direct; falling back to shared output")
+    Log.i(AzuroseMobileBackend.TAG, "USB DAC detached while direct; pausing and falling back to shared output")
     fallbackFromUsb(
         closeSession = usbController.hasOpenSession(),
-        reconnectKernel = true,
-        notifyEngine = true,
+        reconnectKernel = false,
+        notifyEngine = false,
         reason = "USB DAC detached",
+        pausePlayback = true,
+        unplugged = true,
     )
 }
 
 /**
  * Leaves Direct USB cleanly: swaps to the shared player, releases the DAC session (and
- * its exclusive claim) on the USB executor, then reports the shared status to the engine;
- * optional `output` error lets the engine retry/reload on the shared path.
+ * its exclusive claim) on the USB executor, syncs shared volume, then reports the shared status
+ * to the engine; optional `output` error lets the engine retry/reload on the shared path.
  */
 internal fun AzuroseMobileBackend.fallbackFromUsb(
     closeSession: Boolean,
@@ -236,13 +253,33 @@ internal fun AzuroseMobileBackend.fallbackFromUsb(
     notifyEngine: Boolean,
     reason: String,
     carryWindow: Boolean = true,
+    pausePlayback: Boolean = false,
+    unplugged: Boolean = false,
 ) {
     if (released) return
-    if (handle.usbDirect) {
-        markUsbTeardownIfLive(ensureSharedPlayer(carryWindow = carryWindow), "USB fallback")
+    val wasDirect = handle.usbDirect
+    if (wasDirect) {
+        markUsbTeardownIfLive(
+            ensureSharedPlayer(carryWindow = carryWindow, pausePlayback = pausePlayback),
+            "USB fallback",
+        )
+    } else if (pausePlayback) {
+        main.post { pausePlaybackForOutputChangeOnMain() }
     }
     if (closeSession) submitUsb { closeUsbSessionResettingReplayGain(reconnectKernel) }
+    if (wasDirect) {
+        val syncedVol = syncSharedVolumeOnLeave(unplugged = unplugged)
+        emit(
+            backendEvent("volume") {
+                volume = syncedVol.toDouble()
+                muted = isMuted
+            },
+        )
+    }
     emitStatusNow()
+    if (unplugged) {
+        emit(backendEvent("devices") { devices = outputsImpl() })
+    }
     if (notifyEngine) {
         emit(
             backendEvent("error") {
@@ -272,17 +309,23 @@ internal fun AzuroseMobileBackend.dacPresent(): Boolean {
 // Player/handle management (main thread)
 // ----------------------------------------------------------------------------------
 
-internal fun AzuroseMobileBackend.ensureUsbPlayer() {
+internal fun AzuroseMobileBackend.ensureUsbPlayer(pausePlayback: Boolean = false) {
     if (handle.usbDirect) return
     val swapped = onMainSync {
-        swapHandle(createUsbHandle())
+        swapHandle(
+            createUsbHandle(),
+            playWhenReadyOverride = if (pausePlayback) false else null,
+        )
         syncUsbKeepAliveOnMain()
     }
     if (!swapped) Log.w(AzuroseMobileBackend.TAG, "USB player swap did not run on the main thread in time")
 }
 
-internal fun AzuroseMobileBackend.ensureSharedPlayer(carryWindow: Boolean = true): Boolean {
-    val result = swapToShared(carryWindow = carryWindow)
+internal fun AzuroseMobileBackend.ensureSharedPlayer(
+    carryWindow: Boolean = true,
+    pausePlayback: Boolean = false,
+): Boolean {
+    val result = swapToShared(carryWindow = carryWindow, pausePlayback = pausePlayback)
     if (!result.swapped) Log.w(AzuroseMobileBackend.TAG, "shared player swap did not run on the main thread in time")
     return result.swapped
 }
@@ -292,11 +335,13 @@ internal fun AzuroseMobileBackend.ensureSharedPlayer(carryWindow: Boolean = true
  * is prepared with playback held while `deferPlaybackUntil.get()` is `false`, until the caller
  * releases the DAC, flips the flag, and calls [resumeSharedPlayback] — system output must not
  * start on a still-detached USB DAC, and if the main-thread swap runs late after a timeout the
- * flipped flag avoids leaving playback silently paused.
+ * flipped flag avoids leaving playback silently paused. When [pausePlayback] is true, playback
+ * always stays paused across the swap.
  */
 internal fun AzuroseMobileBackend.swapToShared(
     carryWindow: Boolean = true,
     deferPlaybackUntil: AtomicBoolean? = null,
+    pausePlayback: Boolean = false,
 ): SharedSwapResult {
     if (!handle.usbDirect) return SharedSwapResult(swapped = true, wasPlaying = false)
     var wasPlaying = false
@@ -305,11 +350,11 @@ internal fun AzuroseMobileBackend.swapToShared(
         val old = handle
         if (old.usbDirect) {
             wasPlaying = old.exo.playWhenReady
-            val deferNow = deferPlaybackUntil != null && !deferPlaybackUntil.get()
+            val holdPaused = pausePlayback || (deferPlaybackUntil != null && !deferPlaybackUntil.get())
             swapHandle(
                 factory.create(handlesAudioFocus = false),
                 carryWindow = carryWindow,
-                playWhenReadyOverride = if (deferNow) false else null,
+                playWhenReadyOverride = if (holdPaused) false else null,
             )
             keepAlive.stop()
             swapped = true
@@ -318,7 +363,7 @@ internal fun AzuroseMobileBackend.swapToShared(
     if (!ran) return SharedSwapResult(swapped = false, wasPlaying = false)
     return SharedSwapResult(
         swapped = swapped || !handle.usbDirect,
-        wasPlaying = deferPlaybackUntil != null && wasPlaying,
+        wasPlaying = !pausePlayback && deferPlaybackUntil != null && wasPlaying,
     )
 }
 
@@ -354,7 +399,7 @@ internal fun AzuroseMobileBackend.rebuildUsbDirectPlayerOnMain() {
         return
     }
     usbController.invalidateStreamSpec()
-    swapHandle(createUsbHandle())
+    swapHandle(createUsbHandle(), playWhenReadyOverride = false)
     syncUsbKeepAliveOnMain()
     // Status is emitted when the rebuilt sink configures its new stream
     // (onStreamConfigured), never with the old route's stale OutputStatusU.
@@ -408,9 +453,11 @@ internal fun AzuroseMobileBackend.onUsbStreamError(err: Throwable) {
     when (kind) {
         UsbStreamFailureKind.Disconnected -> fallbackFromUsb(
             closeSession = true,
-            reconnectKernel = true,
-            notifyEngine = true,
+            reconnectKernel = false,
+            notifyEngine = false,
             reason = "USB DAC disconnected",
+            pausePlayback = true,
+            unplugged = true,
         )
         UsbStreamFailureKind.UnsupportedRate -> fallbackFromUsb(
             closeSession = true,
@@ -419,12 +466,14 @@ internal fun AzuroseMobileBackend.onUsbStreamError(err: Throwable) {
             // retry/reload is needed (the status event clears direct_active instead).
             notifyEngine = false,
             reason = err.message ?: "unsupported USB format",
+            pausePlayback = true,
         )
         UsbStreamFailureKind.BackendFailed -> fallbackFromUsb(
             closeSession = true,
             reconnectKernel = true,
-            notifyEngine = true,
+            notifyEngine = false,
             reason = err.message ?: "USB stream error",
+            pausePlayback = true,
         )
     }
 }

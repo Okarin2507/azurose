@@ -161,24 +161,38 @@ class FullPlayerTransportSection extends ConsumerWidget {
                     );
               final ButtonStyle skipStyle = foregroundColor != null
                   ? IconButton.styleFrom(
-                      backgroundColor: Colors.white.withValues(alpha: 0.12),
+                      backgroundColor: Colors.transparent,
                       foregroundColor: foregroundColor,
-                      disabledBackgroundColor: Colors.white.withValues(
-                        alpha: 0.05,
-                      ),
                       disabledForegroundColor: foregroundColor!.withValues(
                         alpha: 0.38,
                       ),
                       minimumSize: Size.square(skipBtnSize),
                     )
                   : IconButton.styleFrom(
-                      backgroundColor: scheme.surfaceContainerHigh,
+                      backgroundColor: Colors.transparent,
                       foregroundColor: scheme.onSurface,
+                      disabledForegroundColor: scheme.onSurface.withValues(
+                        alpha: 0.38,
+                      ),
                       minimumSize: Size.square(skipBtnSize),
                     );
-              final ButtonStyle playStyle = IconButton.styleFrom(
-                minimumSize: Size.square(playBtnSize),
-              );
+              final ButtonStyle playStyle = foregroundColor != null
+                  ? IconButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: foregroundColor,
+                      disabledForegroundColor: foregroundColor!.withValues(
+                        alpha: 0.38,
+                      ),
+                      minimumSize: Size.square(playBtnSize),
+                    )
+                  : IconButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                      foregroundColor: scheme.onSurface,
+                      disabledForegroundColor: scheme.onSurface.withValues(
+                        alpha: 0.38,
+                      ),
+                      minimumSize: Size.square(playBtnSize),
+                    );
               final List<Widget> transport = <Widget>[
                 IconButton(
                   iconSize: tighten ? 20 : 22,
@@ -191,8 +205,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
                       : () => controller.toggleShuffle().ignore(),
                 ),
                 SizedBox(width: ctrlGap),
-                IconButton.filledTonal(
-                  iconSize: tighten ? 26 : 30,
+                IconButton(
+                  iconSize: tighten ? 30 : 34,
                   icon: const Icon(AzuroseIcons.skipPrevious, fill: 1),
                   style: skipStyle,
                   tooltip: l10n.playerPreviousTooltip,
@@ -201,17 +215,20 @@ class FullPlayerTransportSection extends ConsumerWidget {
                       : null,
                 ),
                 SizedBox(width: ctrlGap),
-                IconButton.filled(
-                  iconSize: tighten ? 30 : 34,
+                IconButton(
+                  iconSize: tighten ? 42 : 48,
                   style: playStyle,
                   icon: playback.buffering
                       ? const SizedBox.square(
-                          dimension: 24,
+                          dimension: 28,
                           child: ExcludeSemantics(
-                            child: AzuroseCircularProgress(strokeWidth: 2),
+                            child: AzuroseCircularProgress(strokeWidth: 2.5),
                           ),
                         )
-                      : ExpressivePlayPauseIcon(playing: playing),
+                      : ExpressivePlayPauseIcon(
+                          playing: playing,
+                          size: tighten ? 42 : 48,
+                        ),
                   tooltip: playing
                       ? l10n.playerPauseTooltip
                       : l10n.playerPlayTooltip,
@@ -220,8 +237,8 @@ class FullPlayerTransportSection extends ConsumerWidget {
                       : () => controller.togglePlayPause().ignore(),
                 ),
                 SizedBox(width: ctrlGap),
-                IconButton.filledTonal(
-                  iconSize: tighten ? 26 : 30,
+                IconButton(
+                  iconSize: tighten ? 30 : 34,
                   icon: const Icon(AzuroseIcons.skipNext, fill: 1),
                   style: skipStyle,
                   tooltip: l10n.playerNextTooltip,

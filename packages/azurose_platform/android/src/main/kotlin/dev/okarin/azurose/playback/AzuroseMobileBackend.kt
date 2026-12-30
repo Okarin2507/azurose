@@ -153,6 +153,14 @@ class AzuroseMobileBackend private constructor(context: Context) :
     @Volatile
     internal var lastEngineVolume: Float = 1f
 
+    /** App software volume saved before entering Direct USB so leaving Direct restores it cleanly. */
+    @Volatile
+    internal var preDirectAppVolume: Float = 1f
+
+    /** Last normalized DAC hardware volume while Direct USB was active (for leave/detach sync). */
+    @Volatile
+    internal var lastDirectHardwareVolume: Float? = null
+
     /** Engine mute state, mirrored here so volume/load/swap paths can never unmute. */
     @Volatile
     internal var isMuted: Boolean = false
@@ -518,12 +526,10 @@ class AzuroseMobileBackend private constructor(context: Context) :
 
     private val routeWatcher = AudioRouteWatcher(appContext, main, {
         usbController.suppressesUsbRouteEvents()
-    }) { connected, _ ->
-        // A headphone-class device appearing must never blast the speaker: pause (the
-        // listener reports it to the engine). Route *policy* beyond this is WP6.3's.
-        if (connected && handle.exo.isPlaying) {
-            main.post { handle.exo.playWhenReady = false }
-        }
+    }) { _, _ ->
+        // Any headphone/USB/Bluetooth output connect or disconnect pauses playback so audio
+        // never jumps routes or blasts unexpectedly over the speaker.
+        main.post { pausePlaybackForOutputChangeOnMain() }
     }
 
     init {
@@ -531,6 +537,9 @@ class AzuroseMobileBackend private constructor(context: Context) :
         attachVideoSurfaceToHandleOnMain(handle)
         usbController.onHardwareVolumeChanged = { v ->
             usbVolumeState = v
+            if (v != null && handle.usbDirect) {
+                lastDirectHardwareVolume = v.normalized.coerceIn(0f, 1f)
+            }
             main.post { notifySessionStateIfChangedOnMain() }
         }
         usbController.start(
@@ -546,13 +555,24 @@ class AzuroseMobileBackend private constructor(context: Context) :
                 main.post { onUsbDetachedWhileActive() }
             },
             onAudioDeviceAttached = {
-                main.post { if (usbDirectPreferred && handle.exo.playWhenReady) handle.exo.playWhenReady = false }
+                main.post { pausePlaybackForOutputChangeOnMain() }
             },
             onAudioDeviceDetached = {
-                main.post { if (usbDirectPreferred && handle.exo.playWhenReady) handle.exo.playWhenReady = false }
+                main.post { pausePlaybackForOutputChangeOnMain() }
             },
         )
         routeWatcher.start()
+    }
+
+    /** Pauses active or in-flight playback when an audio route or output state changes (main). */
+    internal fun pausePlaybackForOutputChangeOnMain() {
+        if (released) return
+        pauseGen.incrementAndGet()
+        pendingPausedOverride = true
+        if (fadeActiveMain) cancelFadeOnMain()
+        if (handle.exo.playWhenReady) {
+            handle.exo.playWhenReady = false
+        }
     }
 
     // ----------------------------------------------------------------------------------
@@ -817,7 +837,8 @@ class AzuroseMobileBackend private constructor(context: Context) :
             old.exo.currentMediaItemIndex.coerceIn(0, items.lastIndex)
         }
         val position = if (carryWindow) old.exo.currentPosition else 0L
-        val wasPlaying = playWhenReadyOverride ?: old.exo.playWhenReady
+        val oldWasPlaying = old.exo.playWhenReady
+        val wasPlaying = playWhenReadyOverride ?: oldWasPlaying
         handle = newHandle
         newHandle.exo.addListener(playerListener)
         old.exo.removeListener(playerListener)
@@ -831,6 +852,13 @@ class AzuroseMobileBackend private constructor(context: Context) :
             newHandle.exo.prepare()
         }
         newHandle.exo.playWhenReady = wasPlaying
+        // When a swap intentionally pauses an active stream, the new player already starts
+        // with playWhenReady=false and the old listener was detached above, so emit the
+        // pause event explicitly to keep the Rust engine and Flutter UI in sync.
+        if (oldWasPlaying && !wasPlaying) {
+            pendingPausedOverride = true
+            emit(backendEvent("pause") { paused = true })
+        }
         // Both swapped-in players are built with handlesAudioFocus=false; take focus on the
         // incoming one before the outgoing player abandons it (legacy `swapIn`), so the old
         // focus request cannot pause the new primary.

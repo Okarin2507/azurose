@@ -211,22 +211,22 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
         final TextStyle? style = active
             ? text.titleMedium?.copyWith(color: scheme.primary)
             : text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant);
-        // The active line carries the filled music-note glyph in a subtle
-        // rounded highlight pill (WP5.19b); inactive lines keep the same
-        // text inset (an invisible icon slot) so the column never shifts.
+        // The active line carries the filled Material equalizer glyph centred
+        // vertically against the lyric text in a subtle rounded highlight pill;
+        // inactive lines keep the same text inset so the column never shifts.
         final Widget row = Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
             if (active) ...<Widget>[
               Icon(
-                AzuroseIcons.musicNote,
+                AzuroseIcons.equalizer,
                 fill: 1,
-                size: 16,
+                size: 20,
                 color: scheme.primary,
               ),
               const SizedBox(width: 8),
             ] else
-              const SizedBox(width: 24),
+              const SizedBox(width: 28),
             Expanded(
               child: Text(line.text.isEmpty ? ' ' : line.text, style: style),
             ),
