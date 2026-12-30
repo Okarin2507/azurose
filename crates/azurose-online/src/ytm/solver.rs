@@ -63,6 +63,14 @@ fn spawn_worker() -> Result<Sender<Command>, String> {
     Ok(tx)
 }
 
+#[derive(Default)]
+struct SolverState {
+    env_ready: bool,
+    bootstrapped: bool,
+    installed_id: Option<String>,
+    installed_preprocessed: Option<String>,
+}
+
 fn worker_loop(rx: Receiver<Command>) {
     let runtime = match Runtime::new() {
         Ok(rt) => rt,
@@ -102,9 +110,7 @@ fn worker_loop(rx: Receiver<Command>) {
         }
     };
 
-    let mut env_ready = false;
-    let mut bootstrapped = false;
-    let mut installed_id: Option<String> = None;
+    let mut state = SolverState::default();
 
     // Keep `context.with` scoped to each command so `runtime.run_gc()` runs after the
     // `RefCell` borrow on `runtime` is released (calling `run_gc` inside `with` panics).
@@ -135,17 +141,16 @@ fn worker_loop(rx: Receiver<Command>) {
                     *guard = Some(Arc::clone(&cancel));
                 }
                 let result = context.with(|ctx| {
-                    warm_with_runtime(
+                    ensure_installed(
                         &ctx,
                         origin,
                         &deadline,
                         &cancel,
-                        &mut env_ready,
-                        &mut bootstrapped,
-                        &mut installed_id,
+                        &mut state,
                         &player_id,
                         base_js.as_deref(),
                         preprocessed_js.as_deref(),
+                        false,
                     )
                 });
                 {
@@ -183,9 +188,7 @@ fn worker_loop(rx: Receiver<Command>) {
                         origin,
                         &deadline,
                         &cancel,
-                        &mut env_ready,
-                        &mut bootstrapped,
-                        &mut installed_id,
+                        &mut state,
                         &player_id,
                         base_js.as_deref(),
                         preprocessed_js.as_deref(),
@@ -266,13 +269,13 @@ fn ensure_env(
     origin: Instant,
     deadline: &AtomicU64,
     cancel: &AtomicBool,
-    env_ready: &mut bool,
+    state: &mut SolverState,
 ) -> Result<(), String> {
-    if *env_ready {
+    if state.env_ready {
         return Ok(());
     }
     let _ = eval_to_string(ctx, origin, deadline, cancel, ENV_SETUP, SOLVE_TIMEOUT_MS)?;
-    *env_ready = true;
+    state.env_ready = true;
     Ok(())
 }
 
@@ -281,19 +284,18 @@ fn bootstrap(
     origin: Instant,
     deadline: &AtomicU64,
     cancel: &AtomicBool,
-    env_ready: &mut bool,
-    bootstrapped: &mut bool,
+    state: &mut SolverState,
 ) -> Result<(), String> {
-    if *bootstrapped {
-        return ensure_env(ctx, origin, deadline, cancel, env_ready);
+    if state.bootstrapped {
+        return ensure_env(ctx, origin, deadline, cancel, state);
     }
     let script = format!("{}\n;\"ok\"", decipher::solver_bootstrap());
     let out = eval_to_string(ctx, origin, deadline, cancel, &script, INSTALL_TIMEOUT_MS)?;
     if out != "ok" {
         return Err("signature solver bootstrap did not complete".to_owned());
     }
-    ensure_env(ctx, origin, deadline, cancel, env_ready)?;
-    *bootstrapped = true;
+    ensure_env(ctx, origin, deadline, cancel, state)?;
+    state.bootstrapped = true;
     Ok(())
 }
 
@@ -302,11 +304,11 @@ fn install_preprocessed(
     origin: Instant,
     deadline: &AtomicU64,
     cancel: &AtomicBool,
-    env_ready: &mut bool,
+    state: &mut SolverState,
     player_id: &str,
     preprocessed_js: &str,
 ) -> Result<(), String> {
-    ensure_env(ctx, origin, deadline, cancel, env_ready)?;
+    ensure_env(ctx, origin, deadline, cancel, state)?;
     let script = decipher::install_preprocessed_program(preprocessed_js, player_id)?;
     let out = eval_to_string(ctx, origin, deadline, cancel, &script, SOLVE_TIMEOUT_MS)?;
     if out.trim_matches('"') != "ok" {
@@ -315,18 +317,16 @@ fn install_preprocessed(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn install_full(
     ctx: &rquickjs::Ctx<'_>,
     origin: Instant,
     deadline: &AtomicU64,
     cancel: &AtomicBool,
-    env_ready: &mut bool,
-    bootstrapped: &mut bool,
+    state: &mut SolverState,
     player_id: &str,
     base_js: &str,
 ) -> Result<String, String> {
-    bootstrap(ctx, origin, deadline, cancel, env_ready, bootstrapped)?;
+    bootstrap(ctx, origin, deadline, cancel, state)?;
     let script = decipher::extract_preprocessed_program(base_js, player_id)?;
     let preprocessed = eval_to_string(ctx, origin, deadline, cancel, &script, INSTALL_TIMEOUT_MS)?;
     if preprocessed.is_empty() {
@@ -341,37 +341,32 @@ fn ensure_installed(
     origin: Instant,
     deadline: &AtomicU64,
     cancel: &AtomicBool,
-    env_ready: &mut bool,
-    bootstrapped: &mut bool,
-    installed_id: &mut Option<String>,
+    state: &mut SolverState,
     player_id: &str,
     base_js: Option<&str>,
     preprocessed_js: Option<&str>,
     force_reinstall: bool,
 ) -> Result<Option<String>, String> {
-    if !force_reinstall && installed_id.as_deref() == Some(player_id) {
-        return Ok(None);
+    if !force_reinstall && state.installed_id.as_deref() == Some(player_id) {
+        return Ok(if preprocessed_js.is_none() {
+            state.installed_preprocessed.clone()
+        } else {
+            None
+        });
     }
     if let Some(pre) = preprocessed_js
-        && install_preprocessed(ctx, origin, deadline, cancel, env_ready, player_id, pre).is_ok()
+        && install_preprocessed(ctx, origin, deadline, cancel, state, player_id, pre).is_ok()
     {
-        *installed_id = Some(player_id.to_owned());
+        state.installed_id = Some(player_id.to_owned());
+        state.installed_preprocessed = Some(pre.to_owned());
         return Ok(None);
     }
     let Some(base) = base_js else {
         return Err("cached preprocessed player failed and full base.js is not loaded".to_owned());
     };
-    let extracted = install_full(
-        ctx,
-        origin,
-        deadline,
-        cancel,
-        env_ready,
-        bootstrapped,
-        player_id,
-        base,
-    )?;
-    *installed_id = Some(player_id.to_owned());
+    let extracted = install_full(ctx, origin, deadline, cancel, state, player_id, base)?;
+    state.installed_id = Some(player_id.to_owned());
+    state.installed_preprocessed = Some(extracted.clone());
     Ok(Some(extracted))
 }
 
@@ -389,42 +384,12 @@ fn eval_solver_program(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn warm_with_runtime(
-    ctx: &rquickjs::Ctx<'_>,
-    origin: Instant,
-    deadline: &AtomicU64,
-    cancel: &AtomicBool,
-    env_ready: &mut bool,
-    bootstrapped: &mut bool,
-    installed_id: &mut Option<String>,
-    player_id: &str,
-    base_js: Option<&str>,
-    preprocessed_js: Option<&str>,
-) -> Result<Option<String>, String> {
-    ensure_installed(
-        ctx,
-        origin,
-        deadline,
-        cancel,
-        env_ready,
-        bootstrapped,
-        installed_id,
-        player_id,
-        base_js,
-        preprocessed_js,
-        false,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
 fn solve_with_runtime(
     ctx: &rquickjs::Ctx<'_>,
     origin: Instant,
     deadline: &AtomicU64,
     cancel: &AtomicBool,
-    env_ready: &mut bool,
-    bootstrapped: &mut bool,
-    installed_id: &mut Option<String>,
+    state: &mut SolverState,
     player_id: &str,
     base_js: Option<&str>,
     preprocessed_js: Option<&str>,
@@ -435,9 +400,7 @@ fn solve_with_runtime(
         origin,
         deadline,
         cancel,
-        env_ready,
-        bootstrapped,
-        installed_id,
+        state,
         player_id,
         base_js,
         preprocessed_js,
@@ -451,9 +414,7 @@ fn solve_with_runtime(
             origin,
             deadline,
             cancel,
-            env_ready,
-            bootstrapped,
-            installed_id,
+            state,
             player_id,
             base_js,
             preprocessed_js,
