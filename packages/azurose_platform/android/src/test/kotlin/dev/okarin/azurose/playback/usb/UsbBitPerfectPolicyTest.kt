@@ -495,4 +495,70 @@ class UsbBitPerfectPolicyTest {
             stream.bitPerfectReasons,
         )
     }
+
+    @Test
+    fun directAndSharedVolumeSyncAvoidsSuddenLoudnessJumps() {
+        // Phone STREAM_MUSIC at 33%, app volume at 100% -> DAC enters at 33%, never 100%.
+        assertEquals(
+            0.33f,
+            BackendPolicies.directHardwareVolumeFromShared(0.33f, 1.0f, muted = false),
+            1e-5f,
+        )
+        // Combined attenuation multiplies cleanly; mute always yields 0.
+        assertEquals(
+            0.25f,
+            BackendPolicies.directHardwareVolumeFromShared(0.5f, 0.5f, muted = false),
+            1e-5f,
+        )
+        assertEquals(
+            0f,
+            BackendPolicies.directHardwareVolumeFromShared(0.8f, 1.0f, muted = true),
+            0f,
+        )
+
+        // Converting normalized DAC volume to Android STREAM_MUSIC steps.
+        assertEquals(
+            8,
+            BackendPolicies.sharedSystemStreamStep(0.5f, minIndex = 0, maxIndex = 15),
+        )
+        // On cable unplug (falling back to phone speaker), never raise speaker above current step.
+        assertEquals(
+            4,
+            BackendPolicies.sharedSystemStreamStep(
+                targetFraction = 0.7f,
+                minIndex = 0,
+                maxIndex = 15,
+                capToCurrentIndex = 4,
+            ),
+        )
+        assertEquals(
+            3,
+            BackendPolicies.sharedSystemStreamStep(
+                targetFraction = 0.2f,
+                minIndex = 0,
+                maxIndex = 15,
+                capToCurrentIndex = 10,
+            ),
+        )
+
+        // Restoring shared app scalar after leaving Direct USB.
+        assertEquals(
+            1.0f,
+            BackendPolicies.sharedVolumeAfterLeavingDirect(
+                dacVolume = 0.4f,
+                preDirectAppVolume = 1.0f,
+                systemVolumeSynced = true,
+            ),
+            0f,
+        )
+        assertEquals(
+            0.4f,
+            BackendPolicies.sharedVolumeAfterLeavingDirect(
+                dacVolume = 0.4f,
+                preDirectAppVolume = 1.0f,
+                systemVolumeSynced = false,
+            ),
+            0f,
+        )
+    }
 }

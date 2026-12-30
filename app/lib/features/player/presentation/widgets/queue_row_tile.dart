@@ -25,6 +25,7 @@ import 'package:azurose/core/util/format.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/queue_cover_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
+import 'package:azurose_ui/adaptive/window_size_class.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
@@ -97,6 +98,9 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
     if (!coverKnown) {
       _scheduleCoverRequest(track.key);
     }
+    final bool compact =
+        WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
+        WindowSizeClass.compact;
     final bool unsupported = isIosUnsupportedFormat(
       caps,
       key: track.key,
@@ -129,7 +133,10 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
           playingSemanticLabel: l10n.trackPlaying,
           onTap: unsupported ? null : widget.onTap,
           onPlay: unsupported ? null : widget.onTap,
-          onToggleSelected: unsupported ? null : widget.onToggleSelected,
+          onToggleSelected: unsupported || compact
+              ? null
+              : widget.onToggleSelected,
+          enableLongPressMenu: !compact,
           menuController: _menuController,
           menu: ActionMenuButton(
             controller: _menuController,
@@ -154,13 +161,15 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
               ),
             ),
           ),
-          actions: <Widget>[
-            IconButton(
-              icon: const Icon(AzuroseIcons.close),
-              tooltip: l10n.actionRemoveFromQueue,
-              onPressed: widget.onRemove,
-            ),
-          ],
+          actions: compact
+              ? const <Widget>[]
+              : <Widget>[
+                  IconButton(
+                    icon: const Icon(AzuroseIcons.close),
+                    tooltip: l10n.actionRemoveFromQueue,
+                    onPressed: widget.onRemove,
+                  ),
+                ],
         ),
       ),
     );

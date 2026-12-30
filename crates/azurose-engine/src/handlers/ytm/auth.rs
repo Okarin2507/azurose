@@ -134,6 +134,11 @@ impl Coordinator {
         self.emit(EventKind::Ytm(event::ytm::Event::AuthUpdated {
             ui: ui.clone(),
         }));
+        if ui.signed_in {
+            // Warm QuickJS + the disk-cached preprocessed player in the background for
+            // signed-in High-quality YTM listeners (local-only listeners stay untouched).
+            self.warm_ytm_player_if_needed();
+        }
         ui
     }
 

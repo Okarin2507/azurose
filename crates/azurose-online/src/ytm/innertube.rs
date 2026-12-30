@@ -404,7 +404,7 @@ impl InnertubeClient {
         auth: Option<&YtmAuthContext>,
     ) -> Result<Value, YtmError> {
         if matches!(endpoint, "browse" | "search") {
-            super::stream::prewarm_player_connection();
+            super::stream::prewarm_player_connection(auth.is_some());
         }
         let visitor = super::visitor::get_for_auth(auth);
         let ver = current_client_version(1);

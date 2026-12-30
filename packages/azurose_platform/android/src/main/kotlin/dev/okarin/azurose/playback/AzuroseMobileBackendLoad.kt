@@ -29,8 +29,20 @@ internal fun AzuroseMobileBackend.loadImpl(item: MediaItemU, startMs: ULong, aut
     val startPositionMs = startMs.toLong().coerceAtLeast(0)
     val loadStartedNs = System.nanoTime()
     // Kick off googlevideo chunk 0 prefill (audio stream or parallel MV head buffers)
-    // immediately, overlapping network I/O with trackById enrichment and main-thread dispatch.
+    // immediately, overlapping network I/O with metadata dispatch.
     syncStreamPreloaderForSource(item.source)
+    // Network streams (ytm:*) are not in the local library store: skip the blocking
+    // `trackById` FFI hop on `io` and start ExoPlayer preparation immediately on `main`.
+    if (currentIsStream && item.key.startsWith("ytm:")) {
+        main.postAtFrontOfQueue {
+            if (seq != loadSeq.get()) return@postAtFrontOfQueue // superseded by a newer load
+            appliedLoadSeq = seq
+            val dispatchMs = (System.nanoTime() - loadStartedNs) / 1_000_000L
+            Log.d(AzuroseMobileBackend.TAG, "applyLoad key=${item.key} fast_stream_ms=$dispatchMs")
+            applyLoad(item, null, startPositionMs, autoplay, seq)
+        }
+        return
+    }
     // Enrich on IO: the detail (metadata/artwork/replay-gain) needs the blocking
     // trackById twin, which must not run on this (engine) thread.
     io.submit {

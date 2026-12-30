@@ -79,6 +79,15 @@ internal fun AzuroseMobileBackend.setShuffleImpl(enabled: Boolean) {
 
 internal fun AzuroseMobileBackend.setUsbHardwareVolumeImpl(normalized: Float): ListenableFuture<*> {
     val target = normalized.coerceIn(0f, 1f)
+    lastEngineVolume = target
+    lastDirectHardwareVolume = target
+    isMuted = target <= 0f
+    emit(
+        backendEvent("volume") {
+            volume = target.toDouble()
+            muted = isMuted
+        },
+    )
     return try {
         Futures.submit(Callable {
             usbController.setHardwareVolume(target)

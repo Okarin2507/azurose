@@ -114,18 +114,30 @@ void main() {
     ).colorScheme;
     expect(_lineColor(tester, 'Second line'), scheme.primary);
     expect(_lineColor(tester, 'First line'), isNot(scheme.primary));
-    // WP5.19b: the active line's pill carries the filled music-note glyph
-    // (never a raw note character), exactly once in the view.
-    final Icon note = tester.widget<Icon>(
+    // The active line's pill carries the filled Material equalizer glyph
+    // vertically centred against the text, exactly once in the view.
+    final Icon eq = tester.widget<Icon>(
       find.descendant(
         of: find.byType(SyncedLyricsView),
-        matching: find.byIcon(AzuroseIcons.musicNote),
+        matching: find.byIcon(AzuroseIcons.equalizer),
       ),
     );
-    expect(note.fill, 1);
-    expect(note.size, 16);
-    expect(note.color, scheme.primary);
+    expect(eq.fill, 1);
+    expect(eq.size, 20);
+    expect(eq.color, scheme.primary);
+    final Row activeRow = tester.widget<Row>(
+      find.ancestor(
+        of: find.byIcon(AzuroseIcons.equalizer),
+        matching: find.byType(Row),
+      ),
+    );
+    expect(activeRow.crossAxisAlignment, CrossAxisAlignment.center);
     expect(find.text('Source: LRC · Synced'), findsOneWidget);
+    // Header lookup and reload use icon buttons with accessible tooltips.
+    expect(find.byTooltip('Search online'), findsOneWidget);
+    expect(find.byTooltip('Reload'), findsOneWidget);
+    expect(find.byIcon(AzuroseIcons.search), findsOneWidget);
+    expect(find.byIcon(AzuroseIcons.refresh), findsOneWidget);
     expect(
       bridge.calls.where((BridgeCall call) => call.name == 'reloadLyrics'),
       hasLength(1),

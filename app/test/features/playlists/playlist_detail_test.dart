@@ -280,6 +280,9 @@ void main() {
     expect(find.text('Playlist'), findsOneWidget);
     expect(find.text('Road trip'), findsOneWidget);
     expect(find.text('Play'), findsOneWidget);
+    // Compact rows keep the trailing chrome minimal (no inline ≡ handle or ×).
+    expect(find.byTooltip('Drag to reorder'), findsNothing);
+    expect(find.byTooltip('Remove from this playlist'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

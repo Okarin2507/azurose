@@ -151,8 +151,12 @@ class CompactMiniPlayer extends ConsumerWidget {
                       tooltip: l10n.playerNextTooltip,
                       onPressed: () => controller.next().ignore(),
                     ),
-                    IconButton.filledTonal(
-                      icon: ExpressivePlayPauseIcon(playing: playing),
+                    IconButton(
+                      icon: ExpressivePlayPauseIcon(playing: playing, size: 28),
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        foregroundColor: scheme.onSurface,
+                      ),
                       tooltip: playing
                           ? l10n.playerPauseTooltip
                           : l10n.playerPlayTooltip,

@@ -131,7 +131,7 @@ abstract final class TrackActions {
     TrackTarget target,
   ) {
     final Map<String, VoidCallback> callbacks = <String, VoidCallback>{
-      if (target.playable)
+      if (target.playable && target.includePlaybackActions)
         play.id: () {
           if (target.onPlay != null) {
             target.onPlay!();
@@ -158,20 +158,21 @@ abstract final class TrackActions {
             );
           }
         },
-      if (target.playable)
+      if (target.playable && target.includePlaybackActions)
         playNext.id: () => unawaited(
           commands.playNext(<String>[
             target.trackKey,
           ], confirmation: l10n.snackPlaysNext(1)),
         ),
-      if (target.playable)
+      if (target.playable && target.includePlaybackActions)
         addToQueue.id: () => unawaited(
           commands.addToQueue(<String>[
             target.trackKey,
           ], confirmation: l10n.snackAddedToQueue(1)),
         ),
-      addToFavorites.id: () =>
-          unawaited(commands.toggleLikeTracks(<String>[target.trackKey])),
+      if (target.includeFavorite)
+        addToFavorites.id: () =>
+            unawaited(commands.toggleLikeTracks(<String>[target.trackKey])),
       if (target.onAddToPlaylist != null)
         addToPlaylist.id: target.onAddToPlaylist!,
       if (target.onRemoveFromPlaylist != null)

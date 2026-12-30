@@ -34,6 +34,7 @@ import 'package:azurose/features/library/presentation/widgets/track_quality.dart
 import 'package:azurose/features/library/presentation/sections/tracks_selection_bar_section.dart';
 import 'package:azurose/features/library/presentation/sections/tracks_toolbar_section.dart';
 import 'package:azurose/features/library/presentation/widgets/selection_shortcuts.dart';
+import 'package:azurose_ui/adaptive/window_size_class.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
@@ -269,17 +270,25 @@ class _TracksSectionState extends ConsumerState<TracksSection> {
                   ], confirmation: l10n.snackAddedToQueue(1)),
                 ),
           menuController: _menuControllerFor(track.key),
-          // §4.2: (+) appears on hover/focus, so T3b is two steps for a pointer
-          // user: hover the row, click (+), pick the playlist (WP5.15b).
-          actions: <Widget>[
-            IconButton(
-              icon: const Icon(AzuroseIcons.playlistPlay),
-              tooltip: l10n.actionAddToPlaylist,
-              onPressed: () => unawaited(
-                showAddToPlaylist(context, ref, trackKeys: <String>[track.key]),
-              ),
-            ),
-          ],
+          // §4.2: (+) appears on hover/focus on pointer layouts; keep compact
+          // rows clean so the playing row never sprouts an extra trailing icon.
+          actions:
+              WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
+                  WindowSizeClass.compact
+              ? const <Widget>[]
+              : <Widget>[
+                  IconButton(
+                    icon: const Icon(AzuroseIcons.playlistPlay),
+                    tooltip: l10n.actionAddToPlaylist,
+                    onPressed: () => unawaited(
+                      showAddToPlaylist(
+                        context,
+                        ref,
+                        trackKeys: <String>[track.key],
+                      ),
+                    ),
+                  ),
+                ],
           menu: ActionMenuButton(
             controller: _menuControllerFor(track.key),
             tooltip: l10n.actionMoreOptions,

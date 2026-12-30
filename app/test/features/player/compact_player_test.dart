@@ -323,6 +323,54 @@ void main() {
     });
 
     testWidgets(
+      'overflow menu omits redundant full-player actions and offers YTM quality for streams',
+      (WidgetTester tester) async {
+        const Track ytmTrack = Track(
+          key: 'ytm:dQw4w9WgXcQ',
+          title: 'Never Gonna Give You Up',
+          artist: 'Rick Astley',
+          album: 'Whenever You Need Somebody',
+          durationS: 213,
+          isLocal: false,
+        );
+        final FakeBridge bridge = await _pump(
+          tester,
+          snapshot: testSnapshot(
+            current: ytmTrack,
+            playing: true,
+            positionS: 30,
+            durationS: 213,
+            queue: _queue,
+            ytmVideo: const YtmVideoInfo(
+              key: 'ytm:dQw4w9WgXcQ',
+              available: true,
+            ),
+          ),
+        );
+        containerOf(tester).read(routerProvider).push(PlayerRoutes.fullPlayer);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('More options'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Play'), findsNothing);
+        expect(find.text('Play next'), findsNothing);
+        expect(find.text('Add to queue'), findsNothing);
+        expect(find.text('Add to favorites'), findsNothing);
+        expect(find.text('Audio quality · High'), findsOneWidget);
+        expect(find.text('Music video max height · 1080p'), findsOneWidget);
+
+        await tester.tap(find.text('Audio quality · High'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Normal'));
+        await tester.pumpAndSettle();
+
+        final BridgeCall saved = _calls(bridge, 'saveSettings').single;
+        expect((saved.argument! as AppSettings).ytmQuality, YtmQuality.normal);
+      },
+    );
+
+    testWidgets(
       'switching Playing, Up next and Lyrics keeps stage and tab sizes fixed',
       (WidgetTester tester) async {
         await _pump(tester);
@@ -487,9 +535,7 @@ void main() {
         await tester.pump();
         await shortDrag.moveBy(const Offset(0, 60));
         await tester.pump();
-        final double midDy = tester
-            .getTopLeft(find.byType(FullPlayerCover))
-            .dy;
+        final double midDy = tester.getTopLeft(find.byType(FullPlayerCover)).dy;
         expect(midDy, greaterThan(startDy));
         await shortDrag.up();
         await tester.pumpAndSettle();

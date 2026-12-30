@@ -18,6 +18,7 @@ import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
 import 'package:azurose/features/playlists/presentation/widgets/add_to_playlist_dialog.dart';
 import 'package:azurose/features/tag_editor/tag_editor.dart';
+import 'package:azurose_ui/adaptive/window_size_class.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
@@ -66,6 +67,9 @@ class PlaylistTrackRow extends ConsumerWidget {
     final bool unsupported = isIosUnsupportedTrack(caps, track);
     final List<String> keys = <String>[track.key];
     final bool editable = !playlist.isSmart;
+    final bool compact =
+        WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
+        WindowSizeClass.compact;
     final TagEditorSeed seed = TagEditorSeed(
       title: track.title,
       artist: track.artist,
@@ -75,7 +79,7 @@ class PlaylistTrackRow extends ConsumerWidget {
       disc: track.discNumber > 0 ? track.discNumber : null,
     );
     void editTags() => showTagEditor(context, paths: keys, seed: seed);
-    final Widget? handle = editable
+    final Widget? handle = editable && !compact
         ? ReorderableDragStartListener(
             index: index,
             child: Tooltip(
@@ -91,6 +95,64 @@ class PlaylistTrackRow extends ConsumerWidget {
             ),
           )
         : null;
+    final Widget row = ui.TrackRow(
+      title: track.title,
+      subtitle: iosTrackSubtitle(
+        track.artist,
+        unsupported: unsupported,
+        label: l10n.iosUnsupportedFormatLabel,
+      ),
+      number: index + 1,
+      durationLabel: formatDuration(track.durationS),
+      isPlaying: isPlaying,
+      playingSemanticLabel: l10n.trackPlaying,
+      onTap: unsupported ? null : onTap,
+      onPlay: unsupported ? null : onTap,
+      menuController: menuController,
+      enableLongPressMenu: !(compact && editable),
+      actions: compact
+          ? const <Widget>[]
+          : <Widget>[
+              ?handle,
+              if (onRemove != null)
+                IconButton(
+                  icon: const Icon(AzuroseIcons.close),
+                  iconSize: 18,
+                  tooltip: l10n.actionRemoveFromPlaylist,
+                  onPressed: onRemove,
+                ),
+            ],
+      menu: ActionMenuButton(
+        controller: menuController,
+        tooltip: l10n.actionMoreOptions,
+        sectionsBuilder: () => TrackActions.menu(
+          commands,
+          l10n,
+          TrackTarget(
+            trackKey: track.key,
+            title: track.title,
+            playable: !unsupported,
+            sourceKind: switch (playlist.kind) {
+              PlaylistDetailKind.liked => PlaySourceKind.liked,
+              PlaylistDetailKind.custom => PlaySourceKind.playlist,
+              PlaylistDetailKind.smart => PlaySourceKind.smartPlaylist,
+            },
+            sourceKey: playlist.id?.toString(),
+            contextTrackKeys: null,
+            contextStart: null,
+            fromPlaylist: true,
+            onPlay: unsupported ? null : onTap,
+            onAddToPlaylist: () =>
+                showAddToPlaylist(context, ref, trackKeys: keys),
+            onRemoveFromPlaylist: onRemove,
+            onEditTags: editTags,
+            onGoToArtist: track.artistKey == null
+                ? null
+                : () => context.go(LibraryRoutes.artist(track.artistKey!)),
+          ),
+        ),
+      ),
+    );
     return CatalogueKeyShortcuts(
       onAddToFavorites: () => commands.toggleLikeTracks(keys),
       onAddToPlaylist: () => showAddToPlaylist(context, ref, trackKeys: keys),
@@ -110,61 +172,9 @@ class PlaylistTrackRow extends ConsumerWidget {
       child: IosTrackSupport(
         unsupported: unsupported,
         label: l10n.iosUnsupportedFormatLabel,
-        child: ui.TrackRow(
-          title: track.title,
-          subtitle: iosTrackSubtitle(
-            track.artist,
-            unsupported: unsupported,
-            label: l10n.iosUnsupportedFormatLabel,
-          ),
-          number: index + 1,
-          durationLabel: formatDuration(track.durationS),
-          isPlaying: isPlaying,
-          playingSemanticLabel: l10n.trackPlaying,
-          onTap: unsupported ? null : onTap,
-          onPlay: unsupported ? null : onTap,
-          menuController: menuController,
-          actions: <Widget>[
-            ?handle,
-            if (onRemove != null)
-              IconButton(
-                icon: const Icon(AzuroseIcons.close),
-                iconSize: 18,
-                tooltip: l10n.actionRemoveFromPlaylist,
-                onPressed: onRemove,
-              ),
-          ],
-          menu: ActionMenuButton(
-            controller: menuController,
-            tooltip: l10n.actionMoreOptions,
-            sectionsBuilder: () => TrackActions.menu(
-              commands,
-              l10n,
-              TrackTarget(
-                trackKey: track.key,
-                title: track.title,
-                playable: !unsupported,
-                sourceKind: switch (playlist.kind) {
-                  PlaylistDetailKind.liked => PlaySourceKind.liked,
-                  PlaylistDetailKind.custom => PlaySourceKind.playlist,
-                  PlaylistDetailKind.smart => PlaySourceKind.smartPlaylist,
-                },
-                sourceKey: playlist.id?.toString(),
-                contextTrackKeys: null,
-                contextStart: null,
-                fromPlaylist: true,
-                onPlay: unsupported ? null : onTap,
-                onAddToPlaylist: () =>
-                    showAddToPlaylist(context, ref, trackKeys: keys),
-                onRemoveFromPlaylist: onRemove,
-                onEditTags: editTags,
-                onGoToArtist: track.artistKey == null
-                    ? null
-                    : () => context.go(LibraryRoutes.artist(track.artistKey!)),
-              ),
-            ),
-          ),
-        ),
+        child: compact && editable
+            ? ReorderableDelayedDragStartListener(index: index, child: row)
+            : row,
       ),
     );
   }

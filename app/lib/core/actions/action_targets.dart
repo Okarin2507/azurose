@@ -31,6 +31,8 @@ final class TrackTarget {
     this.onRemoveFromPlaylist,
     this.onEditTags,
     this.playable = true,
+    this.includePlaybackActions = true,
+    this.includeFavorite = true,
   });
 
   /// The opaque track key.
@@ -78,6 +80,15 @@ final class TrackTarget {
   /// Whether the row's track can play on this host; false hides Play,
   /// Play next and Add to queue from the catalogue (iOS unsupported formats).
   final bool playable;
+
+  /// Whether Play, Play next and Add to queue appear in the menu. Full-player
+  /// overflow menus set this false because transport controls are already on
+  /// screen.
+  final bool includePlaybackActions;
+
+  /// Whether Add to favorites appears in the menu. Full-player overflow menus
+  /// set this false because the heart button is already on screen.
+  final bool includeFavorite;
 }
 
 /// One album card or row.

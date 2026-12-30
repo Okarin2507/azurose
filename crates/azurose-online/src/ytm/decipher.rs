@@ -223,6 +223,34 @@ pub fn player_id(base_js: &str) -> String {
     format!("{:016x}", hasher.finish())
 }
 
+/// Cache format version for persisted preprocessed player scripts. Bump whenever
+/// the vendored solver scripts or [`install_preprocessed_program`] contract change.
+pub const PREPROCESSED_CACHE_VERSION: u32 = 1;
+
+/// Extract `base.js`'s `n`/`sig` transforms once, park them on the isolate's
+/// global, and return the standalone `preprocessed_player` snippet so callers
+/// can persist it across restarts and skip the 2.5 MB AST pass next launch.
+pub fn extract_preprocessed_program(base_js: &str, id: &str) -> Result<String, String> {
+    let player_json =
+        serde_json::to_string(base_js).map_err(|e| format!("encode player js: {e}"))?;
+    let id_json = serde_json::to_string(id).map_err(|e| format!("encode player id: {e}"))?;
+    Ok(format!(
+        "(function(){{var o=jsc({{type:'player',player:{player_json},requests:[],output_preprocessed:true}});var p=o.preprocessed_player;if(typeof p!=='string'||!p){{return '';}}var r={{n:null,sig:null}};Function('_result',p)(r);globalThis.__kopuz_fns=r;globalThis.__kopuz_pid={id_json};return p;}})()"
+    ))
+}
+
+/// Install an already-preprocessed player snippet directly without loading
+/// `lib.min.js`/`core.min.js` or parsing `base.js`. Returns `"ok"` on success
+/// or `""` if the snippet did not expose at least one transform function.
+pub fn install_preprocessed_program(preprocessed_js: &str, id: &str) -> Result<String, String> {
+    let pre_json = serde_json::to_string(preprocessed_js)
+        .map_err(|e| format!("encode preprocessed player: {e}"))?;
+    let id_json = serde_json::to_string(id).map_err(|e| format!("encode player id: {e}"))?;
+    Ok(format!(
+        "(function(){{var r={{n:null,sig:null}};Function('_result',{pre_json})(r);if(!r.n&&!r.sig){{return '';}}globalThis.__kopuz_fns=r;globalThis.__kopuz_pid={id_json};return \"ok\";}})()"
+    ))
+}
+
 /// Extract `base.js`'s `n`/`sig` transforms once and park them on the
 /// isolate's global. Preprocessing parses ~2.5 MB of obfuscated JS into an
 /// AST and regenerates it, so this must not run per track. The program's
