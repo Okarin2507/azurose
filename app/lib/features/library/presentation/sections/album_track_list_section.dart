@@ -130,6 +130,7 @@ class AlbumTrackListSection extends ConsumerWidget {
                     state: state,
                     albumKey: albumKey,
                     summary: summary,
+                    showMenu: !compact,
                   ),
                 ),
                 _SelectionBarEntry() => Padding(

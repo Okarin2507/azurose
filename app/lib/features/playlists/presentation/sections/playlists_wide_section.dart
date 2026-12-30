@@ -27,9 +27,7 @@ class PlaylistsWideSection extends StatelessWidget {
     required this.onCreateSmart,
     required this.onRename,
     required this.onEditSmart,
-    required this.onImport,
     required this.onImportLink,
-    required this.onOpenBackup,
     super.key,
   });
 
@@ -41,9 +39,7 @@ class PlaylistsWideSection extends StatelessWidget {
   final VoidCallback onCreateSmart;
   final ValueChanged<PlaylistData> onRename;
   final ValueChanged<SmartPlaylistData> onEditSmart;
-  final VoidCallback onImport;
   final VoidCallback onImportLink;
-  final VoidCallback onOpenBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -72,9 +68,7 @@ class PlaylistsWideSection extends StatelessWidget {
           smartCount: data.smart?.length ?? 0,
           onCreatePlaylist: onCreatePlaylist,
           onCreateSmart: onCreateSmart,
-          onImport: onImport,
           onImportLink: onImportLink,
-          onOpenBackup: onOpenBackup,
         ),
         Expanded(
           child: PlaylistsWideLayout(

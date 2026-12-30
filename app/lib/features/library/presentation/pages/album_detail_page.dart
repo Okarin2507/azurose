@@ -23,6 +23,7 @@ import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/application/album_tracks_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/library_selection_controller.dart';
+import 'package:azurose/features/library/presentation/sections/album_detail_header_section.dart';
 import 'package:azurose/features/library/presentation/sections/album_track_list_section.dart';
 import 'package:azurose/features/library/presentation/widgets/selection_shortcuts.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -162,10 +163,12 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
         return null;
       }),
     );
-    final List<TrackRow>? rows = tracks.value?.tracks;
+    final AlbumTracksState? loadedTracks = tracks.value;
+    final List<TrackRow>? rows = loadedTracks?.tracks;
     final String albumName = rows == null || rows.isEmpty
         ? (summary?.name ?? l10n.libraryAlbumsTab)
         : rows.first.album;
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -180,6 +183,16 @@ class _AlbumDetailPageState extends ConsumerState<AlbumDetailPage> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
+        actions: <Widget>[
+          if (compact && loadedTracks != null && loadedTracks.tracks.isNotEmpty)
+            buildAlbumDetailMenuButton(
+              context: context,
+              ref: ref,
+              state: loadedTracks,
+              albumKey: albumKey,
+              summary: summary,
+            ),
+        ],
       ),
       body: SelectionShortcuts(
         onSelectAll: () {

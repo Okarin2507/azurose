@@ -79,18 +79,6 @@ abstract final class PlaylistActions {
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+E',
   );
-  static const CatalogueAction exportM3u8 = CatalogueAction(
-    id: 'playlist.exportM3u8',
-    labelKey: 'actionExportM3U8',
-    icon: AzuroseIcons.fullscreen,
-    group: CatalogueGroup.library,
-  );
-  static const CatalogueAction exportZip = CatalogueAction(
-    id: 'playlist.exportZip',
-    labelKey: 'actionExportZip',
-    icon: AzuroseIcons.folderOpen,
-    group: CatalogueGroup.library,
-  );
   static const CatalogueAction delete = CatalogueAction(
     id: 'playlist.delete',
     labelKey: 'actionDeletePlaylist',
@@ -124,14 +112,12 @@ abstract final class PlaylistActions {
     changeCover,
     removeCover,
     editRules,
-    exportM3u8,
-    exportZip,
     open,
     delete,
   ];
 
-  /// The menu for [target]. Play-all entries wait for key-based engine calls
-  /// (GAP-B1); Open and the smart-editor route stay visible.
+  /// The management menu for [target] (playback controls live on the playlist
+  /// detail header; individual playlist export is unified under Settings backup).
   static List<UiMenuSection> menu(
     CatalogueCommands commands,
     AppLocalizations l10n,
@@ -141,11 +127,6 @@ abstract final class PlaylistActions {
     l10n: l10n,
     callbacks: <String, VoidCallback>{
       if (target.onOpen != null) 'playlist.open': target.onOpen!,
-      if (target.onPlay != null) 'playlist.play': target.onPlay!,
-      if (target.onShuffle != null) 'playlist.shuffle': target.onShuffle!,
-      if (target.onPlayNext != null) 'playlist.playNext': target.onPlayNext!,
-      if (target.onAddToQueue != null)
-        'playlist.addToQueue': target.onAddToQueue!,
       if (target.kind == PlaylistKind.custom && target.onRename != null)
         'playlist.rename': target.onRename!,
       if (target.kind == PlaylistKind.custom && target.onChangeCover != null)
@@ -154,10 +135,6 @@ abstract final class PlaylistActions {
         'playlist.removeCover': target.onRemoveCover!,
       if (target.kind == PlaylistKind.smart && target.onEditRules != null)
         'playlist.editRules': target.onEditRules!,
-      if (target.onExportM3u8 != null)
-        'playlist.exportM3u8': target.onExportM3u8!,
-      if (target.kind == PlaylistKind.custom && target.onExportZip != null)
-        'playlist.exportZip': target.onExportZip!,
       if (target.kind != PlaylistKind.liked && target.playlistId != null)
         'playlist.delete': () => unawaited(
           commands.deletePlaylist(

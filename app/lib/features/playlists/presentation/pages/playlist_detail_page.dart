@@ -6,6 +6,8 @@
 library;
 
 import 'package:azurose/core/actions/action_targets.dart';
+import 'package:azurose/core/actions/catalogue_commands.dart';
+import 'package:azurose/core/actions/playlist_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -20,6 +22,7 @@ import 'package:azurose/features/playlists/presentation/sections/playlist_track_
 import 'package:azurose/features/playlists/presentation/widgets/smart_playlist_dialog.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -144,10 +147,6 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       onRemoveCover: widget.playlist.isCustom && cover != null
           ? () => fire(actions.removeCover(widget.playlist))
           : null,
-      onExportM3u8: () => fire(actions.exportM3u8(widget.playlist, name, l10n)),
-      onExportZip: widget.playlist.isCustom
-          ? () => fire(actions.exportZip(widget.playlist, name, l10n))
-          : null,
     );
   }
 
@@ -160,10 +159,27 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     final AsyncValue<PlaylistTracksState> tracks = ref.watch(
       playlistTracksProvider(widget.playlist),
     );
-    final Widget content = _content(context, l10n, collections, tracks);
+    final Widget content = _content(
+      context,
+      l10n,
+      collections,
+      tracks,
+      compactAppBarMenu: !widget.embedded && MediaQuery.sizeOf(context).width < 600,
+    );
     if (widget.embedded) {
       return content;
     }
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
+    final ({String name, String? cover, int count})? summary = compact
+        ? _summary(collections.value, l10n)
+        : null;
+    final List<UiMenuSection> appBarMenuSections = summary == null
+        ? const <UiMenuSection>[]
+        : PlaylistActions.menu(
+            ref.read(catalogueCommandsProvider),
+            l10n,
+            _target(l10n, summary.name, summary.cover),
+          );
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -173,6 +189,13 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
               ? context.pop()
               : context.go(PlaylistsRoutes.playlists),
         ),
+        actions: <Widget>[
+          if (appBarMenuSections.isNotEmpty)
+            ActionMenuButton(
+              tooltip: l10n.actionMoreOptions,
+              sections: appBarMenuSections,
+            ),
+        ],
       ),
       body: content,
     );
@@ -182,8 +205,9 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     BuildContext context,
     AppLocalizations l10n,
     AsyncValue<CollectionsSnapshot> collections,
-    AsyncValue<PlaylistTracksState> tracks,
-  ) {
+    AsyncValue<PlaylistTracksState> tracks, {
+    required bool compactAppBarMenu,
+  }) {
     if (collections.hasError || tracks.hasError) {
       return StateMessage(
         icon: AzuroseIcons.close,
@@ -232,7 +256,14 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     }
     final PlaylistTarget target = _target(l10n, summary.name, summary.cover);
     final Widget body = rows.tracks.isEmpty && !rows.hasMore
-        ? _empty(l10n, summary.name, target, summary.cover, data)
+        ? _empty(
+            l10n,
+            summary.name,
+            target,
+            summary.cover,
+            data,
+            showHeaderMenu: !compactAppBarMenu,
+          )
         : PlaylistTrackListSection(
             state: rows,
             playlist: widget.playlist,
@@ -246,6 +277,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
             ),
             coverArt: summary.cover,
             smartRules: _smartRules(data),
+            showHeaderMenu: !compactAppBarMenu,
           );
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
@@ -262,8 +294,9 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     String name,
     PlaylistTarget target,
     String? cover,
-    CollectionsSnapshot data,
-  ) {
+    CollectionsSnapshot data, {
+    required bool showHeaderMenu,
+  }) {
     return Column(
       children: <Widget>[
         PlaylistDetailHeaderSection(
@@ -274,6 +307,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
           target: target,
           coverArt: cover,
           smartRules: _smartRules(data),
+          showMenu: showHeaderMenu,
         ),
         Expanded(
           child: StateMessage(

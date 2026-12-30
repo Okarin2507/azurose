@@ -39,22 +39,17 @@ class PlaylistFavoritesRow extends ConsumerStatefulWidget {
 }
 
 class _PlaylistFavoritesRowState extends ConsumerState<PlaylistFavoritesRow> {
-  /// One controller for the row's menu, shared with `Menu` / `Shift+F10`.
-  final ActionMenuController _menu = ActionMenuController();
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
-    final PlaylistDetailActions actions = ref.read(
-      playlistDetailActionsProvider,
-    );
     const PlaylistRef target = PlaylistRef.liked();
     const TrackScope scope = TrackScope.liked();
     return CatalogueKeyShortcuts(
       onPlay: () => commands.playScope(scope),
       onOpen: () => widget.onSelect(target),
-      onOpenMenu: _menu.open,
+      onOpenMenu: () {},
       onPlayNext: () =>
           commands.playNextScope(scope, confirmation: l10n.snackPlaysNext(1)),
       onAddToQueue: () => commands.addScopeToQueue(
@@ -72,28 +67,6 @@ class _PlaylistFavoritesRowState extends ConsumerState<PlaylistFavoritesRow> {
         title: Text(l10n.playlistsFavorites),
         subtitle: Text(l10n.playlistSongs(widget.likedCount)),
         onTap: () => widget.onSelect(target),
-        trailing: PlaylistRowMenu(
-          target: PlaylistTarget(
-            name: l10n.playlistsFavorites,
-            kind: PlaylistKind.liked,
-            onOpen: () => widget.onSelect(target),
-            onPlay: () => commands.playScope(scope),
-            onShuffle: () => commands.playScope(scope, shuffle: true),
-            onPlayNext: () => commands.playNextScope(
-              scope,
-              confirmation: l10n.snackPlaysNext(1),
-            ),
-            onAddToQueue: () => commands.addScopeToQueue(
-              scope,
-              confirmation: l10n.snackAddedToQueue(1),
-            ),
-            onExportM3u8: () =>
-                fire(actions.exportM3u8(target, l10n.playlistsFavorites, l10n)),
-          ),
-          commands: commands,
-          tooltip: l10n.actionMoreOptions,
-          controller: _menu,
-        ),
       ),
     );
   }
@@ -168,26 +141,11 @@ class _PlaylistCustomRowState extends ConsumerState<PlaylistCustomRow> {
             name: widget.playlist.name,
             kind: PlaylistKind.custom,
             playlistId: widget.playlist.id,
-            onOpen: () => widget.onSelect(target),
-            onPlay: () => commands.playScope(scope),
-            onShuffle: () => commands.playScope(scope, shuffle: true),
-            onPlayNext: () => commands.playNextScope(
-              scope,
-              confirmation: l10n.snackPlaysNext(1),
-            ),
-            onAddToQueue: () => commands.addScopeToQueue(
-              scope,
-              confirmation: l10n.snackAddedToQueue(1),
-            ),
             onRename: () => widget.onRename(widget.playlist),
             onChangeCover: () => fire(actions.changeCover(target, l10n)),
             onRemoveCover: widget.playlist.coverArt == null
                 ? null
                 : () => fire(actions.removeCover(target)),
-            onExportM3u8: () =>
-                fire(actions.exportM3u8(target, widget.playlist.name, l10n)),
-            onExportZip: () =>
-                fire(actions.exportZip(target, widget.playlist.name, l10n)),
           ),
           commands: commands,
           tooltip: l10n.actionMoreOptions,
@@ -224,9 +182,6 @@ class _PlaylistSmartRowState extends ConsumerState<PlaylistSmartRow> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
-    final PlaylistDetailActions actions = ref.read(
-      playlistDetailActionsProvider,
-    );
     final PlaylistRef target = PlaylistRef.smart(widget.playlist.id);
     final TrackScope scope = target.scope;
     return CatalogueKeyShortcuts(
@@ -263,20 +218,7 @@ class _PlaylistSmartRowState extends ConsumerState<PlaylistSmartRow> {
             name: widget.playlist.name,
             kind: PlaylistKind.smart,
             playlistId: widget.playlist.id,
-            onOpen: () => widget.onSelect(target),
             onEditRules: () => widget.onEditSmart(widget.playlist),
-            onPlay: () => commands.playScope(scope),
-            onShuffle: () => commands.playScope(scope, shuffle: true),
-            onPlayNext: () => commands.playNextScope(
-              scope,
-              confirmation: l10n.snackPlaysNext(1),
-            ),
-            onAddToQueue: () => commands.addScopeToQueue(
-              scope,
-              confirmation: l10n.snackAddedToQueue(1),
-            ),
-            onExportM3u8: () =>
-                fire(actions.exportM3u8(target, widget.playlist.name, l10n)),
           ),
           commands: commands,
           tooltip: l10n.actionMoreOptions,

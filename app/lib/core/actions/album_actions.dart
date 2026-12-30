@@ -120,27 +120,33 @@ abstract final class AlbumActions {
   ];
 
   /// The menu for [target].
+  ///
+  /// Pass [includePlayback] = false from the album detail page where Play,
+  /// Shuffle and Add to queue are already primary header controls.
   static List<UiMenuSection> menu(
     CatalogueCommands commands,
     AppLocalizations l10n,
-    AlbumTarget target,
-  ) {
+    AlbumTarget target, {
+    bool includePlayback = true,
+  }) {
     final Map<String, VoidCallback> callbacks = <String, VoidCallback>{
-      play.id: () => unawaited(commands.playAlbum(target.albumKey)),
-      shuffle.id: () =>
-          unawaited(commands.playAlbum(target.albumKey, shuffle: true)),
-      playNext.id: () => unawaited(
-        commands.insertPlayNextAlbum(
-          target.albumKey,
-          confirmation: l10n.snackPlaysNext(target.trackCount),
+      if (includePlayback) ...<String, VoidCallback>{
+        play.id: () => unawaited(commands.playAlbum(target.albumKey)),
+        shuffle.id: () =>
+            unawaited(commands.playAlbum(target.albumKey, shuffle: true)),
+        playNext.id: () => unawaited(
+          commands.insertPlayNextAlbum(
+            target.albumKey,
+            confirmation: l10n.snackPlaysNext(target.trackCount),
+          ),
         ),
-      ),
-      addToQueue.id: () => unawaited(
-        commands.addAlbumToQueue(
-          target.albumKey,
-          confirmation: l10n.snackAddedToQueue(target.trackCount),
+        addToQueue.id: () => unawaited(
+          commands.addAlbumToQueue(
+            target.albumKey,
+            confirmation: l10n.snackAddedToQueue(target.trackCount),
+          ),
         ),
-      ),
+      },
       scanReplayGain.id: () =>
           unawaited(commands.scanReplayGainAlbum(target.albumKey)),
       if (target.onOpen != null) open.id: target.onOpen!,

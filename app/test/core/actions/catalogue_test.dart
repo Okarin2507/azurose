@@ -134,8 +134,6 @@ void main() {
       'playlist.changeCover': ('actionChangeCover', AzuroseIcons.album),
       'playlist.removeCover': ('actionRemoveCover', AzuroseIcons.close),
       'playlist.editRules': ('actionEditRules', AzuroseIcons.tune),
-      'playlist.exportM3u8': ('actionExportM3U8', AzuroseIcons.fullscreen),
-      'playlist.exportZip': ('actionExportZip', AzuroseIcons.folderOpen),
       'playlist.delete': ('actionDeletePlaylist', AzuroseIcons.close),
     });
     _expectEntries(QueueActions.definitions, <String, (String, IconData)>{

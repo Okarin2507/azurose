@@ -160,7 +160,7 @@ void main() {
     expect(_calls(bridge, 'addScopeToQueue'), hasLength(1));
   });
 
-  testWidgets('a focused row menu carries shuffle, export and cover', (
+  testWidgets('a focused row menu carries management actions only', (
     WidgetTester tester,
   ) async {
     await _pumpPage(tester);
@@ -171,9 +171,11 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pumpAndSettle();
 
-    expect(find.text('Shuffle'), findsWidgets);
-    expect(find.text('Export as M3U8'), findsOneWidget);
+    expect(find.text('Rename'), findsOneWidget);
     expect(find.text('Change cover…'), findsOneWidget);
+    expect(find.text('Delete playlist'), findsOneWidget);
+    expect(find.text('Export as M3U8'), findsNothing);
+    expect(find.text('Play next'), findsNothing);
   });
 
   testWidgets('Ctrl+E edits a focused smart row rules', (

@@ -1,7 +1,7 @@
 /// The S6 playlist hero header (UX_SPEC §4.4, iced 1.0 detail proportions):
-/// cover or track-cover mosaic, playlist type badge, title, track count and
-/// total duration, Play / Shuffle / Edit / Export / More actions, and — for a
-/// smart playlist — its rules as read-only chips with "Edit rules".
+/// cover or track-cover mosaic, title, track count and total duration,
+/// balanced Play / Shuffle / Add to queue actions, and — for a smart
+/// playlist — its rules summary with "Edit rules".
 library;
 
 import 'package:azurose/core/actions/action_targets.dart';
@@ -29,6 +29,7 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
     this.coverArt,
     this.trackCovers = const <String>[],
     this.smartRules,
+    this.showMenu = true,
     super.key,
   });
 
@@ -37,7 +38,7 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
   final int trackCount;
   final double durationS;
 
-  /// The overflow menu built by the page (every callback it can support).
+  /// The playlist action target built by the page.
   final PlaylistTarget target;
   final String? coverArt;
 
@@ -47,6 +48,10 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
 
   /// The smart playlist's rules; null for Favorites and custom playlists.
   final List<SmartRuleData>? smartRules;
+
+  /// Whether to render the overflow menu inside the header (true for embedded
+  /// wide panes; false on pushed routes where the AppBar hosts the menu).
+  final bool showMenu;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -58,6 +63,7 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
     final String subtitle = durationS > 0
         ? l10n.playlistDetailSubtitle(trackCount, formatDuration(durationS))
         : l10n.playlistSongs(trackCount);
+    final bool hasRules = smart && smartRules != null && smartRules!.isNotEmpty;
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compact = constraints.maxWidth < 600;
@@ -67,40 +73,10 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
         final Widget heading = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: <Widget>[
-                Chip(
-                  avatar: Icon(
-                    smart
-                        ? AzuroseIcons.tune
-                        : playlist.isLiked
-                        ? AzuroseIcons.favorite
-                        : AzuroseIcons.playlistPlay,
-                    size: 16,
-                  ),
-                  label: Text(
-                    smart ? l10n.playlistSmartBadge : l10n.playlistTypeBadge,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                ),
-                if (smart && smartRules != null && smartRules!.isNotEmpty)
-                  Chip(
-                    label: Text(
-                      smartRulesSummary(l10n, smartRules!),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
             Text(
               name,
               style: compact
-                  ? text.headlineSmall
+                  ? text.headlineSmall?.copyWith(fontWeight: FontWeight.w700)
                   : text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -108,15 +84,66 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
             const SizedBox(height: 4),
             Text(
               subtitle,
-              style: compact
-                  ? text.bodyMedium
-                  : text.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+              style: text.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
+            if (hasRules) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                smartRulesSummary(l10n, smartRules!),
+                style: text.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ],
         );
-        final Widget actions = Wrap(
+        final Widget? overflowButton = showMenu
+            ? ActionMenuButton(
+                tooltip: l10n.actionMoreOptions,
+                sections: PlaylistActions.menu(commands, l10n, target),
+              )
+            : null;
+        final Widget compactActions = Row(
+          children: <Widget>[
+            Expanded(
+              child: FilledButton.icon(
+                icon: const Icon(AzuroseIcons.playArrow),
+                label: Text(
+                  l10n.playerPlay,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onPressed: target.onPlay,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.tonalIcon(
+                icon: const Icon(AzuroseIcons.shuffle),
+                label: Text(
+                  l10n.playerShuffle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onPressed: target.onShuffle,
+              ),
+            ),
+            if (target.onAddToQueue != null) ...<Widget>[
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: l10n.actionAddToQueue,
+                icon: const Icon(AzuroseIcons.queueMusic),
+                onPressed: target.onAddToQueue,
+              ),
+            ],
+            ?overflowButton,
+          ],
+        );
+        final Widget wideActions = Wrap(
           spacing: 8,
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -131,29 +158,25 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
               label: Text(l10n.playerShuffle),
               onPressed: target.onShuffle,
             ),
+            if (target.onAddToQueue != null)
+              IconButton.filledTonal(
+                tooltip: l10n.actionAddToQueue,
+                icon: const Icon(AzuroseIcons.queueMusic),
+                onPressed: target.onAddToQueue,
+              ),
             if (smart && target.onEditRules != null)
               FilledButton.tonalIcon(
                 icon: const Icon(AzuroseIcons.tune),
                 label: Text(l10n.actionEditRules),
                 onPressed: target.onEditRules,
               ),
-            if (!compact && !smart && target.onRename != null)
+            if (!smart && target.onRename != null)
               IconButton(
                 tooltip: l10n.actionRename,
                 icon: const Icon(AzuroseIcons.tune),
                 onPressed: target.onRename,
               ),
-            if (!compact && target.onExportM3u8 != null)
-              IconButton(
-                tooltip: l10n.actionExportM3U8,
-                icon: const Icon(AzuroseIcons.fullscreen),
-                onPressed: target.onExportM3u8,
-              ),
-            ActionMenuButton(
-              tooltip: l10n.actionMoreOptions,
-              sectionsBuilder: () =>
-                  PlaylistActions.menu(commands, l10n, target),
-            ),
+            ?overflowButton,
           ],
         );
         return Padding(
@@ -169,15 +192,15 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: <Widget>[
                             artwork,
                             const SizedBox(width: 16),
                             Expanded(child: heading),
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        actions,
+                        const SizedBox(height: 16),
+                        compactActions,
                       ],
                     )
                   : Row(
@@ -191,7 +214,7 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
                             children: <Widget>[
                               heading,
                               const SizedBox(height: 14),
-                              actions,
+                              wideActions,
                             ],
                           ),
                         ),

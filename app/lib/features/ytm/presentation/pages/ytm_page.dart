@@ -204,7 +204,6 @@ class _YtmPageState extends ConsumerState<YtmPage> {
           onSubmitSearch: _feed.submitSearch,
           onClearSearch: _clearSearch,
           onRefresh: _reload,
-          onAccountTap: account.signedIn ? _openOnlineSources : signIn,
           onSignIn: signIn,
           onDismissReauth: () => unawaited(_dismissReauth()),
           onDismissConnect: () => unawaited(_dismissConnectBanner()),

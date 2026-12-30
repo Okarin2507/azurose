@@ -258,14 +258,15 @@ void main() {
     });
   });
 
-  testWidgets('the custom header shows its badge, rename and export actions', (
+  testWidgets('the custom header omits playlist badge and export and exposes queue/rename', (
     WidgetTester tester,
   ) async {
     await _pump(tester, playlist: const PlaylistRef.custom(7));
 
-    expect(find.text('Playlist'), findsOneWidget);
+    expect(find.text('Playlist'), findsNothing);
+    expect(find.byTooltip('Add to queue'), findsOneWidget);
     expect(find.byTooltip('Rename'), findsOneWidget);
-    expect(find.byTooltip('Export as M3U8'), findsOneWidget);
+    expect(find.byTooltip('Export as M3U8'), findsNothing);
   });
 
   testWidgets('the compact playlist header stacks cleanly without overflow', (
@@ -277,12 +278,25 @@ void main() {
       size: const Size(400, 800),
     );
 
-    expect(find.text('Playlist'), findsOneWidget);
+    expect(find.text('Playlist'), findsNothing);
     expect(find.text('Road trip'), findsOneWidget);
     expect(find.text('Play'), findsOneWidget);
+    expect(find.text('Shuffle'), findsOneWidget);
+    expect(find.byTooltip('Add to queue'), findsOneWidget);
     // Compact rows keep the trailing chrome minimal (no inline ≡ handle or ×).
     expect(find.byTooltip('Drag to reorder'), findsNothing);
     expect(find.byTooltip('Remove from this playlist'), findsNothing);
+    // Compact playlist management menu lives in the AppBar.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('More options'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Rename'), findsOneWidget);
+    expect(find.text('Play next'), findsNothing);
+    expect(find.text('Export as M3U8'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -324,48 +338,21 @@ void main() {
     expect(_calls(harness.bridge, 'removePlaylistCover').single.argument, 7);
   });
 
-  testWidgets('the header menu exports M3U8 and ZIP', (
+  testWidgets('the header menu omits playback and individual export actions', (
     WidgetTester tester,
   ) async {
-    final _Harness harness = await _pump(
-      tester,
-      playlist: const PlaylistRef.custom(7),
-    );
-    harness.bridge.pickedExportFile = '/tmp/road trip';
+    await _pump(tester, playlist: const PlaylistRef.custom(7));
 
     await tester.tap(find.byTooltip('More options').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Export as M3U8'));
-    await tester.pumpAndSettle();
 
-    expect(
-      _calls(harness.bridge, 'exportPlaylistM3u8').single.argument,
-      <String, Object?>{
-        'kind': PlaylistExportKind.custom,
-        'playlistId': 7,
-        // The portal-granted path is passed back unchanged: no extension is
-        // appended in Dart (the portal grant would be lost).
-        'dest': '/tmp/road trip',
-      },
-    );
-    expect(
-      _calls(harness.bridge, 'pickPlaylistExportFile').first.argument,
-      <String, Object>{'suggestedName': 'Road trip.m3u8', 'isZip': false},
-    );
-
-    await tester.tap(find.byTooltip('More options').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Export as ZIP'));
-    await tester.pumpAndSettle();
-
-    expect(
-      _calls(harness.bridge, 'exportPlaylistZip').single.argument,
-      <String, Object>{'playlistId': 7, 'dest': '/tmp/road trip'},
-    );
-    expect(
-      _calls(harness.bridge, 'pickPlaylistExportFile').last.argument,
-      <String, Object>{'suggestedName': 'Road trip.zip', 'isZip': true},
-    );
+    expect(find.text('Rename'), findsOneWidget);
+    expect(find.text('Change cover…'), findsOneWidget);
+    expect(find.text('Delete playlist'), findsOneWidget);
+    expect(find.text('Export as M3U8'), findsNothing);
+    expect(find.text('Export as ZIP'), findsNothing);
+    expect(find.text('Play next'), findsNothing);
+    expect(find.text('Add to queue'), findsNothing);
   });
 
   testWidgets('Favorites reorders through SetLikedOrder', (
@@ -391,7 +378,7 @@ void main() {
     await _pump(tester, playlist: const PlaylistRef.smart(3));
 
     expect(find.text('Recently added'), findsOneWidget);
-    expect(find.text('Smart playlist'), findsOneWidget);
+    expect(find.text('Smart playlist'), findsNothing);
     expect(find.byTooltip('Drag to reorder'), findsNothing);
     expect(find.byTooltip('Remove from this playlist'), findsNothing);
 

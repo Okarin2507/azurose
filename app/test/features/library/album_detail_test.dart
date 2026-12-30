@@ -97,6 +97,37 @@ void main() {
     expect(queued.single.argument, testAlbum.key);
   });
 
+  testWidgets(
+    'compact album detail places Add to queue beside Shuffle and omits playback from ⋮',
+    (WidgetTester tester) async {
+      await pumpApp(
+        tester,
+        size: const Size(400, 800),
+        snapshot: testSnapshot(current: testTrack, durationS: 240),
+        albumTracks: <String, List<TrackRow>>{
+          testAlbum.key: <TrackRow>[testTrackRow, _secondTrack],
+        },
+      );
+      containerOf(tester)
+          .read(routerProvider)
+          .go(LibraryRoutes.album(testAlbum.key));
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Add to queue'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byTooltip('More options'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit album tags…'), findsOneWidget);
+      expect(find.text('Play next'), findsNothing);
+      expect(find.text('Add to queue'), findsNothing);
+    },
+  );
+
   testWidgets('an album with no tracks shows the empty state after the load', (
     WidgetTester tester,
   ) async {
