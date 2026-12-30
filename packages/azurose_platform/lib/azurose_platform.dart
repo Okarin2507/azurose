@@ -80,6 +80,37 @@ class AzurosePlatform {
   /// caller hands the header to the engine and must never log or display it.
   static Future<String?> signInYtm() => _callSoft<String>('signInYtm');
 
+  /// Presents Android's document picker (`ACTION_OPEN_DOCUMENT` with `ACTION_GET_CONTENT`
+  /// fallback) for one [kind] (`image`, `playlist`, `history`, `peq`, `audio`), copies the
+  /// picked document(s) into app cache preserving filename and extension, and returns those
+  /// local paths. Empty when cancelled, null when the plugin is absent; propagates
+  /// `PlatformException` (e.g. `picker_busy`, `import_failed`, `picker_unavailable`).
+  static Future<List<String>?> pickAndroidDocuments(
+    String kind, {
+    bool multiple = false,
+  }) => _strings('pickAndroidDocuments', <String, Object>{
+    'kind': kind,
+    'multiple': multiple,
+  });
+
+  /// Presents Android's save-document picker (`ACTION_CREATE_DOCUMENT`) with [name] and
+  /// [mimeType], sets up a staging relay to copy the finished file into the chosen SAF URI,
+  /// and returns the single staging path to write. Empty when cancelled, null when the
+  /// plugin is absent; propagates `PlatformException`.
+  static Future<List<String>?> pickAndroidExportFile(
+    String name, {
+    required String mimeType,
+  }) => _strings('pickAndroidExportFile', <String, Object>{
+    'name': name,
+    'mimeType': mimeType,
+  });
+
+  /// Presents Android's folder picker (`ACTION_OPEN_DOCUMENT_TREE`), persists its URI
+  /// permission grant, and returns the chosen tree URI as a single-element list. Empty when
+  /// cancelled, null when the plugin is absent; propagates `PlatformException`.
+  static Future<List<String>?> pickAndroidMusicFolder() =>
+      _strings('pickAndroidMusicFolder');
+
   // ---- iOS (WP9.4–WP9.6) --------------------------------------------------------------
 
   /// Presents `UIDocumentPickerViewController` for folders (multi-select, iOS 15+),
