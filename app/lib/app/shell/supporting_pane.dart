@@ -18,13 +18,14 @@ import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The pane's width in dp (UX_SPEC §2.2).
 const double supportingPaneWidth = 360;
 
-const Duration _paneTabDuration = Duration(milliseconds: 220);
+const Duration _paneTabDuration = Duration(milliseconds: 280);
 
 /// The "Up next | Lyrics" supporting pane.
 class SupportingPane extends ConsumerStatefulWidget {
@@ -92,7 +93,10 @@ class _SupportingPaneState extends ConsumerState<SupportingPane>
     ) {
       final TabController? tabs = _tabs;
       if (tabs != null && tabs.index != next.tab.index) {
-        tabs.animateTo(next.tab.index);
+        final AzuroseMotion motion =
+            Theme.of(context).extension<AzuroseMotion>() ??
+            AzuroseMotion.expressive;
+        tabs.animateTo(next.tab.index, curve: motion.emphasizedDecelerate);
       }
     });
     final ColorScheme scheme = Theme.of(context).colorScheme;

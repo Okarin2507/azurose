@@ -145,3 +145,61 @@ class LenisDesktopScrollPhysics extends ClampingScrollPhysics {
     );
   }
 }
+
+/// Touch scroll physics for Android/Fuchsia that replaces stock clamping
+/// deceleration with [LenisBallisticSimulation] exponential coasting while
+/// keeping 1:1 finger tracking and Material 3 stretching overscroll.
+class LenisTouchScrollPhysics extends ClampingScrollPhysics {
+  const LenisTouchScrollPhysics({
+    this.disableAnimations = false,
+    super.parent,
+  });
+
+  /// When true (reduced motion), touch lifts stop without a kinetic coast.
+  final bool disableAnimations;
+
+  @override
+  LenisTouchScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      LenisTouchScrollPhysics(
+        disableAnimations: disableAnimations,
+        parent: buildParent(ancestor),
+      );
+
+  @override
+  double get minFlingVelocity => lenisTouchFlingMinSpeed;
+
+  @override
+  double get maxFlingVelocity => lenisFlingMaxSpeed;
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    if (position.outOfRange) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+    final bool reducedMotion =
+        disableAnimations ||
+        WidgetsBinding
+            .instance
+            .platformDispatcher
+            .accessibilityFeatures
+            .disableAnimations;
+    if (reducedMotion || velocity.abs() < minFlingVelocity) {
+      return null;
+    }
+    if ((velocity < 0 && position.pixels <= position.minScrollExtent) ||
+        (velocity > 0 && position.pixels >= position.maxScrollExtent)) {
+      return null;
+    }
+    return LenisBallisticSimulation(
+      position: position.pixels,
+      velocity: velocity,
+      minExtent: position.minScrollExtent,
+      maxExtent: position.maxScrollExtent,
+      lambda: lenisTouchFlingLambda,
+      tolerance: toleranceFor(position),
+    );
+  }
+}

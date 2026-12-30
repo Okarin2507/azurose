@@ -11,11 +11,12 @@ import 'package:azurose/features/ytm/presentation/sections/ytm_feed_section.dart
 import 'package:azurose/features/ytm/presentation/sections/ytm_library_section.dart';
 import 'package:azurose/features/ytm/presentation/sections/ytm_search_section.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The search and section body of `/ytm`.
-class YtmBodySection extends StatelessWidget {
+class YtmBodySection extends StatefulWidget {
   const YtmBodySection({
     required this.feed,
     required this.signedIn,
@@ -75,7 +76,27 @@ class YtmBodySection extends StatelessWidget {
   final VoidCallback? onRefresh;
 
   @override
+  State<YtmBodySection> createState() => _YtmBodySectionState();
+}
+
+class _YtmBodySectionState extends State<YtmBodySection> {
+  int _direction = 0;
+
+  @override
+  void didUpdateWidget(covariant YtmBodySection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.feed.search.active != widget.feed.search.active) {
+      _direction = 0;
+    } else if (oldWidget.feed.section != widget.feed.section) {
+      _direction = widget.feed.section.index > oldWidget.feed.section.index
+          ? 1
+          : -1;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final YtmFeedState feed = widget.feed;
     final AppLocalizations l10n = AppLocalizations.of(context);
     final Widget switchedChild = feed.search.active
         ? KeyedSubtree(
@@ -83,22 +104,22 @@ class YtmBodySection extends StatelessWidget {
             child: SingleChildScrollView(
               child: YtmSearchSection(
                 search: feed.search,
-                signedIn: signedIn,
-                playingKey: playingKey,
-                likedVideoIds: likedVideoIds,
-                onScopeChanged: onScopeChanged,
-                onRetry: onRetrySearch,
-                onLoadMore: onLoadMoreSearch,
-                onSignIn: onSignIn,
-                onOpenAlbum: onOpenAlbum,
-                onOpenArtist: onOpenArtist,
-                onOpenPlaylist: onOpenPlaylist,
-                onPlayTracks: onPlayTracks,
-                onPlayNext: onPlayNext,
-                onAddToQueue: onAddToQueue,
-                onStartRadio: onStartRadio,
-                onToggleLike: onToggleLike,
-                onOpenInBrowser: onOpenInBrowser,
+                signedIn: widget.signedIn,
+                playingKey: widget.playingKey,
+                likedVideoIds: widget.likedVideoIds,
+                onScopeChanged: widget.onScopeChanged,
+                onRetry: widget.onRetrySearch,
+                onLoadMore: widget.onLoadMoreSearch,
+                onSignIn: widget.onSignIn,
+                onOpenAlbum: widget.onOpenAlbum,
+                onOpenArtist: widget.onOpenArtist,
+                onOpenPlaylist: widget.onOpenPlaylist,
+                onPlayTracks: widget.onPlayTracks,
+                onPlayNext: widget.onPlayNext,
+                onAddToQueue: widget.onAddToQueue,
+                onStartRadio: widget.onStartRadio,
+                onToggleLike: widget.onToggleLike,
+                onOpenInBrowser: widget.onOpenInBrowser,
               ),
             ),
           )
@@ -107,21 +128,21 @@ class YtmBodySection extends StatelessWidget {
             key: ValueKey<YtmSection>(feed.section),
             child: YtmLibrarySection(
               remote: feed.library,
-              signedIn: signedIn,
-              playingKey: playingKey,
-              likedVideoIds: likedVideoIds,
-              onOpenAlbum: onOpenAlbum,
-              onOpenArtist: onOpenArtist,
-              onOpenPlaylist: onOpenPlaylist,
-              onPlayTracks: onPlayTracks,
-              onPlayNext: onPlayNext,
-              onAddToQueue: onAddToQueue,
-              onStartRadio: onStartRadio,
-              onToggleLike: onToggleLike,
-              onOpenInBrowser: onOpenInBrowser,
-              onSignIn: onSignIn,
-              onRetry: onRetryLibrary,
-              onOpenSettings: onOpenSettings,
+              signedIn: widget.signedIn,
+              playingKey: widget.playingKey,
+              likedVideoIds: widget.likedVideoIds,
+              onOpenAlbum: widget.onOpenAlbum,
+              onOpenArtist: widget.onOpenArtist,
+              onOpenPlaylist: widget.onOpenPlaylist,
+              onPlayTracks: widget.onPlayTracks,
+              onPlayNext: widget.onPlayNext,
+              onAddToQueue: widget.onAddToQueue,
+              onStartRadio: widget.onStartRadio,
+              onToggleLike: widget.onToggleLike,
+              onOpenInBrowser: widget.onOpenInBrowser,
+              onSignIn: widget.onSignIn,
+              onRetry: widget.onRetryLibrary,
+              onOpenSettings: widget.onOpenSettings,
             ),
           )
         : KeyedSubtree(
@@ -134,25 +155,25 @@ class YtmBodySection extends StatelessWidget {
                   child: switch (feed.section) {
                     YtmSection.home => YtmFeedSection(
                       remote: feed.home,
-                      onOpenAlbum: onOpenAlbum,
-                      onOpenArtist: onOpenArtist,
-                      onOpenPlaylist: onOpenPlaylist,
-                      onPlayTracks: onPlayTracks,
-                      onLoadMore: onLoadMoreHome,
-                      onRetry: onRetryHome,
-                      onSignIn: onSignIn,
-                      onOpenSettings: onOpenSettings,
+                      onOpenAlbum: widget.onOpenAlbum,
+                      onOpenArtist: widget.onOpenArtist,
+                      onOpenPlaylist: widget.onOpenPlaylist,
+                      onPlayTracks: widget.onPlayTracks,
+                      onLoadMore: widget.onLoadMoreHome,
+                      onRetry: widget.onRetryHome,
+                      onSignIn: widget.onSignIn,
+                      onOpenSettings: widget.onOpenSettings,
                     ),
                     YtmSection.explore => YtmFeedSection(
                       remote: feed.explore,
-                      onOpenAlbum: onOpenAlbum,
-                      onOpenArtist: onOpenArtist,
-                      onOpenPlaylist: onOpenPlaylist,
-                      onPlayTracks: onPlayTracks,
-                      onLoadMore: onLoadMoreExplore,
-                      onRetry: onRetryExplore,
-                      onSignIn: onSignIn,
-                      onOpenSettings: onOpenSettings,
+                      onOpenAlbum: widget.onOpenAlbum,
+                      onOpenArtist: widget.onOpenArtist,
+                      onOpenPlaylist: widget.onOpenPlaylist,
+                      onPlayTracks: widget.onPlayTracks,
+                      onLoadMore: widget.onLoadMoreExplore,
+                      onRetry: widget.onRetryExplore,
+                      onSignIn: widget.onSignIn,
+                      onOpenSettings: widget.onOpenSettings,
                     ),
                     YtmSection.library => const SizedBox.shrink(),
                   },
@@ -164,7 +185,7 @@ class YtmBodySection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (!feed.search.active)
-          compact
+          widget.compact
               ? Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                   child: SegmentedButton<YtmSection>(
@@ -187,17 +208,19 @@ class YtmBodySection extends StatelessWidget {
                     selected: <YtmSection>{feed.section},
                     onSelectionChanged: (Set<YtmSection> selected) {
                       if (selected.isNotEmpty) {
-                        onSectionSelected(selected.first);
+                        widget.onSectionSelected(selected.first);
                       }
                     },
                   ),
                 )
               : _DesktopYtmTabs(
                   section: feed.section,
-                  onSectionSelected: onSectionSelected,
-                  onRefresh: onRefresh,
+                  onSectionSelected: widget.onSectionSelected,
+                  onRefresh: widget.onRefresh,
                 ),
-        Expanded(child: PaneSwitcher(child: switchedChild)),
+        Expanded(
+          child: PaneSwitcher(direction: _direction, child: switchedChild),
+        ),
       ],
     );
   }
@@ -246,7 +269,14 @@ class _DesktopYtmTabs extends StatelessWidget {
                     top: Radius.circular(8),
                   ),
                   onTap: () => onSectionSelected(id),
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    curve:
+                        (Theme.of(context).extension<AzuroseMotion>() ??
+                                AzuroseMotion.expressive)
+                            .emphasizedDecelerate,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 10,
@@ -261,14 +291,22 @@ class _DesktopYtmTabs extends StatelessWidget {
                         ),
                       ),
                     ),
-                    child: Text(
-                      label,
-                      style: text.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: id == section
-                            ? scheme.primary
-                            : scheme.onSurfaceVariant,
-                      ),
+                    child: AnimatedDefaultTextStyle(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      curve:
+                          (Theme.of(context).extension<AzuroseMotion>() ??
+                                  AzuroseMotion.expressive)
+                              .emphasizedDecelerate,
+                      style:
+                          (text.titleSmall ?? const TextStyle()).copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: id == section
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
+                      child: Text(label),
                     ),
                   ),
                 ),

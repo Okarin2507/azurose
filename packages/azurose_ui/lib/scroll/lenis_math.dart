@@ -27,8 +27,14 @@ const Duration lenisHoverRelease = Duration(milliseconds: 120);
 /// How fast a touchpad fling slows down: a fling coasts `v / lambda` pixels.
 const double lenisFlingLambda = 3.2;
 
+/// Exponential damping rate for mobile touch flings (slightly longer glide).
+const double lenisTouchFlingLambda = 3.0;
+
 /// Release speeds below this (px/s) stop where the fingers left the list.
 const double lenisFlingMinSpeed = 120.0;
+
+/// Minimum touch fling velocity (px/s) before a Lenis mobile coast engages.
+const double lenisTouchFlingMinSpeed = 80.0;
 
 /// Caps a fling at 6000 / 3.2 ≈ 1900 px of coast.
 const double lenisFlingMaxSpeed = 6000.0;

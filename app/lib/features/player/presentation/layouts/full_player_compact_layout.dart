@@ -33,6 +33,7 @@ import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
 import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
 import 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -201,7 +202,7 @@ class FullPlayerCompactLayout extends ConsumerWidget {
 }
 
 /// Center stage holding Cover/Video, Up next card, Lyrics card or Audio card.
-class _CenterStage extends StatelessWidget {
+class _CenterStage extends StatefulWidget {
   const _CenterStage({
     required this.tab,
     required this.track,
@@ -229,10 +230,25 @@ class _CenterStage extends StatelessWidget {
   final VoidCallback onSwipeNext;
 
   @override
+  State<_CenterStage> createState() => _CenterStageState();
+}
+
+class _CenterStageState extends State<_CenterStage> {
+  int _direction = 0;
+
+  @override
+  void didUpdateWidget(covariant _CenterStage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tab != widget.tab) {
+      _direction = widget.tab.index > oldWidget.tab.index ? 1 : -1;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final Widget stageChild;
-    if (tab == FullPlayerTab.playing) {
+    if (widget.tab == FullPlayerTab.playing) {
       stageChild = LayoutBuilder(
         key: const ValueKey<FullPlayerTab>(FullPlayerTab.playing),
         builder: (BuildContext context, BoxConstraints constraints) {
@@ -242,46 +258,46 @@ class _CenterStage extends StatelessWidget {
           );
           final double extent = maxSide.clamp(120.0, 360.0);
           return Center(
-            child: showVideoSurface
+            child: widget.showVideoSurface
                 ? MusicVideoSurface(
-                    coverPath: coverPath,
-                    coverLetter: track.album,
-                    coverSemanticLabel: track.title,
+                    coverPath: widget.coverPath,
+                    coverLetter: widget.track.album,
+                    coverSemanticLabel: widget.track.title,
                     extent: extent,
                     cornerRadius: 20,
-                    onSwipePrevious: onSwipePrevious,
-                    onSwipeNext: onSwipeNext,
+                    onSwipePrevious: widget.onSwipePrevious,
+                    onSwipeNext: widget.onSwipeNext,
                     // Parent CompactPlayerSurface handles interactive drag-to-dismiss.
                     onSwipeDown: null,
                   )
                 : FullPlayerCover(
-                    coverPath: coverPath,
-                    coverLetter: track.album,
-                    coverSemanticLabel: track.title,
+                    coverPath: widget.coverPath,
+                    coverLetter: widget.track.album,
+                    coverSemanticLabel: widget.track.title,
                     extent: extent,
                     cornerRadius: 20,
-                    playing: playing,
-                    onSwipePrevious: onSwipePrevious,
-                    onSwipeNext: onSwipeNext,
+                    playing: widget.playing,
+                    onSwipePrevious: widget.onSwipePrevious,
+                    onSwipeNext: widget.onSwipeNext,
                     onSwipeDown: null,
                   ),
           );
         },
       );
     } else {
-      final Widget body = switch (tab) {
+      final Widget body = switch (widget.tab) {
         FullPlayerTab.playing => const SizedBox.shrink(),
         FullPlayerTab.upNext => const UpNextTab(swipeToDismiss: true),
         FullPlayerTab.lyrics => const LyricsTab(),
         FullPlayerTab.audio => FullPlayerAudioSection(
-          audio: audio,
-          platform: platform,
-          track: track,
-          onOutputPressed: onAudioPressed,
+          audio: widget.audio,
+          platform: widget.platform,
+          track: widget.track,
+          onOutputPressed: widget.onAudioPressed,
         ),
       };
       stageChild = Padding(
-        key: ValueKey<FullPlayerTab>(tab),
+        key: ValueKey<FullPlayerTab>(widget.tab),
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
         child: Material(
           color: scheme.surfaceContainerHigh.withValues(alpha: 0.84),
@@ -296,24 +312,7 @@ class _CenterStage extends StatelessWidget {
         ),
       );
     }
-    if (MediaQuery.disableAnimationsOf(context)) {
-      return stageChild;
-    }
-    return AnimatedSwitcher(
-      duration: Durations.short4,
-      reverseDuration: Durations.short4,
-      switchInCurve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
-      switchOutCurve: const Interval(0.65, 1.0, curve: Curves.easeOut),
-      transitionBuilder: (Widget child, Animation<double> animation) =>
-          FadeTransition(
-            opacity: animation,
-            child: ScaleTransition(
-              scale: Tween<double>(begin: 0.97, end: 1).animate(animation),
-              child: child,
-            ),
-          ),
-      child: stageChild,
-    );
+    return PaneSwitcher(direction: _direction, child: stageChild);
   }
 }
 

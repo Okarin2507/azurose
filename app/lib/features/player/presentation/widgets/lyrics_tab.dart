@@ -22,6 +22,7 @@ import 'package:azurose/features/player/presentation/widgets/lyric_picker_dialog
 import 'package:azurose/features/player/presentation/widgets/synced_lyrics_view.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -121,37 +122,43 @@ class _LyricsTabState extends ConsumerState<LyricsTab> {
     final LyricsDoc? doc = appliesToCurrent ? lyrics?.doc : null;
     final bool resolved = appliesToCurrent && lyrics != null;
 
+    final Widget content = _loadFailedKey == current.key && doc == null
+        ? StateMessage(
+            key: ValueKey<String>('lyrics-error:${current.key}'),
+            icon: AzuroseIcons.lyrics,
+            title: l10n.lyricsLoadError,
+            actionLabel: l10n.lyricsReload,
+            onAction: () => unawaited(_reload(current.key)),
+          )
+        : !resolved
+        ? KeyedSubtree(
+            key: ValueKey<String>('lyrics-loading:${current.key}'),
+            child: _loading(l10n),
+          )
+        : doc == null
+        ? StateMessage(
+            key: ValueKey<String>('lyrics-empty:${current.key}'),
+            icon: AzuroseIcons.lyrics,
+            title: l10n.lyricsNoneTitle,
+            actionLabel: l10n.lyricsSearchOnline,
+            onAction: () => _openPicker(current),
+            secondaryLabel: l10n.lyricsReload,
+            onSecondary: () => unawaited(_reload(current.key)),
+          )
+        : SyncedLyricsView(
+            key: ValueKey<String>('lyrics-doc:${current.key}'),
+            doc: doc,
+            positionListenable: ref.watch(playbackPositionProvider),
+            onSeekLine: (LyricLine line) => unawaited(
+              ref.read(playerControllerProvider).seek(line.seconds),
+            ),
+          );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (doc != null) _header(l10n, doc, current.key, current),
-        Expanded(
-          child: _loadFailedKey == current.key && doc == null
-              ? StateMessage(
-                  icon: AzuroseIcons.lyrics,
-                  title: l10n.lyricsLoadError,
-                  actionLabel: l10n.lyricsReload,
-                  onAction: () => unawaited(_reload(current.key)),
-                )
-              : !resolved
-              ? _loading(l10n)
-              : doc == null
-              ? StateMessage(
-                  icon: AzuroseIcons.lyrics,
-                  title: l10n.lyricsNoneTitle,
-                  actionLabel: l10n.lyricsSearchOnline,
-                  onAction: () => _openPicker(current),
-                  secondaryLabel: l10n.lyricsReload,
-                  onSecondary: () => unawaited(_reload(current.key)),
-                )
-              : SyncedLyricsView(
-                  doc: doc,
-                  positionListenable: ref.watch(playbackPositionProvider),
-                  onSeekLine: (LyricLine line) => unawaited(
-                    ref.read(playerControllerProvider).seek(line.seconds),
-                  ),
-                ),
-        ),
+        Expanded(child: PaneSwitcher(child: content)),
       ],
     );
   }

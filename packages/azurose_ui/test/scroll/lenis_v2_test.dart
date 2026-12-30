@@ -628,6 +628,29 @@ void main() {
         ),
       );
       expect(androidPhysics, isNot(isA<LenisDesktopScrollPhysics>()));
+      expect(androidPhysics, isA<LenisTouchScrollPhysics>());
+
+      final FixedScrollMetrics touchMetrics = FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 2000,
+        pixels: 400,
+        viewportDimension: 600,
+        axisDirection: AxisDirection.down,
+        devicePixelRatio: 1.0,
+      );
+      const LenisTouchScrollPhysics touch = LenisTouchScrollPhysics();
+      expect(touch.createBallisticSimulation(touchMetrics, 50.0), isNull);
+      expect(
+        touch.createBallisticSimulation(touchMetrics, 1400.0),
+        isA<LenisBallisticSimulation>(),
+      );
+      const LenisTouchScrollPhysics touchReduced = LenisTouchScrollPhysics(
+        disableAnimations: true,
+      );
+      expect(
+        touchReduced.createBallisticSimulation(touchMetrics, 1400.0),
+        isNull,
+      );
     });
 
     testWidgets('Wayland PointerPanZoom trackpad flick coasts with Lenis physics', (

@@ -15,6 +15,8 @@ import 'package:azurose/features/player/presentation/layouts/full_player_compact
 import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
 import 'package:azurose/features/player/presentation/widgets/full_player_backdrop.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/theme/motion.dart';
+import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The compact full-player chrome plus tab layout with interactive vertical
@@ -54,36 +56,30 @@ class _CompactPlayerSurfaceState extends State<CompactPlayerSurface>
   static const double _dismissVelocity = 300;
 
   late final AnimationController _settleController;
-  late final CurvedAnimation _settleCurve;
-  Animation<double>? _settleAnimation;
   double _dragOffset = 0;
+  int _settleGen = 0;
 
   @override
   void initState() {
     super.initState();
-    _settleController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 220),
-    )..addListener(_onSettleTick);
-    _settleCurve = CurvedAnimation(
-      parent: _settleController,
-      curve: Curves.easeOutCubic,
-    );
+    _settleController = AnimationController.unbounded(vsync: this)
+      ..addListener(_onSettleTick);
   }
 
   @override
   void dispose() {
-    _settleCurve.dispose();
     _settleController.dispose();
     super.dispose();
   }
 
   void _onSettleTick() {
-    final Animation<double>? anim = _settleAnimation;
-    if (anim == null || !mounted) {
+    if (!mounted) {
       return;
     }
-    setState(() => _dragOffset = anim.value);
+    final double clamped = _settleController.value.clamp(0.0, double.infinity);
+    if (clamped != _dragOffset) {
+      setState(() => _dragOffset = clamped);
+    }
   }
 
   void _settleToZero() {
@@ -94,15 +90,26 @@ class _CompactPlayerSurfaceState extends State<CompactPlayerSurface>
       setState(() => _dragOffset = 0);
       return;
     }
-    _settleAnimation = Tween<double>(
-      begin: _dragOffset,
-      end: 0,
-    ).animate(_settleCurve);
-    _settleController.forward(from: 0);
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final int gen = ++_settleGen;
+    _settleController.stop();
+    _settleController.value = _dragOffset;
+    _settleController
+        .animateWith(
+          SpringSimulation(motion.spatialDefault, _dragOffset, 0, 0),
+        )
+        .whenCompleteOrCancel(() {
+          if (mounted && gen == _settleGen && _dragOffset != 0) {
+            setState(() => _dragOffset = 0);
+          }
+        });
   }
 
   void _onVerticalDragUpdate(DragUpdateDetails details) {
     if (_settleController.isAnimating) {
+      _settleGen++;
       _settleController.stop();
     }
     final double next = (_dragOffset + details.delta.dy).clamp(

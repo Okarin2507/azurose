@@ -18,7 +18,7 @@ import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The Stats tab content for the current controller [state].
-class StatsBodySection extends StatelessWidget {
+class StatsBodySection extends StatefulWidget {
   const StatsBodySection({
     required this.state,
     required this.onRetry,
@@ -39,8 +39,34 @@ class StatsBodySection extends StatelessWidget {
   final ValueChanged<ListenSource> onRemoveSource;
 
   @override
+  State<StatsBodySection> createState() => _StatsBodySectionState();
+}
+
+class _StatsBodySectionState extends State<StatsBodySection> {
+  int _direction = 0;
+
+  @override
+  void didUpdateWidget(covariant StatsBodySection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state.tab != widget.state.tab) {
+      _direction = widget.state.tab.index > oldWidget.state.tab.index ? 1 : -1;
+    } else if (oldWidget.state.period != widget.state.period) {
+      _direction = 0;
+    }
+  }
+
+  StatsState get state => widget.state;
+  VoidCallback get onRetry => widget.onRetry;
+  VoidCallback get onTurnOnHistory => widget.onTurnOnHistory;
+  VoidCallback get onImportHistory => widget.onImportHistory;
+  ValueChanged<StatsTab> get onSeeAll => widget.onSeeAll;
+  ValueChanged<String> get onPlayTrack => widget.onPlayTrack;
+  ValueChanged<ListenSource> get onRemoveSource => widget.onRemoveSource;
+
+  @override
   Widget build(BuildContext context) => PaneSwitcher(
     expand: false,
+    direction: _direction,
     child: KeyedSubtree(
       key: ValueKey<(StatsTab, RecapPeriod)>((
         state.tab,

@@ -114,20 +114,20 @@ void main() {
     ).colorScheme;
     expect(_lineColor(tester, 'Second line'), scheme.primary);
     expect(_lineColor(tester, 'First line'), isNot(scheme.primary));
-    // The active line's pill carries the filled Material equalizer glyph
+    // The active line's pill carries the filled Material music_note_2 glyph
     // vertically centred against the text, exactly once in the view.
-    final Icon eq = tester.widget<Icon>(
+    final Icon note = tester.widget<Icon>(
       find.descendant(
         of: find.byType(SyncedLyricsView),
-        matching: find.byIcon(AzuroseIcons.equalizer),
+        matching: find.byIcon(AzuroseIcons.musicNote2),
       ),
     );
-    expect(eq.fill, 1);
-    expect(eq.size, 20);
-    expect(eq.color, scheme.primary);
+    expect(note.fill, 1);
+    expect(note.size, 20);
+    expect(note.color, scheme.primary);
     final Row activeRow = tester.widget<Row>(
       find.ancestor(
-        of: find.byIcon(AzuroseIcons.equalizer),
+        of: find.byIcon(AzuroseIcons.musicNote2),
         matching: find.byType(Row),
       ),
     );
@@ -153,8 +153,18 @@ void main() {
     );
 
     container.read(playbackPositionProvider).value = 25;
+    // Mid-transition frame: animation progresses smoothly before settling.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
     await tester.pumpAndSettle();
     expect(_lineColor(tester, 'Third line'), scheme.primary);
+    expect(
+      find.descendant(
+        of: find.byType(SyncedLyricsView),
+        matching: find.byIcon(AzuroseIcons.musicNote2),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Fourth line'));
     await tester.pumpAndSettle();

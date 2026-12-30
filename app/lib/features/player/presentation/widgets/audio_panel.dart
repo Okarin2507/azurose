@@ -104,7 +104,9 @@ class AudioPanel extends ConsumerWidget {
     final bool direct = platform.directStatus?.directActive ?? audio.isDirect;
     final BitPerfect bitPerfectKind =
         platform.directStatus?.bitPerfectKind ?? audio.bitPerfectKind;
-    final List<BitPerfectReason> bitPerfectReasons = audio.bitPerfectReasons;
+    final bool highlightOutput =
+        direct || bitPerfectKind == BitPerfect.perfect;
+    final String outputLabel = (audio.outputLabel ?? '').trim();
     final String eqSubtitleBase =
         eqProfileName != null && eqProfileName.isNotEmpty
         ? l10n.audioPanelEqualizerProfile(eqProfileName)
@@ -159,11 +161,28 @@ class AudioPanel extends ConsumerWidget {
                           .ignore(),
                     ),
                     const Divider(),
-                    Text(
-                      l10n.settingsOutputDevice,
-                      style: theme.textTheme.titleSmall,
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            l10n.settingsOutputDevice,
+                            style: theme.textTheme.titleSmall,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(AzuroseIcons.refresh, size: 20),
+                          tooltip: l10n.audioPanelRefresh,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () async {
+                            if (!await actions.refreshDevices() &&
+                                context.mounted) {
+                              showAudioPanelFailure(ref, l10n);
+                            }
+                          },
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     LayoutBuilder(
                       builder:
                           (
@@ -173,7 +192,7 @@ class AudioPanel extends ConsumerWidget {
                             key: ValueKey<String>(selectedDevice),
                             width: constraints.maxWidth,
                             initialSelection: selectedDevice,
-                            label: Text(l10n.settingsOutputDevice),
+                            hintText: l10n.settingsOutputSystemDefault,
                             dropdownMenuEntries: <DropdownMenuEntry<String>>[
                               DropdownMenuEntry<String>(
                                 value: 'auto',
@@ -200,72 +219,53 @@ class AudioPanel extends ConsumerWidget {
                             },
                           ),
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      l10n.audioPanelBitPerfect,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    LayoutBuilder(
-                      builder:
-                          (BuildContext context, BoxConstraints constraints) {
-                            Future<void> refresh() async {
-                              if (!await actions.refreshDevices() &&
-                                  context.mounted) {
-                                showAudioPanelFailure(ref, l10n);
-                              }
-                            }
-
-                            // At large text scales the labelled refresh button
-                            // alone can consume the whole tile width (360 dp @ 2x);
-                            // keep the icon button with the same tooltip there.
-                            final bool iconOnly =
-                                constraints.maxWidth < 300 ||
-                                MediaQuery.textScalerOf(context).scale(14) > 21;
-                            return ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: Icon(
-                                direct
-                                    ? AzuroseIcons.speaker
-                                    : AzuroseIcons.volumeUp,
-                              ),
-                              title: Text(verdictLabel),
-                              subtitle: Text(
-                                (audio.outputLabel ?? '').isEmpty
-                                    ? l10n.settingsOutputSystemDefault
-                                    : audio.outputLabel!,
-                              ),
-                              trailing: iconOnly
-                                  ? IconButton(
-                                      icon: const Icon(AzuroseIcons.speaker),
-                                      tooltip: l10n.audioPanelRefresh,
-                                      onPressed: refresh,
-                                    )
-                                  : TextButton.icon(
-                                      icon: const Icon(AzuroseIcons.speaker),
-                                      label: Text(l10n.audioPanelRefresh),
-                                      onPressed: refresh,
-                                    ),
-                            );
-                          },
-                    ),
-                    if (spec != null || bitPerfectReasons.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: <Widget>[
-                            if (spec != null) StreamSpecChip(label: spec),
-                            for (final BitPerfectReason reason
-                                in bitPerfectReasons)
-                              Chip(
-                                label: Text(
-                                  bitPerfectReasonLabel(l10n, reason),
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        Icon(
+                          direct ? AzuroseIcons.speaker : AzuroseIcons.volumeUp,
+                          size: 18,
+                          color: highlightOutput
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                verdictLabel,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                  color: highlightOutput
+                                      ? theme.colorScheme.primary
+                                      : theme.colorScheme.onSurface,
                                 ),
                               ),
-                          ],
+                              if (outputLabel.isNotEmpty)
+                                Text(
+                                  '· $outputLabel',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
+                      ],
+                    ),
+                    if (spec != null) ...<Widget>[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: StreamSpecChip(label: spec),
                       ),
+                    ],
+                    const SizedBox(height: 6),
                     const Divider(),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -382,30 +382,18 @@ class AudioPanel extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 8,
-              runSpacing: 4,
-              children: <Widget>[
-                TextButton.icon(
-                  icon: const Icon(AzuroseIcons.equalizer),
-                  label: Text(l10n.audioPanelEqualizer),
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    // A same-location `go` would leave the wide layer covering the page.
-                    ref.read(fullPlayerProvider.notifier).closeLayer();
-                    context.go(SettingsRoutes.group('equalizer'));
-                  },
-                ),
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    ref.read(fullPlayerProvider.notifier).closeLayer();
-                    context.go(SettingsRoutes.group('audio'));
-                  },
-                  child: Text(l10n.audioPanelOpenSettings),
-                ),
-              ],
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton.icon(
+                icon: const Icon(AzuroseIcons.equalizer),
+                label: Text(l10n.audioPanelEqualizer),
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  // A same-location `go` would leave the wide layer covering the page.
+                  ref.read(fullPlayerProvider.notifier).closeLayer();
+                  context.go(SettingsRoutes.group('equalizer'));
+                },
+              ),
             ),
           ],
         ),
@@ -420,20 +408,3 @@ void showAudioPanelFailure(WidgetRef ref, AppLocalizations l10n) {
       .read(actionSnackBarProvider)
       .show(SnackMessage(text: l10n.commonSaveFailed));
 }
-
-/// One localized not-bit-perfect reason (GAP-E8).
-String bitPerfectReasonLabel(AppLocalizations l10n, BitPerfectReason reason) =>
-    switch (reason) {
-      BitPerfectReason.volume => l10n.bitPerfectReasonVolume,
-      BitPerfectReason.equalizer => l10n.bitPerfectReasonEqualizer,
-      BitPerfectReason.replayGain => l10n.bitPerfectReasonReplayGain,
-      BitPerfectReason.resampling => l10n.bitPerfectReasonResampling,
-      BitPerfectReason.channelMixing => l10n.bitPerfectReasonChannelMixing,
-      BitPerfectReason.bitDepthReduction =>
-        l10n.bitPerfectReasonBitDepthReduction,
-      BitPerfectReason.lossyCodec => l10n.bitPerfectReasonLossyCodec,
-      BitPerfectReason.sharedOutput => l10n.bitPerfectReasonSharedOutput,
-      BitPerfectReason.hardwareUnavailable =>
-        l10n.bitPerfectReasonHardwareUnavailable,
-      BitPerfectReason.other => l10n.bitPerfectReasonOther,
-    };
