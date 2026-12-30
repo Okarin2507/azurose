@@ -315,6 +315,7 @@ fn install_preprocessed(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn install_full(
     ctx: &rquickjs::Ctx<'_>,
     origin: Instant,

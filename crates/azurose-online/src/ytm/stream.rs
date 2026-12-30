@@ -2538,13 +2538,13 @@ mod tests {
         let cipher_url = decipher::pct_encode(
             "https://rr1---sn-a.googlevideo.com/videoplayback?expire=1900000000&itag=774&n=abc",
         );
-        let remix_raw = player_response(vec![json!({
+        let remix_raw = player_response(json!([{
             "itag": 774,
             "mimeType": "audio/webm; codecs=\"opus\"",
             "averageBitrate": 256000,
             "audioSampleRate": "48000",
             "signatureCipher": format!("s=SIG&sp=sig&url={cipher_url}")
-        })]);
+        }]));
         let auth = test_auth_context(11);
         let cancel = AtomicBool::new(false);
 
