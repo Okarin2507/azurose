@@ -23,7 +23,10 @@ export 'package:azurose_ui/scroll/lenis_math.dart';
 export 'package:azurose_ui/scroll/lenis_scroll_activity.dart'
     show LenisScrollActivity, LenisTrackpadActivity;
 export 'package:azurose_ui/scroll/lenis_scroll_physics.dart'
-    show LenisBallisticSimulation, LenisDesktopScrollPhysics;
+    show
+        LenisBallisticSimulation,
+        LenisDesktopScrollPhysics,
+        LenisTouchScrollPhysics;
 export 'package:azurose_ui/scroll/scroll_glide_scope.dart'
     show ScrollGlideScope;
 
@@ -151,10 +154,15 @@ class AzuroseScrollBehavior extends MaterialScrollBehavior {
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) {
     final ScrollPhysics base = super.getScrollPhysics(context);
-    if (!_isDesktop(Theme.of(context).platform)) {
-      return base;
+    final TargetPlatform platform = Theme.of(context).platform;
+    if (_isDesktop(platform)) {
+      return LenisDesktopScrollPhysics(parent: base);
     }
-    return LenisDesktopScrollPhysics(parent: base);
+    if (platform == TargetPlatform.android ||
+        platform == TargetPlatform.fuchsia) {
+      return LenisTouchScrollPhysics(parent: base);
+    }
+    return base;
   }
 
   @override

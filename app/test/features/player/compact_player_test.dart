@@ -439,11 +439,14 @@ void main() {
         );
         expect(find.text('Shared output'), findsOneWidget);
         expect(find.textContaining('FLAC'), findsOneWidget);
-        expect(find.text('Bit-perfect status'), findsOneWidget);
+        expect(find.byTooltip('Refresh devices'), findsOneWidget);
+        expect(find.text('Bit-perfect status'), findsNothing);
+        expect(find.text('The output is shared'), findsNothing);
         expect(find.text('Equalizer'), findsOneWidget);
         expect(find.text('ReplayGain'), findsOneWidget);
         expect(find.text('Crossfade'), findsOneWidget);
-        expect(find.text('Audio settings'), findsOneWidget);
+        expect(find.text('Open the equalizer'), findsOneWidget);
+        expect(find.text('Audio settings'), findsNothing);
 
         final Finder eqSwitch = find.byType(SwitchListTile).first;
         expect(tester.widget<SwitchListTile>(eqSwitch).title, isA<Text>());

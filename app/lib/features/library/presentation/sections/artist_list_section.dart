@@ -28,6 +28,7 @@ import 'package:azurose/features/library/presentation/widgets/library_empty_stat
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -449,10 +450,12 @@ class _ArtistListSectionState extends ConsumerState<ArtistListSection> {
                                 SizedBox(width: 320, child: master),
                                 const VerticalDivider(width: 1),
                                 Expanded(
-                                  child: ArtistDetailSection(
-                                    key: ValueKey<String>(detailArtist.key),
-                                    artistKey: detailArtist.key,
-                                    summary: detailArtist,
+                                  child: PaneSwitcher(
+                                    child: ArtistDetailSection(
+                                      key: ValueKey<String>(detailArtist.key),
+                                      artistKey: detailArtist.key,
+                                      summary: detailArtist,
+                                    ),
                                   ),
                                 ),
                               ],

@@ -40,6 +40,7 @@ refresh e5d5
 add e145
 more_vert e5d4
 music_note e405
+music_note_2 fffd8
 history e8b3
 person f0d3
 tune e429

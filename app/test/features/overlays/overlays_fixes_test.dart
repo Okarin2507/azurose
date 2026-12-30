@@ -411,46 +411,76 @@ void main() {
     },
   );
 
-  testWidgets('r2 fix: AudioPanel shows BitPerfect verdict and reasons', (
-    WidgetTester tester,
-  ) async {
-    await pumpApp(
-      tester,
-      size: const Size(1440, 900),
-      snapshot: _playing(
-        audio: const AudioState(
-          volume: 0.5,
-          muted: false,
-          isDirect: true,
-          bitPerfectKind: BitPerfect.notPerfect,
-          bitPerfectReasons: <BitPerfectReason>[
-            BitPerfectReason.volume,
-            BitPerfectReason.equalizer,
-          ],
-          outputLabel: 'USB DAC',
+  testWidgets(
+    'r2 fix: AudioPanel merges output status and omits output reason chips',
+    (WidgetTester tester) async {
+      await pumpApp(
+        tester,
+        size: const Size(1440, 900),
+        snapshot: _playing(
+          audio: const AudioState(
+            volume: 0.5,
+            muted: false,
+            isDirect: true,
+            bitPerfectKind: BitPerfect.notPerfect,
+            bitPerfectReasons: <BitPerfectReason>[
+              BitPerfectReason.volume,
+              BitPerfectReason.equalizer,
+            ],
+            outputLabel: 'USB DAC',
+          ),
         ),
-      ),
-    );
+      );
 
-    final BuildContext ctx = tester.element(find.byType(Navigator).first);
-    unawaited(showAudioPanel(ctx));
-    await tester.pumpAndSettle();
+      final BuildContext ctx = tester.element(find.byType(Navigator).first);
+      unawaited(showAudioPanel(ctx));
+      await tester.pumpAndSettle();
 
-    final Finder panel = find.byType(AudioPanel);
-    expect(
-      find.descendant(of: panel, matching: find.text('Not bit-perfect')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: panel,
-        matching: find.text('Volume is applied digitally'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: panel, matching: find.text('Equalizer is active')),
-      findsOneWidget,
-    );
-  });
+      final Finder panel = find.byType(AudioPanel);
+      expect(
+        find.descendant(of: panel, matching: find.text('Not bit-perfect')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('· USB DAC')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byTooltip('Refresh devices'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.text('Open the equalizer'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.text('Bit-perfect status'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Audio settings')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.text('Volume is applied digitally'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: panel, matching: find.text('Equalizer is active')),
+        findsNothing,
+      );
+    },
+  );
 }

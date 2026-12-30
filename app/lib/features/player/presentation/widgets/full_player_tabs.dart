@@ -12,6 +12,7 @@ import 'package:azurose/features/player/application/full_player_controller.dart'
 import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
 import 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -33,7 +34,7 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
     super.didChangeDependencies();
     final Duration next = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : kTabScrollDuration;
+        : const Duration(milliseconds: 280);
     if (_tabs != null && next == _tabDuration) {
       return;
     }
@@ -80,7 +81,13 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
       FullPlayerState next,
     ) {
       if (tabs.index != fullPlayerWideIndex(next.tab)) {
-        tabs.animateTo(fullPlayerWideIndex(next.tab));
+        final AzuroseMotion motion =
+            Theme.of(context).extension<AzuroseMotion>() ??
+            AzuroseMotion.expressive;
+        tabs.animateTo(
+          fullPlayerWideIndex(next.tab),
+          curve: motion.emphasizedDecelerate,
+        );
       }
     });
     final bool onUpNext =

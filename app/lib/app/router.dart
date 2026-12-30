@@ -26,7 +26,8 @@ import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/stats/stats.dart';
 import 'package:azurose/features/ytm/ytm.dart';
-import 'package:material_ui/material_ui.dart' show MaterialPage;
+import 'package:azurose_ui/theme/motion.dart';
+import 'package:material_ui/material_ui.dart' show MaterialPage, Theme;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -57,7 +58,7 @@ Page<void> _shellPage(BuildContext context, GoRouterState state, Widget child) {
   final bool disabled = MediaQuery.disableAnimationsOf(context);
   final Duration duration = disabled
       ? Duration.zero
-      : const Duration(milliseconds: 220);
+      : const Duration(milliseconds: 260);
   return CustomTransitionPage<void>(
     key: state.pageKey,
     name: state.name ?? state.path,
@@ -117,15 +118,18 @@ class _ShellPageTransitionState extends State<_ShellPageTransition> {
     }
     existingIn?.dispose();
     existingOut?.dispose();
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
     _inCurved = CurvedAnimation(
       parent: widget.animation,
-      curve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
-      reverseCurve: const Interval(0.0, 0.35, curve: Curves.easeIn),
+      curve: Interval(0.28, 1.0, curve: motion.emphasizedDecelerate),
+      reverseCurve: Interval(0.0, 0.28, curve: motion.emphasizedAccelerate),
     );
     _outCurved = CurvedAnimation(
       parent: widget.secondaryAnimation,
-      curve: const Interval(0.0, 0.35, curve: Curves.easeIn),
-      reverseCurve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
+      curve: Interval(0.0, 0.28, curve: motion.emphasizedAccelerate),
+      reverseCurve: Interval(0.28, 1.0, curve: motion.emphasizedDecelerate),
     );
   }
 
@@ -164,13 +168,17 @@ class _ShellPageTransitionState extends State<_ShellPageTransition> {
             .clamp(0.0, 1.0)
             .toDouble();
         final double opacity = inOpacity * outOpacity;
-        final double dy = 6 * (1 - inOpacity);
+        final double dy = 8 * (1 - inOpacity);
+        final double scale = 0.992 + 0.008 * inOpacity;
         if (opacity <= 0.001) {
           return Offstage(child: child);
         }
         return Opacity(
           opacity: opacity,
-          child: Transform.translate(offset: Offset(0, dy), child: child),
+          child: Transform.translate(
+            offset: Offset(0, dy),
+            child: Transform.scale(scale: scale, child: child),
+          ),
         );
       },
     );

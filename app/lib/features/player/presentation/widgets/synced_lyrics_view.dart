@@ -3,13 +3,18 @@
 /// The one custom widget §3.6 allows where Material has no component. It
 /// listens to the position notifier itself (§7.3 rule 4): a tick that stays
 /// inside the current line rebuilds nothing; crossing a line boundary
-/// highlights that line in the `primary` role at a larger text style and
-/// scrolls it into view. Tapping a synced line seeks (the caller sends the
-/// command); plain lines have no timestamps and never seek.
+/// smoothly animates that line's highlight pill, typography, scale, opacity,
+/// and Material `music_note_2` indicator while gliding it into view. Auto-scroll
+/// cooperates with Lenis smooth scrolling and touch drags by yielding briefly
+/// while the user is manually scrolling. Tapping a synced line seeks (the
+/// caller sends the command); plain lines have no timestamps and never seek.
 library;
+
+import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,7 +40,7 @@ int activeLyricLine(LyricsDoc doc, double seconds) {
   return active;
 }
 
-/// Scrolling synced lyrics with click-to-seek.
+/// Scrolling synced lyrics with click-to-seek and expressive line transitions.
 class SyncedLyricsView extends StatefulWidget {
   const SyncedLyricsView({
     required this.doc,
@@ -57,10 +62,17 @@ class SyncedLyricsView extends StatefulWidget {
 }
 
 class _SyncedLyricsViewState extends State<SyncedLyricsView> {
+  static const Duration _lineAnimDuration = Duration(milliseconds: 320);
+  static const Duration _scrollGlideDuration = Duration(milliseconds: 420);
+  static const Duration _manualScrollHold = Duration(milliseconds: 2400);
+
   final ScrollController _scrollController = ScrollController();
   final Map<int, GlobalKey> _lineKeys = <int, GlobalKey>{};
   int _activeIndex = -2;
   bool _scrollQueued = false;
+  bool _programmaticScroll = false;
+  bool _manualHold = false;
+  Timer? _manualHoldTimer;
 
   @override
   void initState() {
@@ -69,7 +81,7 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     _activeIndex = activeLyricLine(widget.doc, widget.positionListenable.value);
     // Opened mid-song (e.g. paused at 120 s): land on the active line
     // instead of line 0 (WP5.4 review round 2).
-    _queueScroll();
+    _queueScroll(force: true);
   }
 
   @override
@@ -80,20 +92,50 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
       widget.positionListenable.addListener(_onPosition);
     }
     if (oldWidget.doc != widget.doc) {
+      _clearManualHold();
       _lineKeys.clear();
       _activeIndex = activeLyricLine(
         widget.doc,
         widget.positionListenable.value,
       );
-      _queueScroll();
+      _queueScroll(force: true);
     }
   }
 
   @override
   void dispose() {
+    _manualHoldTimer?.cancel();
+    _manualHoldTimer = null;
     widget.positionListenable.removeListener(_onPosition);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _clearManualHold() {
+    _manualHoldTimer?.cancel();
+    _manualHoldTimer = null;
+    _manualHold = false;
+  }
+
+  void _engageManualHold() {
+    _manualHold = true;
+    _manualHoldTimer?.cancel();
+    _manualHoldTimer = Timer(_manualScrollHold, () {
+      _manualHoldTimer = null;
+      _manualHold = false;
+    });
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification.depth != 0 || _programmaticScroll) {
+      return false;
+    }
+    if (notification is ScrollStartNotification ||
+        notification is ScrollUpdateNotification ||
+        notification is UserScrollNotification) {
+      _engageManualHold();
+    }
+    return false;
   }
 
   void _onPosition() {
@@ -111,14 +153,17 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
   GlobalKey _keyFor(int index) =>
       _lineKeys.putIfAbsent(index, () => GlobalKey(debugLabel: 'lyric-$index'));
 
-  void _queueScroll() {
+  void _queueScroll({bool force = false}) {
     if (_scrollQueued || _activeIndex < 0) {
+      return;
+    }
+    if (!force && _manualHold) {
       return;
     }
     _scrollQueued = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _scrollQueued = false;
-      if (mounted && _activeIndex >= 0) {
+      if (mounted && _activeIndex >= 0 && (force || !_manualHold)) {
         _scrollToActive(_maxEstimatePasses);
       }
     });
@@ -138,14 +183,18 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     final BuildContext? lineContext = _keyFor(_activeIndex).currentContext;
     if (lineContext != null) {
       final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+      final AzuroseMotion motion =
+          Theme.of(context).extension<AzuroseMotion>() ??
+          AzuroseMotion.expressive;
+      _programmaticScroll = true;
       Scrollable.ensureVisible(
         lineContext,
         alignment: 0.35,
-        duration: reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
-      );
+        duration: reduceMotion ? Duration.zero : _scrollGlideDuration,
+        curve: motion.emphasizedDecelerate,
+      ).whenComplete(() {
+        _programmaticScroll = false;
+      });
       return;
     }
     if (passesLeft <= 0 || !_scrollController.hasClients) {
@@ -153,9 +202,11 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     }
     final ScrollPosition position = _scrollController.position;
     final double estimate = _estimatedOffset(_activeIndex);
+    _programmaticScroll = true;
     position.jumpTo(
       estimate.clamp(position.minScrollExtent, position.maxScrollExtent),
     );
+    _programmaticScroll = false;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (mounted && _activeIndex >= 0) {
         _scrollToActive(passesLeft - 1);
@@ -197,69 +248,192 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
   Widget build(BuildContext context) {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Duration animDuration = MediaQuery.disableAnimationsOf(context)
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final Duration animDuration = reduceMotion
         ? Duration.zero
-        : Durations.short4;
+        : _lineAnimDuration;
+    final TextStyle activeStyle =
+        (text.titleMedium ?? const TextStyle(fontSize: 16)).copyWith(
+          color: scheme.primary,
+          fontWeight: FontWeight.w600,
+        );
+    final TextStyle inactiveStyle =
+        (text.bodyLarge ?? const TextStyle(fontSize: 16)).copyWith(
+          color: scheme.onSurfaceVariant,
+        );
+    final Color pillColor = scheme.primaryContainer.withValues(alpha: 0.5);
     final LyricsDoc doc = widget.doc;
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      itemCount: doc.lines.length,
-      itemBuilder: (BuildContext context, int index) {
-        final LyricLine line = doc.lines[index];
-        final bool active = index == _activeIndex;
-        final TextStyle? style = active
-            ? text.titleMedium?.copyWith(color: scheme.primary)
-            : text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant);
-        // The active line carries the filled Material equalizer glyph centred
-        // vertically against the lyric text in a subtle rounded highlight pill;
-        // inactive lines keep the same text inset so the column never shifts.
-        final Widget row = Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            if (active) ...<Widget>[
-              Icon(
-                AzuroseIcons.equalizer,
-                fill: 1,
-                size: 20,
-                color: scheme.primary,
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScrollNotification,
+      child: ListView.builder(
+        controller: _scrollController,
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        itemCount: doc.lines.length,
+        itemBuilder: (BuildContext context, int index) {
+          final LyricLine line = doc.lines[index];
+          final bool active = index == _activeIndex;
+          return _AnimatedLyricRow(
+            key: ValueKey<int>(index),
+            lineKey: _keyFor(index),
+            text: line.text.isEmpty ? ' ' : line.text,
+            active: active,
+            isSynced: doc.isSynced,
+            canSeek: doc.isSynced && line.canSeek,
+            activeStyle: activeStyle,
+            inactiveStyle: inactiveStyle,
+            pillColor: pillColor,
+            iconColor: scheme.primary,
+            duration: animDuration,
+            curve: motion.emphasizedDecelerate,
+            reduceMotion: reduceMotion,
+            onTap: () {
+              _clearManualHold();
+              widget.onSeekLine(line);
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// One lyric row with smooth typography, pill, scale, opacity and note-badge
+/// animations driven by a single 0..1 progress tween.
+class _AnimatedLyricRow extends StatelessWidget {
+  const _AnimatedLyricRow({
+    required this.lineKey,
+    required this.text,
+    required this.active,
+    required this.isSynced,
+    required this.canSeek,
+    required this.activeStyle,
+    required this.inactiveStyle,
+    required this.pillColor,
+    required this.iconColor,
+    required this.duration,
+    required this.curve,
+    required this.reduceMotion,
+    required this.onTap,
+    super.key,
+  });
+
+  final GlobalKey lineKey;
+  final String text;
+  final bool active;
+  final bool isSynced;
+  final bool canSeek;
+  final TextStyle activeStyle;
+  final TextStyle inactiveStyle;
+  final Color pillColor;
+  final Color iconColor;
+  final Duration duration;
+  final Curve curve;
+  final bool reduceMotion;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget noteSlot = SizedBox(
+      width: 28,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: reduceMotion
+            ? (active
+                  ? Icon(
+                      AzuroseIcons.musicNote2,
+                      fill: 1,
+                      size: 20,
+                      color: iconColor,
+                    )
+                  : const SizedBox(width: 20, height: 20))
+            : AnimatedSwitcher(
+                duration: duration,
+                switchInCurve: Curves.easeOutBack,
+                switchOutCurve: Curves.easeOutCubic,
+                transitionBuilder:
+                    (Widget child, Animation<double> animation) =>
+                        FadeTransition(
+                          opacity: animation,
+                          child: ScaleTransition(
+                            scale: Tween<double>(
+                              begin: 0.55,
+                              end: 1.0,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        ),
+                child: active
+                    ? Icon(
+                        AzuroseIcons.musicNote2,
+                        key: const ValueKey<bool>(true),
+                        fill: 1,
+                        size: 20,
+                        color: iconColor,
+                      )
+                    : const SizedBox(
+                        key: ValueKey<bool>(false),
+                        width: 20,
+                        height: 20,
+                      ),
               ),
-              const SizedBox(width: 8),
-            ] else
-              const SizedBox(width: 28),
-            Expanded(
-              child: Text(line.text.isEmpty ? ' ' : line.text, style: style),
-            ),
-          ],
-        );
-        return Semantics(
-          selected: active,
-          child: InkWell(
-            onTap: doc.isSynced && line.canSeek
-                ? () => widget.onSeekLine(line)
-                : null,
-            child: Padding(
-              key: _keyFor(index),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: AnimatedContainer(
-                duration: animDuration,
-                curve: Curves.easeOutCubic,
-                decoration: BoxDecoration(
-                  color: active
-                      ? scheme.primaryContainer.withValues(alpha: 0.5)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
+      ),
+    );
+
+    return Semantics(
+      selected: active,
+      child: InkWell(
+        onTap: canSeek ? onTap : null,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          key: lineKey,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: active ? 1.0 : 0.0),
+            duration: duration,
+            curve: curve,
+            builder: (BuildContext context, double t, Widget? _) {
+              final double clamped = t.clamp(0.0, 1.0);
+              final TextStyle resolvedStyle =
+                  TextStyle.lerp(inactiveStyle, activeStyle, clamped) ??
+                  (active ? activeStyle : inactiveStyle);
+              final Color background =
+                  Color.lerp(Colors.transparent, pillColor, clamped) ??
+                  Colors.transparent;
+              final double scale = isSynced ? 0.97 + 0.03 * clamped : 1.0;
+              final double opacity = isSynced ? 0.72 + 0.28 * clamped : 1.0;
+              return Opacity(
+                opacity: opacity,
+                child: Transform.scale(
+                  scale: scale,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: background,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: <Widget>[
+                          noteSlot,
+                          Expanded(child: Text(text, style: resolvedStyle)),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                child: row,
-              ),
-            ),
+              );
+            },
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

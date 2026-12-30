@@ -283,7 +283,10 @@ class _LibraryLayoutState extends ConsumerState<LibraryLayout>
         // controller jumps to the new index immediately for a responsive edge.
         _tabController.index = next.index;
       } else {
-        _tabController.animateTo(next.index);
+        _tabController.animateTo(
+          next.index,
+          curve: AzuroseMotion.of(context).emphasizedDecelerate,
+        );
       }
     });
     final bool desktopWide =

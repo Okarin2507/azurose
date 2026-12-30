@@ -161,6 +161,11 @@ abstract final class AzuroseIcons {
     fontFamily: _family,
     fontPackage: _package,
   );
+  static const IconData musicNote2 = IconData(
+    0xfffd8,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
   static const IconData history = IconData(
     0xe8b3,
     fontFamily: _family,
@@ -292,6 +297,7 @@ abstract final class AzuroseIcons {
     'add': add,
     'more_vert': moreVert,
     'music_note': musicNote,
+    'music_note_2': musicNote2,
     'history': history,
     'person': person,
     'tune': tune,

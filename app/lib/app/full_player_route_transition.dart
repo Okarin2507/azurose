@@ -1,13 +1,16 @@
 /// Vertical bottom-up route transition for the mobile Full Player route.
 ///
 /// Covers non-desktop hosts (compact phones and tablets below 840 dp). Mirrors
-/// the bottom mini-player anchor while snapping instantly when
-/// `MediaQuery.disableAnimations` is true. Manages its own [CurvedAnimation]
-/// so repeated rebuilds never leak animation listeners.
+/// the bottom mini-player anchor with expressive deceleration and a gentle
+/// fade-in while snapping instantly when `MediaQuery.disableAnimations` is
+/// true. Manages its own [CurvedAnimation]s so repeated rebuilds never leak
+/// animation listeners.
 library;
 
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart' show Theme;
 
 /// Builds a bottom-up slide [CustomTransitionPage] for the compact Full Player.
 Page<void> fullPlayerMobilePage(
@@ -23,10 +26,10 @@ Page<void> fullPlayerMobilePage(
     opaque: false,
     transitionDuration: disabled
         ? Duration.zero
-        : const Duration(milliseconds: 300),
+        : const Duration(milliseconds: 320),
     reverseTransitionDuration: disabled
         ? Duration.zero
-        : const Duration(milliseconds: 220),
+        : const Duration(milliseconds: 240),
     transitionsBuilder:
         (
           BuildContext context,
@@ -64,46 +67,62 @@ class _FullPlayerSlideTransitionState
     end: Offset.zero,
   );
 
-  CurvedAnimation? _curved;
+  CurvedAnimation? _slideCurve;
+  CurvedAnimation? _fadeCurve;
   Animation<Offset>? _position;
 
-  void _rebuildCurve() {
-    if (_curved != null && identical(_curved!.parent, widget.animation)) {
+  void _rebuildCurve(BuildContext context) {
+    if (_slideCurve != null &&
+        _fadeCurve != null &&
+        identical(_slideCurve!.parent, widget.animation)) {
       return;
     }
-    _curved?.dispose();
-    final CurvedAnimation curved = CurvedAnimation(
+    _slideCurve?.dispose();
+    _fadeCurve?.dispose();
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final CurvedAnimation slide = CurvedAnimation(
       parent: widget.animation,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
+      curve: motion.emphasizedDecelerate,
+      reverseCurve: motion.emphasizedAccelerate,
     );
-    _curved = curved;
-    _position = _slideTween.animate(curved);
+    final CurvedAnimation fade = CurvedAnimation(
+      parent: widget.animation,
+      curve: const Interval(0.0, 0.35, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.65, 1.0, curve: Curves.easeIn),
+    );
+    _slideCurve = slide;
+    _fadeCurve = fade;
+    _position = _slideTween.animate(slide);
   }
 
   @override
-  void initState() {
-    super.initState();
-    _rebuildCurve();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rebuildCurve(context);
   }
 
   @override
   void didUpdateWidget(covariant _FullPlayerSlideTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.animation, widget.animation)) {
-      _rebuildCurve();
+      _rebuildCurve(context);
     }
   }
 
   @override
   void dispose() {
-    _curved?.dispose();
+    _slideCurve?.dispose();
+    _fadeCurve?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final Animation<Offset> position = _position!;
-    return SlideTransition(position: position, child: widget.child);
+    return FadeTransition(
+      opacity: _fadeCurve!,
+      child: SlideTransition(position: _position!, child: widget.child),
+    );
   }
 }
