@@ -286,6 +286,17 @@ void main() {
     // Compact rows keep the trailing chrome minimal (no inline ≡ handle or ×).
     expect(find.byTooltip('Drag to reorder'), findsNothing);
     expect(find.byTooltip('Remove from this playlist'), findsNothing);
+    // Compact playlist management menu lives in the AppBar.
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('More options'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Rename'), findsOneWidget);
+    expect(find.text('Play next'), findsNothing);
+    expect(find.text('Export as M3U8'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
