@@ -147,6 +147,8 @@ final class IosStreamPlayer: @unchecked Sendable {
             streamLog.info("reused preloaded stream \(reused.key, privacy: .public) fullyLoaded=\(self.currentFullyLoaded)")
         } else {
             aLoader = IosGooglevideoLoader(originalURL: audioURL, isVideo: false)
+            // Before `AVPlayer` asks: its size probe and its first read join this one download.
+            aLoader.startPreload()
             let aAsset = aLoader.makeAsset()
             aItem = AVPlayerItem(asset: aAsset)
             aItem.preferredForwardBufferDuration = 12
@@ -428,7 +430,14 @@ final class IosStreamPlayer: @unchecked Sendable {
                     let format = AudioFormatInfoU(format: "AAC", rate: 44_100, channels: 2)
                     self.callbacks.onLoaded(epoch, durationS, format)
                     if self.wantPlaying {
-                        player.play()
+                        if self.pendingSeekS > 0.05 {
+                            player.play()
+                        } else {
+                            // Start on the first buffered audio instead of waiting until AVPlayer
+                            // expects to reach the end without a stall. A later stall still
+                            // rebuffers and resumes by itself.
+                            player.playImmediately(atRate: 1.0)
+                        }
                         self.videoPlayer?.play()
                     }
                 case .failed:

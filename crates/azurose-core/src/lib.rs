@@ -15,6 +15,8 @@ pub mod listen_art_cache;
 pub mod listens;
 pub mod lyrics;
 pub mod models;
+#[cfg(feature = "rg-scan")]
+pub mod opus;
 pub mod paths;
 pub mod peq;
 pub mod platform;

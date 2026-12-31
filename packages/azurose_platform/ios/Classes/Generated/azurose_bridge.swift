@@ -1340,6 +1340,15 @@ public protocol IosPcmDecoderProtocol: AnyObject, Sendable {
     
     func codecLabel()  -> String
     
+    /**
+     * Carries the DSD decimation filter history over from `previous`, the track that plays right
+     * before this one, so a gapless join has no filter warm-up dip. Call it once `previous` has
+     * reached end-of-stream and before the first read of this decoder. Returns `false`, and
+     * changes nothing, when the two streams do not share the same DSD layout (Vorbis and Opus
+     * need no such hand-over: their padding is trimmed exactly).
+     */
+    func continueFrom(previous: IosPcmDecoder)  -> Bool
+    
     func durationS()  -> Double
     
     /**
@@ -1436,6 +1445,23 @@ open func codecLabel() -> String  {
         uniffiCallStatus in
     uniffi_azurose_bridge_fn_method_iospcmdecoder_codec_label(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Carries the DSD decimation filter history over from `previous`, the track that plays right
+     * before this one, so a gapless join has no filter warm-up dip. Call it once `previous` has
+     * reached end-of-stream and before the first read of this decoder. Returns `false`, and
+     * changes nothing, when the two streams do not share the same DSD layout (Vorbis and Opus
+     * need no such hand-over: their padding is trimmed exactly).
+     */
+open func continueFrom(previous: IosPcmDecoder) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_azurose_bridge_fn_method_iospcmdecoder_continue_from(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeIosPcmDecoder_lower(previous),uniffiCallStatus
     )
 })
 }
@@ -9058,6 +9084,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_azurose_bridge_checksum_method_iospcmdecoder_codec_label() != 57177) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_azurose_bridge_checksum_method_iospcmdecoder_continue_from() != 38565) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_azurose_bridge_checksum_method_iospcmdecoder_duration_s() != 25713) {

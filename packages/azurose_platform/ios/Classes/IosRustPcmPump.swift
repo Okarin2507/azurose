@@ -5,28 +5,48 @@ import os
 
 private let pcmLog = Logger(subsystem: "dev.okarin.azurose", category: "ios-rust-pcm")
 
-/// Feeds float32 PCM chunks from Rust's `IosPcmDecoder` (DSD `.dsf`/`.dff` and Ogg Vorbis
-/// `.ogg`/`.oga`) into an `AVAudioPlayerNode` so non-CoreAudio formats go through the same
+/// Feeds float32 PCM chunks from Rust's `IosPcmDecoder` (DSD `.dsf`/`.dff`, Ogg Vorbis
+/// `.ogg`/`.oga` and Opus `.opus`) into an `AVAudioPlayerNode` so non-CoreAudio formats go through the same
 /// `AVAudioEngine` graph (32-band PEQ, ReplayGain, volume and session routing).
 ///
-/// Keeps a small ring of queued buffers (`maxInFlight = 3`) on `playerNode`; as each buffer
-/// finishes playing, the next chunk is decoded on `decodeQueue` and scheduled immediately.
+/// Keeps about half a second of buffers queued on `playerNode`; as each buffer finishes playing,
+/// the next chunk is decoded on `decodeQueue` and scheduled immediately. When the last chunk is on
+/// the node, `onDrained` tells the backend to queue the gapless next track right behind it.
 final class IosRustPcmPump: @unchecked Sendable {
     static let chunkFrames: UInt32 = 4096
-    static let maxInFlight = 3
+    /// Audio kept queued on the node: long enough for the backend to put the next track behind
+    /// the last buffer, whatever the sample rate (DSD decodes to 176.4 kHz).
+    static let queuedSeconds = 0.5
+
+    static func maxInFlight(sampleRate: Double) -> Int {
+        max(3, Int((sampleRate * queuedSeconds / Double(chunkFrames)).rounded(.up)))
+    }
 
     let decoder: IosPcmDecoder
     let format: AVAudioFormat
     let formatInfo: AudioFormatInfoU
     let durationS: Double
 
+    private let maxInFlight: Int
     private let decodeQueue = DispatchQueue(label: "dev.okarin.azurose.rust-pcm-decode", qos: .userInitiated)
     private let lock = NSLock()
     private var generation: UInt64 = 0
     private var inFlight = 0
     private var reachedEof = false
     private var stopped = false
+    private var framesScheduled: AVAudioFramePosition = 0
+    private var onDrained: (() -> Void)?
     private var onEnded: (() -> Void)?
+
+    /// Every remaining buffer of this track is on the node, so another track can go behind it.
+    var isDrained: Bool {
+        withLock { self.reachedEof && !self.stopped }
+    }
+
+    /// Frames put on the node since the last `start`; the whole segment once `isDrained`.
+    var scheduledFrameCount: AVAudioFramePosition {
+        withLock { self.framesScheduled }
+    }
 
     init(path: String) throws {
         let dec = try IosPcmDecoder.open(path: path)
@@ -41,6 +61,7 @@ final class IosRustPcmPump: @unchecked Sendable {
         }
         self.decoder = dec
         self.format = fmt
+        self.maxInFlight = Self.maxInFlight(sampleRate: rate)
         self.durationS = dec.durationS()
         self.formatInfo = AudioFormatInfoU(
             format: dec.codecLabel(),
@@ -57,16 +78,24 @@ final class IosRustPcmPump: @unchecked Sendable {
             self.reachedEof = false
             self.stopped = false
         }
-        return try decoder.seekSeconds(seconds: seconds)
+        // On the decode queue, so a chunk still being read cannot swallow audio after the seek.
+        return try decodeQueue.sync { try decoder.seekSeconds(seconds: seconds) }
     }
 
     /// Begins pumping PCM buffers into `node`. Must be called after `node` is connected with `format`.
-    func start(on node: AVAudioPlayerNode, onEnded: @escaping () -> Void) {
+    /// `onDrained` runs when the last buffer is on the node, `onEnded` when it has been played.
+    func start(
+        on node: AVAudioPlayerNode,
+        onDrained: @escaping () -> Void,
+        onEnded: @escaping () -> Void
+    ) {
         let gen: UInt64 = withLock {
             self.generation &+= 1
             self.inFlight = 0
             self.reachedEof = false
             self.stopped = false
+            self.framesScheduled = 0
+            self.onDrained = onDrained
             self.onEnded = onEnded
             return self.generation
         }
@@ -78,6 +107,7 @@ final class IosRustPcmPump: @unchecked Sendable {
             self.generation &+= 1
             self.stopped = true
             self.inFlight = 0
+            self.onDrained = nil
             self.onEnded = nil
         }
     }
@@ -90,7 +120,7 @@ final class IosRustPcmPump: @unchecked Sendable {
                     guard !self.stopped && self.generation == expectedGen && !self.reachedEof else {
                         return false
                     }
-                    guard self.inFlight < Self.maxInFlight else { return false }
+                    guard self.inFlight < self.maxInFlight else { return false }
                     self.inFlight += 1
                     return true
                 }
@@ -134,7 +164,9 @@ final class IosRustPcmPump: @unchecked Sendable {
                 }
 
                 let stillValid: Bool = self.withLock {
-                    !self.stopped && self.generation == expectedGen
+                    guard !self.stopped && self.generation == expectedGen else { return false }
+                    self.framesScheduled += AVAudioFramePosition(frameCount)
+                    return true
                 }
                 guard stillValid else { return }
 
@@ -152,11 +184,14 @@ final class IosRustPcmPump: @unchecked Sendable {
             case ended(() -> Void)
             case pump
         }
+        var drained: (() -> Void)?
         let action: Action = withLock {
             guard !self.stopped && self.generation == expectedGen else { return .ignore }
             self.inFlight = max(0, self.inFlight - 1)
             if markEof {
                 self.reachedEof = true
+                drained = self.onDrained
+                self.onDrained = nil
             }
             if self.reachedEof && self.inFlight == 0 {
                 let cb = self.onEnded
@@ -165,6 +200,7 @@ final class IosRustPcmPump: @unchecked Sendable {
             }
             return self.reachedEof ? .ignore : .pump
         }
+        drained?()
         switch action {
         case .ignore:
             break

@@ -30,7 +30,7 @@ extension AzuroseIosBackend {
         spareNode.volume = 0
         activeUsesSpare = false
         activeEntry = nil
-        scheduledNextEntry = nil
+        dropScheduledNextLocked()
         nextItem = nil
         activeFileFormat = nil
         setLocalPlayingLocked(false)
@@ -72,7 +72,7 @@ extension AzuroseIosBackend {
             break
         }
 
-        // 2. Local formats decoded via Rust PCM (DSF, DFF, Ogg Vorbis)
+        // 2. Local formats decoded via Rust PCM (DSF, DFF, Ogg Vorbis, Opus)
         if let localURL = resolvedLocalURL(for: item),
            Self.rustPcmExtensions.contains(localURL.pathExtension.lowercased())
         {
@@ -324,7 +324,6 @@ extension AzuroseIosBackend {
             return
         }
 
-        let epoch = loadEpoch
         activePcmPump = pump
         activeFileFormat = format
         currentItem = item
@@ -344,12 +343,7 @@ extension AzuroseIosBackend {
             self.lockedGainDb = gainDb
         }
         applyActiveNodeVolumeLocked()
-        pump.start(on: activeNode) { [weak self] in
-            self?.audioQueue.async { [weak self] in
-                guard let self = self, !self.released, self.loadEpoch == epoch else { return }
-                self.finishActivePlaybackAtEndLocked()
-            }
-        }
+        startPumpLocked(pump, on: activeNode)
         if autoplay {
             activeNode.play()
         }
@@ -373,7 +367,7 @@ extension AzuroseIosBackend {
         activeSegmentStartS = 0
         activeScheduledFrameCount = 0
         activeEntry = nil
-        scheduledNextEntry = nil
+        dropScheduledNextLocked()
         withLock {
             self.lockedKey = nil
             self.lockedFormat = nil

@@ -16,9 +16,10 @@ let iosBackendLog = Logger(subsystem: "dev.okarin.azurose", category: "ios-backe
 /// sparePlayer   ─┘                         └─> mainMixerNode ─> outputNode
 /// ```
 ///
-/// - **Gapless:** `setNext` schedules the next `AVAudioFile` on the active
-///   `AVAudioPlayerNode`; its completion callback reports `advanced` when the queued item
-///   takes over on the same node (or `ended` when nothing is queued).
+/// - **Gapless:** `setNext` queues the next track on the active `AVAudioPlayerNode` when both
+///   have the same sample rate and channel count: an `AVAudioFile`, or an `IosRustPcmPump`
+///   (DSD, Vorbis, Opus). Its predecessor's completion callback reports `advanced` (or `ended`
+///   when nothing is queued).
 /// - **Crossfade (`BackendDriven`):** `beginCrossfade` loads the incoming file on the spare
 ///   node and a 40 ms timer steps the same equal-power gain curve as the Rust core; when the
 ///   ramp completes `commitCrossfade` promotes the spare to the active node and reports
@@ -28,8 +29,8 @@ let iosBackendLog = Logger(subsystem: "dev.okarin.azurose", category: "ios-backe
 ///   chain are bypassed.
 /// - **ReplayGain:** per-item gain is combined with the app volume (clip-safe linear gain
 ///   on the active player node's `volume`).
-/// - **Formats:** `AVAudioFile` opens FLAC, ALAC, AAC/M4A, MP3, WAV and AIFF. Ogg/Opus,
-///   DSD, APE and WavPack fail cleanly with a readable error event.
+/// - **Formats:** `AVAudioFile` opens FLAC, ALAC, AAC/M4A, MP3, WAV and AIFF; Rust decodes DSD,
+///   Ogg Vorbis and Opus. WMA, APE and WavPack fail cleanly with a readable error event.
 /// - **Bit-perfect:** iOS never claims bit-perfect. `caps().bitPerfect` is `.unverified`;
 ///   status reports "Sample-rate matched" only when `AVAudioSession.sampleRate` equals the
 ///   file rate, otherwise "Shared output".
@@ -89,81 +90,13 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
 
     // MARK: - Audio-queue playback state
 
-    struct PlaybackEntry {
-        let id: UInt64
-        let epoch: UInt64
-        let item: MediaItemU
-        var gainDb: Double?
-        let format: AudioFormatInfoU
-        let durationS: Double
-        let url: URL
-        let file: AVAudioFile
-        let fileFormat: AVAudioFormat
-    }
-
-    struct FadeIncoming {
-        enum Payload {
-            case file(PlaybackEntry)
-            case pcm(item: MediaItemU, pump: IosRustPcmPump, gainDb: Double?)
-        }
-
-        var payload: Payload
-        var startedUptime: Double
-
-        var item: MediaItemU {
-            switch payload {
-            case .file(let e): return e.item
-            case .pcm(let item, _, _): return item
-            }
-        }
-
-        var gainDb: Double? {
-            get {
-                switch payload {
-                case .file(let e): return e.gainDb
-                case .pcm(_, _, let g): return g
-                }
-            }
-            set {
-                switch payload {
-                case .file(var e):
-                    e.gainDb = newValue
-                    payload = .file(e)
-                case .pcm(let item, let pump, _):
-                    payload = .pcm(item: item, pump: pump, gainDb: newValue)
-                }
-            }
-        }
-
-        var format: AudioFormatInfoU {
-            switch payload {
-            case .file(let e): return e.format
-            case .pcm(_, let pump, _): return pump.formatInfo
-            }
-        }
-
-        var durationS: Double {
-            switch payload {
-            case .file(let e): return e.durationS
-            case .pcm(_, let pump, _): return pump.durationS
-            }
-        }
-
-        var fileFormat: AVAudioFormat {
-            switch payload {
-            case .file(let e): return e.fileFormat
-            case .pcm(_, let pump, _): return pump.format
-            }
-        }
-    }
-
     enum LoadedAudioFile {
         case ok(url: URL, file: AVAudioFile)
         case failure(String)
     }
 
     var activeEntry: PlaybackEntry?
-    var scheduledNextEntry: PlaybackEntry?
+    var scheduledNext: ScheduledNext?
     var activePcmPump: IosRustPcmPump?
     var nextItem: MediaItemU?
     var loadEpoch: UInt64 = 0
@@ -228,12 +161,12 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
     /// Extensions decoded through Rust (`IosPcmDecoder` → `AVAudioPlayerNode`) because Apple's
     /// `AVAudioFile` does not open them natively.
     static let rustPcmExtensions: Set<String> = [
-        "dsf", "dff", "ogg", "oga",
+        "dsf", "dff", "ogg", "oga", "opus",
     ]
 
     /// Extensions neither CoreAudio nor the embedded Rust decoders support yet.
     static let unsupportedExtensions: Set<String> = [
-        "opus", "ape", "wv", "wma", "mpc", "tak", "tta",
+        "ape", "wv", "wma", "mpc", "tak", "tta",
     ]
 
     var activeNode: AVAudioPlayerNode { activeUsesSpare ? spareNode : primaryNode }

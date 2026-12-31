@@ -87,16 +87,16 @@ const TrackRow _flac = TrackRow(
   artistKey: 'aster',
 );
 
-const TrackRow _opus = TrackRow(
-  key: 'root:music/lossy-two.opus',
+const TrackRow _ape = TrackRow(
+  key: 'root:music/lossy-two.ape',
   title: 'Lossy Two',
   artist: 'Aster',
   album: 'Bloom',
   durationS: 200,
   trackNumber: 2,
   discNumber: 1,
-  codec: 'Opus',
-  quality: 'Opus',
+  codec: 'APE',
+  quality: 'APE',
   year: 2024,
   artistKey: 'aster',
 );
@@ -227,6 +227,8 @@ void main() {
         'root:music/song.ogg',
         'root:music/song.oga',
         'root:music/song.OGG',
+        'root:music/song.opus',
+        'root:music/song.OPUS',
         'root:music/song.dsf',
         'root:music/song.dff',
         'root:music/song.dsd',
@@ -237,18 +239,17 @@ void main() {
       expect(_ios.supportsAudioFormat('FLAC'), isTrue);
       expect(_ios.supportsAudioFormat('ALAC'), isTrue);
       expect(_ios.supportsAudioFormat('Ogg Vorbis'), isTrue);
+      expect(_ios.supportsAudioFormat('Opus'), isTrue);
       expect(_ios.supportsAudioFormat('DSD64'), isTrue);
 
       for (final String path in <String>[
-        'root:music/song.opus',
         'root:music/song.ape',
         'root:music/song.wv',
         'root:music/song.mpc',
-        'root:music/song.OPUS',
+        'root:music/song.APE',
       ]) {
         expect(_ios.supportsAudioFormat(path), isFalse, reason: path);
       }
-      expect(_ios.supportsAudioFormat('Opus'), isFalse);
       expect(_ios.supportsAudioFormat('WavPack'), isFalse);
       expect(_ios.supportsAudioFormat('Musepack'), isFalse);
 
@@ -278,7 +279,7 @@ void main() {
         );
       }
       expect(
-        _ios.supportsAudioFormat('root:music/flac_test', codec: 'Opus'),
+        _ios.supportsAudioFormat('root:music/flac_test', codec: 'APE'),
         isFalse,
         reason: 'extensionless filename is not a FLAC extension',
       );
@@ -406,12 +407,12 @@ void main() {
             capabilities: _ios,
             albums: const <AlbumSummary>[_album],
             artists: const <ArtistSummary>[_artist],
-            libraryTracks: const <TrackRow>[_flac, _opus],
+            libraryTracks: const <TrackRow>[_flac, _ape],
             albumTracks: <String, List<TrackRow>>{
-              _album.key: const <TrackRow>[_flac, _opus],
+              _album.key: const <TrackRow>[_flac, _ape],
             },
             artistTracks: <String, List<TrackRow>>{
-              'aster': const <TrackRow>[_flac, _opus],
+              'aster': const <TrackRow>[_flac, _ape],
             },
             searchPlaylists: const <PlaylistHit>[
               PlaylistHit(
@@ -458,7 +459,7 @@ void main() {
           await _go(tester, LibraryRoutes.artist('aster'));
           await _expectClean(tester, '$host artist @ $scale');
 
-          bridge.playlistTracks[7] = const <TrackRow>[_flac, _opus];
+          bridge.playlistTracks[7] = const <TrackRow>[_flac, _ape];
           bridge.collectionsResult = const CollectionsSnapshot(
             generation: 1,
             liked: <String>['root:music/aster-one.flac'],
@@ -600,9 +601,9 @@ void main() {
         ),
         capabilities: _ios,
         albums: const <AlbumSummary>[_album],
-        libraryTracks: const <TrackRow>[_flac, _opus, _wavpackNoExtension],
+        libraryTracks: const <TrackRow>[_flac, _ape, _wavpackNoExtension],
         albumTracks: <String, List<TrackRow>>{
-          _album.key: const <TrackRow>[_flac, _opus, _wavpackNoExtension],
+          _album.key: const <TrackRow>[_flac, _ape, _wavpackNoExtension],
         },
       );
       await _go(tester, LibraryRoutes.libraryTab('tracks'));
@@ -658,7 +659,7 @@ void main() {
         hasLength(1),
       );
 
-      bridge.playlistTracks[7] = const <TrackRow>[_flac, _opus];
+      bridge.playlistTracks[7] = const <TrackRow>[_flac, _ape];
       bridge.collectionsResult = const CollectionsSnapshot(
         generation: 1,
         liked: <String>[],
@@ -668,7 +669,7 @@ void main() {
             name: 'Road trip',
             trackIds: <String>[
               'root:music/aster-one.flac',
-              'root:music/lossy-two.opus',
+              'root:music/lossy-two.ape',
             ],
           ),
         ],
@@ -706,7 +707,7 @@ void main() {
           size: const Size(390, 844),
           snapshot: testSnapshot(libraryGeneration: 1, libraryTrackCount: 2),
           capabilities: caps,
-          libraryTracks: const <TrackRow>[_flac, _opus],
+          libraryTracks: const <TrackRow>[_flac, _ape],
         );
         await _go(tester, LibraryRoutes.libraryTab('tracks'));
         expect(find.byTooltip('Not supported on iOS'), findsNothing);
@@ -741,7 +742,7 @@ void main() {
         ),
         capabilities: _ios,
         albums: const <AlbumSummary>[_album],
-        libraryTracks: const <TrackRow>[_flac, _opus],
+        libraryTracks: const <TrackRow>[_flac, _ape],
       );
       await _go(tester, LibraryRoutes.libraryTab('tracks'));
 
@@ -787,12 +788,12 @@ void main() {
         capabilities: _ios,
         albums: const <AlbumSummary>[_album],
         artists: const <ArtistSummary>[_artist],
-        libraryTracks: const <TrackRow>[_flac, _opus],
+        libraryTracks: const <TrackRow>[_flac, _ape],
         albumTracks: <String, List<TrackRow>>{
-          _album.key: const <TrackRow>[_flac, _opus],
+          _album.key: const <TrackRow>[_flac, _ape],
         },
         artistTracks: <String, List<TrackRow>>{
-          'aster': const <TrackRow>[_flac, _opus],
+          'aster': const <TrackRow>[_flac, _ape],
         },
       );
 
@@ -1463,7 +1464,7 @@ void main() {
         );
         expect(
           _ios.supportsAudioFormat('root:music/track', codec: 'Opus 1.4'),
-          isFalse,
+          isTrue,
         );
         expect(
           _ios.supportsAudioFormat('root:music/track', codec: 'APE 3.99'),
@@ -1474,10 +1475,10 @@ void main() {
           isTrue,
         );
         expect(_ios.supportsAudioFormat('Ogg Vorbis 1.3'), isTrue);
-        expect(_ios.supportsAudioFormat('Opus 1.4'), isFalse);
+        expect(_ios.supportsAudioFormat('Opus 1.4'), isTrue);
         expect(_ios.supportsAudioFormat('foggy', codec: 'FLAC'), isTrue);
         expect(
-          _ios.supportsAudioFormat('root:music/.opus', codec: 'FLAC'),
+          _ios.supportsAudioFormat('root:music/.ape', codec: 'FLAC'),
           isTrue,
         );
       },

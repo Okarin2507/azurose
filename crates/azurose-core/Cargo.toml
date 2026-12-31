@@ -13,8 +13,9 @@ default = []
 dsd = []
 # `watcher.rs`: folder watching through `notify` + `tokio` (desktop directory roots).
 fs-watch = ["dep:notify", "dep:tokio"]
-# `replaygain::decode`: in-process Symphonia decoding for the ReplayGain scan (ADR 0003 R1).
-rg-scan = ["dep:symphonia"]
+# `replaygain::decode`: in-process Symphonia decoding for the ReplayGain scan (ADR 0003 R1), and
+# `opus`: the Opus decoder added to it.
+rg-scan = ["dep:symphonia", "dep:symphonia-opus"]
 # The tag_writer fd backend (Android SAF descriptors, iOS security-scoped files): `write_fd`,
 # `RewriteTarget` and the ReplayGain apply fd path. The path backend stays in every build.
 fd-io = []
@@ -45,3 +46,4 @@ libc = "0.2"
 notify = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 symphonia = { workspace = true, optional = true }
+symphonia-opus = { workspace = true, optional = true }

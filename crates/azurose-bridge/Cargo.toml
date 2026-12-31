@@ -53,10 +53,11 @@ android_logger = "0.15"
 azurose-usb.workspace = true
 tracing = { workspace = true, features = ["log"] }
 
-# Streaming PCM decoder for formats AVAudioFile does not decode natively on iOS (Ogg Vorbis,
-# DSD via `azurose-core`, etc.); also built on host targets so unit tests and Swift uniffi
+# Streaming PCM decoder for formats AVAudioFile does not decode natively on iOS (Ogg Vorbis, Opus
+# and DSD via `azurose-core`); also built on host targets so unit tests and Swift uniffi
 # binding generation cover it without touching Android bindings.
 [target.'cfg(not(target_os = "android"))'.dependencies]
+azurose-core = { workspace = true, features = ["rg-scan"] }
 symphonia.workspace = true
 
 # The desktop host: exactly what `azurose-cli` wires into `EngineOptions` on Linux. Other

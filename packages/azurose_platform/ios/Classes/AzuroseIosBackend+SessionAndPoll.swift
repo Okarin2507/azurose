@@ -129,8 +129,8 @@ extension AzuroseIosBackend {
             pump.stop()
             primaryNode.stop()
             spareNode.stop()
+            dropScheduledNextLocked()
             loadEpoch &+= 1
-            let epoch = loadEpoch
             let format = pump.format
             rebuildGraphConnectionsLocked(activeFormat: format, spareTargetFormat: nil, force: true)
             let actualStartS = (try? pump.seek(seconds: position)) ?? position
@@ -142,12 +142,7 @@ extension AzuroseIosBackend {
             currentAnchorUptime = Self.uptime()
             setLocalPlayingLocked(wasPlaying)
             applyActiveNodeVolumeLocked()
-            pump.start(on: activeNode) { [weak self] in
-                self?.audioQueue.async { [weak self] in
-                    guard let self = self, !self.released, self.loadEpoch == epoch else { return }
-                    self.finishActivePlaybackAtEndLocked()
-                }
-            }
+            startPumpLocked(pump, on: activeNode)
             if wasPlaying {
                 guard ensureEngineStartedLocked() else {
                     emit(makeEvent(
@@ -161,6 +156,7 @@ extension AzuroseIosBackend {
                 }
                 activeNode.play()
             }
+            scheduleGaplessNextLocked()
             lastPolledPositionS = -1
             emit(makeEvent(kind: "stream_info", streamInfo: currentStreamInfo()))
             emit(makeEvent(kind: "status", status: currentOutputStatus()))
@@ -173,7 +169,7 @@ extension AzuroseIosBackend {
         let epoch = loadEpoch
         let savedNext = nextItem
         activeEntry = nil
-        scheduledNextEntry = nil
+        dropScheduledNextLocked()
         withLock { self.lockedFadeAbort = false }
 
         let reopenURL: URL

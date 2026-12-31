@@ -57,11 +57,14 @@ Swift 5.9+ source compiled in Swift 5 language mode because Xcode's `SWIFT_VERSI
 accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait with
 `AVAudioEngine` and adds Now Playing + security-scoped library roots:
 
-- `AzuroseIosBackend.swift` (+ `AzuroseIosBackend+{Graph,Load,QueueControl,FadeAndDsp,SessionAndPoll}.swift`) — the uniffi `MobilePlaybackBackend`:
+- `AzuroseIosBackend.swift` (+ `AzuroseIosBackend+{Graph,Load,QueueControl,FadeAndDsp,SessionAndPoll,TrackPayload}.swift`) — the uniffi `MobilePlaybackBackend`:
   - Graph: `primaryPlayer` + `sparePlayer` → `crossfadeMixer` → `AVAudioUnitEQ` (32 bands,
     bypassed when PEQ is off) → `mainMixerNode` → `outputNode`.
-  - **Gapless:** `setNext` schedules the next `AVAudioFile` on the active
-    `AVAudioPlayerNode`; its completion reports `advanced` for the queued item or `ended`.
+  - **Gapless:** `setNext` queues the next track on the active `AVAudioPlayerNode` when both have
+    the same sample rate and channel count, for `AVAudioFile` and Rust-decoded (DSD/Ogg) tracks in
+    any order; its completion reports `advanced` for the queued item or `ended`. A next track waits
+    until an active `IosRustPcmPump` has put its last buffer on the node, and DSD → DSD carries the
+    decimation filter over (`IosPcmDecoder.continueFrom`).
   - **Crossfade (`BackendDriven`):** `beginCrossfade` loads the incoming file (either
     `AVAudioFile` or `IosRustPcmPump` for DSD/Ogg) on the spare node and steps the equal-power
     ramp on a 40 ms timer; `commitCrossfade` promotes the spare and emits `crossfade_completed`;
@@ -71,16 +74,19 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
     biquad cascade on YouTube Music streams), **ReplayGain** + app volume folded into the player
     node's clip-safe linear `volume` (`pow(10, dB / 20)`), **position polling** on the engine's
     interval, **configuration-change** graph rebuild (for both `AVAudioFile` and Rust PCM tracks),
-    and unsupported-format errors (`opus`/`ape`/`wv`/`mpc` fail cleanly).
-  - **Rust PCM decoding (`IosRustPcmPump.swift`):** DSD (`.dsf`/`.dff`) and Ogg Vorbis
-    (`.ogg`/`.oga`) decode through UniFFI `IosPcmDecoder` (`azurose-core::dsd_pcm` + `symphonia`)
-    and stream float32 buffers into `AVAudioPlayerNode`, sharing PEQ, ReplayGain, crossfade and routing.
+    and unsupported-format errors (`wma`/`ape`/`wv`/`mpc` fail cleanly).
+  - **Rust PCM decoding (`IosRustPcmPump.swift`):** DSD (`.dsf`/`.dff`), Ogg Vorbis
+    (`.ogg`/`.oga`) and Opus (`.opus`) decode through UniFFI `IosPcmDecoder`
+    (`azurose-core::dsd_pcm`, `symphonia`, `symphonia-opus`; surround is mixed down to stereo) and stream float32 buffers into `AVAudioPlayerNode`, sharing PEQ, ReplayGain, crossfade and routing.
   - **YouTube Music streaming & video (`IosStreamPlayer.swift`, `IosStreamPeqTap.swift`,
-    `IosGooglevideoLoader.swift`, `IosStreamTempBuffer.swift`, `IosVideoTextureChannel.swift`,
+    `IosGooglevideoLoader.swift`, `IosGooglevideoSessionDelegate.swift`,
+    `IosStreamRangeCursor.swift`, `IosStreamTempBuffer.swift`, `IosVideoTextureChannel.swift`,
     `IosYtmSignIn.swift`):** Opt-in on iOS (off by default, with a user-responsibility warning
     dialog in Settings → Online). Streams MP4/AAC audio (with live 32-band PEQ via
     `MTAudioProcessingTap`) and optional synchronized H.264 music video over HTTPS (`azurose-gv://`
-    resource loader with client-matching headers and 1 MiB chunked Range requests). Audio streams
+    resource loader with client-matching headers and 4 MiB chunked Range requests). Bytes reach
+    `AVPlayer` while they download, never after a whole chunk, and playback starts on the first
+    buffered audio (`playImmediately`). Audio streams
     up to 64 MiB sequentially buffer into a temporary file (`IosStreamTempBuffer`), and once the
     active track finishes buffering, `IosStreamPlayer` preloads the next queued stream (`setNext`)
     in the background for near-instant transitions and skips. Optional video renders via
@@ -88,7 +94,7 @@ accepts `5.0`/`6.0`) implements the same `MobilePlaybackBackend` foreign trait w
     detaching while backgrounded so audio keeps playing smoothly with the screen locked. In-app
     Google sign-in runs in a non-persistent `WKWebView` modal (`signInYtm`).
   - Supported formats: FLAC, ALAC, AAC/M4A, MP3, WAV, AIFF (`AVAudioFile`), plus DSD
-    (`.dsf`/`.dff`) and Ogg Vorbis (`.ogg`/`.oga`) via `IosPcmDecoder`.
+    (`.dsf`/`.dff`), Ogg Vorbis (`.ogg`/`.oga`) and Opus (`.opus`) via `IosPcmDecoder`.
   - Capabilities: `bitPerfect = .unverified`, `gapless = true`,
     `crossfade = .backendDriven`, `peqStage = .backend`, `dsd = .pcmConvert`,
     `hwVolume = false`, `video = true`.

@@ -284,8 +284,8 @@ The available caps must show the sample-rate-matched wording, not a bit-perfect 
       DAC supports the rate; a DAC that refuses a rate may fall back — record the cap).
 - [ ] Switch between rates within one album/queue and with the screen locked; playback
       recovers cleanly after the route/session change.
-- [ ] Confirm the app never shows bit-perfect, exclusive-USB, DSD or unsupported-format
-      claims on iOS; unsupported formats (Ogg Vorbis, DSD, APE, WavPack) are greyed out.
+- [ ] Confirm the app never shows bit-perfect, exclusive-USB, DSD-output or unsupported-format
+      claims on iOS; Ogg Vorbis, Opus and DSD (converted to PCM) play.
 
 ### 5.6 PEQ (and ReplayGain)
 
@@ -307,6 +307,11 @@ The available caps must show the sample-rate-matched wording, not a bit-perfect 
 - [ ] Set crossfade to a nonzero duration (e.g. 3 s) and play two tracks from different
       albums: the mix is smooth (two-node ramp, `BackendDriven` caps reported), with no
       position/queue desync in the UI.
+- [ ] Repeat with consecutive Ogg Vorbis tracks, consecutive Opus tracks and consecutive DSD
+      tracks of the same rate: no gap and no click at the join, and the title changes with the audio.
+- [ ] Seek close to the end of an Ogg, an Opus and a DSD track: the next track still follows without a gap.
+- [ ] With YouTube Music enabled, start a track that has not been played before on Wi-Fi and on
+      mobile data: note the time to first sound, then seek ahead and skip to the next track.
 - [ ] Set crossfade to 0 / disable it: tracks transition gaplessly at track boundaries;
       next/previous at the boundary behaves correctly.
 - [ ] Lock the screen during a gapless/crossfade transition: no crash, no stuck fades, and
