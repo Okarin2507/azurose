@@ -73,10 +73,6 @@ class PlaylistMasterSection extends ConsumerWidget {
           ListTile(
             title: Text(l10n.playlistsEmpty),
             subtitle: Text(l10n.playlistsEmptyBody),
-            trailing: TextButton(
-              onPressed: onCreatePlaylist,
-              child: Text(l10n.actionNewPlaylist),
-            ),
           ),
         for (final PlaylistData playlist in custom)
           CatalogueDropTarget(

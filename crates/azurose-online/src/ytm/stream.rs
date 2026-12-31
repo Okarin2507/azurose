@@ -71,10 +71,14 @@ const PLAYER_PREWARM_COOLDOWN: Duration = Duration::from_secs(45);
 
 /// Best-effort background DNS + TCP + TLS pre-warm of `music.youtube.com` and `www.youtube.com`
 /// on the shared Innertube/player API pool so the first `/youtubei/v1/player` tap starts
-/// immediately without a cold TLS handshake.
-pub(crate) fn prewarm_tls_connections(signed_in: bool) {
+/// immediately without a cold TLS handshake. Returns `true` when the cooldown elapsed and a
+/// pre-warm was scheduled.
+pub(crate) fn prewarm_tls_connections(signed_in: bool) -> bool {
     #[cfg(test)]
-    let _ = signed_in;
+    {
+        let _ = signed_in;
+        false
+    }
     #[cfg(not(test))]
     {
         let now = Instant::now();
@@ -82,7 +86,7 @@ pub(crate) fn prewarm_tls_connections(signed_in: bool) {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if guard.is_some_and(|at| now.saturating_duration_since(at) < PLAYER_PREWARM_COOLDOWN) {
-            return;
+            return false;
         }
         *guard = Some(now);
         drop(guard);
@@ -107,14 +111,17 @@ pub(crate) fn prewarm_tls_connections(signed_in: bool) {
                     });
                 });
             });
+        true
     }
 }
 
 /// Pre-warms the shared TLS pool and (when signed in) the embedded JS solver in the background.
 pub(crate) fn prewarm_player_connection(signed_in: bool) {
-    prewarm_tls_connections(signed_in);
+    let triggered = prewarm_tls_connections(signed_in);
+    #[cfg(test)]
+    let _ = triggered;
     #[cfg(not(test))]
-    if signed_in {
+    if triggered && signed_in {
         let _ = std::thread::Builder::new()
             .name("ytm-solver-prewarm".to_owned())
             .spawn(move || {

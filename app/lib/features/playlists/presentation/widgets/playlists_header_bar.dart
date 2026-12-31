@@ -33,43 +33,56 @@ class PlaylistsHeaderBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 10),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 38),
-        child: Row(
-          children: <Widget>[
-            Text(
-              l10n.navPlaylists,
-              style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(width: 12),
-            DecoratedBox(
-              decoration: ShapeDecoration(
-                shape: const StadiumBorder(),
-                color: scheme.surfaceContainerHigh,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Text(
-                  l10n.playlistsCounts(customCount, smartCount),
-                  style: text.labelMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
+        child: SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: <Widget>[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    l10n.navPlaylists,
+                    style: text.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                  const SizedBox(width: 12),
+                  DecoratedBox(
+                    decoration: ShapeDecoration(
+                      shape: const StadiumBorder(),
+                      color: scheme.surfaceContainerHigh,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        l10n.playlistsCounts(customCount, smartCount),
+                        style: text.labelMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Tooltip(
+                message: l10n.playlistImportLink,
+                child: FilledButton.tonalIcon(
+                  onPressed: onImportLink,
+                  icon: const Icon(AzuroseIcons.smartDisplay, size: 18),
+                  label: Text(l10n.playlistImportLink),
                 ),
               ),
-            ),
-            const Spacer(),
-            Tooltip(
-              message: l10n.playlistImportLink,
-              child: FilledButton.tonalIcon(
-                onPressed: onImportLink,
-                icon: const Icon(AzuroseIcons.smartDisplay, size: 18),
-                label: Text(l10n.playlistImportLink),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
