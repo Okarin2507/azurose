@@ -85,7 +85,7 @@ class _TitleBarState extends ConsumerState<TitleBar> {
           builder: (BuildContext context, bool maximized, Widget? _) =>
               IconButton(
                 icon: Icon(
-                  maximized ? AzuroseIcons.filterNone : AzuroseIcons.maximize,
+                  maximized ? AzuroseIcons.filterNone : AzuroseIcons.cropSquare,
                 ),
                 tooltip: maximized ? l10n.windowRestore : l10n.windowMaximize,
                 onPressed: () => controls.toggleMaximized().ignore(),

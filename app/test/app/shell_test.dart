@@ -53,7 +53,7 @@ void main() {
       expect(find.byType(TitleBar), findsOneWidget);
       expect(_inTitleBar(find.byType(SearchBar)), findsNothing);
       expect(_inTitleBar(find.byIcon(AzuroseIcons.minimize)), findsOneWidget);
-      expect(_inTitleBar(find.byIcon(AzuroseIcons.maximize)), findsOneWidget);
+      expect(_inTitleBar(find.byIcon(AzuroseIcons.cropSquare)), findsOneWidget);
       expect(_inTitleBar(find.byIcon(AzuroseIcons.close)), findsOneWidget);
     });
 
@@ -108,7 +108,7 @@ void main() {
 
       // The runner reported maximised at startup: restore glyph, not maximise.
       expect(_inTopBar(find.byIcon(AzuroseIcons.filterNone)), findsOneWidget);
-      expect(_inTopBar(find.byIcon(AzuroseIcons.maximize)), findsNothing);
+      expect(_inTopBar(find.byIcon(AzuroseIcons.cropSquare)), findsNothing);
 
       await tester.tap(_inTopBar(find.byIcon(AzuroseIcons.minimize)));
       await tester.pumpAndSettle();
@@ -126,7 +126,7 @@ void main() {
     ) async {
       await pumpApp(tester, size: const Size(1000, 800), snapshot: _playing());
       await tester.pumpAndSettle();
-      expect(_inTopBar(find.byIcon(AzuroseIcons.maximize)), findsOneWidget);
+      expect(_inTopBar(find.byIcon(AzuroseIcons.cropSquare)), findsOneWidget);
 
       await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
         'azurose/window',
@@ -140,7 +140,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_inTopBar(find.byIcon(AzuroseIcons.filterNone)), findsOneWidget);
-      expect(_inTopBar(find.byIcon(AzuroseIcons.maximize)), findsNothing);
+      expect(_inTopBar(find.byIcon(AzuroseIcons.cropSquare)), findsNothing);
     });
 
     for (final double width in <double>[600, 800, 1024, 1280, 1440, 1920]) {

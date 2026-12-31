@@ -276,7 +276,7 @@ class DesktopTopNav extends ConsumerWidget {
                       context,
                       icon: maximized
                           ? AzuroseIcons.filterNone
-                          : AzuroseIcons.maximize,
+                          : AzuroseIcons.cropSquare,
                       tooltip: maximized
                           ? l10n.windowRestore
                           : l10n.windowMaximize,

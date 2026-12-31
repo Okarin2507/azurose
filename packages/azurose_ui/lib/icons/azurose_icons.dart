@@ -239,8 +239,10 @@ abstract final class AzuroseIcons {
     fontFamily: _family,
     fontPackage: _package,
   );
-  static const IconData maximize = IconData(
-    0xe930,
+  /// A square: the window-maximise glyph. Material's own `maximize` glyph is only
+  /// a line along the top edge.
+  static const IconData cropSquare = IconData(
+    0xe3c6,
     fontFamily: _family,
     fontPackage: _package,
   );
@@ -327,7 +329,7 @@ abstract final class AzuroseIcons {
     'drag_indicator': dragIndicator,
     'menu': menu,
     'minimize': minimize,
-    'maximize': maximize,
+    'crop_square': cropSquare,
     'filter_none': filterNone,
     'speaker': speaker,
     'playlist_add': playlistAdd,

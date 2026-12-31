@@ -99,6 +99,13 @@ static bool window_arg_int(FlValue* args, const char* key, int64_t* out) {
   return false;
 }
 
+// Client-side decorations (see remove_system_title_bar): the style class that
+// marks such a window, and the width of its shadow on each side, which is also
+// the edge resize area. GTK counts that shadow inside size limits, so
+// apply_window_size_limits adds it back.
+static const char* const kClientDecorationClass = "azurose-csd";
+static const int kShadowMargin = 18;
+
 // WP5.20b (S12): normal desktop limits (UX-D3 480x560) versus the compact
 // mini-player limits (340x128 .. 520x220). Passing max_w <= 0 leaves the
 // maximum unconstrained (GdkGeometry mask has no GDK_HINT_MAX_SIZE).
@@ -106,6 +113,17 @@ static void apply_window_size_limits(GtkWindow* window, int min_w, int min_h,
                                      int max_w, int max_h) {
   if (window == nullptr) {
     return;
+  }
+  if (gtk_style_context_has_class(
+          gtk_widget_get_style_context(GTK_WIDGET(window)),
+          kClientDecorationClass)) {
+    const int shadow = 2 * kShadowMargin;
+    min_w += shadow;
+    min_h += shadow;
+    if (max_w > 0 && max_h > 0) {
+      max_w += shadow;
+      max_h += shadow;
+    }
   }
   gtk_widget_set_size_request(GTK_WIDGET(window), min_w, min_h);
   GdkGeometry geometry = {};
@@ -441,6 +459,43 @@ static gboolean window_state_event(GtkWidget* widget,
   return FALSE;
 }
 
+// WP5.1 (O-06): removes the system title bar; the Dart title bar replaces it.
+// Must run before the window is realized.
+//
+// GTK3 on Wayland asks for server-side decorations unless the window carries its
+// own title bar widget, even with decorated=FALSE, so KWin (and any compositor
+// that prefers server-side decorations) would still draw its title bar above
+// ours. There, a never-shown title bar widget switches the window to client-side
+// decorations; the window stays "decorated" so GTK keeps the shadow that holds
+// the edge resize handles. Everywhere else decorated=FALSE is honoured.
+static void remove_system_title_bar(GtkWindow* window) {
+#ifdef GDK_WINDOWING_WAYLAND
+  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+  if (GDK_IS_WAYLAND_DISPLAY(display) &&
+      gdk_wayland_display_prefers_ssd(display)) {
+    GtkWidget* no_title_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_no_show_all(no_title_bar, TRUE);
+    gtk_window_set_titlebar(window, no_title_bar);
+
+    // Pin the shadow to a known width, whatever the GTK theme draws.
+    gtk_style_context_add_class(
+        gtk_widget_get_style_context(GTK_WIDGET(window)),
+        kClientDecorationClass);
+    g_autofree gchar* css = g_strdup_printf(
+        ".%s decoration { margin: %dpx; border: none; border-radius: 0; "
+        "box-shadow: 0 0 6px 1px rgba(0, 0, 0, 0.45); }",
+        kClientDecorationClass, kShadowMargin);
+    g_autoptr(GtkCssProvider) provider = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(provider, css, -1, nullptr);
+    gtk_style_context_add_provider_for_screen(
+        gtk_widget_get_screen(GTK_WIDGET(window)), GTK_STYLE_PROVIDER(provider),
+        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    return;
+  }
+#endif
+  gtk_window_set_decorated(window, FALSE);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -458,8 +513,6 @@ static void my_application_activate(GApplication* application) {
   // stays as the restore size when a window manager honours the maximize hint; without one,
   // the window is given the monitor's work area below so it still fills the screen.
   gtk_window_set_default_size(window, 1280, 720);
-  // UX_SPEC UX-D3: the window may shrink into Compact, but not below 480x560 dp.
-  gtk_widget_set_size_request(GTK_WIDGET(window), 480, 560);
 
   GdkMonitor* monitor = launch_monitor();
   if (monitor != nullptr) {
@@ -473,22 +526,15 @@ static void my_application_activate(GApplication* application) {
   }
   gtk_window_maximize(window);
 
-  // If you want to use a header bar, uncomment the following lines.
-  // Header bars are commonly used in GNOME based desktop environments and
-  // allow additional widgets to be added to the title bar.
-  // See https://docs.gtk.org/gtk3/class.HeaderBar.html
-  // GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-  // gtk_widget_show(GTK_WIDGET(header_bar));
-  // gtk_header_bar_set_show_close_button(header_bar, TRUE);
-  // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
-
   gtk_window_set_title(window, "Azurose");
 
   // WP5.1 (O-06): borderless. The Dart title bar (app/lib/app/shell/
   // title_bar.dart) carries the drag region and the window buttons over the
   // "azurose/window" channel below. Maximise-on-start and the bare-X
   // work-area sizing above are unchanged (D-25).
-  gtk_window_set_decorated(window, FALSE);
+  remove_system_title_bar(window);
+  // UX_SPEC UX-D3: the window may shrink into Compact, but not below 480x560 dp.
+  apply_window_size_limits(window, 480, 560, 0, 0);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   // WP5.1 (O-08, coordinator decision under D-24): Skia/GL is the Linux
