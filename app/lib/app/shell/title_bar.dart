@@ -1,24 +1,19 @@
 /// The borderless desktop title bar (S1, UX_SPEC §4.1, O-06, WP5.1).
 ///
 /// A `surfaceContainerLow` region with a bottom hairline divider that carries
-/// the window drag and the official minimise / maximise-restore / close
-/// `IconButton`s. The GTK operations behind the buttons live in the Linux
-/// runner (`azurose/window` channel, `window_controls.dart`); double-clicking
-/// the drag area toggles maximisation, like a native title bar. The close
-/// button runs the embedder's cancelable exit request itself
-/// (`handleRequestAppExit`, then `exitApplication(required)` only on an exit
-/// answer) (review r1: `SystemNavigator.pop` on Linux quits the GTK app
-/// directly, bypassing the shutdown observer's flush and close-to-tray).
+/// the window drag and the shared `WindowButtons`. The GTK operations behind
+/// them live in the Linux runner (`azurose/window` channel,
+/// `window_controls.dart`); double-clicking the drag area toggles
+/// maximisation, like a native title bar.
 ///
 /// Used on compact desktop windows and on the full-player route; wide desktop
 /// windows use `DesktopTopNav`, and touch platforms have no title bar.
 library;
 
-import 'package:azurose/app/shell/window_close.dart';
+import 'package:azurose/app/shell/window_buttons.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
-import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/azurose_logo.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -72,33 +67,6 @@ class _TitleBarState extends ConsumerState<TitleBar> {
     final WindowControls controls = ref.read(windowControlsProvider);
     final double width = MediaQuery.sizeOf(context).width;
 
-    final Widget windowButtons = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        IconButton(
-          icon: const Icon(AzuroseIcons.minimize),
-          tooltip: l10n.windowMinimize,
-          onPressed: () => controls.minimize().ignore(),
-        ),
-        ValueListenableBuilder<bool>(
-          valueListenable: controls.maximized,
-          builder: (BuildContext context, bool maximized, Widget? _) =>
-              IconButton(
-                icon: Icon(
-                  maximized ? AzuroseIcons.filterNone : AzuroseIcons.cropSquare,
-                ),
-                tooltip: maximized ? l10n.windowRestore : l10n.windowMaximize,
-                onPressed: () => controls.toggleMaximized().ignore(),
-              ),
-        ),
-        IconButton(
-          icon: const Icon(AzuroseIcons.close),
-          tooltip: l10n.windowClose,
-          onPressed: closeWindow,
-        ),
-      ],
-    );
-
     return Material(
       // Tonal title bar that reads as one piece with the shell below it.
       color: scheme.surfaceContainerLow,
@@ -146,7 +114,7 @@ class _TitleBarState extends ConsumerState<TitleBar> {
                     style: text.titleSmall?.copyWith(color: scheme.onSurface),
                   ),
                   const Spacer(),
-                  if (widget.showWindowButtons) windowButtons,
+                  if (widget.showWindowButtons) const WindowButtons(),
                 ],
               ),
             ],
