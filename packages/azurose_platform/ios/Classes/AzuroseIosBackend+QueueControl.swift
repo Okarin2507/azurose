@@ -19,79 +19,91 @@ extension AzuroseIosBackend {
             iosBackendLog.info("setNext recorded during crossfade")
             return
         }
-        guard let newItem = item else {
-            if scheduledNextEntry != nil {
-                iosBackendLog.info("clearing gapless next: rescheduling active track")
-                let position = accuratePlayerPositionLocked()
-                let wasPlaying = localPlaying
-                _ = rescheduleActiveLocked(fromPositionS: position, resumePlaying: wasPlaying)
+        if let existing = scheduledNext {
+            if let newItem = item, existing.payload.item.key == newItem.key {
+                placeScheduledNextIfReadyLocked()
+                return
             }
-            return
-        }
-        if let existing = scheduledNextEntry, existing.item.key == newItem.key {
-            return
-        }
-        if scheduledNextEntry != nil {
-            iosBackendLog.info("replacing gapless next: rescheduling active track")
-            let position = accuratePlayerPositionLocked()
-            let wasPlaying = localPlaying
-            _ = rescheduleActiveLocked(fromPositionS: position, resumePlaying: wasPlaying)
-            return
+            dropScheduledNextLocked()
+            if existing.onNode {
+                // The old next track is already queued on the node; only a flush removes it.
+                iosBackendLog.info("replacing gapless next: rescheduling active track")
+                let position = accuratePlayerPositionLocked()
+                _ = rescheduleActiveLocked(fromPositionS: position, resumePlaying: localPlaying)
+                return
+            }
         }
         scheduleGaplessNextLocked()
     }
 
+    /// Opens `nextItem` and queues it behind the active track, right away or, while a Rust pump
+    /// is still feeding the node, as soon as that pump has drained.
     func scheduleGaplessNextLocked() {
-        guard !released, !fadeActive, let item = nextItem, activeEntry != nil else {
+        guard !released, !fadeActive, scheduledNext == nil, let item = nextItem,
+              activeEntry != nil || activePcmPump != nil
+        else {
             return
         }
-        let url: URL
-        let file: AVAudioFile
-        switch openAudioFile(for: item) {
-        case .ok(let openedURL, let openedFile):
-            url = openedURL
-            file = openedFile
+        let payload: TrackPayload
+        switch openTrackLocked(item) {
+        case .ok(let opened):
+            payload = opened
         case .failure(let reason):
             iosBackendLog.info("gapless next \(item.key, privacy: .public) not scheduled: \(reason, privacy: .public)")
             return
         }
-        let format = file.processingFormat
-        guard formatsMatch(activeFileFormat, format) else {
+        guard formatsMatch(activeFileFormat, payload.fileFormat) else {
             iosBackendLog.info("gapless next \(item.key, privacy: .public) skipped: format differs from active track")
             return
         }
-        let durationS = Double(file.length) / format.sampleRate
-        let formatInfo = makeFormatInfo(url: url, format: format)
-        let gainDb = replayGainDb(for: item, chain: lockedDspChainValue())
-        let epoch = loadEpoch
-        let entryId = allocateEntryId()
-        let entry = PlaybackEntry(
-            id: entryId,
-            epoch: epoch,
-            item: item,
-            gainDb: gainDb,
-            format: formatInfo,
-            durationS: durationS,
-            url: url,
-            file: file,
-            fileFormat: format
-        )
-        let node = activeNode
-        node.scheduleFile(
-            file,
-            at: nil,
-            completionCallbackType: .dataPlayedBack
-        ) { [weak self] _ in
-            self?.entryCompleted(epoch: epoch, entryId: entryId)
-        }
-        scheduledNextEntry = entry
-        iosBackendLog.info("gapless next scheduled: \(item.key, privacy: .public)")
+        scheduledNext = ScheduledNext(payload: payload)
+        placeScheduledNextIfReadyLocked()
     }
 
-    func promoteScheduledNextLocked(_ next: PlaybackEntry) {
+    func placeScheduledNextIfReadyLocked() {
+        guard !fadeActive, let next = scheduledNext, !next.onNode else { return }
+        if let active = activePcmPump, !active.isDrained { return }
+        putScheduledNextOnNodeLocked()
+    }
+
+    private func putScheduledNextOnNodeLocked() {
+        guard let payload = scheduledNext?.payload else { return }
+        scheduledNext?.onNode = true
+        if let active = activePcmPump, let pump = payload.pump {
+            // DSD only: keep the decimation filter running across the join.
+            _ = pump.decoder.continueFrom(previous: active.decoder)
+        }
+        enqueueLocked(payload, on: activeNode)
+        iosBackendLog.info("gapless next scheduled: \(payload.item.key, privacy: .public)")
+    }
+
+    /// Forgets the gapless next track. Audio already on the node stays there until a node stop.
+    func dropScheduledNextLocked() {
+        scheduledNext?.payload.pump?.stop()
+        scheduledNext = nil
+    }
+
+    func promoteScheduledNextLocked() {
+        guard let scheduled = scheduledNext else { return }
+        if !scheduled.onNode {
+            // The active track ran out before the hand-over; start late rather than never.
+            putScheduledNextOnNodeLocked()
+        }
+        let next = scheduled.payload
         let now = Self.uptime()
-        activeEntry = next
-        scheduledNextEntry = nil
+        activeNodeSampleOrigin += activePcmPump?.scheduledFrameCount ?? activeScheduledFrameCount
+        activePcmPump?.stop()
+        switch next {
+        case .file(let entry):
+            activeEntry = entry
+            activePcmPump = nil
+            activeScheduledFrameCount = entry.file.length
+        case .pcm(_, let pump, _):
+            activeEntry = nil
+            activePcmPump = pump
+            activeScheduledFrameCount = 0
+        }
+        scheduledNext = nil
         nextItem = nil
         activeFileFormat = next.fileFormat
         currentItem = next.item
@@ -99,9 +111,7 @@ extension AzuroseIosBackend {
         let previousFormat = currentFormat
         currentFormat = next.format
         currentDurationS = next.durationS
-        activeNodeSampleOrigin += activeScheduledFrameCount
         activeSegmentStartS = 0
-        activeScheduledFrameCount = next.file.length
         currentBasePositionS = 0
         currentAnchorUptime = now
         setLocalPlayingLocked(true)
@@ -135,33 +145,7 @@ extension AzuroseIosBackend {
             lastPolledPositionS = -1
             return
         }
-        if let pump = activePcmPump {
-            iosBackendLog.info("seek rust-pcm to \(targetS)s")
-            let wasPlaying = localPlaying
-            loadEpoch &+= 1
-            let epoch = loadEpoch
-            pump.stop()
-            activeNode.stop()
-            let landed = (try? pump.seek(seconds: targetS)) ?? targetS
-            activeNodeSampleOrigin = 0
-            activeSegmentStartS = landed
-            currentBasePositionS = landed
-            currentAnchorUptime = Self.uptime()
-            setLocalPlayingLocked(wasPlaying)
-            applyActiveNodeVolumeLocked()
-            pump.start(on: activeNode) { [weak self] in
-                self?.audioQueue.async { [weak self] in
-                    guard let self = self, !self.released, self.loadEpoch == epoch else { return }
-                    self.finishActivePlaybackAtEndLocked()
-                }
-            }
-            if wasPlaying && ensureEngineStartedLocked() {
-                activeNode.play()
-            }
-            lastPolledPositionS = -1
-            return
-        }
-        guard activeEntry != nil else { return }
+        guard activeEntry != nil || activePcmPump != nil else { return }
         if fadeActive {
             cancelCrossfadeLocked(restoreVol: lockedVolumeValue(), muted: lockedMutedValue())
         }
@@ -173,6 +157,13 @@ extension AzuroseIosBackend {
 
     @discardableResult
     func rescheduleActiveLocked(fromPositionS target: Double?, resumePlaying: Bool) -> Bool {
+        if let pump = activePcmPump {
+            return restartActivePumpLocked(
+                pump,
+                fromPositionS: target ?? accuratePlayerPositionLocked(),
+                resumePlaying: resumePlaying
+            )
+        }
         guard !released, let active = activeEntry, let item = currentItem else { return false }
         let url: URL
         let file: AVAudioFile
@@ -200,8 +191,8 @@ extension AzuroseIosBackend {
         loadEpoch &+= 1
         let epoch = loadEpoch
         let node = activeNode
+        dropScheduledNextLocked()
         node.stop()
-        scheduledNextEntry = nil
         let startFrame = framePosition(
             forSeconds: targetS,
             sampleRate: format.sampleRate,
@@ -268,6 +259,38 @@ extension AzuroseIosBackend {
         return true
     }
 
+    /// `rescheduleActiveLocked` for a track that Rust decodes.
+    private func restartActivePumpLocked(
+        _ pump: IosRustPcmPump,
+        fromPositionS target: Double,
+        resumePlaying: Bool
+    ) -> Bool {
+        guard !released else { return false }
+        loadEpoch &+= 1
+        dropScheduledNextLocked()
+        pump.stop()
+        activeNode.stop()
+        let landed = (try? pump.seek(seconds: target)) ?? target
+        activeNodeSampleOrigin = 0
+        activeSegmentStartS = landed
+        activeScheduledFrameCount = 0
+        currentBasePositionS = landed
+        currentAnchorUptime = Self.uptime()
+        setLocalPlayingLocked(resumePlaying)
+        applyActiveNodeVolumeLocked()
+        startPumpLocked(pump, on: activeNode)
+        if resumePlaying {
+            guard ensureEngineStartedLocked() else {
+                setLocalPlayingLocked(false)
+                return false
+            }
+            activeNode.play()
+        }
+        scheduleGaplessNextLocked()
+        lastPolledPositionS = -1
+        return true
+    }
+
     func handleStopLocked() {
         fadeGeneration &+= 1
         fadeActive = false
@@ -288,7 +311,7 @@ extension AzuroseIosBackend {
         spareNode.volume = 0
         activeUsesSpare = false
         activeEntry = nil
-        scheduledNextEntry = nil
+        dropScheduledNextLocked()
         nextItem = nil
         activeFileFormat = nil
         setLocalPlayingLocked(false)
@@ -330,7 +353,7 @@ extension AzuroseIosBackend {
         primaryNode.stop()
         spareNode.stop()
         activeEntry = nil
-        scheduledNextEntry = nil
+        dropScheduledNextLocked()
         nextItem = nil
         currentItem = nil
         setLocalPlayingLocked(false)

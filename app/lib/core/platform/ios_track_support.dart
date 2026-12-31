@@ -1,8 +1,8 @@
 /// iOS unsupported-format row treatment (WP9.7, WP9.4 format policy).
 ///
-/// The iOS AVFoundation backend cannot decode Ogg Vorbis/Opus, DSD, APE,
-/// WavPack or Musepack; those rows are dimmed, labelled and non-interactive so
-/// tapping one never reaches a cryptic playback failure. Everywhere else the
+/// The iOS backend cannot decode APE, WavPack or Musepack; those rows are
+/// dimmed, labelled and non-interactive so tapping one never reaches a cryptic
+/// playback failure. Everywhere else the
 /// helpers are no-ops so goldens and behavior stay unchanged.
 library;
 

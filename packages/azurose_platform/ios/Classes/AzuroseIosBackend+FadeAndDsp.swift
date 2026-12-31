@@ -14,44 +14,51 @@ extension AzuroseIosBackend {
 
     func processEntryCompletionLocked(epoch: UInt64, entryId: UInt64) {
         guard !released, epoch == loadEpoch else { return }
-        if fadeActive {
-            if case .file(let incomingEntry) = fadeIncoming?.payload, entryId == incomingEntry.id {
-                iosBackendLog.info("incoming track ended during crossfade")
-                if commitCrossfadeLocked() {
-                    finishActivePlaybackAtEndLocked()
-                } else if lockedFadeAbortRequested() {
-                    cancelCrossfadeLocked(restoreVol: lockedVolumeValue(), muted: lockedMutedValue())
-                } else {
-                    abandonFadeLocked("incoming track ended during fade")
-                }
-                return
-            }
-            if let active = activeEntry, entryId == active.id {
-                iosBackendLog.info("outgoing track ended during crossfade")
-                if commitCrossfadeLocked() {
-                    return
-                }
-                if lockedFadeAbortRequested() {
-                    cancelCrossfadeLocked(restoreVol: lockedVolumeValue(), muted: lockedMutedValue())
-                } else {
-                    abandonFadeLocked("outgoing track ended before spare was ready")
-                }
-                clearGaplessNextLocked()
-                finishActivePlaybackAtEndLocked()
-                return
-            }
+        var isIncoming = false
+        if case .file(let incoming) = fadeIncoming?.payload {
+            isIncoming = incoming.id == entryId
         }
-        guard let active = activeEntry, entryId == active.id else { return }
-        if let next = scheduledNextEntry {
-            promoteScheduledNextLocked(next)
+        trackEndedLocked(isActive: activeEntry?.id == entryId, isIncoming: isIncoming)
+    }
+
+    /// The last audio of a track was played: finish or drop a running fade, move on to the
+    /// gapless next track, or report the end.
+    func trackEndedLocked(isActive: Bool, isIncoming: Bool) {
+        if fadeActive && isIncoming {
+            iosBackendLog.info("incoming track ended during crossfade")
+            if commitCrossfadeLocked() {
+                finishActivePlaybackAtEndLocked()
+            } else if lockedFadeAbortRequested() {
+                cancelCrossfadeLocked(restoreVol: lockedVolumeValue(), muted: lockedMutedValue())
+            } else {
+                abandonFadeLocked("incoming track ended during fade")
+            }
             return
         }
-        clearGaplessNextLocked()
+        guard isActive else { return }
+        if fadeActive {
+            iosBackendLog.info("outgoing track ended during crossfade")
+            if commitCrossfadeLocked() {
+                return
+            }
+            if lockedFadeAbortRequested() {
+                cancelCrossfadeLocked(restoreVol: lockedVolumeValue(), muted: lockedMutedValue())
+            } else {
+                abandonFadeLocked("outgoing track ended before spare was ready")
+            }
+            clearGaplessNextLocked()
+            finishActivePlaybackAtEndLocked()
+            return
+        }
+        if scheduledNext != nil {
+            promoteScheduledNextLocked()
+            return
+        }
         finishActivePlaybackAtEndLocked()
     }
 
     func clearGaplessNextLocked() {
-        scheduledNextEntry = nil
+        dropScheduledNextLocked()
         nextItem = nil
     }
 
@@ -201,12 +208,12 @@ extension AzuroseIosBackend {
         let gain = currentItem.flatMap { replayGainDb(for: $0, chain: chain) }
         currentGainDb = gain
         if var incoming = fadeIncoming {
-            incoming.gainDb = replayGainDb(for: incoming.item, chain: chain)
+            incoming.payload.gainDb = replayGainDb(for: incoming.payload.item, chain: chain)
             fadeIncoming = incoming
         }
-        if var next = scheduledNextEntry {
-            next.gainDb = replayGainDb(for: next.item, chain: chain)
-            scheduledNextEntry = next
+        if var next = scheduledNext {
+            next.payload.gainDb = replayGainDb(for: next.payload.item, chain: chain)
+            scheduledNext = next
         }
         withLock {
             self.lockedDspChain = chain
@@ -238,102 +245,36 @@ extension AzuroseIosBackend {
                 throw ForeignCallErrorU.Failed(message: "audio engine is not running")
             }
         }
-        let incomingNode = inactiveNode
-        let incomingBus = inactiveNodeBus
-        let epoch = loadEpoch
-        let gainDb = replayGainDb(for: next, chain: lockedDspChainValue())
-        let now = Self.uptime()
-
-        if let url = resolvedLocalURL(for: next),
-           Self.rustPcmExtensions.contains(url.pathExtension.lowercased())
-        {
-            guard fileManager.fileExists(atPath: url.path) else {
-                throw ForeignCallErrorU.Failed(message: "File not found: \(url.lastPathComponent)")
-            }
-            let pump: IosRustPcmPump
-            do {
-                pump = try IosRustPcmPump(path: url.path)
-            } catch {
-                throw ForeignCallErrorU.Failed(message: error.localizedDescription)
-            }
-            let format = pump.format
-            incomingNode.stop()
-            connectNodeLocked(incomingNode, bus: incomingBus, format: format, force: false)
-            incomingNode.volume = 0
-            fadeGeneration &+= 1
-            let generation = fadeGeneration
-            withLock { self.lockedFadeAbort = false }
-            fadeActive = true
-            fadeKey = next.key
-            fadeIncoming = FadeIncoming(
-                payload: .pcm(item: next, pump: pump, gainDb: gainDb),
-                startedUptime: now
-            )
-            fadeDurationS = max(0.001, Double(durationMs) / 1000.0)
-            fadeStartUptime = now
-            pump.start(on: incomingNode) { [weak self] in
-                self?.audioQueue.async { [weak self] in
-                    guard let self = self, !self.released, self.loadEpoch == epoch else { return }
-                    if self.activePcmPump === pump {
-                        self.finishActivePlaybackAtEndLocked()
-                    }
-                }
-            }
-            incomingNode.play()
-            applyFadeVolumesLocked(t: 0)
-            iosBackendLog.info("crossfade begin (rust-pcm): \(next.key, privacy: .public) durationMs=\(durationMs) format=\(pump.formatInfo.format, privacy: .public) \(pump.formatInfo.rate)Hz")
-            scheduleFadeTickLocked(generation: generation)
-            return UnitU()
-        }
-
-        let url: URL
-        let file: AVAudioFile
-        switch openAudioFile(for: next) {
-        case .ok(let openedURL, let openedFile):
-            url = openedURL
-            file = openedFile
+        let payload: TrackPayload
+        switch openTrackLocked(next) {
+        case .ok(let opened):
+            payload = opened
         case .failure(let reason):
             throw ForeignCallErrorU.Failed(message: reason)
         }
-        let format = file.processingFormat
-        let durationS = Double(file.length) / format.sampleRate
-        guard durationS > 0, format.sampleRate > 0, format.channelCount > 0 else {
+        let format = payload.fileFormat
+        guard format.sampleRate > 0, format.channelCount > 0,
+              payload.pump != nil || payload.durationS > 0
+        else {
             throw ForeignCallErrorU.Failed(message: "incoming track has no playable audio")
         }
+        let incomingNode = inactiveNode
         incomingNode.stop()
-        connectNodeLocked(incomingNode, bus: incomingBus, format: format, force: false)
-        let formatInfo = makeFormatInfo(url: url, format: format)
-        let entryId = allocateEntryId()
-        let entry = PlaybackEntry(
-            id: entryId,
-            epoch: epoch,
-            item: next,
-            gainDb: gainDb,
-            format: formatInfo,
-            durationS: durationS,
-            url: url,
-            file: file,
-            fileFormat: format
-        )
+        connectNodeLocked(incomingNode, bus: inactiveNodeBus, format: format, force: false)
         incomingNode.volume = 0
-        incomingNode.scheduleFile(
-            file,
-            at: nil,
-            completionCallbackType: .dataPlayedBack
-        ) { [weak self] _ in
-            self?.entryCompleted(epoch: epoch, entryId: entryId)
-        }
+        let now = Self.uptime()
         fadeGeneration &+= 1
         let generation = fadeGeneration
         withLock { self.lockedFadeAbort = false }
         fadeActive = true
         fadeKey = next.key
-        fadeIncoming = FadeIncoming(payload: .file(entry), startedUptime: now)
+        fadeIncoming = FadeIncoming(payload: payload, startedUptime: now)
         fadeDurationS = max(0.001, Double(durationMs) / 1000.0)
         fadeStartUptime = now
+        enqueueLocked(payload, on: incomingNode)
         incomingNode.play()
         applyFadeVolumesLocked(t: 0)
-        iosBackendLog.info("crossfade begin: \(next.key, privacy: .public) durationMs=\(durationMs) format=\(formatInfo.format, privacy: .public) \(formatInfo.rate)Hz")
+        iosBackendLog.info("crossfade begin: \(next.key, privacy: .public) durationMs=\(durationMs) format=\(payload.format.format, privacy: .public) \(payload.format.rate)Hz")
         scheduleFadeTickLocked(generation: generation)
         return UnitU()
     }
@@ -382,7 +323,7 @@ extension AzuroseIosBackend {
         let outgoingBase = scaledVolume(linear: volume, gainDb: currentGainDb, muted: muted)
         let incomingBase = scaledVolume(
             linear: volume,
-            gainDb: incoming.gainDb,
+            gainDb: incoming.payload.gainDb,
             muted: muted
         )
         activeNode.volume = Float(min(max(outgoingBase * gains.fadeOut, 0), 1))
@@ -391,13 +332,14 @@ extension AzuroseIosBackend {
 
     @discardableResult
     func commitCrossfadeLocked() -> Bool {
-        guard fadeActive, let incoming = fadeIncoming, !lockedFadeAbortRequested() else {
+        guard fadeActive, let fade = fadeIncoming, !lockedFadeAbortRequested() else {
             return false
         }
+        let incoming = fade.payload
         fadeGeneration &+= 1
         fadeActive = false
         let now = Self.uptime()
-        let elapsedIncoming = max(0, now - incoming.startedUptime)
+        let elapsedIncoming = max(0, now - fade.startedUptime)
         let maxPosition = incoming.durationS > 0 ? incoming.durationS : elapsedIncoming
         let positionS = min(max(elapsedIncoming, 0), maxPosition)
         activePcmPump?.stop()
@@ -406,7 +348,7 @@ extension AzuroseIosBackend {
         outgoing.stop()
         outgoing.volume = 0
         activeUsesSpare.toggle()
-        switch incoming.payload {
+        switch incoming {
         case .file(let entry):
             activeEntry = entry
             activePcmPump = nil
@@ -417,7 +359,7 @@ extension AzuroseIosBackend {
             activeScheduledFrameCount = 0
         }
         activeFileFormat = incoming.fileFormat
-        scheduledNextEntry = nil
+        dropScheduledNextLocked()
         nextItem = nil
         currentItem = incoming.item
         currentGainDb = incoming.gainDb
@@ -461,9 +403,7 @@ extension AzuroseIosBackend {
     func cancelCrossfadeLocked(restoreVol: Double, muted: Bool) {
         fadeGeneration &+= 1
         let wasActive = fadeActive
-        if case .pcm(_, let pump, _) = fadeIncoming?.payload {
-            pump.stop()
-        }
+        fadeIncoming?.payload.pump?.stop()
         fadeActive = false
         fadeKey = nil
         fadeIncoming = nil

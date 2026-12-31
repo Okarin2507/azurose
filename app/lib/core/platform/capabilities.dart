@@ -56,8 +56,8 @@ enum HostOs {
 
 /// Formats the iOS backend (`packages/azurose_platform/ios`, WP9.4 + Rust PCM decoder) can play:
 /// CoreAudio handles FLAC, ALAC, AAC/M4A, MP3, WAV and AIFF natively, while Rust `IosPcmDecoder`
-/// streams DSD (`.dsf`/`.dff`) and Ogg Vorbis (`.ogg`/`.oga`) into `AVAudioEngine`. Opus, APE,
-/// WavPack and Musepack are not supported yet and the library greys those rows out.
+/// streams DSD (`.dsf`/`.dff`), Ogg Vorbis (`.ogg`/`.oga`) and Opus into `AVAudioEngine`. APE,
+/// WavPack and Musepack are not supported and the library greys those rows out.
 const Set<String> _iosSupportedFormats = <String>{
   'flac',
   'alac',
@@ -69,12 +69,13 @@ const Set<String> _iosSupportedFormats = <String>{
   'aif',
   'ogg',
   'oga',
+  'opus',
   'dsf',
   'dff',
   'dsd',
 };
 
-const Set<String> _iosUnsupportedFormats = <String>{'opus', 'ape', 'wv', 'mpc'};
+const Set<String> _iosUnsupportedFormats = <String>{'ape', 'wv', 'mpc'};
 
 /// What the current host can do.
 final class PlatformCapabilities {
@@ -108,9 +109,9 @@ final class PlatformCapabilities {
   /// Whether [pathOrCodec] is an audio format this host can play.
   ///
   /// Every host except iOS accepts every format (no behavior change on Linux,
-  /// Android or Windows). On iOS the AVFoundation backend supports FLAC, ALAC,
-  /// AAC/M4A, MP3, WAV and AIFF; Ogg Vorbis/Opus, DSD (`.dsf`/`.dff`), APE,
-  /// WavPack and Musepack are not supported (WP9.4 format policy).
+  /// Android or Windows). The iOS backend supports FLAC, ALAC, AAC/M4A, MP3, WAV,
+  /// AIFF, Ogg Vorbis, Opus and DSD (`.dsf`/`.dff`); APE, WavPack and Musepack
+  /// are not supported (WP9.4 format policy).
   ///
   /// [pathOrCodec] may be a platform track key / file path or an explicit
   /// codec label (`FLAC`, `DSD64`, `Ogg Vorbis`, …). Only a real extension is
