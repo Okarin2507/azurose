@@ -159,6 +159,7 @@ fn resolve_video_remix(
     let session = resolver.session();
     let raw = {
         let player = session.player(transport, video_id, cancel)?;
+        session.check_solver_ready(&player)?;
         transport.web_remix_player(video_id, auth, player.sts, cancel)?
     };
     let analysis = player::analyze_player_response(&raw, video_id, YtmQuality::High, true);

@@ -102,6 +102,11 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.material-colors]
 opt-level = 2
+# Keep the embedded QuickJS solver fast in debug builds (including Android CI debug APKs).
+[profile.dev.package.rquickjs-sys]
+opt-level = 3
+[profile.dev.package.rquickjs-core]
+opt-level = 3
 
 [profile.test]
 debug = 0
