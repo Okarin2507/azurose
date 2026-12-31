@@ -171,7 +171,7 @@ class YtmArtistDetailPage extends ConsumerWidget {
                                   isMounted: isMounted,
                                 ),
                               ),
-                              icon: const Icon(AzuroseIcons.musicNote),
+                              icon: const Icon(AzuroseIcons.musicNote2),
                               label: Text(l10n.ytmStartRadio),
                             ),
                           ],

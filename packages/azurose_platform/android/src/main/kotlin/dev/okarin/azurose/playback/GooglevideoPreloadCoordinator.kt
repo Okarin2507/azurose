@@ -27,6 +27,7 @@ internal class GooglevideoPreloadCoordinator(
     private val videoHeadBytes: Long = DEFAULT_VIDEO_HEAD_BYTES,
     private val videoAudioHeadBytes: Long = DEFAULT_VIDEO_AUDIO_HEAD_BYTES,
     purgeAsync: Boolean = false,
+    private val memoryHeadBytes: Int = StreamTempBuffer.DEFAULT_MEMORY_HEAD_BYTES,
 ) {
     private val lock = Object()
     private val instancePrefix = "$BUF_PREFIX${java.util.UUID.randomUUID().toString().take(8)}-"
@@ -324,9 +325,6 @@ internal class GooglevideoPreloadCoordinator(
         url: String,
         maxBytes: Long = maxEntryBytes,
     ): CachedGooglevideoEntry {
-        if (!cacheDir.exists()) {
-            cacheDir.mkdirs()
-        }
         val file = File(cacheDir, "$instancePrefix${fileCounter.incrementAndGet()}$BUF_SUFFIX")
         return CachedGooglevideoEntry(
             url = url,
@@ -337,6 +335,7 @@ internal class GooglevideoPreloadCoordinator(
             onFullyLoaded = ::onEntryFullyLoaded,
             onPumpWarning = onWarning,
             retryBackoffMs = retryBackoffMs,
+            memoryHeadBytes = memoryHeadBytes,
         )
     }
 

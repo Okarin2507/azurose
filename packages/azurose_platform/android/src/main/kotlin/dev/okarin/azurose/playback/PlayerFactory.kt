@@ -186,30 +186,47 @@ class PlayerFactory internal constructor(
         internal const val SHARED_STREAM_MIN_BUFFER_MS = 15_000
         internal const val SHARED_STREAM_MAX_BUFFER_MS = 50_000
         internal const val SHARED_STREAM_TARGET_BUFFER_BYTES = 24 * 1024 * 1024
-        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS = 400
-        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_200
+        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS = 250
+        internal const val SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_000
+
+        internal const val USB_STREAM_BUFFER_FOR_PLAYBACK_MS = 500
+        internal const val USB_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 1_500
 
         /**
-         * Shared output trims ExoPlayer's streaming playback buffer to 400 ms / 1.2 s rebuffer
-         * (with a 15–50 s steady-state streaming window capped at 24 MiB so HD video cannot
-         * grow unbounded, backed by background disk head-prefill over pooled HTTP/2) while
-         * preserving Media3's local-playback defaults untouched. Direct USB keeps Media3's
-         * conservative defaults to protect external DAC clocks from underruns.
+         * Configures ExoPlayer's playback start threshold on both the base and streaming
+         * buffer slots so progressive HTTPS `googlevideo.com` streams never fall back to
+         * Media3's 2.5 s default startup buffer. Shared output starts at 250 ms (matching
+         * desktop libmpv responsiveness), while Direct USB starts at 500 ms with the same
+         * 15–50 s steady-state buffer to protect external DAC clocks from underruns without
+         * paying a multi-second cold-start stall.
          */
-        internal fun buildLoadControl(isUsbDirect: Boolean): LoadControl =
-            if (isUsbDirect) {
-                DefaultLoadControl()
+        internal fun buildLoadControl(isUsbDirect: Boolean): LoadControl {
+            val playbackMs = if (isUsbDirect) {
+                USB_STREAM_BUFFER_FOR_PLAYBACK_MS
             } else {
-                DefaultLoadControl.Builder()
-                    .setTargetBufferBytes(SHARED_STREAM_TARGET_BUFFER_BYTES)
-                    .setBufferDurationsMsForStreaming(
-                        SHARED_STREAM_MIN_BUFFER_MS,
-                        SHARED_STREAM_MAX_BUFFER_MS,
-                        SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS,
-                        SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
-                    )
-                    .build()
+                SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS
             }
+            val rebufferMs = if (isUsbDirect) {
+                USB_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+            } else {
+                SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+            }
+            return DefaultLoadControl.Builder()
+                .setTargetBufferBytes(SHARED_STREAM_TARGET_BUFFER_BYTES)
+                .setBufferDurationsMs(
+                    SHARED_STREAM_MIN_BUFFER_MS,
+                    SHARED_STREAM_MAX_BUFFER_MS,
+                    playbackMs,
+                    rebufferMs,
+                )
+                .setBufferDurationsMsForStreaming(
+                    SHARED_STREAM_MIN_BUFFER_MS,
+                    SHARED_STREAM_MAX_BUFFER_MS,
+                    playbackMs,
+                    rebufferMs,
+                )
+                .build()
+        }
 
         val MUSIC: AudioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)

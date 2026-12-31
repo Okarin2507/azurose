@@ -87,9 +87,11 @@ class PlaylistTrackRow extends ConsumerWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Icon(
-                  AzuroseIcons.menu,
+                  AzuroseIcons.dragIndicator,
                   size: 20,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
                 ),
               ),
             ),
@@ -116,7 +118,10 @@ class PlaylistTrackRow extends ConsumerWidget {
               ?handle,
               if (onRemove != null)
                 IconButton(
-                  icon: const Icon(AzuroseIcons.close),
+                  icon: Icon(
+                    AzuroseIcons.delete,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                   iconSize: 18,
                   tooltip: l10n.actionRemoveFromPlaylist,
                   onPressed: onRemove,

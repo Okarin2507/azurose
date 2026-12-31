@@ -196,6 +196,19 @@ internal fun AzuroseMobileBackend.applySetNext(item: MediaItemU?, seqAtCall: Int
 
 /** Enriches the next item on IO, then installs/replaces it at `currentIndex + 1` (main). */
 internal fun AzuroseMobileBackend.enrichNext(item: MediaItemU, seqAtCall: Int) {
+    // YTM streams are RAM-only and never live in the local library store: skip the blocking
+    // `trackById` FFI hop on `io` and install the gapless next slot + preloader immediately.
+    if ((item.source is MediaSourceU.Stream || item.source is MediaSourceU.StreamWithVideo) &&
+        item.key.startsWith("ytm:")
+    ) {
+        if (released || pendingNextItem?.key != item.key || pendingNextSeq != seqAtCall) return
+        pendingNextDetail = null
+        pendingNextGainDb = gainDbFor(item.gain, null)
+        if (appliedLoadSeq == seqAtCall && !fadeActiveMain) {
+            installWindowNextOnMain(item, null)
+        }
+        return
+    }
     io.submit {
         val detail = runCatching { trackById(item.key) }.getOrNull()
         main.post {

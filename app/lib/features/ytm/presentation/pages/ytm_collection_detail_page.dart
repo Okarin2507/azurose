@@ -86,9 +86,6 @@ class YtmCollectionDetailPage extends ConsumerWidget {
                           : detail.title,
                       subtitle: detail.subtitle,
                       description: detail.description,
-                      kindLabel: detail.isAlbum
-                          ? l10n.libraryAlbumsTab
-                          : l10n.ytmSearchFilterPlaylists,
                       trackCount: tracks.length,
                       year: detail.year,
                       artworkUrl: detail.thumbnailUrl,

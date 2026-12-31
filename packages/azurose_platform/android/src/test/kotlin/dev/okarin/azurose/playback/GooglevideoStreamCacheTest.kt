@@ -28,12 +28,22 @@ class GooglevideoStreamCacheTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun streamTempBufferAppendsReadsOverlapsAndDeletesFileOnClose() {
+    fun streamTempBufferStaysInRamBelowHeadCapAndSpillsAcrossBoundaryToDisk() {
+        val ramOnlyFile = File(tempFolder.root, "buf-ram.buf")
+        val ramBuf = StreamTempBuffer(ramOnlyFile, maxBytes = 16L, memoryHeadBytes = 16)
+        assertEquals(6L, ramBuf.append(0L, byteArrayOf(1, 2, 3, 4, 5, 6), 6))
+        val ramOut = ByteArray(6)
+        assertEquals(6, ramBuf.read(0L, ramOut, 0, 6))
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), ramOut)
+        assertFalse("opening bytes within RAM head must not touch disk", ramOnlyFile.exists())
+        ramBuf.closeAndDelete()
+
         val file = File(tempFolder.root, "buf-1.buf")
-        val buf = StreamTempBuffer(file, maxBytes = 10L)
+        val buf = StreamTempBuffer(file, maxBytes = 10L, memoryHeadBytes = 4)
 
         assertEquals(4L, buf.append(0L, byteArrayOf(1, 2, 3, 4), 4))
-        // Overlapping append skips already-stored prefix.
+        assertFalse("file is still lazy while exactly at RAM head capacity", file.exists())
+        // Overlapping append skips already-stored prefix and spills into disk.
         assertEquals(7L, buf.append(2L, byteArrayOf(99, 99, 5, 6, 7), 5))
         // Non-contiguous offset beyond bufferedBytes is ignored.
         assertEquals(7L, buf.append(9L, byteArrayOf(8, 9), 2))
@@ -44,6 +54,7 @@ class GooglevideoStreamCacheTest {
         assertEquals(10, buf.read(0L, out, 0, 10))
         assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), out)
 
+        // Cross-boundary read spanning RAM head (index 3) and disk spill (indices 4..6).
         val mid = ByteArray(4)
         assertEquals(4, buf.read(3L, mid, 0, 4))
         assertArrayEquals(byteArrayOf(4, 5, 6, 7), mid)
@@ -226,10 +237,13 @@ class GooglevideoStreamCacheTest {
             chunkBytes = 8L,
             maxEntryBytes = 64L,
             purgeAsync = true,
+            memoryHeadBytes = 4,
         )
         try {
             coordinator.setCurrentAudioUrl(url)
-            waitUntil("stale file purged asynchronously") { !stale.exists() }
+            waitUntil("stale file purged asynchronously and active spill file created") {
+                !stale.exists() && coordinator.isCurrentFullyLoaded()
+            }
             val activeBufs = cacheDir.listFiles().orEmpty().filter {
                 it.name.startsWith("stream-") && it.name.endsWith(".buf")
             }

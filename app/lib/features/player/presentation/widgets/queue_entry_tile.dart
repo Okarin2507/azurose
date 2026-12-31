@@ -75,7 +75,7 @@ class QueueEntryTile extends StatelessWidget {
               Row(
                 children: <Widget>[
                   if (!compact && entry.ref != null)
-                    _dragHandle(flatIndex, l10n),
+                    _dragHandle(context, flatIndex, l10n),
                   Expanded(
                     child: Builder(
                       builder: (BuildContext rowContext) => Focus(
@@ -157,7 +157,7 @@ class QueueEntryTile extends StatelessWidget {
                     )
                   : Row(
                       children: <Widget>[
-                        _dragHandle(flatIndex, l10n),
+                        _dragHandle(context, flatIndex, l10n),
                         Expanded(child: tile),
                       ],
                     ),
@@ -267,7 +267,7 @@ class QueueEntryTile extends StatelessWidget {
     );
   }
 
-  Widget _dragHandle(int index, AppLocalizations l10n) {
+  Widget _dragHandle(BuildContext context, int index, AppLocalizations l10n) {
     // No Tooltip here: its gesture detector wins the arena over the
     // immediate drag recognizer (proven by the widget tests), so the
     // handle carries a Semantics label instead.
@@ -276,10 +276,16 @@ class QueueEntryTile extends StatelessWidget {
       child: Semantics(
         button: true,
         label: l10n.queueDragHandle,
-        child: const SizedBox(
-          width: 36,
+        child: SizedBox(
+          width: 32,
           height: 48,
-          child: Icon(AzuroseIcons.menu, size: 20),
+          child: Icon(
+            AzuroseIcons.dragIndicator,
+            size: 18,
+            color: Theme.of(
+              context,
+            ).colorScheme.onSurfaceVariant.withValues(alpha: 0.55),
+          ),
         ),
       ),
     );

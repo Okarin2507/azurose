@@ -184,7 +184,7 @@ class _MinimalQueueRow extends StatelessWidget {
         ),
         IconButton(
           icon: Icon(
-            AzuroseIcons.close,
+            AzuroseIcons.delete,
             size: 16,
             color: scheme.onSurfaceVariant.withValues(alpha: 0.72),
           ),

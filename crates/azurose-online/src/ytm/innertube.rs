@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use crate::artwork_lookup::normalize::{resolve_redirect_url, validate_ytm_download_url};
 use crate::innertube_http::{
-    InnertubeAuthHeaders, InnertubeHttpError, build_innertube_agent, current_client_version,
-    post_innertube_request,
+    InnertubeAuthHeaders, InnertubeHttpError, current_client_version, post_innertube_request,
+    shared_ytm_api_agent,
 };
 
 use super::models::{
@@ -57,7 +57,7 @@ impl InnertubeClient {
 
     pub fn new() -> Self {
         Self {
-            agent: build_innertube_agent(),
+            agent: shared_ytm_api_agent().clone(),
         }
     }
 

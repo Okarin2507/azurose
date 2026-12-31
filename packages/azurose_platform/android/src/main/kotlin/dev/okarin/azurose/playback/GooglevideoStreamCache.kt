@@ -14,22 +14,41 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 
 /**
- * Bounded on-disk contiguous prefix buffer (`0 until bufferedBytes`) for a single audio stream.
+ * Bounded contiguous prefix buffer (`0 until bufferedBytes`) for a single audio stream.
  *
- * Keeping buffered stream bytes in a temporary file instead of heap avoids memory pressure while
- * still serving seeks and preloaded next tracks at local-disk speed. All methods must be called
- * under the owning [CachedGooglevideoEntry]'s monitor.
+ * The opening [memoryHeadBytes] (256 KiB by default, ~8 s of 256 kbps audio + container headers)
+ * live in RAM so initial track start performs zero flash I/O on the engine or player thread.
+ * Bytes beyond [memoryHeadBytes] spill lazily into a temporary file via [FileChannel], keeping
+ * heap usage bounded while still serving full-track seeks and preloaded next tracks from disk.
+ * All methods must be called under the owning [CachedGooglevideoEntry]'s monitor.
  */
 internal class StreamTempBuffer(
     internal val file: File,
     private val maxBytes: Long = DEFAULT_MAX_ENTRY_BYTES,
+    memoryHeadBytes: Int = DEFAULT_MEMORY_HEAD_BYTES,
 ) {
-    private val raf: RandomAccessFile = RandomAccessFile(file, "rw")
-    private val channel: FileChannel = raf.channel
+    private val headCapacity: Int = minOf(maxBytes, memoryHeadBytes.coerceAtLeast(0).toLong()).toInt()
+    private var head: ByteArray? = if (headCapacity > 0) ByteArray(headCapacity) else null
+    private var headBytes: Int = 0
+    private var raf: RandomAccessFile? = null
+    private var channel: FileChannel? = null
     private var closed: Boolean = false
 
     var bufferedBytes: Long = 0L
         private set
+
+    @Throws(IOException::class)
+    private fun ensureDiskChannel(): FileChannel {
+        channel?.let { return it }
+        file.parentFile?.let { parent ->
+            if (!parent.exists()) parent.mkdirs()
+        }
+        val opened = RandomAccessFile(file, "rw")
+        raf = opened
+        val ch = opened.channel
+        channel = ch
+        return ch
+    }
 
     /**
      * Appends contiguous bytes starting at [offset]. Any prefix already stored is skipped;
@@ -40,16 +59,30 @@ internal class StreamTempBuffer(
         if (closed || length <= 0 || offset < 0L) return bufferedBytes
         val endOffset = offset + length.toLong()
         if (offset > bufferedBytes || endOffset <= bufferedBytes) return bufferedBytes
-        val skip = (bufferedBytes - offset).toInt()
+        var srcOff = (bufferedBytes - offset).toInt()
         val availableRoom = (maxBytes - bufferedBytes).coerceAtLeast(0L)
-        val toWrite = minOf((length - skip).toLong(), availableRoom).toInt()
-        if (toWrite <= 0) return bufferedBytes
-        val buf = ByteBuffer.wrap(data, skip, toWrite)
-        var pos = bufferedBytes
-        while (buf.hasRemaining()) {
-            pos += channel.write(buf, pos).toLong()
+        var remaining = minOf((length - srcOff).toLong(), availableRoom).toInt()
+        if (remaining <= 0) return bufferedBytes
+
+        val headBuf = head
+        if (headBuf != null && headBytes < headCapacity) {
+            val toHead = minOf(remaining, headCapacity - headBytes)
+            System.arraycopy(data, srcOff, headBuf, headBytes, toHead)
+            headBytes += toHead
+            srcOff += toHead
+            remaining -= toHead
+            bufferedBytes += toHead.toLong()
         }
-        bufferedBytes = pos
+        if (remaining > 0) {
+            val ch = ensureDiskChannel()
+            val buf = ByteBuffer.wrap(data, srcOff, remaining)
+            var filePos = bufferedBytes - headBytes.toLong()
+            while (buf.hasRemaining()) {
+                val written = ch.write(buf, filePos).toLong()
+                filePos += written
+                bufferedBytes += written
+            }
+        }
         return bufferedBytes
     }
 
@@ -61,25 +94,48 @@ internal class StreamTempBuffer(
     fun read(offset: Long, dest: ByteArray, destOffset: Int, length: Int): Int {
         if (closed || offset < 0L || offset >= bufferedBytes || length <= 0) return 0
         val count = minOf(length.toLong(), bufferedBytes - offset).toInt()
-        val buf = ByteBuffer.wrap(dest, destOffset, count)
+        var totalRead = 0
         var pos = offset
-        while (buf.hasRemaining()) {
-            val n = channel.read(buf, pos)
-            if (n <= 0) break
-            pos += n.toLong()
+
+        val headBuf = head
+        if (headBuf != null && pos < headBytes.toLong()) {
+            val fromHead = minOf(count, (headBytes.toLong() - pos).toInt())
+            System.arraycopy(headBuf, pos.toInt(), dest, destOffset, fromHead)
+            totalRead += fromHead
+            pos += fromHead.toLong()
         }
-        return (pos - offset).toInt()
+        if (totalRead < count) {
+            val ch = channel ?: return totalRead
+            val buf = ByteBuffer.wrap(dest, destOffset + totalRead, count - totalRead)
+            var filePos = pos - headBytes.toLong()
+            while (buf.hasRemaining()) {
+                val n = ch.read(buf, filePos)
+                if (n <= 0) break
+                filePos += n.toLong()
+                totalRead += n
+            }
+        }
+        return totalRead
     }
 
     fun closeAndDelete() {
         if (closed) return
         closed = true
-        runCatching { raf.close() }
-        runCatching { file.delete() }
+        head = null
+        headBytes = 0
+        channel = null
+        raf?.let { opened ->
+            raf = null
+            runCatching { opened.close() }
+        }
+        if (file.exists()) {
+            runCatching { file.delete() }
+        }
     }
 
     companion object {
         internal const val DEFAULT_MAX_ENTRY_BYTES: Long = 64L shl 20
+        internal const val DEFAULT_MEMORY_HEAD_BYTES: Int = 256 * 1024
     }
 }
 
@@ -103,9 +159,10 @@ internal class CachedGooglevideoEntry(
     private val onFullyLoaded: (CachedGooglevideoEntry) -> Unit = {},
     private val onPumpWarning: (String) -> Unit = {},
     private val retryBackoffMs: LongArray = DEFAULT_RETRY_BACKOFF_MS,
+    memoryHeadBytes: Int = StreamTempBuffer.DEFAULT_MEMORY_HEAD_BYTES,
 ) {
     private val lock = Object()
-    private val buffer = StreamTempBuffer(file, maxBytes)
+    private val buffer = StreamTempBuffer(file, maxBytes, memoryHeadBytes)
 
     private var totalLength: Long = C.LENGTH_UNSET.toLong()
     private var responseHeaders: Map<String, List<String>> = emptyMap()

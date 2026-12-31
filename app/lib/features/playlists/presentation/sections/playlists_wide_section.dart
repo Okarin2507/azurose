@@ -66,8 +66,6 @@ class PlaylistsWideSection extends StatelessWidget {
         PlaylistsHeaderBar(
           customCount: data.playlists.length,
           smartCount: data.smart?.length ?? 0,
-          onCreatePlaylist: onCreatePlaylist,
-          onCreateSmart: onCreateSmart,
           onImportLink: onImportLink,
         ),
         Expanded(
