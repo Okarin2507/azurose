@@ -39,10 +39,11 @@ class PlaylistFavoritesRow extends ConsumerStatefulWidget {
 }
 
 class _PlaylistFavoritesRowState extends ConsumerState<PlaylistFavoritesRow> {
-
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     const PlaylistRef target = PlaylistRef.liked();
     const TrackScope scope = TrackScope.liked();
@@ -58,14 +59,25 @@ class _PlaylistFavoritesRowState extends ConsumerState<PlaylistFavoritesRow> {
       ),
       child: PlaylistSelectionTile(
         selected: widget.selected,
-        leading: Icon(
-          AzuroseIcons.favorite,
-          color: widget.selected
-              ? Theme.of(context).colorScheme.onSecondaryContainer
-              : Theme.of(context).colorScheme.primary,
+        leading: PlaylistLeadingBadge(
+          icon: AzuroseIcons.favorite,
+          backgroundColor: widget.selected
+              ? scheme.onSecondaryContainer.withValues(alpha: 0.12)
+              : scheme.primaryContainer,
+          iconColor: widget.selected
+              ? scheme.onSecondaryContainer
+              : scheme.onPrimaryContainer,
         ),
-        title: Text(l10n.playlistsFavorites),
-        subtitle: Text(l10n.playlistSongs(widget.likedCount)),
+        title: playlistRowTitle(
+          theme,
+          l10n.playlistsFavorites,
+          widget.selected,
+        ),
+        subtitle: playlistRowSubtitle(
+          theme,
+          l10n.playlistSongs(widget.likedCount),
+          widget.selected,
+        ),
         onTap: () => widget.onSelect(target),
       ),
     );
@@ -97,6 +109,7 @@ class _PlaylistCustomRowState extends ConsumerState<PlaylistCustomRow> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final ThemeData theme = Theme.of(context);
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final PlaylistDetailActions actions = ref.read(
       playlistDetailActionsProvider,
@@ -124,17 +137,24 @@ class _PlaylistCustomRowState extends ConsumerState<PlaylistCustomRow> {
       ),
       child: PlaylistSelectionTile(
         selected: widget.selected,
-        leading: SizedBox.square(
-          dimension: 40,
-          child: CoverImage(
-            path: widget.playlist.coverArt,
-            decodeExtent: 40,
-            letter: widget.playlist.name,
-            semanticLabel: widget.playlist.name,
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox.square(
+            dimension: 40,
+            child: CoverImage(
+              path: widget.playlist.coverArt,
+              decodeExtent: 40,
+              letter: widget.playlist.name,
+              semanticLabel: widget.playlist.name,
+            ),
           ),
         ),
-        title: Text(widget.playlist.name),
-        subtitle: Text(l10n.playlistSongs(widget.playlist.trackIds.length)),
+        title: playlistRowTitle(theme, widget.playlist.name, widget.selected),
+        subtitle: playlistRowSubtitle(
+          theme,
+          l10n.playlistSongs(widget.playlist.trackIds.length),
+          widget.selected,
+        ),
         onTap: () => widget.onSelect(target),
         trailing: PlaylistRowMenu(
           target: PlaylistTarget(
@@ -181,6 +201,8 @@ class _PlaylistSmartRowState extends ConsumerState<PlaylistSmartRow> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
     final CatalogueCommands commands = ref.read(catalogueCommandsProvider);
     final PlaylistRef target = PlaylistRef.smart(widget.playlist.id);
     final TrackScope scope = target.scope;
@@ -205,12 +227,20 @@ class _PlaylistSmartRowState extends ConsumerState<PlaylistSmartRow> {
       ),
       child: PlaylistSelectionTile(
         selected: widget.selected,
-        leading: const Icon(AzuroseIcons.tune),
-        title: Text(widget.playlist.name),
-        subtitle: Text(
+        leading: PlaylistLeadingBadge(
+          icon: AzuroseIcons.tune,
+          backgroundColor: widget.selected
+              ? scheme.onSecondaryContainer.withValues(alpha: 0.12)
+              : scheme.surfaceContainerHighest,
+          iconColor: widget.selected
+              ? scheme.onSecondaryContainer
+              : scheme.onSurfaceVariant,
+        ),
+        title: playlistRowTitle(theme, widget.playlist.name, widget.selected),
+        subtitle: playlistRowSubtitle(
+          theme,
           smartRulesSummary(l10n, widget.playlist.rules),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          widget.selected,
         ),
         onTap: () => widget.onSelect(target),
         trailing: PlaylistRowMenu(

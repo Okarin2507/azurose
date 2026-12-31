@@ -44,6 +44,8 @@ class PlaylistsWideSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final Color hairline = Theme.of(context).colorScheme.outlineVariant
+        .withValues(alpha: 0.45);
     final Widget detail = selected == null
         ? StateMessage(
             icon: AzuroseIcons.playlistPlay,
@@ -68,6 +70,7 @@ class PlaylistsWideSection extends StatelessWidget {
           smartCount: data.smart?.length ?? 0,
           onImportLink: onImportLink,
         ),
+        Divider(height: 1, color: hairline),
         Expanded(
           child: PlaylistsWideLayout(
             master: PlaylistMasterSection(

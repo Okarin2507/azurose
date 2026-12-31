@@ -30,7 +30,7 @@ class PlaylistsHeaderBar extends StatelessWidget {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 14, 24, 10),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 38),
         child: SizedBox(

@@ -26,7 +26,7 @@ class PlaylistsWideLayout extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         SizedBox(
-          width: 272,
+          width: 304,
           child: Material(color: scheme.surfaceContainerLow, child: master),
         ),
         VerticalDivider(

@@ -46,7 +46,9 @@ class PlaylistMasterSection extends ConsumerWidget {
     final List<PlaylistData> custom = data.playlists;
     final List<SmartPlaylistData> smart =
         data.smart ?? const <SmartPlaylistData>[];
+    final bool wide = selected != null;
     return ListView(
+      padding: EdgeInsets.symmetric(vertical: wide ? 8 : 0),
       scrollCacheExtent: const ScrollCacheExtent.pixels(640),
       children: <Widget>[
         CatalogueDropTarget(
@@ -67,7 +69,7 @@ class PlaylistMasterSection extends ConsumerWidget {
             ),
           ),
         ),
-        Divider(height: 1, color: hairline),
+        _divider(hairline, wide: wide),
         _heading(context, l10n.playlistsCustomSection),
         if (custom.isEmpty)
           ListTile(
@@ -94,15 +96,12 @@ class PlaylistMasterSection extends ConsumerWidget {
               ),
             ),
           ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            icon: const Icon(AzuroseIcons.add),
-            label: Text(l10n.actionNewPlaylist),
-            onPressed: onCreatePlaylist,
-          ),
+        _createAction(
+          wide: wide,
+          label: l10n.actionNewPlaylist,
+          onPressed: onCreatePlaylist,
         ),
-        Divider(height: 1, color: hairline),
+        _divider(hairline, wide: wide),
         _heading(context, l10n.playlistsSmartSection),
         for (final SmartPlaylistData playlist in smart)
           CatalogueDropTarget(
@@ -119,20 +118,17 @@ class PlaylistMasterSection extends ConsumerWidget {
               ),
             ),
           ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            icon: const Icon(AzuroseIcons.add),
-            label: Text(l10n.actionNewSmartPlaylist),
-            onPressed: onCreateSmart,
-          ),
+        _createAction(
+          wide: wide,
+          label: l10n.actionNewSmartPlaylist,
+          onPressed: onCreateSmart,
         ),
       ],
     );
   }
 
-  /// Inset the selection pill only in the wide master-detail pane; the compact
-  /// page keeps its original flush ListTile layout.
+  /// Inset the selection highlight only in the wide master-detail pane; the
+  /// compact page keeps its original flush ListTile layout.
   Widget _pillInset(Widget child) => selected == null
       ? child
       : Padding(
@@ -140,8 +136,40 @@ class PlaylistMasterSection extends ConsumerWidget {
           child: child,
         );
 
-  Widget _heading(BuildContext context, String text) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-    child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+  Widget _divider(Color hairline, {required bool wide}) => Padding(
+    padding: EdgeInsets.symmetric(
+      horizontal: wide ? 12 : 0,
+      vertical: wide ? 8 : 0,
+    ),
+    child: Divider(height: 1, color: hairline),
   );
+
+  Widget _createAction({
+    required bool wide,
+    required String label,
+    required VoidCallback onPressed,
+  }) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: wide ? 12 : 8, vertical: 4),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        icon: const Icon(AzuroseIcons.add, size: 18),
+        label: Text(label),
+        onPressed: onPressed,
+      ),
+    ),
+  );
+
+  Widget _heading(BuildContext context, String text) {
+    final ThemeData theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      child: Text(
+        text,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
 }
