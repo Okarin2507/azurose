@@ -10,7 +10,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/app/shell/desktop_top_search.dart';
-import 'package:azurose/app/shell/window_close.dart';
+import 'package:azurose/app/shell/window_buttons.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/library/application/library_tab_controller.dart';
@@ -259,40 +259,6 @@ class DesktopTopNav extends ConsumerWidget {
             selected: settingsOn,
             onPressed: () => _navigate(context, ref, '/settings'),
           );
-    final Widget windowButtons = showWindowButtons
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              _iconButton(
-                context,
-                icon: AzuroseIcons.minimize,
-                tooltip: l10n.windowMinimize,
-                onPressed: () => controls.minimize().ignore(),
-              ),
-              ValueListenableBuilder<bool>(
-                valueListenable: controls.maximized,
-                builder: (BuildContext context, bool maximized, Widget? _) =>
-                    _iconButton(
-                      context,
-                      icon: maximized
-                          ? AzuroseIcons.filterNone
-                          : AzuroseIcons.maximize,
-                      tooltip: maximized
-                          ? l10n.windowRestore
-                          : l10n.windowMaximize,
-                      onPressed: () => controls.toggleMaximized().ignore(),
-                    ),
-              ),
-              _iconButton(
-                context,
-                icon: AzuroseIcons.close,
-                tooltip: l10n.windowClose,
-                onPressed: closeWindow,
-              ),
-            ],
-          )
-        : const SizedBox.shrink();
-
     return Material(
       color: scheme.surface,
       child: DecoratedBox(
@@ -361,7 +327,7 @@ class DesktopTopNav extends ConsumerWidget {
                       settings,
                       if (showWindowButtons) ...<Widget>[
                         const SizedBox(width: 4),
-                        windowButtons,
+                        const WindowButtons(),
                       ],
                     ],
                   ),

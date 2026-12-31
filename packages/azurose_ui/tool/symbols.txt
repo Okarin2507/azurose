@@ -58,7 +58,7 @@ drag_indicator e945
 # Shell chrome (WP5.1: borderless title bar, rail menu, output chip)
 menu e5d2
 minimize e931
-maximize e930
+crop_square e3c6
 filter_none e3e0
 speaker e32d
 # Desktop UI polish (WP5.19: playlist add, fullscreen open/close)
