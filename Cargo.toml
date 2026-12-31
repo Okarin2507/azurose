@@ -121,6 +121,13 @@ panic = "unwind"
 [profile.release.package.azurose-usb]
 opt-level = 3
 
+# Keep the embedded QuickJS bytecode interpreter at full optimization so mobile ARM64 devices
+# extract and solve YouTube Music player ciphers at desktop-class latency instead of -Os speed.
+[profile.release.package.rquickjs-sys]
+opt-level = 3
+[profile.release.package.rquickjs-core]
+opt-level = 3
+
 # The Flutter bridge library (`libazurose.so`, `azurose.dll`, the iOS static library) is built
 # with this profile (D-11). It inherits the release settings unchanged; the explicit `unwind` is
 # the contract frb and uniffi rely on to catch panics at the FFI boundary.

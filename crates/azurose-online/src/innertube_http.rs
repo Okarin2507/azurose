@@ -1,6 +1,8 @@
 //! Shared Innertube HTTP client helper used by both public playlist imports (ungated) and
 //! YouTube Music discovery/playback (`ytm` feature).
 
+#[cfg(feature = "ytm")]
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -8,12 +10,16 @@ use thiserror::Error;
 use tracing::debug;
 
 pub(crate) const INNERTUBE_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const INNERTUBE_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const INNERTUBE_RETRY_BACKOFF_MS: [u64; 2] = [200, 500];
 pub(crate) const MAX_INNERTUBE_BODY_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ERR_BODY_BYTES: u64 = 64 * 1024;
 pub(crate) const INNERTUBE_BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const FALLBACK_WEB_REMIX_VERSION: &str = "1.20250101.01.00";
 const FALLBACK_WEB_VERSION: &str = "2.20250101.01.00";
+
+#[cfg(feature = "ytm")]
+static SHARED_YTM_API_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub(crate) enum InnertubeHttpError {
@@ -45,12 +51,37 @@ pub(crate) struct InnertubeResponse {
 pub(crate) fn build_innertube_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(INNERTUBE_TIMEOUT))
+        .timeout_connect(Some(INNERTUBE_CONNECT_TIMEOUT))
+        .max_idle_connections(16)
+        .max_idle_connections_per_host(6)
         .https_only(true)
         .max_redirects(3)
         .http_status_as_error(false)
         .user_agent(INNERTUBE_BROWSER_UA)
         .build()
         .new_agent()
+}
+
+/// Shared pooled agent for `music.youtube.com` / `www.youtube.com` Innertube API endpoints
+/// (`browse`, `search`, `next`, `like`, `player`). Sharing one connection pool across discovery
+/// and playback lets tapping a track reuse the warm TLS 1.3 socket established by browsing
+/// instead of paying a fresh DNS + TCP + TLS handshake on every first tap.
+#[cfg(feature = "ytm")]
+pub(crate) fn shared_ytm_api_agent() -> &'static ureq::Agent {
+    SHARED_YTM_API_AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(20)))
+            .timeout_connect(Some(INNERTUBE_CONNECT_TIMEOUT))
+            .max_idle_connections(16)
+            .max_idle_connections_per_host(6)
+            .https_only(true)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .http_status_as_error(false)
+            .user_agent(INNERTUBE_BROWSER_UA)
+            .build()
+            .new_agent()
+    })
 }
 
 /// Computes a dynamic `1.YYYYMMDD.01.00` (or `2.YYYYMMDD.01.00` for `WEB`) clientVersion from the

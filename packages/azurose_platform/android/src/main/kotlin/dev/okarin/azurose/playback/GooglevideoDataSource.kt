@@ -222,15 +222,15 @@ class GooglevideoDataSource private constructor(
     }
 
     companion object {
-        /** 1 MiB per HTTP Range request: ~1 minute of 128 kbps audio, avoids open-ended throttling. */
-        internal const val CHUNK_BYTES: Long = 1L shl 20
+        /** 4 MiB per HTTP Range request: covers most tracks in 1-2 requests while avoiding open-ended throttling. */
+        internal const val CHUNK_BYTES: Long = 4L shl 20
 
         /** Empty chunk answers tolerated in a row before failing the read. */
         internal const val MAX_EMPTY_CHUNKS: Int = 3
 
-        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val CONNECT_TIMEOUT_MS = 8_000
         private const val READ_TIMEOUT_MS = 15_000
-        private const val MAX_IDLE_CONNECTIONS = 6
+        private const val MAX_IDLE_CONNECTIONS = 8
         private const val KEEP_ALIVE_MINUTES = 5L
 
         private val sharedHttpClient: OkHttpClient by lazy {

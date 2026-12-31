@@ -170,12 +170,6 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
                 label: Text(l10n.actionEditRules),
                 onPressed: target.onEditRules,
               ),
-            if (!smart && target.onRename != null)
-              IconButton(
-                tooltip: l10n.actionRename,
-                icon: const Icon(AzuroseIcons.tune),
-                onPressed: target.onRename,
-              ),
             ?overflowButton,
           ],
         );

@@ -258,14 +258,14 @@ void main() {
     });
   });
 
-  testWidgets('the custom header omits playlist badge and export and exposes queue/rename', (
+  testWidgets('the custom header omits playlist badge, duplicate rename button, and export', (
     WidgetTester tester,
   ) async {
     await _pump(tester, playlist: const PlaylistRef.custom(7));
 
     expect(find.text('Playlist'), findsNothing);
     expect(find.byTooltip('Add to queue'), findsOneWidget);
-    expect(find.byTooltip('Rename'), findsOneWidget);
+    expect(find.byTooltip('Rename'), findsNothing);
     expect(find.byTooltip('Export as M3U8'), findsNothing);
   });
 

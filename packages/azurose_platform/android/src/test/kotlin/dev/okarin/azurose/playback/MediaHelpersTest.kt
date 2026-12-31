@@ -188,14 +188,22 @@ class MediaHelpersTest {
 
     @Test
     @androidx.media3.common.util.UnstableApi
-    fun playerFactoryLoadControlTrimsSharedColdStartAndPreservesUsbDefaults() {
-        assertEquals(400, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS)
-        assertEquals(1_200, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+    fun playerFactoryLoadControlTrimsColdStartForSharedAndUsbOutputs() {
+        assertEquals(250, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_MS)
+        assertEquals(1_000, PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
         assertTrue(
             PlayerFactory.SHARED_STREAM_MIN_BUFFER_MS >=
                 PlayerFactory.SHARED_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
         )
         assertTrue(PlayerFactory.SHARED_STREAM_MAX_BUFFER_MS >= PlayerFactory.SHARED_STREAM_MIN_BUFFER_MS)
+
+        assertEquals(500, PlayerFactory.USB_STREAM_BUFFER_FOR_PLAYBACK_MS)
+        assertEquals(1_500, PlayerFactory.USB_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+        assertTrue(
+            PlayerFactory.SHARED_STREAM_MIN_BUFFER_MS >=
+                PlayerFactory.USB_STREAM_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
+        )
+
         assertNotNull(PlayerFactory.buildLoadControl(isUsbDirect = false))
         assertNotNull(PlayerFactory.buildLoadControl(isUsbDirect = true))
     }

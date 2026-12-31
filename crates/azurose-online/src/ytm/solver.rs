@@ -111,6 +111,7 @@ fn worker_loop(rx: Receiver<Command>) {
     };
 
     let mut state = SolverState::default();
+    let mut fast_solves_since_gc: u32 = 0;
 
     // Keep `context.with` scoped to each command so `runtime.run_gc()` runs after the
     // `RefCell` borrow on `runtime` is released (calling `run_gc` inside `with` panics).
@@ -160,6 +161,7 @@ fn worker_loop(rx: Receiver<Command>) {
                     *guard = None;
                 }
                 let _ = reply.send(result);
+                fast_solves_since_gc = 0;
                 runtime.run_gc();
             }
             Command::Solve {
@@ -201,8 +203,18 @@ fn worker_loop(rx: Receiver<Command>) {
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     *guard = None;
                 }
+                let extracted_fresh = matches!(&result, Ok((_, Some(_))));
                 let _ = reply.send(result);
-                runtime.run_gc();
+                if extracted_fresh {
+                    fast_solves_since_gc = 0;
+                    runtime.run_gc();
+                } else {
+                    fast_solves_since_gc = fast_solves_since_gc.saturating_add(1);
+                    if fast_solves_since_gc >= 16 {
+                        fast_solves_since_gc = 0;
+                        runtime.run_gc();
+                    }
+                }
             }
         }
     }

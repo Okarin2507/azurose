@@ -13,7 +13,6 @@ class YtmCollectionHeaderSection extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.description,
-    required this.kindLabel,
     required this.trackCount,
     required this.year,
     required this.artworkUrl,
@@ -27,7 +26,6 @@ class YtmCollectionHeaderSection extends StatelessWidget {
   final String title;
   final String subtitle;
   final String description;
-  final String kindLabel;
   final int trackCount;
   final String? year;
   final String? artworkUrl;
@@ -63,12 +61,12 @@ class YtmCollectionHeaderSection extends StatelessWidget {
           ? CrossAxisAlignment.center
           : CrossAxisAlignment.start,
       children: <Widget>[
-        Chip(label: Text(kindLabel), visualDensity: VisualDensity.compact),
-        const SizedBox(height: 8),
         Text(
           title,
           textAlign: compact ? TextAlign.center : TextAlign.start,
-          style: compact ? text.headlineSmall : text.headlineMedium,
+          style: (compact ? text.headlineSmall : text.headlineMedium)?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -109,29 +107,72 @@ class YtmCollectionHeaderSection extends StatelessWidget {
             style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
-        const SizedBox(height: 12),
-        Wrap(
-          alignment: compact ? WrapAlignment.center : WrapAlignment.start,
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            FilledButton.icon(
-              onPressed: onPlay,
-              icon: const Icon(AzuroseIcons.playArrow),
-              label: Text(l10n.playerPlay),
-            ),
-            FilledButton.tonalIcon(
-              onPressed: onShuffle,
-              icon: const Icon(AzuroseIcons.shuffle),
-              label: Text(l10n.playerShuffle),
-            ),
-            OutlinedButton.icon(
-              onPressed: onStartRadio,
-              icon: const Icon(AzuroseIcons.musicNote),
-              label: Text(l10n.ytmStartRadio),
-            ),
-          ],
-        ),
+        const SizedBox(height: 14),
+        if (compact)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: onPlay,
+                      icon: const Icon(AzuroseIcons.playArrow),
+                      label: Text(
+                        l10n.playerPlay,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: onShuffle,
+                      icon: const Icon(AzuroseIcons.shuffle),
+                      label: Text(
+                        l10n.playerShuffle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (onStartRadio != null) ...<Widget>[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: onStartRadio,
+                  icon: const Icon(AzuroseIcons.musicNote2),
+                  label: Text(l10n.ytmStartRadio),
+                ),
+              ],
+            ],
+          )
+        else
+          Wrap(
+            alignment: WrapAlignment.start,
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              FilledButton.icon(
+                onPressed: onPlay,
+                icon: const Icon(AzuroseIcons.playArrow),
+                label: Text(l10n.playerPlay),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: onShuffle,
+                icon: const Icon(AzuroseIcons.shuffle),
+                label: Text(l10n.playerShuffle),
+              ),
+              OutlinedButton.icon(
+                onPressed: onStartRadio,
+                icon: const Icon(AzuroseIcons.musicNote2),
+                label: Text(l10n.ytmStartRadio),
+              ),
+            ],
+          ),
       ],
     );
     return Card.filled(

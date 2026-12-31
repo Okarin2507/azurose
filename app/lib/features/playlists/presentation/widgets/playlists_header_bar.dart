@@ -1,6 +1,8 @@
-/// The wide Playlists action header (D-33, WP5.22): New playlist, New smart
-/// playlist, and Spotify / YouTube Music link import on the left, with the
-/// custom / smart count on the right. Whole-app backup/import live in Settings.
+/// The wide Playlists action header (D-33, WP5.22): section title and counts
+/// pill on the left, with Spotify / YouTube Music link import on the right.
+/// Custom / smart playlist creation lives in the left master sidebar right
+/// below (avoiding duplicate create buttons), and whole-app backup/import live
+/// exclusively in Settings.
 ///
 /// Dumb: every action is a callback supplied by `PlaylistsPage`.
 library;
@@ -14,16 +16,12 @@ class PlaylistsHeaderBar extends StatelessWidget {
   const PlaylistsHeaderBar({
     required this.customCount,
     required this.smartCount,
-    required this.onCreatePlaylist,
-    required this.onCreateSmart,
     required this.onImportLink,
     super.key,
   });
 
   final int customCount;
   final int smartCount;
-  final VoidCallback onCreatePlaylist;
-  final VoidCallback onCreateSmart;
   final VoidCallback onImportLink;
 
   @override
@@ -37,41 +35,11 @@ class PlaylistsHeaderBar extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 38),
         child: Row(
           children: <Widget>[
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const ClampingScrollPhysics(),
-                child: Row(
-                  children: <Widget>[
-                    Tooltip(
-                      message: l10n.actionNewPlaylist,
-                      child: FilledButton.icon(
-                        onPressed: onCreatePlaylist,
-                        icon: const Icon(AzuroseIcons.add),
-                        label: Text(l10n.actionNewPlaylist),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Tooltip(
-                      message: l10n.actionNewSmartPlaylist,
-                      child: FilledButton.tonalIcon(
-                        onPressed: onCreateSmart,
-                        icon: const Icon(AzuroseIcons.add),
-                        label: Text(l10n.actionNewSmartPlaylist),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Tooltip(
-                      message: l10n.playlistImportLink,
-                      child: OutlinedButton.icon(
-                        onPressed: onImportLink,
-                        icon: const Icon(AzuroseIcons.smartDisplay),
-                        label: Text(l10n.playlistImportLink),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            Text(
+              l10n.navPlaylists,
+              style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(width: 12),
             DecoratedBox(
@@ -90,6 +58,15 @@ class PlaylistsHeaderBar extends StatelessWidget {
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
+              ),
+            ),
+            const Spacer(),
+            Tooltip(
+              message: l10n.playlistImportLink,
+              child: FilledButton.tonalIcon(
+                onPressed: onImportLink,
+                icon: const Icon(AzuroseIcons.smartDisplay, size: 18),
+                label: Text(l10n.playlistImportLink),
               ),
             ),
           ],

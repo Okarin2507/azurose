@@ -26,7 +26,6 @@ class AlbumHeaderSection extends StatelessWidget {
     this.onArtistTap,
     this.playEnabled = false,
     this.onQueue,
-    this.onEditTags,
     this.menu,
     super.key,
   });
@@ -47,9 +46,6 @@ class AlbumHeaderSection extends StatelessWidget {
 
   /// Adds the whole album to the queue.
   final VoidCallback? onQueue;
-
-  /// Opens the tag editor for the album.
-  final VoidCallback? onEditTags;
 
   /// The Album catalogue overflow button, built by the page.
   final Widget? menu;
@@ -159,12 +155,6 @@ class AlbumHeaderSection extends StatelessWidget {
                 tooltip: l10n.actionAddToQueue,
                 icon: const Icon(AzuroseIcons.queueMusic),
                 onPressed: playEnabled ? onQueue : null,
-              ),
-            if (!compact && onEditTags != null)
-              IconButton(
-                tooltip: l10n.actionEditAlbumTags,
-                icon: const Icon(AzuroseIcons.tune),
-                onPressed: onEditTags,
               ),
             ?menu,
           ],

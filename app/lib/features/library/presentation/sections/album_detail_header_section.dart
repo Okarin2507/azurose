@@ -168,19 +168,6 @@ class _AlbumDetailHeaderSectionState
             confirmation: l10n.snackAddedToQueue(state.total),
           ),
     );
-    void editTags() => unawaited(
-      showTagEditor(
-        context,
-        paths: state.tracks.map((TrackRow t) => t.key).toList(),
-        albumKey: widget.albumKey,
-        trackCount: state.total,
-        seed: TagEditorSeed(
-          album: title,
-          albumArtist: artist,
-          year: year > 0 ? year : null,
-        ),
-      ),
-    );
 
     return AlbumHeaderSection(
       coverPath: summary?.coverFullPath ?? first.coverThumbPath,
@@ -195,7 +182,6 @@ class _AlbumDetailHeaderSectionState
       onPlay: () => play(),
       onShuffle: () => play(shuffle: true),
       onQueue: addToQueue,
-      onEditTags: editTags,
       menu: widget.showMenu
           ? buildAlbumDetailMenuButton(
               context: context,

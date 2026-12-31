@@ -223,6 +223,11 @@ abstract final class AzuroseIcons {
     fontFamily: _family,
     fontPackage: _package,
   );
+  static const IconData dragIndicator = IconData(
+    0xe945,
+    fontFamily: _family,
+    fontPackage: _package,
+  );
   // Shell chrome (WP5.1: borderless title bar, rail menu, output chip)
   static const IconData menu = IconData(
     0xe5d2,
@@ -319,6 +324,7 @@ abstract final class AzuroseIcons {
     'check': check,
     'close': close,
     'delete': delete,
+    'drag_indicator': dragIndicator,
     'menu': menu,
     'minimize': minimize,
     'maximize': maximize,

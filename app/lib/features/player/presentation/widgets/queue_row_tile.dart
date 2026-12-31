@@ -165,7 +165,11 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
               ? const <Widget>[]
               : <Widget>[
                   IconButton(
-                    icon: const Icon(AzuroseIcons.close),
+                    icon: Icon(
+                      AzuroseIcons.delete,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    iconSize: 18,
                     tooltip: l10n.actionRemoveFromQueue,
                     onPressed: widget.onRemove,
                   ),

@@ -54,6 +54,7 @@ chevron_right e5cc
 check e668
 close e5cd
 delete e92e
+drag_indicator e945
 # Shell chrome (WP5.1: borderless title bar, rail menu, output chip)
 menu e5d2
 minimize e931

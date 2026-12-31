@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tracing::debug;
 
-use crate::innertube_http::current_client_version;
+use crate::innertube_http::{
+    INNERTUBE_CONNECT_TIMEOUT, current_client_version, shared_ytm_api_agent,
+};
 
 use super::decipher::{self, SignatureCipher};
 use super::models::{ResolvedStream, YtmAuthContext, YtmError, YtmToolStatus};
@@ -47,10 +49,10 @@ const MAX_PLAYER_BODY_BYTES: u64 = 12 * 1024 * 1024;
 const MAX_PLAYER_ERROR_BYTES: u64 = 64 * 1024;
 /// Watch pages and `base.js` are ~3 MB; the Android client caps both at 8 MB.
 const MAX_PAGE_BYTES: u64 = 8 * 1024 * 1024;
-const PLAYER_TTL: Duration = Duration::from_secs(60 * 60);
+const PLAYER_TTL: Duration = Duration::from_secs(6 * 3600);
 /// Persisted preprocessed player TTL: `base.js` revisions stay valid for days, and playback
 /// failures / solver errors automatically invalidate the cache and re-fetch fresh.
-const DISK_PLAYER_TTL: Duration = Duration::from_secs(24 * 3600);
+const DISK_PLAYER_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 const PLAYER_CACHE_FILENAME: &str = "ytm-player-cache.json";
 const MAX_DISK_CACHE_BYTES: u64 = 2 * 1024 * 1024;
 /// Public, universally available video ID used solely to extract the current `base.js` URL when
@@ -61,17 +63,16 @@ const WARMUP_WATCH_VIDEO_ID: &str = "jNQXAC9IVRw";
 const VISIONOS_BOT_COOLDOWN: Duration = Duration::from_secs(15 * 60);
 const PLAYER_RETRY_DELAY: Duration = Duration::from_millis(250);
 
-static PLAYER_API_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
 static PLAYER_PAGE_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
 #[cfg(not(test))]
 static PLAYER_PREWARM_AT: Mutex<Option<Instant>> = Mutex::new(None);
 #[cfg(not(test))]
-const PLAYER_PREWARM_COOLDOWN: Duration = Duration::from_secs(240);
+const PLAYER_PREWARM_COOLDOWN: Duration = Duration::from_secs(45);
 
 /// Best-effort background DNS + TCP + TLS pre-warm of `music.youtube.com` and `www.youtube.com`
-/// on `PLAYER_API_AGENT`, plus (when signed in) pre-warming the embedded JS solver so the first
-/// `WEB_REMIX` / `VISIONOS` `/youtubei/v1/player` tap starts immediately.
-pub(crate) fn prewarm_player_connection(signed_in: bool) {
+/// on the shared Innertube/player API pool so the first `/youtubei/v1/player` tap starts
+/// immediately without a cold TLS handshake.
+pub(crate) fn prewarm_tls_connections(signed_in: bool) {
     #[cfg(test)]
     let _ = signed_in;
     #[cfg(not(test))]
@@ -89,20 +90,36 @@ pub(crate) fn prewarm_player_connection(signed_in: bool) {
             .name("ytm-tls-prewarm".to_owned())
             .spawn(move || {
                 let agent = player_api_agent();
-                if signed_in {
-                    let _ = agent
-                        .head("https://music.youtube.com/generate_204")
-                        .header("User-Agent", WEB_USER_AGENT)
-                        .call();
-                }
-                let _ = agent
-                    .head("https://www.youtube.com/generate_204")
-                    .header("User-Agent", VISIONOS_UA)
-                    .call();
-                if signed_in {
-                    let cancel = AtomicBool::new(false);
-                    shared_resolver().warm_player(&cancel);
-                }
+                std::thread::scope(|scope| {
+                    if signed_in {
+                        scope.spawn(|| {
+                            let _ = agent
+                                .head("https://music.youtube.com/generate_204")
+                                .header("User-Agent", WEB_USER_AGENT)
+                                .call();
+                        });
+                    }
+                    scope.spawn(|| {
+                        let _ = agent
+                            .head("https://www.youtube.com/generate_204")
+                            .header("User-Agent", VISIONOS_UA)
+                            .call();
+                    });
+                });
+            });
+    }
+}
+
+/// Pre-warms the shared TLS pool and (when signed in) the embedded JS solver in the background.
+pub(crate) fn prewarm_player_connection(signed_in: bool) {
+    prewarm_tls_connections(signed_in);
+    #[cfg(not(test))]
+    if signed_in {
+        let _ = std::thread::Builder::new()
+            .name("ytm-solver-prewarm".to_owned())
+            .spawn(move || {
+                let cancel = AtomicBool::new(false);
+                shared_resolver().warm_player(&cancel);
             });
     }
 }
@@ -110,6 +127,9 @@ pub(crate) fn prewarm_player_connection(signed_in: bool) {
 fn build_agent(max_redirects: u32, timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
+        .timeout_connect(Some(INNERTUBE_CONNECT_TIMEOUT))
+        .max_idle_connections(16)
+        .max_idle_connections_per_host(6)
         .https_only(true)
         .max_redirects(max_redirects)
         .max_redirects_will_error(false)
@@ -120,7 +140,7 @@ fn build_agent(max_redirects: u32, timeout: Duration) -> ureq::Agent {
 }
 
 fn player_api_agent() -> &'static ureq::Agent {
-    PLAYER_API_AGENT.get_or_init(|| build_agent(0, PLAYER_HTTP_TIMEOUT))
+    shared_ytm_api_agent()
 }
 
 fn player_page_agent() -> &'static ureq::Agent {
@@ -1298,6 +1318,7 @@ impl StreamResolver for PureRustResolver {
     }
 
     fn warm_player(&self, cancel: &AtomicBool) {
+        prewarm_tls_connections(true);
         if let Ok(player) = self
             .session
             .player(self.transport.as_ref(), WARMUP_WATCH_VIDEO_ID, cancel)

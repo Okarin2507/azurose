@@ -112,7 +112,7 @@ List<BridgeCall> _calls(FakeBridge bridge, String name) =>
 
 Finder _handleFor(QueueRef ref) => find.descendant(
   of: find.byKey(ValueKey<QueueRef>(ref)),
-  matching: find.byIcon(AzuroseIcons.menu),
+  matching: find.byIcon(AzuroseIcons.dragIndicator),
 );
 
 /// Focuses the given queue row's ListTile (its keyboard owner).
