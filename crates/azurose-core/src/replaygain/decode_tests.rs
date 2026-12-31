@@ -124,6 +124,27 @@ fn wav_matches_direct_s16le_measurement() {
 }
 
 #[test]
+fn opus_matches_the_signal_it_was_encoded_from() {
+    let opus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pcm/sweep.opus");
+    let measured = measure_file(&opus).expect("measure opus");
+    // The sweep the fixture was encoded from (see the fixture README).
+    let pcm: Vec<f32> = (0..360_480)
+        .map(|frame| {
+            let t = f64::from(frame) / 48_000.0;
+            (0.4 * (2.0 * PI * (200.0 * t + 60.0 * t * t)).sin()) as f32
+        })
+        .collect();
+    let mut analyzer = R128Analyzer::new(48_000, 1);
+    analyzer.feed_planar_f32(&[&pcm]);
+    let direct = analyzer.finish();
+    assert!(
+        (measured.integrated_lufs - direct.integrated_lufs).abs() <= 0.2,
+        "opus {measured:?} vs source {direct:?}"
+    );
+    assert_eq!(measured.block_energies.len(), direct.block_energies.len());
+}
+
+#[test]
 fn chained_ogg_measures_every_link() {
     let chained = measure_file(&fixture("chained.ogg")).expect("chained ogg");
     // The reference WAV is the concatenated PCM of both links (see the fixture README).

@@ -3,7 +3,7 @@
 //! [`measure_file`] probes the container, picks the default audio track, decodes packet by packet
 //! and feeds planar `f32` into [`crate::r128::R128Analyzer`]. Symphonia's gapless support
 //! (its default `AudioDecoderOptions`) trims encoder delay and padding where the container carries
-//! it (FLAC, WAV, MP3, ALAC, AIFF, Vorbis/OGG); AAC-LC in MP4 has no gapless metadata in
+//! it (FLAC, WAV, MP3, ALAC, AIFF, Vorbis/OGG), and [`OpusTrim`] does the same for Opus; AAC-LC in MP4 has no gapless metadata in
 //! Symphonia's format table and is measured as decoded.
 //!
 //! Chained Ogg streams (concatenated `OggS` links) are measured end to end: the demuxer reports
@@ -40,16 +40,15 @@ use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
 use symphonia::core::codecs::audio::well_known::profiles::{
     CODEC_PROFILE_AAC_HE, CODEC_PROFILE_AAC_HE_V2,
 };
-use symphonia::core::codecs::audio::{
-    AudioCodecParameters, AudioDecoder, AudioDecoderOptions,
-};
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, Track, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use thiserror::Error;
 
+use crate::opus::{OpusTrim, make_audio_decoder};
 use crate::r128::{R128Analyzer, R128TrackResult};
 
 /// Typed reason for a chained stream whose links do not share one audio format.
@@ -134,7 +133,7 @@ fn measure_file_unguarded(path: &Path) -> Result<R128TrackResult, DecodeError> {
             other => DecodeError::Probe(other.to_string()),
         })?;
 
-    let (mut track_id, mut decoder, mut codec) = {
+    let (mut track_id, mut decoder, mut codec, mut opus) = {
         let track = format
             .default_track(TrackType::Audio)
             .ok_or(DecodeError::NoAudioTrack)?;
@@ -143,7 +142,12 @@ fn measure_file_unguarded(path: &Path) -> Result<R128TrackResult, DecodeError> {
             .as_ref()
             .and_then(CodecParameters::audio)
             .ok_or(DecodeError::NoAudioTrack)?;
-        (track.id, make_decoder(params)?, params.codec)
+        (
+            track.id,
+            make_decoder(params)?,
+            params.codec,
+            OpusTrim::for_track(track),
+        )
     };
 
     let mut analyzer: Option<R128Analyzer> = None;
@@ -186,6 +190,7 @@ fn measure_file_unguarded(path: &Path) -> Result<R128TrackResult, DecodeError> {
             decoder = make_decoder(params)?;
             track_id = packet.track_id;
             codec = params.codec;
+            opus = track_by_id(&*format, track_id).and_then(OpusTrim::for_track);
             after_chain_boundary = false;
         }
 
@@ -195,7 +200,8 @@ fn measure_file_unguarded(path: &Path) -> Result<R128TrackResult, DecodeError> {
             Ok(buffer) => {
                 let channels = buffer.spec().channels().count();
                 let frames = buffer.frames();
-                if channels == 0 || frames == 0 {
+                let audible = opus.map_or(0..frames, |opus| opus.audible(&packet, frames));
+                if channels == 0 || audible.is_empty() {
                     continue;
                 }
                 let current = AudioFormat {
@@ -215,7 +221,10 @@ fn measure_file_unguarded(path: &Path) -> Result<R128TrackResult, DecodeError> {
                     R128Analyzer::new(current.rate, channels.min(u8::MAX as usize) as u8)
                 });
                 buffer.copy_to_vecs_planar::<f32>(&mut planes);
-                let planar: Vec<&[f32]> = planes.iter().map(Vec::as_slice).collect();
+                if let Some(opus) = opus {
+                    opus.order_planes(&mut planes);
+                }
+                let planar: Vec<&[f32]> = planes.iter().map(|plane| &plane[audible.clone()]).collect();
                 analyzer.feed_planar_f32(&planar);
             }
             Err(SymphoniaError::DecodeError(message)) => {
@@ -263,12 +272,13 @@ fn audio_params(
     format: &dyn FormatReader,
     track_id: u32,
 ) -> Option<&AudioCodecParameters> {
-    format
-        .tracks()
-        .iter()
-        .find(|track| track.id == track_id)
+    track_by_id(format, track_id)
         .and_then(|track| track.codec_params.as_ref())
         .and_then(CodecParameters::audio)
+}
+
+fn track_by_id(format: &dyn FormatReader, track_id: u32) -> Option<&Track> {
+    format.tracks().iter().find(|track| track.id == track_id)
 }
 
 /// Builds a decoder, turning a container-signalled HE-AAC stream into a precise typed error.
@@ -276,8 +286,7 @@ fn make_decoder(params: &AudioCodecParameters) -> Result<Box<dyn AudioDecoder>, 
     if is_he_aac(params) {
         return Err(DecodeError::UnsupportedCodec(HE_AAC_ERROR.to_owned()));
     }
-    symphonia::default::get_codecs()
-        .make_audio_decoder(params, &AudioDecoderOptions::default())
+    make_audio_decoder(params)
         .map_err(|error| DecodeError::UnsupportedCodec(error.to_string()))
 }
 
