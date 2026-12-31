@@ -20,11 +20,12 @@ const INSTALL_TIMEOUT_MS: u64 = 45_000;
 const SOLVE_TIMEOUT_MS: u64 = 10_000;
 /// Poll cadence while waiting for the solver thread so cancellation wakes quickly.
 const CANCEL_POLL_STEP: Duration = Duration::from_millis(25);
-/// Upper bound for the embedded JS heap. The 3 MB `base.js` AST needs well under this.
-#[cfg(any(target_os = "android", target_os = "ios"))]
-const JS_MEMORY_LIMIT_BYTES: usize = 128 * 1024 * 1024;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+/// Upper bound for the embedded JS heap. Extracting `n`/`sig` transforms from YouTube's
+/// ~3.2 MB `base.js` via Meriyah/astring transiently peaks above 150 MiB of AST objects before
+/// `runtime.run_gc()` immediately reclaims them back to ~15–20 MiB. Keep 384 MiB on mobile as
+/// well as desktop so signed-in `WEB_REMIX` extraction never OOMs and falls back to 128 kbps.
 const JS_MEMORY_LIMIT_BYTES: usize = 384 * 1024 * 1024;
+const _: () = assert!(JS_MEMORY_LIMIT_BYTES >= 384 * 1024 * 1024);
 /// Tear down the QuickJS worker thread and heap after 10 minutes without YTM cipher work.
 const SOLVER_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -203,9 +204,9 @@ fn worker_loop(rx: Receiver<Command>) {
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                     *guard = None;
                 }
-                let extracted_fresh = matches!(&result, Ok((_, Some(_))));
+                let should_gc = matches!(&result, Ok((_, Some(_))) | Err(_));
                 let _ = reply.send(result);
-                if extracted_fresh {
+                if should_gc {
                     fast_solves_since_gc = 0;
                     runtime.run_gc();
                 } else {

@@ -7,14 +7,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use azurose_core::{YtmQuality, is_valid_video_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use crate::innertube_http::{
     INNERTUBE_CONNECT_TIMEOUT, current_client_version, shared_ytm_api_agent,
@@ -54,7 +54,14 @@ const PLAYER_TTL: Duration = Duration::from_secs(6 * 3600);
 /// failures / solver errors automatically invalidate the cache and re-fetch fresh.
 const DISK_PLAYER_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 const PLAYER_CACHE_FILENAME: &str = "ytm-player-cache.json";
-const MAX_DISK_CACHE_BYTES: u64 = 2 * 1024 * 1024;
+/// Preprocessed `base.js` output from `yt_dlp_ejs` is ~4.5 MB raw (~4.7 MB JSON-escaped);
+/// cap at 16 MiB so real player revisions always persist cleanly while still rejecting corrupt files.
+const MAX_DISK_CACHE_BYTES: u64 = 16 * 1024 * 1024;
+/// Cooldown after a fresh `base.js` fails QuickJS installation/solving so playback falls back
+/// immediately instead of burning seconds re-running a broken extraction on every track.
+const SOLVER_FAILURE_COOLDOWN: Duration = Duration::from_secs(5 * 60);
+const SOLVER_COOLDOWN_SKIP_MSG: &str = "signature solver temporarily skipped after recent failure";
+static DISK_CACHE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 /// Public, universally available video ID used solely to extract the current `base.js` URL when
 /// pre-warming the `WEB_REMIX` signature solver in the background.
 const WARMUP_WATCH_VIDEO_ID: &str = "jNQXAC9IVRw";
@@ -605,13 +612,23 @@ impl PlayerTransport for HttpPlayerTransport {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct DiskPlayerCache {
     version: u32,
     url: String,
     id: String,
     sts: u64,
     preprocessed_js: String,
+    saved_at_unix: u64,
+}
+
+#[derive(Serialize)]
+struct DiskPlayerCacheRef<'a> {
+    version: u32,
+    url: &'a str,
+    id: &'a str,
+    sts: u64,
+    preprocessed_js: &'a str,
     saved_at_unix: u64,
 }
 
@@ -635,6 +652,12 @@ fn default_disk_cache_path() -> Option<PathBuf> {
 fn load_disk_player_cache(path: &Path) -> Option<CachedPlayer> {
     let meta = std::fs::metadata(path).ok()?;
     if meta.len() > MAX_DISK_CACHE_BYTES {
+        warn!(
+            bytes = meta.len(),
+            limit = MAX_DISK_CACHE_BYTES,
+            "Removing oversized YTM disk player cache file"
+        );
+        let _ = std::fs::remove_file(path);
         return None;
     }
     let bytes = std::fs::read(path).ok()?;
@@ -662,24 +685,43 @@ fn load_disk_player_cache(path: &Path) -> Option<CachedPlayer> {
 }
 
 fn save_disk_player_cache(path: &Path, player: &CachedPlayer, preprocessed_js: &str) {
-    if preprocessed_js.is_empty() || preprocessed_js.len() as u64 > MAX_DISK_CACHE_BYTES {
+    if preprocessed_js.is_empty() {
         return;
     }
-    let payload = DiskPlayerCache {
+    if preprocessed_js.len() as u64 > MAX_DISK_CACHE_BYTES {
+        warn!(
+            player_id = %player.id,
+            bytes = preprocessed_js.len(),
+            limit = MAX_DISK_CACHE_BYTES,
+            "Skipping YTM disk player cache save: preprocessed player exceeds size cap"
+        );
+        return;
+    }
+    let payload = DiskPlayerCacheRef {
         version: decipher::PREPROCESSED_CACHE_VERSION,
-        url: player.url.clone(),
-        id: player.id.clone(),
+        url: &player.url,
+        id: &player.id,
         sts: player.sts,
-        preprocessed_js: preprocessed_js.to_owned(),
+        preprocessed_js,
         saved_at_unix: unix_now_secs(),
     };
     let Ok(bytes) = serde_json::to_vec(&payload) else {
         return;
     };
+    if bytes.len() as u64 > MAX_DISK_CACHE_BYTES {
+        warn!(
+            player_id = %player.id,
+            bytes = bytes.len(),
+            limit = MAX_DISK_CACHE_BYTES,
+            "Skipping YTM disk player cache save: serialized JSON exceeds size cap"
+        );
+        return;
+    }
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    let seq = DISK_CACHE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{seq}.tmp", std::process::id()));
     if std::fs::write(&tmp, &bytes).is_ok() {
         if std::fs::rename(&tmp, path).is_err() {
             let _ = std::fs::remove_file(&tmp);
@@ -705,6 +747,9 @@ pub(crate) struct PlayerSession {
     /// Serializes cold watch-page + `base.js` downloads so a background pre-warm and an
     /// interactive first-track resolve share a single fetch instead of downloading twice.
     fetch_lock: Mutex<()>,
+    /// Tracks a `player_id` whose fresh `base.js` recently failed QuickJS extraction/solving
+    /// so subsequent tracks skip straight to fallback instead of burning seconds per track.
+    failed_solver: Mutex<Option<(String, Instant)>>,
     disk_cache_path: Option<PathBuf>,
     disk_probed: AtomicBool,
 }
@@ -714,6 +759,7 @@ impl PlayerSession {
         Self {
             cache: Mutex::new(None),
             fetch_lock: Mutex::new(()),
+            failed_solver: Mutex::new(None),
             disk_cache_path: default_disk_cache_path(),
             disk_probed: AtomicBool::new(false),
         }
@@ -724,9 +770,94 @@ impl PlayerSession {
         Self {
             cache: Mutex::new(None),
             fetch_lock: Mutex::new(()),
+            failed_solver: Mutex::new(None),
             disk_cache_path: Some(path),
             disk_probed: AtomicBool::new(false),
         }
+    }
+
+    pub(crate) fn is_solver_recently_failed(&self, player_id: &str) -> bool {
+        let guard = self
+            .failed_solver
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard
+            .as_ref()
+            .is_some_and(|(id, at)| id == player_id && at.elapsed() < SOLVER_FAILURE_COOLDOWN)
+    }
+
+    pub(crate) fn check_solver_ready(&self, player: &CachedPlayer) -> Result<(), YtmError> {
+        if !player.from_disk && self.is_solver_recently_failed(&player.id) {
+            return Err(YtmError::Transient(SOLVER_COOLDOWN_SKIP_MSG.to_owned()));
+        }
+        Ok(())
+    }
+
+    /// If `player_id` previously failed the solver and its cooldown has now expired, clears the
+    /// failure record and returns `true` so `player()` evicts the stale broken `base.js` instead
+    /// of pinning it for the full 6-hour `PLAYER_TTL`.
+    fn take_expired_solver_failure(&self, player_id: &str) -> bool {
+        let mut guard = self
+            .failed_solver
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard
+            .as_ref()
+            .is_some_and(|(id, at)| id == player_id && at.elapsed() >= SOLVER_FAILURE_COOLDOWN)
+        {
+            *guard = None;
+            return true;
+        }
+        false
+    }
+
+    fn note_solver_failure(&self, player_id: &str) {
+        self.note_solver_failure_at(player_id, Instant::now());
+    }
+
+    fn note_solver_failure_at(&self, player_id: &str, at: Instant) {
+        let mut guard = self
+            .failed_solver
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some((player_id.to_owned(), at));
+    }
+
+    fn clear_solver_failure(&self) {
+        let mut guard = self
+            .failed_solver
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = None;
+    }
+
+    fn clear_solver_failure_for(&self, player_id: &str) {
+        let mut guard = self
+            .failed_solver
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.as_ref().is_some_and(|(id, _)| id == player_id) {
+            *guard = None;
+        }
+    }
+
+    fn evict_cached_id(&self, player_id: &str) {
+        let mut guard = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.as_ref().is_some_and(|p| p.id == player_id) {
+            *guard = None;
+        }
+    }
+
+    fn fresh_cached_player(&self) -> Option<CachedPlayer> {
+        let cached = self.cached_if_fresh()?;
+        if !cached.from_disk && self.take_expired_solver_failure(&cached.id) {
+            self.evict_cached_id(&cached.id);
+            return None;
+        }
+        Some(cached)
     }
 
     fn cached_if_fresh(&self) -> Option<CachedPlayer> {
@@ -764,6 +895,7 @@ impl PlayerSession {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *guard = None;
         drop(guard);
+        self.clear_solver_failure();
         if let Some(path) = self.disk_cache_path.as_deref() {
             let _ = std::fs::remove_file(path);
         }
@@ -784,7 +916,7 @@ impl PlayerSession {
 
     fn record_preprocessed(&self, player: &CachedPlayer, preprocessed_js: String) {
         let pre_arc: Arc<str> = Arc::from(preprocessed_js.as_str());
-        {
+        let already_stored = {
             let mut guard = self
                 .cache
                 .lock()
@@ -792,10 +924,16 @@ impl PlayerSession {
             if let Some(cached) = guard.as_mut()
                 && cached.id == player.id
             {
+                let had = cached.preprocessed.is_some();
                 cached.preprocessed = Some(pre_arc);
+                had
+            } else {
+                false
             }
-        }
-        if let Some(path) = self.disk_cache_path.as_deref() {
+        };
+        if !already_stored
+            && let Some(path) = self.disk_cache_path.as_deref()
+        {
             save_disk_player_cache(path, player, &preprocessed_js);
         }
     }
@@ -811,7 +949,7 @@ impl PlayerSession {
         if cancel.load(Ordering::Relaxed) {
             return Err(YtmError::Cancelled);
         }
-        if let Some(cached) = self.cached_if_fresh() {
+        if let Some(cached) = self.fresh_cached_player() {
             return Ok(cached);
         }
         if let Some(disk) = self.try_load_disk_cache() {
@@ -824,7 +962,7 @@ impl PlayerSession {
         if cancel.load(Ordering::Relaxed) {
             return Err(YtmError::Cancelled);
         }
-        if let Some(cached) = self.cached_if_fresh() {
+        if let Some(cached) = self.fresh_cached_player() {
             return Ok(cached);
         }
         let watch = transport.watch_page(video_id, cancel)?;
@@ -878,12 +1016,34 @@ impl PlayerSession {
         player: &CachedPlayer,
         cancel: &AtomicBool,
     ) -> Result<(), String> {
-        let extracted = solver::warm_player_with_cache(
+        if !player.from_disk && self.is_solver_recently_failed(&player.id) {
+            return Err(SOLVER_COOLDOWN_SKIP_MSG.to_owned());
+        }
+        let extracted = match solver::warm_player_with_cache(
             &player.id,
             player.js.clone(),
             player.preprocessed.clone(),
             cancel,
-        )?;
+        ) {
+            Ok(extracted) => {
+                self.clear_solver_failure_for(&player.id);
+                extracted
+            }
+            Err(err) => {
+                if err != solver::SOLVER_CANCELLED && !cancel.load(Ordering::Relaxed) {
+                    warn!(
+                        player_id = %player.id,
+                        from_disk = player.from_disk,
+                        error = %err,
+                        "YTM signature solver warm failed"
+                    );
+                    if !player.from_disk {
+                        self.note_solver_failure(&player.id);
+                    }
+                }
+                return Err(err);
+            }
+        };
         if let Some(pre) = extracted {
             self.record_preprocessed(player, pre);
         }
@@ -899,6 +1059,7 @@ impl PlayerSession {
         if cancel.load(Ordering::Relaxed) {
             return Err(YtmError::Cancelled);
         }
+        self.check_solver_ready(player)?;
         let (solved, extracted) = solver::solve_cipher_with_cache(
             &player.id,
             player.js.clone(),
@@ -910,9 +1071,19 @@ impl PlayerSession {
             if e == solver::SOLVER_CANCELLED || cancel.load(Ordering::Relaxed) {
                 YtmError::Cancelled
             } else {
+                warn!(
+                    player_id = %player.id,
+                    from_disk = player.from_disk,
+                    error = %e,
+                    "YTM signature solver failed"
+                );
+                if !player.from_disk {
+                    self.note_solver_failure(&player.id);
+                }
                 YtmError::Transient(format!("signature solver failed: {e}"))
             }
         })?;
+        self.clear_solver_failure_for(&player.id);
         if let Some(pre) = extracted {
             self.record_preprocessed(player, pre);
         }
@@ -1160,6 +1331,20 @@ impl PureRustResolver {
                     return Err(err);
                 }
                 Err(err) => {
+                    if remix_path {
+                        if matches!(&err, YtmError::Transient(m) if m == SOLVER_COOLDOWN_SKIP_MSG) {
+                            debug!(
+                                video_id,
+                                "Skipping YTM signed-in WEB_REMIX during solver failure cooldown"
+                            );
+                        } else {
+                            warn!(
+                                video_id,
+                                error = %err,
+                                "YTM signed-in WEB_REMIX resolve failed; trying fallback"
+                            );
+                        }
+                    }
                     if failure.is_none()
                         || failure.as_ref().is_some_and(YtmError::is_offline) && !err.is_offline()
                     {
@@ -1222,6 +1407,7 @@ impl PureRustResolver {
         let player = self
             .session
             .player(self.transport.as_ref(), video_id, cancel)?;
+        self.session.check_solver_ready(&player)?;
         match self.via_remix_with_player(&player, video_id, quality, auth, cancel) {
             Ok(res) => Ok(res),
             Err(err @ (YtmError::Cancelled | YtmError::AuthExpired | YtmError::Offline(_))) => {
@@ -2620,6 +2806,121 @@ mod tests {
         assert_eq!(warm_mock.calls(), vec!["remix"]);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disk_player_cache_persists_large_preprocessed_player_and_enforces_serialized_cap() {
+        let dir = std::env::temp_dir().join(format!(
+            "azurose-ytm-large-player-cache-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let cache_path = dir.join(PLAYER_CACHE_FILENAME);
+        let _ = std::fs::remove_file(&cache_path);
+
+        let player = CachedPlayer {
+            id: "e03ac44d".to_owned(),
+            js: None,
+            preprocessed: None,
+            sts: 20802,
+            url: "https://www.youtube.com/s/player/e03ac44d/player_ias.vflset/en_US/base.js"
+                .to_owned(),
+            fetched_at: Instant::now(),
+            from_disk: false,
+        };
+
+        // Live preprocessed YouTube base.js is ~4.5 MB raw (~4.7 MB JSON); must persist cleanly.
+        let realistic_large_pre = "a".repeat(5 * 1024 * 1024);
+        save_disk_player_cache(&cache_path, &player, &realistic_large_pre);
+        let loaded = load_disk_player_cache(&cache_path)
+            .expect("5 MiB preprocessed player must round-trip through disk cache");
+        assert_eq!(loaded.id, player.id);
+        assert_eq!(loaded.sts, player.sts);
+        assert_eq!(
+            loaded.preprocessed.as_deref().map(str::len),
+            Some(realistic_large_pre.len())
+        );
+
+        // A payload whose JSON-escaped serialization exceeds MAX_DISK_CACHE_BYTES must not be
+        // written (prevents writing a file that load_disk_player_cache would immediately reject).
+        let _ = std::fs::remove_file(&cache_path);
+        let escaping_oversize = "\"".repeat((MAX_DISK_CACHE_BYTES as usize) / 2 + 1024);
+        save_disk_player_cache(&cache_path, &player, &escaping_oversize);
+        assert!(
+            !cache_path.exists(),
+            "oversized JSON-escaped cache must not be written"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn solver_failure_cooldown_skips_broken_base_js_and_refreshes_after_expiry() {
+        let cipher_url = decipher::pct_encode(
+            "https://rr1---sn-a.googlevideo.com/videoplayback?expire=4102444800&itag=774&n=abc",
+        );
+        let remix_raw = player_response(json!([{
+            "itag": 774,
+            "mimeType": "audio/webm; codecs=\"opus\"",
+            "averageBitrate": 256000,
+            "audioSampleRate": "48000",
+            "signatureCipher": format!("s=SIG&sp=sig&url={cipher_url}")
+        }]));
+        let broken_js = "var _yt_player={signatureTimestamp:12345}; (function(){})();";
+        let broken_id = decipher::player_id(broken_js);
+        let mock = Arc::new(MockTransport {
+            visionos: Ok(player_response(plain_audio_formats())),
+            remix: Ok(remix_raw),
+            watch: Ok(
+                r#"<html>"jsUrl":"\/s\/player\/deadbeef\/player_ias.vflset\/en_US\/base.js"</html>"#
+                    .to_owned(),
+            ),
+            js: Ok(broken_js.to_owned()),
+            calls: Mutex::new(Vec::new()),
+            remix_sts: Mutex::new(None),
+        });
+        let resolver = PureRustResolver::with_transport(mock.clone());
+        let auth = test_auth_context(5);
+        let cancel = AtomicBool::new(false);
+
+        // First track: WEB_REMIX hits broken base.js -> solver fails -> falls back to VISIONOS.
+        let s1 = resolver
+            .resolve_now("dQw4w9WgXcQ", YtmQuality::High, Some(&auth), &cancel)
+            .expect("falls back to VISIONOS after solver failure");
+        assert_eq!(s1.format_id, "251");
+        assert_eq!(mock.calls(), vec!["watch", "js", "remix", "visionos"]);
+
+        // Second track: solver failure cooldown skips WEB_REMIX entirely (no extra `remix` call).
+        let s2 = resolver
+            .resolve_now("Qp3b-RXtz4w", YtmQuality::High, Some(&auth), &cancel)
+            .expect("falls back directly to VISIONOS during solver failure cooldown");
+        assert_eq!(s2.format_id, "251");
+        assert_eq!(
+            mock.calls(),
+            vec!["watch", "js", "remix", "visionos", "visionos"]
+        );
+
+        // Once the cooldown expires, player() evicts the stale broken base.js and checks watch_page
+        // again rather than pinning the broken revision for the full 6-hour PLAYER_TTL.
+        if let Some(expired_at) = Instant::now().checked_sub(SOLVER_FAILURE_COOLDOWN) {
+            resolver
+                .session()
+                .note_solver_failure_at(&broken_id, expired_at);
+            let _ = resolver
+                .resolve_now("jNQXAC9IVRw", YtmQuality::High, Some(&auth), &cancel)
+                .expect("falls back again after checking fresh watch page");
+            assert_eq!(
+                mock.calls(),
+                vec![
+                    "watch", "js", "remix", "visionos", "visionos", "watch", "js", "remix",
+                    "visionos"
+                ]
+            );
+        }
+
+        // Invalidating the session clears the cooldown so a fresh base.js can be retried.
+        resolver.session().invalidate();
+        assert!(!resolver.session().is_solver_recently_failed(&broken_id));
     }
 
 }
