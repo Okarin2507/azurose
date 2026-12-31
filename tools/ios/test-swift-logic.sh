@@ -38,7 +38,7 @@ SWIFT
 
 EXTRA_SOURCES=()
 if [[ "$(uname -s)" == "Darwin" ]]; then
-    EXTRA_SOURCES+=("$CLASSES/IosGooglevideoLoader.swift")
+    EXTRA_SOURCES+=("$CLASSES/IosGooglevideoLoader.swift" "$CLASSES/IosGooglevideoSessionDelegate.swift")
     HAS_GV=1
 else
     # Linux Swift lacks Apple's `os` module and AVFoundation/UniformTypeIdentifiers;
@@ -295,6 +295,18 @@ streamBuf.closeAndRemove()
 check(streamBuf.readPrefix(offset: 0, requestedEnd: 5, maxChunkBytes: 64) == nil, "closed buffer returns nil")
 try? FileManager.default.removeItem(at: tmpBufDir)
 
+// 7. IosStreamRangeCursor (handing on body bytes while they download)
+var partial = IosStreamRangeCursor(start: 100, statusCode: 206)
+check(!partial.deliveredAny, "206 cursor starts without progress")
+let firstPart = partial.take(Data([1, 2, 3]))
+check(firstPart?.offset == 100 && firstPart?.bytes == Data([1, 2, 3]), "206 body starts at the requested offset")
+let secondPart = partial.take(Data([4]))
+check(secondPart?.offset == 103 && partial.next == 104 && partial.deliveredAny, "206 cursor advances")
+var whole = IosStreamRangeCursor(start: 5, statusCode: 200)
+check(whole.take(Data([0, 1, 2])) == nil, "200 body before the requested offset is dropped")
+let trimmed = whole.take(Data([9, 9, 3, 4, 5, 6, 7]).dropFirst(2))
+check(trimmed?.offset == 5 && trimmed?.bytes == Data([5, 6, 7]) && whole.next == 8, "200 body is trimmed to the requested offset")
+
 if failures > 0 {
     fputs("Swift logic tests failed: \(failures) failure(s)\n", stderr)
     exit(1)
@@ -310,6 +322,7 @@ if [[ "$HAS_GV" == "1" ]]; then
         "$CLASSES/IosYtmSignIn.swift" \
         "$CLASSES/IosStreamPeqTap.swift" \
         "$CLASSES/IosStreamTempBuffer.swift" \
+        "$CLASSES/IosStreamRangeCursor.swift" \
         "${EXTRA_SOURCES[@]}" \
         "$WORK_DIR/main.swift" \
         -o "$WORK_DIR/swift-logic-tests"
@@ -322,6 +335,7 @@ else
         "$WORK_DIR/IosYtmSignIn.swift" \
         "$CLASSES/IosStreamPeqTap.swift" \
         "$CLASSES/IosStreamTempBuffer.swift" \
+        "$CLASSES/IosStreamRangeCursor.swift" \
         "$WORK_DIR/main.swift" \
         -o "$WORK_DIR/swift-logic-tests"
 fi
