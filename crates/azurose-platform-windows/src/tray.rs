@@ -126,7 +126,7 @@ impl TrayService {
     }
 
     pub(crate) fn shutdown(&mut self) {
-        self.shutdown_requested.store(true, Ordering::Release);
+        self.shutdown_requested.store(true, Ordering::SeqCst);
         self.post(WM_TRAY_SHUTDOWN);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -212,13 +212,13 @@ fn run_tray_thread(
         });
     });
 
-    if !shutdown_requested.load(Ordering::Acquire) {
+    if !shutdown_requested.load(Ordering::SeqCst) {
         sync_tray_icon();
     }
     let _ = ready.try_send(());
 
     let mut msg = MSG::default();
-    while !shutdown_requested.load(Ordering::Acquire)
+    while !shutdown_requested.load(Ordering::SeqCst)
         && unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0
     {
         unsafe {

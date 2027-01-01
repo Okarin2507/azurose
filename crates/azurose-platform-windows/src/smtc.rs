@@ -321,7 +321,11 @@ impl Drop for SmtcHandle {
 }
 
 fn load_thumbnail(art_url: &str) -> Option<RandomAccessStreamReference> {
-    let local_path = if art_url.len() >= 7 && art_url[..7].eq_ignore_ascii_case("file://") {
+    let local_path = if art_url
+        .as_bytes()
+        .get(..7)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"file://"))
+    {
         decode_file_uri(art_url)?
     } else if art_url.contains("://") {
         // Never pass remote http(s) URLs to StorageFile::GetFileFromPathAsync.

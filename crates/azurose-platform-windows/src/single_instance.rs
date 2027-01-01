@@ -181,7 +181,7 @@ fn serve_pipe(
 
         let connected = connect_overlapped(pipe, io_event, stop_event);
         if connected && !stop.load(Ordering::Acquire) {
-            let payload = read_pipe_bounded(pipe, io_event, stop_event);
+            let payload = read_pipe_bounded(pipe, io_event, stop_event, stop);
             if let Some(cmd) = parse_wire_payload(&payload)
                 && tx.send(cmd).is_err()
             {
@@ -204,6 +204,14 @@ fn serve_pipe(
     }
 }
 
+fn cancel_and_wait_overlapped(pipe: HANDLE, ov: &OVERLAPPED) {
+    unsafe {
+        let _ = CancelIoEx(pipe, Some(ov));
+        let mut transferred = 0u32;
+        let _ = GetOverlappedResult(pipe, ov, &mut transferred, true);
+    }
+}
+
 fn connect_overlapped(pipe: HANDLE, io_event: HANDLE, stop_event: HANDLE) -> bool {
     let _ = unsafe { ResetEvent(io_event) };
     let mut ov = OVERLAPPED {
@@ -222,51 +230,55 @@ fn connect_overlapped(pipe: HANDLE, io_event: HANDLE, stop_event: HANDLE) -> boo
             }
             let handles = [stop_event, io_event];
             let wait = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
-            if wait == WAIT_OBJECT_0 {
-                unsafe {
-                    let _ = CancelIoEx(pipe, Some(&ov));
-                }
-                return false;
-            }
             if wait.0 == WAIT_OBJECT_0.0 + 1 {
                 let mut transferred = 0u32;
                 unsafe { GetOverlappedResult(pipe, &ov, &mut transferred, false) }.is_ok()
             } else {
+                // Stop signaled or WaitForMultipleObjects failed: cancel and wait before
+                // popping stack `ov`.
+                cancel_and_wait_overlapped(pipe, &ov);
                 false
             }
         }
     }
 }
 
-fn read_pipe_bounded(pipe: HANDLE, io_event: HANDLE, stop_event: HANDLE) -> Vec<u8> {
+fn read_pipe_bounded(
+    pipe: HANDLE,
+    io_event: HANDLE,
+    stop_event: HANDLE,
+    stop: &AtomicBool,
+) -> Vec<u8> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let handles = [stop_event, io_event];
-    while buf.len() < MAX_WIRE_BYTES {
+    while buf.len() < MAX_WIRE_BYTES && !stop.load(Ordering::Acquire) {
         let remaining = (MAX_WIRE_BYTES - buf.len()).min(chunk.len());
         let _ = unsafe { ResetEvent(io_event) };
         let mut ov = OVERLAPPED {
             hEvent: io_event,
             ..Default::default()
         };
-        let mut read = 0u32;
-        match unsafe { ReadFile(pipe, Some(&mut chunk[..remaining]), Some(&mut read), Some(&mut ov)) }
-        {
-            Ok(()) if read > 0 => buf.extend_from_slice(&chunk[..read as usize]),
-            Ok(()) => break,
-            Err(_) => {
-                let err = unsafe { GetLastError() };
-                if err == ERROR_BROKEN_PIPE {
+        // Per Win32 overlapped ReadFile rules, pass None for lpNumberOfBytesRead and obtain the
+        // transferred byte count via GetOverlappedResult.
+        match unsafe { ReadFile(pipe, Some(&mut chunk[..remaining]), None, Some(&mut ov)) } {
+            Ok(()) => {
+                let mut transferred = 0u32;
+                if unsafe { GetOverlappedResult(pipe, &ov, &mut transferred, false) }.is_err()
+                    || transferred == 0
+                {
                     break;
                 }
-                if err != ERROR_IO_PENDING {
+                buf.extend_from_slice(&chunk[..transferred as usize]);
+            }
+            Err(_) => {
+                let err = unsafe { GetLastError() };
+                if err == ERROR_BROKEN_PIPE || err != ERROR_IO_PENDING {
                     break;
                 }
                 let wait = unsafe { WaitForMultipleObjects(&handles, false, 2_000) };
                 if wait.0 != WAIT_OBJECT_0.0 + 1 {
-                    unsafe {
-                        let _ = CancelIoEx(pipe, Some(&ov));
-                    }
+                    cancel_and_wait_overlapped(pipe, &ov);
                     break;
                 }
                 let mut transferred = 0u32;
