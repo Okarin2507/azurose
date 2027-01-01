@@ -19,10 +19,30 @@ use events::handle_raw_message;
 /// The input and output formats of the active path (shared with the engine's backend contract).
 pub type AudioPath = azurose_core::backend::AudioPathInfo;
 
-/// Direct ALSA ids are the only ones libmpv opens exclusively; the prefix is shared with
+/// Direct ALSA ids are opened exclusively on Linux; the prefix is shared with
 /// `azurose-audio-linux` and `azurose-core`.
 pub(crate) fn is_direct_device(device: &str) -> bool {
     device.starts_with(azurose_core::backend::DIRECT_OUTPUT_PREFIX)
+}
+
+/// Windows WASAPI Exclusive ids (`wasapi-exclusive/{endpoint-guid}`).
+pub(crate) fn is_wasapi_exclusive(device: &str) -> bool {
+    device.starts_with(azurose_core::backend::WASAPI_EXCLUSIVE_OUTPUT_PREFIX)
+}
+
+/// Maps an Azurose output setting to `(mpv_audio_device, audio_exclusive)`.
+pub(crate) fn mpv_device_and_exclusive(device: &str) -> (String, bool) {
+    if let Some(endpoint_id) =
+        device.strip_prefix(azurose_core::backend::WASAPI_EXCLUSIVE_OUTPUT_PREFIX)
+    {
+        if endpoint_id.is_empty() || endpoint_id == "auto" {
+            ("auto".to_owned(), true)
+        } else {
+            (format!("wasapi/{endpoint_id}"), true)
+        }
+    } else {
+        (device.to_owned(), false)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -507,6 +527,11 @@ impl MpvEngine {
     pub fn ao_for(device: &str) -> &'static str {
         if device == "null" {
             "null"
+        } else if cfg!(target_os = "windows")
+            || is_wasapi_exclusive(device)
+            || device.starts_with("wasapi/")
+        {
+            "wasapi"
         } else if is_direct_device(device) {
             "alsa"
         } else {
@@ -548,6 +573,15 @@ impl MpvEngine {
         self.replay_gain = Self::normalize_replay_gain(replay_gain.unwrap_or("no")).to_owned();
 
         let ao = Self::ao_for(&self.audio_device);
+        let (mpv_device, exclusive) = mpv_device_and_exclusive(&self.audio_device);
+        let exclusive_opt = if exclusive { "yes" } else { "no" };
+        let hwdec = if cfg!(target_os = "windows") {
+            "d3d11va-copy,auto-copy-safe"
+        } else {
+            // VA-API first: on hybrid laptops `auto-copy-safe` skips it and wakes the
+            // discrete GPU for nvdec-copy (slower to start, and costs power).
+            "vaapi-copy,auto-copy-safe"
+        };
         // AZUROSE_MPV_LOG=<file>: mpv's own verbose log, for output problems.
         let log_file = std::env::var("AZUROSE_MPV_LOG")
             .ok()
@@ -571,7 +605,8 @@ impl MpvEngine {
             ("load-context-menu", "no"),
             ("idle", "yes"),
             ("ao", ao),
-            ("audio-device", &self.audio_device),
+            ("audio-exclusive", exclusive_opt),
+            ("audio-device", &mpv_device),
             ("audio-client-name", "Azurose"),
             ("input-media-keys", "no"),
             ("media-controls", "no"),
@@ -580,9 +615,7 @@ impl MpvEngine {
             // Video, when turned on, is drawn by the app through the render API; no window
             // of mpv's own. Hardware decoding copies frames back for the software renderer.
             ("vo", "libmpv"),
-            // VA-API first: on hybrid laptops `auto-copy-safe` skips it and wakes the
-            // discrete GPU for nvdec-copy (slower to start, and costs power).
-            ("hwdec", "vaapi-copy,auto-copy-safe"),
+            ("hwdec", hwdec),
             ("audio-display", "no"),
             ("force-window", "no"),
             ("keep-open", "yes"),
@@ -1005,8 +1038,10 @@ impl MpvEngine {
             *out = None;
         }
         if let Some(lib) = &self.lib {
+            let (mpv_device, exclusive) = mpv_device_and_exclusive(name);
             lib.set_property("ao", Self::ao_for(name));
-            lib.set_property("audio-device", name);
+            lib.set_property("audio-exclusive", if exclusive { "yes" } else { "no" });
+            lib.set_property("audio-device", &mpv_device);
             lib.command(0, &["ao-reload"]);
         }
     }
@@ -1057,7 +1092,12 @@ impl MpvEngine {
             let Some(name) = map.get("name").and_then(MpvValue::as_str) else {
                 continue;
             };
-            if name != "auto" && !name.starts_with("pipewire/") && !name.starts_with("pulse/") {
+            #[cfg(target_os = "windows")]
+            let accepted = name == "auto" || name.starts_with("wasapi/");
+            #[cfg(not(target_os = "windows"))]
+            let accepted =
+                name == "auto" || name.starts_with("pipewire/") || name.starts_with("pulse/");
+            if !accepted {
                 continue;
             }
             let desc = map
@@ -1357,9 +1397,18 @@ mod tests {
     #[test]
     fn ao_selection_matches_device_type() {
         assert_eq!(MpvEngine::ao_for("null"), "null");
-        assert_eq!(MpvEngine::ao_for("alsa/hw:CARD=Pro,DEV=0"), "alsa");
-        assert_eq!(MpvEngine::ao_for("auto"), "pipewire,pulse,alsa");
-        assert_eq!(MpvEngine::ao_for("pipewire/foo"), "pipewire,pulse,alsa");
+        assert_eq!(MpvEngine::ao_for("wasapi/{0.0.0.00000000}.{abc}"), "wasapi");
+        assert_eq!(
+            MpvEngine::ao_for("wasapi-exclusive/{0.0.0.00000000}.{abc}"),
+            "wasapi"
+        );
+        if cfg!(target_os = "windows") {
+            assert_eq!(MpvEngine::ao_for("auto"), "wasapi");
+        } else {
+            assert_eq!(MpvEngine::ao_for("alsa/hw:CARD=Pro,DEV=0"), "alsa");
+            assert_eq!(MpvEngine::ao_for("auto"), "pipewire,pulse,alsa");
+            assert_eq!(MpvEngine::ao_for("pipewire/foo"), "pipewire,pulse,alsa");
+        }
     }
 
     #[test]

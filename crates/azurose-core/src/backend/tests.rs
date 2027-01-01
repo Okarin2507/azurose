@@ -44,6 +44,22 @@ fn usb_direct_is_a_direct_id_on_every_platform() {
 }
 
 #[test]
+fn wasapi_exclusive_is_a_direct_id_on_every_platform() {
+    let raw = "wasapi-exclusive/{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}";
+    let id = OutputId::from_setting(raw);
+    assert_eq!(id, OutputId::Direct(raw.to_owned()));
+    assert!(id.is_direct());
+    assert_eq!(id.as_setting(), raw);
+    assert_eq!(OutputId::from_setting(id.as_setting()), id);
+    // Shared WASAPI endpoints stay Named (not Direct).
+    let shared = OutputId::from_setting(
+        "wasapi/{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}",
+    );
+    assert!(!shared.is_direct());
+    assert!(matches!(shared, OutputId::Named(_)));
+}
+
+#[test]
 fn replay_gain_mode_parses_settings_and_falls_back_to_the_track_tags() {
     assert_eq!(ReplayGainMode::from_setting("track"), ReplayGainMode::Track);
     assert_eq!(ReplayGainMode::from_setting("album"), ReplayGainMode::Album);

@@ -77,6 +77,8 @@ libspa-sys = "0.10"
 zbus = { version = "6.5", default-features = false, features = ["tokio", "proxy", "service"] }
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "file_chooser", "settings"] }
 ksni = { version = "0.3", default-features = false, features = ["tokio"] }
+# Windows Core Audio / Win32 / WinRT bindings (WP8.2+); each crate enables only the features it uses.
+windows = "0.58"
 
 # No debuginfo for dev/test builds: it is most of target/debug and the project never steps
 # through a debugger. Release builds are made by CI (packaging/linux/install-from-ci.sh).
