@@ -155,6 +155,12 @@ pub(crate) fn strip_windows_verbatim(path: &Path) -> PathBuf {
     }
 }
 
+/// Canonicalizes `path` and strips Windows `\\?\` verbatim disk prefixes so stored track/folder
+/// IDs stay canonical `C:\…` paths (ADR 0002) instead of `\\?\C:\…`.
+pub(crate) fn canonicalize_clean(path: &Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path).map(|canon| strip_windows_verbatim(&canon))
+}
+
 fn is_windows_drive_str(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':'

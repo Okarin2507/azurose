@@ -87,7 +87,7 @@ impl TrackSource for DirectoryWalker {
                 state.interrupted = true;
             }
             if root.is_dir() {
-                let dir = fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+                let dir = crate::paths::canonicalize_clean(root).unwrap_or_else(|_| root.clone());
                 if root != &dir {
                     state.aliases.push((dir.clone(), root.clone()));
                 }
@@ -101,7 +101,8 @@ impl TrackSource for DirectoryWalker {
                 continue;
             } else if root.is_file() {
                 if Scanner::is_audio_file(root) {
-                    let path = fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+                    let path =
+                        crate::paths::canonicalize_clean(root).unwrap_or_else(|_| root.clone());
                     state.push_file(&path);
                 }
             } else if root.is_absolute() {
