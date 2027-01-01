@@ -13,7 +13,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance,
     CreateAndAttachConsole();
   }
 
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  HRESULT co_hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  bool com_initialized = SUCCEEDED(co_hr);
 
   flutter::DartProject project(L"data");
 
@@ -24,7 +25,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance,
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"Azurose", origin, size)) {
-    ::CoUninitialize();
+    if (com_initialized) {
+      ::CoUninitialize();
+    }
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
@@ -35,6 +38,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance,
     ::DispatchMessage(&msg);
   }
 
-  ::CoUninitialize();
+  if (com_initialized) {
+    ::CoUninitialize();
+  }
   return EXIT_SUCCESS;
 }

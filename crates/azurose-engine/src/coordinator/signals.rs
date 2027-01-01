@@ -1,10 +1,17 @@
 //! Cross-platform OS shutdown signals for the coordinator.
 //!
 //! On Unix, installs Tokio `SIGTERM`/`SIGINT` streams and reconciles them with the early signal
-//! latch ([`crate::early_signal`]). On Windows, listens for `Ctrl+C` (`tokio::signal::ctrl_c`)
-//! and has no POSIX `SIGTERM`.
+//! latch ([`crate::early_signal`]). On Windows, keeps a persistent `Ctrl+C` stream
+//! (`tokio::signal::windows::CtrlC`) created once at runtime startup.
 
 use std::future::pending;
+
+/// Which OS shutdown signal woke the coordinator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShutdownSignal {
+    Term,
+    Int,
+}
 
 /// Platform shutdown signals prepared when the engine runtime starts.
 pub(crate) struct ShutdownSignals {
@@ -18,6 +25,8 @@ pub(crate) struct ShutdownSignals {
     /// `early` landed in the install window and may also be queued by Tokio.
     #[cfg(unix)]
     early_before_streams: Option<i32>,
+    #[cfg(windows)]
+    ctrl_c: Option<tokio::signal::windows::CtrlC>,
 }
 
 impl ShutdownSignals {
@@ -43,7 +52,14 @@ impl ShutdownSignals {
                 early_before_streams,
             }
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            let _ = crate::early_signal::take_early_shutdown_signal();
+            Self {
+                ctrl_c: tokio::signal::windows::ctrl_c().ok(),
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = crate::early_signal::take_early_shutdown_signal();
             Self {}
@@ -76,33 +92,46 @@ impl ShutdownSignals {
         }
     }
 
-    /// Waits for `SIGTERM` on Unix; stays pending on non-Unix platforms.
-    pub(crate) async fn recv_sigterm(&mut self) {
+    /// Waits for the next OS shutdown signal (`SIGTERM`/`SIGINT` on Unix, `Ctrl+C` on Windows).
+    ///
+    /// A single method avoids borrowing `ShutdownSignals` mutably twice in outer `tokio::select!`
+    /// blocks while keeping disjoint field borrows inside.
+    pub(crate) async fn recv(&mut self) -> ShutdownSignal {
         #[cfg(unix)]
-        match self.sigterm.as_mut() {
-            Some(stream) => {
-                stream.recv().await;
-            }
-            None => pending::<()>().await,
-        }
-        #[cfg(not(unix))]
-        pending::<()>().await
-    }
-
-    /// Waits for `SIGINT` on Unix, or `Ctrl+C` on Windows.
-    pub(crate) async fn recv_sigint(&mut self) {
-        #[cfg(unix)]
-        match self.sigint.as_mut() {
-            Some(stream) => {
-                stream.recv().await;
-            }
-            None => pending::<()>().await,
-        }
-        #[cfg(not(unix))]
         {
-            if tokio::signal::ctrl_c().await.is_err() {
-                pending::<()>().await;
+            let sigterm = &mut self.sigterm;
+            let sigint = &mut self.sigint;
+            tokio::select! {
+                _ = async {
+                    match sigterm.as_mut() {
+                        Some(stream) => { stream.recv().await; }
+                        None => pending::<()>().await,
+                    }
+                } => ShutdownSignal::Term,
+                _ = async {
+                    match sigint.as_mut() {
+                        Some(stream) => { stream.recv().await; }
+                        None => pending::<()>().await,
+                    }
+                } => ShutdownSignal::Int,
             }
+        }
+        #[cfg(windows)]
+        {
+            match self.ctrl_c.as_mut() {
+                Some(stream) => {
+                    if stream.recv().await.is_some() {
+                        ShutdownSignal::Int
+                    } else {
+                        pending::<ShutdownSignal>().await
+                    }
+                }
+                None => pending::<ShutdownSignal>().await,
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            pending::<ShutdownSignal>().await
         }
     }
 }

@@ -11,7 +11,7 @@ mod shutdown;
 mod signals;
 mod snapshot;
 
-pub(crate) use signals::ShutdownSignals;
+pub(crate) use signals::{ShutdownSignal, ShutdownSignals};
 
 /// Builds a coordinator without running its loop, for handler unit tests.
 #[cfg(test)]
@@ -423,13 +423,11 @@ impl Coordinator {
 
         loop {
             tokio::select! {
-                _ = signals.recv_sigterm() => {
-                    info!("Received SIGTERM; shutting down cleanly");
-                    shutdown::run_signal_shutdown(&mut self, &mut cmd_rx, &mut signals).await;
-                    break;
-                }
-                _ = signals.recv_sigint() => {
-                    info!("Received SIGINT; shutting down cleanly");
+                sig = signals.recv() => {
+                    match sig {
+                        ShutdownSignal::Term => info!("Received SIGTERM; shutting down cleanly"),
+                        ShutdownSignal::Int => info!("Received SIGINT; shutting down cleanly"),
+                    }
                     shutdown::run_signal_shutdown(&mut self, &mut cmd_rx, &mut signals).await;
                     break;
                 }

@@ -44,6 +44,10 @@ Patches on top of upstream, all marked `Azurose patch` in the source:
    (local builds) and `build_tool/lib/src/build_pod.dart` normalise the crate package name the
    same way, so Cargokit finds `libazurose_bridge.a` and lipos it to the name the iOS podspec
    expects. Without this patch it looks for `libazurose-bridge.a`/`.so` and fails.
+5. **Absolute `manifest_dir` (Windows).** `cargokit/cmake/cargokit.cmake` accepts an absolute
+   `manifest_dir` directly so `windows/CMakeLists.txt` can resolve `crates/azurose-bridge` from
+   `${CMAKE_SOURCE_DIR}` instead of traversing `..` out of `.plugin_symlinks` junctions (where
+   Win32 collapses `..` before reparse points).
 
 These patches are small enough to reapply after a Cargokit upgrade; keep the `Azurose patch`
 markers so they stay findable.

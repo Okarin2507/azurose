@@ -15,8 +15,11 @@ if(NOT FLUTTER_ROOT AND EXISTS "${CMAKE_SOURCE_DIR}/flutter/ephemeral/generated_
 endif()
 
 include("../cargokit/cmake/cargokit.cmake")
-# The crate lives in the workspace, not next to the app: app/rust_builder/windows -> repo root.
-apply_cargokit(${PROJECT_NAME} ../../../crates/azurose-bridge azurose_bridge "")
+# Resolve the crate path from `${CMAKE_SOURCE_DIR}` (`app/windows`) rather than traversing
+# `..` out of `.plugin_symlinks`: Win32 normalises `..` lexically before reparse points.
+get_filename_component(_azurose_bridge_dir
+  "${CMAKE_SOURCE_DIR}/../../crates/azurose-bridge" ABSOLUTE)
+apply_cargokit(${PROJECT_NAME} "${_azurose_bridge_dir}" azurose_bridge "")
 
 # List of absolute paths to libraries that should be bundled with the plugin.
 set(rust_lib_azurose_bundled_libraries

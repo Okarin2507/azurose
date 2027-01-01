@@ -8,15 +8,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::{Instant, timeout};
 use tracing::{debug, warn};
 
-#[cfg(unix)]
-pub(super) type IpcStream = tokio::net::UnixStream;
-#[cfg(windows)]
-pub(super) type IpcStream = tokio::net::windows::named_pipe::NamedPipeClient;
-
 use crate::artwork_lookup::now_unix_u64;
 
 use super::DiscordPresence;
 use super::payload::build_set_activity_payload;
+
+#[cfg(unix)]
+pub(super) type IpcStream = tokio::net::UnixStream;
+#[cfg(windows)]
+pub(super) type IpcStream = tokio::net::windows::named_pipe::NamedPipeClient;
 
 pub(super) const OP_HANDSHAKE: u32 = 0;
 pub(super) const OP_FRAME: u32 = 1;
@@ -99,6 +99,8 @@ async fn connect_ipc(path: &Path) -> std::io::Result<IpcStream> {
 
 #[cfg(windows)]
 async fn connect_ipc(path: &Path) -> std::io::Result<IpcStream> {
+    // `open` returns `ERROR_PIPE_BUSY` immediately when a slot is busy; `try_connect_once`
+    // advances to the next `discord-ipc-0..9` slot and backs off before retrying.
     tokio::net::windows::named_pipe::ClientOptions::new().open(path)
 }
 

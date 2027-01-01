@@ -231,9 +231,17 @@ LRESULT Win32Window::MessageHandler(HWND hwnd,
     case WM_GETMINMAXINFO: {
       auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
       UINT dpi = FlutterDesktopGetDpiForHWND(hwnd);
+      if (dpi == 0) {
+        dpi = 96;
+      }
       double scale_factor = dpi / 96.0;
-      info->ptMinTrackSize.x = Scale(kMinLogicalWidth, scale_factor);
-      info->ptMinTrackSize.y = Scale(kMinLogicalHeight, scale_factor);
+      RECT min_rect = {0, 0, Scale(kMinLogicalWidth, scale_factor),
+                       Scale(kMinLogicalHeight, scale_factor)};
+      DWORD style = static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_STYLE));
+      DWORD ex_style = static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_EXSTYLE));
+      AdjustWindowRectEx(&min_rect, style, FALSE, ex_style);
+      info->ptMinTrackSize.x = min_rect.right - min_rect.left;
+      info->ptMinTrackSize.y = min_rect.bottom - min_rect.top;
       return 0;
     }
 
