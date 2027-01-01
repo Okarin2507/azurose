@@ -418,9 +418,18 @@ fn a_read_only_file_is_reported_as_failed_and_left_untouched() {
     assert_eq!(std::fs::read(&path).unwrap(), before, "the file changed");
     assert_eq!(outcome.tagged, 0);
 
-    let mut perms = std::fs::metadata(&path).unwrap().permissions();
-    perms.set_readonly(false);
-    std::fs::set_permissions(&path, perms).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        let mut perms = std::fs::metadata(&path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        std::fs::set_permissions(&path, perms).unwrap();
+    }
 }
 
 #[test]
