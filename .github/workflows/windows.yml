@@ -336,20 +336,28 @@ jobs:
           $origAppDir = $env:AZUROSE_APPDIR
           try {
             Remove-Item Env:AZUROSE_APPDIR -ErrorAction SilentlyContinue
-            & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-Command','Start-Sleep 1') -Duration 1 -Out '$(Join-Path $scratch 'reject1.csv')'" 2>$null
-            if ($LASTEXITCODE -ne 2) { throw "Expected exit 2 when AZUROSE_APPDIR is unset, got $LASTEXITCODE" }
+            $err1 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject1.csv') 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 2 -or $err1 -notmatch 'refusing to launch without AZUROSE_APPDIR') {
+              throw "Expected exit 2 (unset AZUROSE_APPDIR), got exit=${LASTEXITCODE}: $err1"
+            }
 
             $env:AZUROSE_APPDIR = Join-Path $env:APPDATA 'Azurose'
-            & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-Command','Start-Sleep 1') -Duration 1 -Out '$(Join-Path $scratch 'reject2.csv')'" 2>$null
-            if ($LASTEXITCODE -ne 2) { throw "Expected exit 2 when AZUROSE_APPDIR is %APPDATA%\Azurose, got $LASTEXITCODE" }
+            $err2 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject2.csv') 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 2 -or $err2 -notmatch 'overlaps real user data') {
+              throw "Expected exit 2 (%APPDATA%\Azurose), got exit=${LASTEXITCODE}: $err2"
+            }
 
             $env:AZUROSE_APPDIR = Join-Path $env:USERPROFILE '.azurose'
-            & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-Command','Start-Sleep 1') -Duration 1 -Out '$(Join-Path $scratch 'reject3.csv')'" 2>$null
-            if ($LASTEXITCODE -ne 2) { throw "Expected exit 2 when AZUROSE_APPDIR is %USERPROFILE%\.azurose, got $LASTEXITCODE" }
+            $err3 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject3.csv') 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 2 -or $err3 -notmatch 'overlaps real user data') {
+              throw "Expected exit 2 (%USERPROFILE%\.azurose), got exit=${LASTEXITCODE}: $err3"
+            }
 
             $env:AZUROSE_APPDIR = '\\?\' + (Join-Path $env:APPDATA 'Azurose')
-            & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-Command','Start-Sleep 1') -Duration 1 -Out '$(Join-Path $scratch 'reject4.csv')'" 2>$null
-            if ($LASTEXITCODE -ne 2) { throw "Expected exit 2 when AZUROSE_APPDIR is \\?\ + %APPDATA%\Azurose, got $LASTEXITCODE" }
+            $err4 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject4.csv') 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 2 -or $err4 -notmatch 'overlaps real user data') {
+              throw "Expected exit 2 (\\?\ + %APPDATA%\Azurose), got exit=${LASTEXITCODE}: $err4"
+            }
 
             # 4. Live 4-second smoke run with a synthetic first_frame emitter + check_budgets.py --platform windows.
             $env:AZUROSE_APPDIR = $scratch
@@ -364,7 +372,7 @@ jobs:
               'Start-Sleep -Seconds 10'
             ) | Set-Content -LiteralPath $childPath -Encoding Ascii
             $PSNativeCommandUseErrorActionPreference = $true
-            & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-File','$childPath') -Label ci-win-smoke -Duration 4 -Out '$csvPath' -Summary '$sumPath'"
+            & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-File','$childPath') -Label ci-win-smoke -Duration 4 -Out '$csvPath' -Summary '$sumPath'; exit `$LASTEXITCODE"
             if (-not (Test-Path $csvPath) -or -not (Test-Path $sumPath)) { throw "Expected CSV and summary files from smoke run" }
             $csvLines = @(Get-Content -LiteralPath $csvPath)
             if ($csvLines.Count -lt 4) { throw "Expected header + >=3 CSV rows, got $($csvLines.Count)" }
