@@ -282,10 +282,14 @@ pub fn init(
         let pair = if silent_backend {
             fallback_pair()
         } else {
-            let _ = &dir; // `WindowsPlatform` adopts `dir` in WP8.3
             (
                 EngineOptions::new(Box::new(azurose_audio_mpv::backend::MpvBackend::new()))
-                    .with_platform(Box::new(NullPlatform)),
+                    .with_platform(Box::new(
+                        azurose_platform_windows::WindowsPlatform::without_single_instance(
+                            dir.clone(),
+                            &[],
+                        ),
+                    )),
                 BridgeBackend::Mpv,
             )
         };
@@ -303,6 +307,16 @@ pub fn init(
             let mut open_uris = open_uris;
             for command in crate::preinit::take_forwarded_commands() {
                 if let azurose_platform_linux::SingleInstanceCommand::OpenUris(uris) = command {
+                    open_uris.extend(uris);
+                }
+            }
+            open_uris
+        };
+        #[cfg(target_os = "windows")]
+        let open_uris = {
+            let mut open_uris = open_uris;
+            for command in crate::preinit::take_forwarded_commands() {
+                if let azurose_platform_windows::SingleInstanceCommand::OpenUris(uris) = command {
                     open_uris.extend(uris);
                 }
             }
@@ -348,7 +362,7 @@ pub(crate) fn init_bridge(
 
     let (options, backend) = make_options(dir.clone());
     let engine = engine_init_with(dir, options);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     crate::preinit::spawn_forwarded_launch_forwarder(&engine);
     if ENGINE.set(Arc::clone(&engine)).is_err() {
         // Unreachable while every writer holds `INIT_LOCK`; keep the result correct anyway.

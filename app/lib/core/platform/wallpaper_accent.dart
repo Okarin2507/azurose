@@ -7,6 +7,9 @@
 ///   and feeds it to Rust's [Bridge.imageSeed] extractor, falling back to the
 ///   XDG Desktop Portal `org.freedesktop.appearance.accent-color` setting when no
 ///   image file is readable.
+/// * **Windows:** Queries `SPI_GETDESKWALLPAPER` via the runner's
+///   `azurose/window` channel and feeds the image path to [Bridge.imageSeed],
+///   falling back to `HKCU\Software\Microsoft\Windows\DWM\AccentColor` (D-34 #5).
 /// * **iOS / other hosts:** Returns null (the theme falls back to the default
 ///   Azurose accent).
 library;
@@ -19,6 +22,7 @@ import 'package:azurose/core/bridge/bridge_provider.dart';
 import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/platform/linux_wallpaper.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 export 'package:azurose/core/platform/linux_wallpaper.dart';
@@ -136,6 +140,45 @@ Future<int?> resolvePlatformWallpaperAccent({required Bridge bridge}) async {
     }
     return readLinuxPortalAccentColor();
   }
+  if (Platform.isWindows) {
+    return resolveWindowsWallpaperAccent(bridge: bridge);
+  }
   // iOS and unsupported hosts fall back cleanly to the default accent.
+  return null;
+}
+
+/// Resolves the Windows desktop wallpaper seed (`SPI_GETDESKWALLPAPER` →
+/// [Bridge.imageSeed]) with a `DWM\AccentColor` Registry fallback via the
+/// runner's `azurose/window` channel (D-34 #5).
+Future<int?> resolveWindowsWallpaperAccent({
+  required Bridge bridge,
+  MethodChannel channel = const MethodChannel('azurose/window'),
+}) async {
+  try {
+    final Map<String, Object?>? info = await channel
+        .invokeMapMethod<String, Object?>('getWallpaperInfo');
+    if (info == null) {
+      return null;
+    }
+    final Object? rawPath = info['path'];
+    if (rawPath is String && rawPath.isNotEmpty) {
+      try {
+        final int? fromImage = await bridge.imageSeed(rawPath);
+        if (fromImage != null) {
+          return fromImage & 0x00FFFFFF;
+        }
+      } on Object catch (error) {
+        debugPrint('resolveWindowsWallpaperAccent imageSeed failed: $error');
+      }
+    }
+    final Object? rawAccent = info['accentRgb'];
+    if (rawAccent is int) {
+      return rawAccent & 0x00FFFFFF;
+    }
+  } on MissingPluginException {
+    return null;
+  } on PlatformException catch (error) {
+    debugPrint('resolveWindowsWallpaperAccent failed: $error');
+  }
   return null;
 }

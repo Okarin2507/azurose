@@ -19,7 +19,7 @@ fn picker_error(error: String) -> BridgeError {
     BridgeError::new(BridgeErrorCode::FolderPickerUnavailable, error)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn path_strings(paths: Vec<std::path::PathBuf>) -> Vec<String> {
     paths
         .iter()
@@ -27,7 +27,7 @@ fn path_strings(paths: Vec<std::path::PathBuf>) -> Vec<String> {
         .collect()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn opt_string(path: Option<std::path::PathBuf>) -> Option<String> {
     path.map(|path| path.to_string_lossy().into_owned())
 }
@@ -42,7 +42,14 @@ pub async fn pick_music_files() -> Result<Vec<String>, BridgeError> {
             .map(path_strings)
             .map_err(picker_error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        azurose_platform_windows::pick_music_files()
+            .await
+            .map(path_strings)
+            .map_err(picker_error)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         Err(picker_error(
             "no file picker on this platform".to_owned(),
@@ -61,7 +68,14 @@ pub async fn pick_cover_image() -> Result<Option<String>, BridgeError> {
             .map(opt_string)
             .map_err(picker_error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        azurose_platform_windows::pick_cover_image()
+            .await
+            .map(opt_string)
+            .map_err(picker_error)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         Err(picker_error(
             "no file picker on this platform".to_owned(),
@@ -80,7 +94,14 @@ pub async fn pick_playlist_import_file() -> Result<Option<String>, BridgeError> 
             .map(opt_string)
             .map_err(picker_error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        azurose_platform_windows::pick_playlist_import_file()
+            .await
+            .map(opt_string)
+            .map_err(picker_error)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         Err(picker_error(
             "no file picker on this platform".to_owned(),
@@ -98,7 +119,14 @@ pub async fn pick_backup_export_file(suggested_name: String) -> Result<Option<St
             .map(opt_string)
             .map_err(picker_error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        azurose_platform_windows::pick_playlist_export_file(suggested_name, true)
+            .await
+            .map(opt_string)
+            .map_err(picker_error)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = suggested_name;
         Err(picker_error(
@@ -117,7 +145,14 @@ pub async fn pick_listen_history_files() -> Result<Vec<String>, BridgeError> {
             .map(path_strings)
             .map_err(picker_error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        azurose_platform_windows::pick_listen_history_files()
+            .await
+            .map(path_strings)
+            .map_err(picker_error)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         Err(picker_error(
             "no file picker on this platform".to_owned(),
@@ -142,7 +177,14 @@ pub async fn pick_playlist_export_file(
             .map(opt_string)
             .map_err(picker_error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        azurose_platform_windows::pick_playlist_export_file(suggested_name, is_zip)
+            .await
+            .map(opt_string)
+            .map_err(picker_error)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = (suggested_name, is_zip);
         Err(picker_error(
@@ -164,7 +206,14 @@ pub async fn pick_listen_export_file(
             .map(opt_string)
             .map_err(picker_error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        azurose_platform_windows::pick_listen_export_file(suggested_name, csv)
+            .await
+            .map(opt_string)
+            .map_err(picker_error)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = (suggested_name, csv);
         Err(picker_error(
@@ -183,7 +232,14 @@ pub async fn pick_peq_import_file() -> Result<Option<String>, BridgeError> {
             .map(opt_string)
             .map_err(picker_error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        azurose_platform_windows::pick_peq_import_file()
+            .await
+            .map(opt_string)
+            .map_err(picker_error)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         Err(picker_error(
             "no file picker on this platform".to_owned(),
@@ -201,7 +257,14 @@ pub async fn pick_peq_export_file(suggested_name: String) -> Result<Option<Strin
             .map(opt_string)
             .map_err(picker_error)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        azurose_platform_windows::pick_peq_export_file(suggested_name)
+            .await
+            .map(opt_string)
+            .map_err(picker_error)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = suggested_name;
         Err(picker_error(

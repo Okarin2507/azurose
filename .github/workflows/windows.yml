@@ -96,6 +96,7 @@ jobs:
           cargo clippy -p azurose-core --all-targets --locked -- -D warnings
           cargo clippy -p azurose-core --all-targets --locked --all-features -- -D warnings
           cargo clippy -p azurose-audio-mpv --all-targets --locked --no-default-features -- -D warnings
+          cargo clippy -p azurose-platform-windows --all-targets --locked -- -D warnings
           cargo clippy -p azurose-online --all-targets --locked -- -D warnings
           cargo clippy -p azurose-online --all-targets --locked --features ytm -- -D warnings
           cargo clippy -p azurose-engine --all-targets --locked -- -D warnings
@@ -109,6 +110,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           cargo test -p azurose-core --locked --all-features
           cargo test -p azurose-audio-mpv --locked --no-default-features
+          cargo test -p azurose-platform-windows --locked
           cargo test -p azurose-online --locked --features ytm
           cargo test -p azurose-engine --locked --all-features
           cargo test -p azurose-bridge --locked

@@ -543,18 +543,36 @@ pub fn ytm_watch_url(video_id: &str) -> Result<String, YtmError> {
     Ok(format!("https://music.youtube.com/watch?v={video_id}"))
 }
 
-/// Launches the validated YouTube Music watch URL in the user's desktop browser via `xdg-open`.
+/// Launches the validated YouTube Music watch URL in the user's desktop browser.
 pub fn open_ytm_watch_in_browser(video_id: &str) -> Result<(), YtmError> {
     let url = ytm_watch_url(video_id)?;
-    let mut child = std::process::Command::new("xdg-open")
-        .arg(&url)
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let exe = std::env::var_os("SystemRoot")
+            .map(|root| std::path::PathBuf::from(root).join(r"System32\rundll32.exe"))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| std::path::PathBuf::from("rundll32.exe"));
+        let mut c = std::process::Command::new(exe);
+        c.args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(CREATE_NO_WINDOW);
+        c
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&url);
+        c
+    };
+    let mut child = cmd
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| YtmError::Permanent(format!("Failed to launch browser: {e}")))?;
     let _ = std::thread::Builder::new()
-        .name("xdg-open-reap".to_owned())
+        .name("browser-open-reap".to_owned())
         .spawn(move || {
             let _ = child.wait();
         });
