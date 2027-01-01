@@ -142,6 +142,15 @@ final class FrbBridge
       rust_theme.trackCoverPath(trackKey: trackKey);
 
   @override
+  Future<int?> imageSeed(String imagePath) async {
+    final rust_theme.CoverSeed result = await rust_theme.coverSeed(
+      coverPath: imagePath,
+      accentFromCover: true,
+    );
+    return result.vivid ? (result.seed & 0x00FFFFFF) : null;
+  }
+
+  @override
   Stream<ProjectionEvent> events() => rust.events().map(_eventFromDto);
 
   @override

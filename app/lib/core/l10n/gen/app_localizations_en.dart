@@ -1008,6 +1008,32 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tint the app from the current album cover.';
 
   @override
+  String get settingsAccentSource => 'Material color source';
+
+  @override
+  String get settingsAccentSourceDescription =>
+      'Tint the app from the default palette, the playing cover, or your device wallpaper.';
+
+  @override
+  String get settingsAccentSourceDefault => 'Default';
+
+  @override
+  String get settingsAccentSourceCover => 'Cover';
+
+  @override
+  String get settingsAccentSourceWallpaper => 'Wallpaper';
+
+  @override
+  String get settingsAppScale => 'Interface scale';
+
+  @override
+  String get settingsAppScaleDescription =>
+      'Scale the interface to fit your screen without breaking the layout.';
+
+  @override
+  String get settingsAppScaleReset => 'Reset';
+
+  @override
   String get settingsEnableAnimations => 'Animations';
 
   @override

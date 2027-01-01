@@ -1012,6 +1012,32 @@ class AppLocalizationsVi extends AppLocalizations {
       'Nhuộm màu ứng dụng theo ảnh bìa album hiện tại.';
 
   @override
+  String get settingsAccentSource => 'Nguồn màu Material';
+
+  @override
+  String get settingsAccentSourceDescription =>
+      'Nhuộm màu ứng dụng theo bảng mặc định, ảnh bìa đang phát hoặc hình nền máy.';
+
+  @override
+  String get settingsAccentSourceDefault => 'Mặc định';
+
+  @override
+  String get settingsAccentSourceCover => 'Ảnh bìa';
+
+  @override
+  String get settingsAccentSourceWallpaper => 'Hình nền';
+
+  @override
+  String get settingsAppScale => 'Tỷ lệ giao diện';
+
+  @override
+  String get settingsAppScaleDescription =>
+      'Phóng to hoặc thu nhỏ toàn bộ giao diện cho vừa màn hình mà không vỡ bố cục.';
+
+  @override
+  String get settingsAppScaleReset => 'Đặt lại';
+
+  @override
   String get settingsEnableAnimations => 'Hiệu ứng chuyển động';
 
   @override

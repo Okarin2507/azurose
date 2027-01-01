@@ -11,7 +11,6 @@ import 'package:azurose/features/player/application/queue_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_flat_entries.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_now_playing_row.dart';
 import 'package:azurose/features/player/presentation/widgets/queue_row_tile.dart';
-import 'package:azurose_ui/adaptive/window_size_class.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -55,11 +54,16 @@ class QueueEntryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final bool compact =
-        WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
-        WindowSizeClass.compact;
     switch (entry.kind) {
       case QueueEntryKind.nowPlaying:
+        final Widget nowPlayingTile = Builder(
+          builder: (BuildContext rowContext) => Focus(
+            onKeyEvent: (FocusNode node, KeyEvent event) => entry.ref == null
+                ? KeyEventResult.ignored
+                : _scopedRowKey(rowContext, event, entry.ref!),
+            child: QueueNowPlayingRow(track: current!, currentRef: entry.ref),
+          ),
+        );
         return KeyedSubtree(
           key: const ValueKey<String>('now-playing'),
           child: Column(
@@ -72,26 +76,13 @@ class QueueEntryTile extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
-              Row(
-                children: <Widget>[
-                  if (!compact && entry.ref != null)
-                    _dragHandle(context, flatIndex, l10n),
-                  Expanded(
-                    child: Builder(
-                      builder: (BuildContext rowContext) => Focus(
-                        onKeyEvent: (FocusNode node, KeyEvent event) =>
-                            entry.ref == null
-                            ? KeyEventResult.ignored
-                            : _scopedRowKey(rowContext, event, entry.ref!),
-                        child: QueueNowPlayingRow(
-                          track: current!,
-                          currentRef: entry.ref,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              if (entry.ref != null)
+                ReorderableDelayedDragStartListener(
+                  index: flatIndex,
+                  child: nowPlayingTile,
+                )
+              else
+                nowPlayingTile,
             ],
           ),
         );
@@ -142,7 +133,6 @@ class QueueEntryTile extends StatelessWidget {
           canMoveDown: itemRef.index < lastIndex,
           onTap: () => onTapRow(itemRef),
           onToggleSelected: () => onToggleRow(itemRef),
-          onRemove: () => onRemoveRow(itemRef, item.track.title),
         );
         final Widget rowWidget = KeyedSubtree(
           key: ValueKey<QueueRef>(itemRef),
@@ -150,17 +140,10 @@ class QueueEntryTile extends StatelessWidget {
             builder: (BuildContext rowContext) => Focus(
               onKeyEvent: (FocusNode node, KeyEvent event) =>
                   _scopedRowKey(rowContext, event, itemRef),
-              child: compact
-                  ? ReorderableDelayedDragStartListener(
-                      index: flatIndex,
-                      child: tile,
-                    )
-                  : Row(
-                      children: <Widget>[
-                        _dragHandle(context, flatIndex, l10n),
-                        Expanded(child: tile),
-                      ],
-                    ),
+              child: ReorderableDelayedDragStartListener(
+                index: flatIndex,
+                child: tile,
+              ),
             ),
           ),
         );
@@ -263,30 +246,6 @@ class QueueEntryTile extends StatelessWidget {
           ),
           ?trailing,
         ],
-      ),
-    );
-  }
-
-  Widget _dragHandle(BuildContext context, int index, AppLocalizations l10n) {
-    // No Tooltip here: its gesture detector wins the arena over the
-    // immediate drag recognizer (proven by the widget tests), so the
-    // handle carries a Semantics label instead.
-    return ReorderableDragStartListener(
-      index: index,
-      child: Semantics(
-        button: true,
-        label: l10n.queueDragHandle,
-        child: SizedBox(
-          width: 32,
-          height: 48,
-          child: Icon(
-            AzuroseIcons.dragIndicator,
-            size: 18,
-            color: Theme.of(
-              context,
-            ).colorScheme.onSurfaceVariant.withValues(alpha: 0.55),
-          ),
-        ),
       ),
     );
   }

@@ -38,6 +38,7 @@ class LibraryToolbar extends StatefulWidget {
     this.viewMode = LibraryViewMode.grid,
     this.onViewModeChanged,
     this.showPlayButtons = false,
+    this.showShuffleButton = true,
     this.playEnabled = false,
     this.playTooltip = '',
     this.shuffleTooltip = '',
@@ -66,6 +67,7 @@ class LibraryToolbar extends StatefulWidget {
   final ValueChanged<LibraryViewMode>? onViewModeChanged;
 
   final bool showPlayButtons;
+  final bool showShuffleButton;
   final bool playEnabled;
   final String playTooltip;
   final String shuffleTooltip;
@@ -207,14 +209,15 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
               label: Text(l10n.playerPlay),
             ),
           ),
-        Tooltip(
-          message: widget.shuffleTooltip,
-          child: FilledButton.tonalIcon(
-            onPressed: widget.playEnabled ? widget.onShuffle : null,
-            icon: const Icon(AzuroseIcons.shuffle),
-            label: Text(l10n.playerShuffle),
+        if (widget.showShuffleButton)
+          Tooltip(
+            message: widget.shuffleTooltip,
+            child: FilledButton.tonalIcon(
+              onPressed: widget.playEnabled ? widget.onShuffle : null,
+              icon: const Icon(AzuroseIcons.shuffle),
+              label: Text(l10n.playerShuffle),
+            ),
           ),
-        ),
       ],
     ];
   }

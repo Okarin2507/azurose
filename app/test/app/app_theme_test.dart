@@ -3,9 +3,14 @@
 /// outlives its track.
 library;
 
+import 'dart:convert';
+
 import 'package:azurose/app/app_theme.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/platform/wallpaper_accent.dart';
+import 'package:azurose/core/state/accent_source.dart';
 import 'package:azurose_ui/theme/build_theme.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
@@ -62,19 +67,22 @@ void main() {
       );
     });
 
-    test('a palette for another track holds the current seed until replaced', () {
-      expect(
-        seedForAccent(
-          accent: const AccentState(
-            palette: CoverPalette(accent: 0x112233, glow: 0, vivid: true),
-            trackId: '/music/previous.flac',
+    test(
+      'a palette for another track holds the current seed until replaced',
+      () {
+        expect(
+          seedForAccent(
+            accent: const AccentState(
+              palette: CoverPalette(accent: 0x112233, glow: 0, vivid: true),
+              trackId: '/music/previous.flac',
+            ),
+            currentTrackKey: '/music/one.flac',
+            accentFromCover: true,
           ),
-          currentTrackKey: '/music/one.flac',
-          accentFromCover: true,
-        ),
-        isNull,
-      );
-    });
+          isNull,
+        );
+      },
+    );
 
     test('accent-from-cover off always means the default accent', () {
       expect(
@@ -217,5 +225,116 @@ void main() {
     await tester.pumpAndSettle();
     app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.themeMode, ThemeMode.light);
+  });
+
+  group('AccentSource (default / cover / wallpaper)', () {
+    test('seedForAccentSource selects wallpaper seed or default fallback', () {
+      expect(
+        seedForAccentSource(
+          source: AccentSource.wallpaper,
+          explicitSource: true,
+          accent: const AccentState(
+            palette: CoverPalette(accent: 0x112233, glow: 0, vivid: true),
+            trackId: '/music/one.flac',
+          ),
+          currentTrackKey: '/music/one.flac',
+          wallpaperSeed: 0x2288AA,
+        ),
+        0x2288AA,
+      );
+      expect(
+        seedForAccentSource(
+          source: AccentSource.wallpaper,
+          explicitSource: true,
+          accent: null,
+          currentTrackKey: null,
+          wallpaperSeed: null,
+        ),
+        defaultAccentSeed,
+      );
+      expect(
+        seedForAccentSource(
+          source: AccentSource.wallpaper,
+          explicitSource: true,
+          accent: null,
+          currentTrackKey: null,
+          wallpaperSeed: null,
+          wallpaperResolved: false,
+        ),
+        isNull,
+        reason: 'pending wallpaper resolve holds the previous seed without flashing',
+      );
+      expect(
+        seedForAccentSource(
+          source: AccentSource.defaultAccent,
+          explicitSource: true,
+          accent: null,
+          currentTrackKey: null,
+          wallpaperSeed: 0x2288AA,
+        ),
+        defaultAccentSeed,
+      );
+    });
+
+    test('Linux wallpaper and portal accent parsers handle common formats', () {
+      expect(
+        parseKdePlasmaWallpaperConfig(
+          '[Containments][2][General]\n'
+          'Image=/should/not/win.png\n'
+          '[Containments][1][Wallpaper][org.kde.image][General]\n'
+          'Image=file:///home/user/Pictures/My%20Wall.png\n',
+        ),
+        '/home/user/Pictures/My Wall.png',
+      );
+      expect(
+        parseHyprpaperConfig(
+          '# comment\npreload = ~/walls/a.jpg\nwallpaper = DP-1,~/walls/b.png\n',
+          home: '/home/user',
+        ),
+        '/home/user/walls/b.png',
+      );
+      expect(
+        parseSwwwQueryOutput(
+          'DP-1: 1920x1080, currently displaying: image: /home/user/wall.webp',
+        ),
+        '/home/user/wall.webp',
+      );
+      expect(
+        parseFehbgContent(
+          "#!/bin/sh\nfeh --no-fehbg --bg-fill '/home/user/bg.jpg'\n",
+        ),
+        '/home/user/bg.jpg',
+      );
+      expect(
+        parsePortalAccentColorOutput('(<<(0.2, 0.4, 0.8)>>,)'),
+        (51 << 16) | (102 << 8) | 204,
+      );
+      expect(
+        parsePortalAccentColorOutput('(<<(1.2e-05, 0.5, 1.0)>>,)'),
+        (0 << 16) | (128 << 8) | 255,
+      );
+      expect(parsePortalAccentColorOutput('invalid'), isNull);
+    });
+
+    testWidgets('wallpaper accent source seeds the running app live', (
+      WidgetTester tester,
+    ) async {
+      await pumpApp(
+        tester,
+        size: const Size(1000, 800),
+        snapshot: testSnapshot(current: testTrack, durationS: 240),
+        uiState: <String, String>{
+          accentSourceUiKey: jsonEncode(AccentSource.wallpaper.storedCode),
+        },
+        overrides: <Override>[
+          wallpaperAccentResolverProvider.overrideWithValue(
+            () async => 0x3377BB,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      expect(_appTheme(tester).colorScheme.primary, _primaryFor(0x3377BB));
+    });
   });
 }

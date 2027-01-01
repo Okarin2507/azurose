@@ -78,7 +78,6 @@ abstract final class TrackActions {
     icon: AzuroseIcons.sort,
     group: CatalogueGroup.library,
     shortcut: 'Alt+↑',
-    gap: 'GAP-E4',
   );
   static const CatalogueAction moveDown = CatalogueAction(
     id: 'track.moveDown',
@@ -86,7 +85,6 @@ abstract final class TrackActions {
     icon: AzuroseIcons.sort,
     group: CatalogueGroup.library,
     shortcut: 'Alt+↓',
-    gap: 'GAP-E4',
   );
   static const CatalogueAction goToAlbum = CatalogueAction(
     id: 'track.goToAlbum',
@@ -177,6 +175,8 @@ abstract final class TrackActions {
         addToPlaylist.id: target.onAddToPlaylist!,
       if (target.onRemoveFromPlaylist != null)
         removeFromPlaylist.id: target.onRemoveFromPlaylist!,
+      if (target.onMoveUp != null) moveUp.id: target.onMoveUp!,
+      if (target.onMoveDown != null) moveDown.id: target.onMoveDown!,
       if (target.onEditTags != null) editTags.id: target.onEditTags!,
       if (target.onGoToAlbum != null) goToAlbum.id: target.onGoToAlbum!,
       if (target.onGoToArtist != null) goToArtist.id: target.onGoToArtist!,

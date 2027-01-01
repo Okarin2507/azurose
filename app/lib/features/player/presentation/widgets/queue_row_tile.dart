@@ -1,14 +1,11 @@
 /// One upcoming queue row (WP5.4, UX_SPEC §4.6 S9).
 ///
-/// On the shared track-row widget (WP5.0): title/artist/duration, the catalogue
-/// menu, and the remove button that shows on hover/focus. The drag handle
-/// lives beside the row in the tab (it needs the row's flat index for
-/// `ReorderableDragStartListener`). Click and Enter are the caller's
-/// callbacks (jump, or selection when modified); Space/long-press toggles
-/// selection through the row's own handling. Each row resolves its thumbnail
-/// lazily via `queueCoverCacheProvider` (falling back to the source position
-/// number, or the music-note glyph in "Play next", while loading or when a
-/// track has no cover).
+/// On the shared track-row widget (WP5.0): title/artist/duration and the
+/// catalogue menu (`⋮`, which carries Remove and Move up/down). Press-and-hold
+/// on the row starts drag reordering via `QueueEntryTile`. Click and Enter are
+/// the caller's callbacks (jump, or selection when modified); Space toggles
+/// selection through the row's keyboard handling. Each row resolves its
+/// thumbnail lazily via `queueCoverCacheProvider`.
 library;
 
 import 'dart:async';
@@ -26,14 +23,13 @@ import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/queue_cover_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/adaptive/window_size_class.dart';
-import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// An upcoming queue row with its catalogue menu and remove button.
+/// An upcoming queue row with its catalogue menu (`⋮`).
 class QueueRowTile extends ConsumerStatefulWidget {
   const QueueRowTile({
     required this.item,
@@ -43,7 +39,6 @@ class QueueRowTile extends ConsumerStatefulWidget {
     required this.canMoveDown,
     required this.onTap,
     required this.onToggleSelected,
-    required this.onRemove,
     super.key,
   });
 
@@ -62,11 +57,8 @@ class QueueRowTile extends ConsumerStatefulWidget {
   /// Plain click / Enter (jump, unless modified — the tab decides).
   final VoidCallback onTap;
 
-  /// Space / long-press (multi-select toggle).
+  /// Space (multi-select toggle).
   final VoidCallback onToggleSelected;
-
-  /// The hover/focus remove button.
-  final VoidCallback onRemove;
 
   @override
   ConsumerState<QueueRowTile> createState() => _QueueRowTileState();
@@ -136,7 +128,8 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
           onToggleSelected: unsupported || compact
               ? null
               : widget.onToggleSelected,
-          enableLongPressMenu: !compact,
+          enableLongPressMenu: false,
+          enableLongPressSelection: false,
           menuController: _menuController,
           menu: ActionMenuButton(
             controller: _menuController,
@@ -161,19 +154,6 @@ class _QueueRowTileState extends ConsumerState<QueueRowTile> {
               ),
             ),
           ),
-          actions: compact
-              ? const <Widget>[]
-              : <Widget>[
-                  IconButton(
-                    icon: Icon(
-                      AzuroseIcons.delete,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    iconSize: 18,
-                    tooltip: l10n.actionRemoveFromQueue,
-                    onPressed: widget.onRemove,
-                  ),
-                ],
         ),
       ),
     );

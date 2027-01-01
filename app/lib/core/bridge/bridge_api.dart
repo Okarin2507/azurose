@@ -45,6 +45,10 @@ abstract interface class EngineBridge {
   /// album in the bridge (the playback `TrackRef` carries no cover path).
   Future<String?> trackCoverPath(String trackKey);
 
+  /// Extracts a `0xRRGGBB` Material 3 seed from a local image file (e.g. desktop
+  /// wallpaper) using Rust's palette extractor, or null when missing/grayscale.
+  Future<int?> imageSeed(String imagePath);
+
   /// The attach stream: one snapshot item first, then sequenced events already filtered to
   /// `seq > snapshot.seq`; a lagging subscriber gets a resync item carrying a fresh snapshot.
   Stream<ProjectionEvent> events();

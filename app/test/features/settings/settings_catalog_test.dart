@@ -34,6 +34,9 @@ void main() {
       expect(searchIds('playback crossfade'), contains('crossfade'));
       expect(searchIds('loudness'), contains('replayGain'));
       expect(searchIds('eq'), contains('eqEnabled'));
+      expect(searchIds('wallpaper'), contains('accentFromCover'));
+      expect(searchIds('scale'), contains('appScale'));
+      expect(searchIds('zoom'), contains('appScale'));
     });
 
     test('every query word must match', () {

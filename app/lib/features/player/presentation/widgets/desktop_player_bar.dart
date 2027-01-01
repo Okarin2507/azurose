@@ -4,10 +4,12 @@
 /// Left: a crisp 52 dp cover (tap opens the full player), the two-line
 /// title/artist block and the like heart tucked beside it. Centre: the
 /// transport row with a 48 dp filled play/pause button over the slim seek
-/// bar. Right: mute + volume (wheel and tooltip), a hairline divider, then
-/// playlist, queue, lyrics, audio and full-player actions. Below 1000 dp
-/// secondary actions condense into the overflow menu; the volume slider
-/// shows from 1140 dp (80 dp in the condensed band, 96 dp when wide).
+/// bar. Right: mute + volume (wheel and tooltip), a hairline divider with
+/// breathing room, then the 5 clean actions (playlist, queue, audio,
+/// mini-player, full-player — matching legacy iced; Lyrics stays in the
+/// full player, supporting pane (`L`) and condensed overflow menu). Below
+/// 1000 dp secondary actions condense into the overflow menu; the volume
+/// slider shows from 1140 dp (80 dp in the condensed band, 96 dp when wide).
 library;
 
 import 'dart:async';
@@ -115,9 +117,10 @@ class DesktopPlayerBar extends ConsumerWidget {
         final double centerW = width < 1100
             ? (usable * 0.30).clamp(220.0, 320.0).toDouble()
             : (usable * 0.34).clamp(320.0, 500.0).toDouble();
-        final double rightGap = wide ? 3 : 2;
+        final double rightGap = wide ? 6 : 4;
         final double volumeWidth = wide ? 96 : 80;
-        final double rightBtnSize = wide ? 38 : 34;
+        final double rightBtnSize = wide ? 38 : 36;
+        final double rightIconSize = wide ? 19 : 18;
 
         Widget iconButton(
           IconData icon,
@@ -230,6 +233,8 @@ class DesktopPlayerBar extends ConsumerWidget {
               : AzuroseIcons.volumeUp,
           audioState.muted ? l10n.playerUnmute : l10n.playerMute,
           () => controller.toggleMute().ignore(),
+          size: rightBtnSize,
+          iconSize: rightIconSize,
         );
         final Widget volumeCluster = Listener(
           behavior: HitTestBehavior.translucent,
@@ -293,13 +298,21 @@ class DesktopPlayerBar extends ConsumerWidget {
 
         final List<Widget> rightItems = <Widget>[
           volumeCluster,
-          Container(width: 1, height: 22, color: scheme.outlineVariant),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Container(
+              width: 1,
+              height: 20,
+              color: scheme.outlineVariant.withValues(alpha: 0.65),
+            ),
+          ),
           if (!medium)
             iconButton(
               AzuroseIcons.playlistAdd,
               l10n.actionAddToPlaylist,
               canModifyLocal ? showPlaylistPicker : null,
               size: rightBtnSize,
+              iconSize: rightIconSize,
             ),
           if (!narrow)
             iconButton(
@@ -308,14 +321,7 @@ class DesktopPlayerBar extends ConsumerWidget {
               onQueuePressed,
               selected: queueActive,
               size: rightBtnSize,
-            ),
-          if (wide)
-            iconButton(
-              AzuroseIcons.lyrics,
-              l10n.playerLyricsTooltip,
-              onLyricsPressed,
-              selected: lyricsActive,
-              size: rightBtnSize,
+              iconSize: rightIconSize,
             ),
           if (!medium)
             iconButton(
@@ -323,6 +329,7 @@ class DesktopPlayerBar extends ConsumerWidget {
               l10n.playerAudio,
               () => showAudioPanel(context),
               size: rightBtnSize,
+              iconSize: rightIconSize,
             ),
           if (onMiniPlayer != null && !medium)
             iconButton(
@@ -330,12 +337,14 @@ class DesktopPlayerBar extends ConsumerWidget {
               l10n.playerMiniPlayerTooltip,
               onMiniPlayer,
               size: rightBtnSize,
+              iconSize: rightIconSize,
             ),
           iconButton(
             AzuroseIcons.openInFull,
             l10n.playerFull,
             onCoverTap,
             size: rightBtnSize,
+            iconSize: rightIconSize,
           ),
           if (medium)
             PlayerOverflowMenu(

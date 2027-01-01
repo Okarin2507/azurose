@@ -513,38 +513,51 @@ void main() {
   });
 
   group('Tracks additions (WP5.15b)', () {
-    testWidgets('hovering a Tracks row reveals (+), which opens the picker', (
+    testWidgets('Tracks toolbar keeps Play and omits the Shuffle button', (
       WidgetTester tester,
     ) async {
       await _pumpLibrary(tester);
       await tester.tap(find.text('Tracks'));
       await tester.pumpAndSettle();
 
-      // The row actions appear only on hover/focus/playing (§4.2).
-      expect(find.byIcon(AzuroseIcons.playlistPlay), findsNothing);
-
-      final TestGesture mouse = await tester.createGesture(
-        kind: PointerDeviceKind.mouse,
-      );
-      await mouse.addPointer(location: Offset.zero);
-      addTearDown(mouse.removePointer);
-      await mouse.moveTo(tester.getCenter(find.text('One')));
-      await tester.pumpAndSettle();
-
-      final Finder plus = find.byIcon(AzuroseIcons.playlistPlay);
-      expect(plus, findsOneWidget);
-      await tester.tap(plus);
-      await tester.pumpAndSettle();
-
-      expect(find.byType(AddToPlaylistPicker), findsOneWidget);
-      expect(
-        tester
-            .widget<AddToPlaylistPicker>(find.byType(AddToPlaylistPicker))
-            .trackKeys,
-        <String>['/music/one.flac'],
-        reason: 'T3b: the hovered row is the target',
-      );
+      expect(find.widgetWithText(FilledButton, 'Play'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Shuffle'), findsNothing);
+      expect(find.byIcon(AzuroseIcons.shuffle), findsNothing);
     });
+
+    testWidgets(
+      'hovering a Tracks row keeps only the ⋮ menu and opens Add to playlist',
+      (WidgetTester tester) async {
+        await _pumpLibrary(tester);
+        await tester.tap(find.text('Tracks'));
+        await tester.pumpAndSettle();
+
+        final TestGesture mouse = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(tester.getCenter(find.text('One')));
+        await tester.pumpAndSettle();
+
+        // No extra inline hover buttons — only the ⋮ menu button.
+        expect(find.byIcon(AzuroseIcons.playlistPlay), findsNothing);
+        await tester.tap(find.byTooltip('More options').first);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Add to playlist…'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AddToPlaylistPicker), findsOneWidget);
+        expect(
+          tester
+              .widget<AddToPlaylistPicker>(find.byType(AddToPlaylistPicker))
+              .trackKeys,
+          <String>['/music/one.flac'],
+          reason: 'T3b: the row menu targets that track',
+        );
+      },
+    );
 
     testWidgets('the selection bar reaches Add to playlist in one more step', (
       WidgetTester tester,

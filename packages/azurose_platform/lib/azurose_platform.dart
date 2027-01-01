@@ -75,6 +75,12 @@ class AzurosePlatform {
   static Future<AndroidPermissions?> requestPermissions() =>
       _permissions('requestPermissions');
 
+  /// Reads the host wallpaper / Material You accent colour as `0xRRGGBB` on Android
+  /// (API 31+ `system_accent1_500`, API 27–30 `WallpaperManager.getWallpaperColors`),
+  /// or null when unavailable or on non-Android platforms.
+  static Future<int?> getWallpaperAccentColor() =>
+      _callSoft<int>('getWallpaperAccentColor');
+
   /// Opens the embedded YouTube Music sign-in WebView (WP10.2c) and resolves to the raw
   /// Cookie header once the user signed in, or null when cancelled / unavailable. The
   /// caller hands the header to the engine and must never log or display it.

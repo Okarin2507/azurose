@@ -1,11 +1,15 @@
-/// Settings → Appearance (UX_SPEC §6.2 group 5): theme, accent from cover, animations and
-/// the desktop window buttons.
+/// Settings → Appearance (UX_SPEC §6.2 group 5): theme, Material color source
+/// (default / cover / wallpaper), interface scale, animations, desktop window
+/// buttons and language.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/accent_source.dart';
 import 'package:azurose/core/state/app_language.dart';
+import 'package:azurose/core/state/app_scale.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
+import 'package:azurose/features/settings/presentation/widgets/app_scale_control.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_control_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_save_failure.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_switch_row.dart';
@@ -27,6 +31,11 @@ class AppearanceSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final AppLanguage language = ref.watch(appLanguageProvider);
+    final AccentSource accentSource = AccentSource.resolve(
+      override: ref.watch(accentSourceProvider),
+      accentFromCover: settings.accentFromCover,
+    );
+    final double appScale = ref.watch(appScaleProvider);
     final SettingsController actions = ref.read(
       settingsControllerProvider.notifier,
     );
@@ -65,14 +74,58 @@ class AppearanceSection extends ConsumerWidget {
             ),
           ),
         if (_show('accentFromCover'))
-          SettingsSwitchRow(
-            title: l10n.settingsAccentFromCover,
-            description: l10n.settingsAccentFromCoverDescription,
-            value: settings.accentFromCover,
-            onChanged: (bool value) => runSettingsSave(
-              context,
-              () => actions.apply(
-                (AppSettings s) => s.copyWith(accentFromCover: value),
+          SettingsControlRow(
+            title: l10n.settingsAccentSource,
+            description: l10n.settingsAccentSourceDescription,
+            child: SegmentedButton<AccentSource>(
+              segments: <ButtonSegment<AccentSource>>[
+                ButtonSegment<AccentSource>(
+                  value: AccentSource.defaultAccent,
+                  label: Text(l10n.settingsAccentSourceDefault),
+                ),
+                ButtonSegment<AccentSource>(
+                  value: AccentSource.cover,
+                  label: Text(l10n.settingsAccentSourceCover),
+                ),
+                ButtonSegment<AccentSource>(
+                  value: AccentSource.wallpaper,
+                  label: Text(l10n.settingsAccentSourceWallpaper),
+                ),
+              ],
+              selected: <AccentSource>{accentSource},
+              onSelectionChanged: (Set<AccentSource> selected) {
+                final AccentSource next = selected.single;
+                runSettingsSave(context, () async {
+                  final bool uiSaved = await ref
+                      .read(accentSourceProvider.notifier)
+                      .select(next);
+                  if (!uiSaved) {
+                    return false;
+                  }
+                  final bool wantCover = next == AccentSource.cover;
+                  if (settings.accentFromCover == wantCover) {
+                    return true;
+                  }
+                  return actions.apply(
+                    (AppSettings s) => s.copyWith(accentFromCover: wantCover),
+                  );
+                });
+              },
+            ),
+          ),
+        if (_show('appScale'))
+          SettingsControlRow(
+            title: l10n.settingsAppScale,
+            description: l10n.settingsAppScaleDescription,
+            child: AppScaleControl(
+              scale: appScale,
+              onCommit: (double next) => runSettingsSave(
+                context,
+                () => ref.read(appScaleProvider.notifier).setScale(next),
+              ),
+              onReset: () => runSettingsSave(
+                context,
+                () => ref.read(appScaleProvider.notifier).reset(),
               ),
             ),
           ),

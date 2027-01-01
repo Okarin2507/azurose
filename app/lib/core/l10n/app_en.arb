@@ -1423,6 +1423,38 @@
   "@settingsAccentFromCoverDescription": {
     "description": "One-line description of the accent-from-cover setting (UX_SPEC §10.5)."
   },
+  "settingsAccentSource": "Material color source",
+  "@settingsAccentSource": {
+    "description": "Appearance setting label: pick Material 3 seed from default, cover, or wallpaper."
+  },
+  "settingsAccentSourceDescription": "Tint the app from the default palette, the playing cover, or your device wallpaper.",
+  "@settingsAccentSourceDescription": {
+    "description": "One-line description of the Material color source setting."
+  },
+  "settingsAccentSourceDefault": "Default",
+  "@settingsAccentSourceDefault": {
+    "description": "Material color source option: fixed default Azurose palette."
+  },
+  "settingsAccentSourceCover": "Cover",
+  "@settingsAccentSourceCover": {
+    "description": "Material color source option: extract accent from the playing cover."
+  },
+  "settingsAccentSourceWallpaper": "Wallpaper",
+  "@settingsAccentSourceWallpaper": {
+    "description": "Material color source option: extract accent from the device wallpaper."
+  },
+  "settingsAppScale": "Interface scale",
+  "@settingsAppScale": {
+    "description": "Appearance setting label: uniform interface scaling."
+  },
+  "settingsAppScaleDescription": "Scale the interface to fit your screen without breaking the layout.",
+  "@settingsAppScaleDescription": {
+    "description": "One-line description of the interface scale setting."
+  },
+  "settingsAppScaleReset": "Reset",
+  "@settingsAppScaleReset": {
+    "description": "Button to reset interface scale back to 100%."
+  },
   "settingsEnableAnimations": "Animations",
   "@settingsEnableAnimations": {
     "description": "Appearance setting label: interface animations (UX_SPEC §6.2 group 5)."

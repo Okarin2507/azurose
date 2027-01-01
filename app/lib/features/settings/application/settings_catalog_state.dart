@@ -215,7 +215,30 @@ const List<SettingsRowDef> settingsCatalogBeforeYtm = <SettingsRowDef>[
   SettingsRowDef(
     'accentFromCover',
     SettingsGroupId.appearance,
-    keywords: <String>['accent', 'cover color', 'tint'],
+    keywords: <String>[
+      'accent',
+      'cover color',
+      'wallpaper',
+      'material',
+      'dynamic color',
+      'tint',
+      'hình nền',
+      'màu nền',
+    ],
+  ),
+  SettingsRowDef(
+    'appScale',
+    SettingsGroupId.appearance,
+    keywords: <String>[
+      'scale',
+      'zoom',
+      'size',
+      'dpi',
+      'ui scale',
+      'tỷ lệ',
+      'phóng to',
+      'thu nhỏ',
+    ],
   ),
   SettingsRowDef(
     'enableAnimations',

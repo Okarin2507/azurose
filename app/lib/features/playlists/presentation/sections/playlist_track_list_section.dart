@@ -1,5 +1,5 @@
-/// The S6 track list (UX_SPEC §4.4): header, then editable rows with a drag handle and remove, or
-/// a smart playlist's read-only rows.
+/// The S6 track list (UX_SPEC §4.4): header, then editable rows (reordered by
+/// press-and-hold drag or via `⋮`), or a smart playlist's read-only rows.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -188,9 +188,9 @@ class _PlaylistTrackListSectionState
         ),
       );
     }
-    // The official reorderable list owns the drag: a row's handle is a
-    // `ReorderableDragStartListener`, so desktop drags start immediately and
-    // no long-press is needed (UX_SPEC §4.4).
+    // The official reorderable list owns the drag: editable rows wrap in
+    // `ReorderableDelayedDragStartListener` so press-and-hold reorders
+    // without cluttering rows with inline drag handles.
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
       child: ReorderableListView.builder(
