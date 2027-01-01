@@ -180,7 +180,7 @@ pub(crate) fn failed_track_rescan_target(
     let mut roots: Vec<PathBuf> = Vec::with_capacity(library_folders.len() * 2);
     for folder in library_folders {
         let p = TrackLocator::path(folder);
-        if let Ok(canon) = std::fs::canonicalize(&p)
+        if let Ok(canon) = azurose_core::paths::canonicalize_clean(&p)
             && !roots.contains(&canon)
         {
             roots.push(canon);

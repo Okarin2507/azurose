@@ -101,10 +101,10 @@ impl Coordinator {
         let mut to_scan = Vec::new();
         for p in paths {
             if p.is_dir() {
-                let p = std::fs::canonicalize(&p).unwrap_or(p);
+                let p = azurose_core::paths::canonicalize_clean(&p).unwrap_or(p);
                 let already_covered = self.settings.library_folders.iter().any(|f| {
                     let root = Path::new(f);
-                    let root_canon = std::fs::canonicalize(root).ok();
+                    let root_canon = azurose_core::paths::canonicalize_clean(root).ok();
                     p.starts_with(root) || root_canon.is_some_and(|rc| p.starts_with(rc))
                 });
                 if !already_covered {
