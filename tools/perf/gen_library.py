@@ -73,9 +73,16 @@ def main():
     args = ap.parse_args()
 
     out = Path(args.out).expanduser().resolve()
-    real_app_dir = (Path.home() / ".azurose").resolve()
-    if out == real_app_dir or real_app_dir in out.parents:
-        sys.exit(f"refusing to write into ~/.azurose (got {out}); choose a scratch directory")
+    protected_dirs = [(Path.home() / ".azurose").resolve()]
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        protected_dirs.append((Path(appdata) / "Azurose").resolve())
+    for real_app_dir in protected_dirs:
+        if out == real_app_dir or real_app_dir in out.parents or out in real_app_dir.parents:
+            sys.exit(
+                f"refusing to write into real user data dir {real_app_dir} (got {out}); "
+                "choose a scratch directory"
+            )
     covers = out / "covers"
     audio = out / "audio"
     covers.mkdir(parents=True, exist_ok=True)
@@ -138,7 +145,7 @@ def main():
         }
 
     tmp = out / "library.json.tmp"
-    tmp.write_text(json.dumps(library, ensure_ascii=False))
+    tmp.write_text(json.dumps(library, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, out / "library.json")
     print(f"{args.albums} albums, {args.albums * args.tracks} tracks -> {out}")
 
