@@ -45,3 +45,7 @@ Options:
 - `-DistDir <path>`: output directory (defaults to `dist\windows`).
 - `-Version <x.y.z>`: override version (defaults to `[workspace.package] version` in `Cargo.toml`).
 - `-SkipInstaller`: build only the portable ZIP and `SHA256SUMS.txt`.
+
+## Manual verification & performance checks
+
+See [`docs/WINDOWS_TEST_CHECKLIST.md`](../../docs/WINDOWS_TEST_CHECKLIST.md) for the WinBoat / native Windows & USB DAC test runbook and `tools/perf/windows-measure.ps1` baseline commands.

@@ -1,9 +1,9 @@
 # Azurose — Development guide
 
-> **Migration status (G1, 2026-12-12; WP4.1 bridge; WP6.1 USB crate):** the iced app (`azurose-app`) moved to
-> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has nine crates
+> **Migration status (G1, 2026-12-12; WP4.1 bridge; WP6.1 USB crate; P8 Windows):** the iced app (`azurose-app`) moved to
+> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has ten crates
 > (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
-> `azurose-online`, `azurose-platform-linux`, `azurose-usb`). Everything below about the iced app,
+> `azurose-online`, `azurose-platform-linux`, `azurose-platform-windows`, `azurose-usb`). Everything below about the iced app,
 > `cargo build -p azurose-app` and the iced `AZUROSE_SHOT` harness applies to a checkout of the tag
 > `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app` (paths below use its new location,
 > `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`), and
@@ -142,6 +142,27 @@ cd app && flutter build ios --release --no-codesign
 cargo clippy --target aarch64-apple-ios -p azurose-bridge --locked -- -D warnings
 cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
 ```
+
+Windows (`app/windows/`, P8) targets `x86_64-pc-windows-msvc` only (D-34). Prerequisites on
+Windows: Visual Studio Build Tools (Desktop development with C++ workload + VC++ Redistributable
+CRT), Flutter 3.50.3, Rust MSVC (`rust-toolchain.toml`), 7-Zip, and Inno Setup 6.3+ for the
+installer. `app/windows/CMakeLists.txt` compiles the Win32 runner with `/W4 /WX` and
+`_HAS_EXCEPTIONS=0`, linking `WebView2Loader.dll.lib` from the SHA-256-verified
+`Microsoft.Web.WebView2` NuGet SDK (`app/windows/.webview2-sdk`, optional for local builds
+without embedded YTM sign-in). Runtime audio uses a pinned GPL-3.0 `libmpv-2.dll` from
+`shinchiro/mpv-winbuild-cmake` (SHA-256 verified in `.github/workflows/windows.yml`, V-09).
+
+```powershell
+# Build Windows x64 release bundle (compiles azurose_bridge.dll via Cargokit release-ffi):
+cd app
+flutter build windows --release
+cd ..
+
+# Package portable ZIP + unsigned Inno Setup installer + SHA256SUMS.txt (bundles app-local VC++ DLLs):
+pwsh -File packaging\windows\package.ps1 -DistDir dist\windows
+```
+
+Manual hardware & WinBoat verification checklist lives in [`WINDOWS_TEST_CHECKLIST.md`](WINDOWS_TEST_CHECKLIST.md).
 
 - **Version codes.** With `--split-per-abi` the app build script overrides Flutter's per-ABI
   versionCode scheme with the legacy multi-APK formula `base * 10 + offset` (universal 0,
@@ -517,6 +538,20 @@ python3 tools/perf/check_budgets.py --summary /tmp/azurose-perf/idle.summary
   measurement. `python3 tools/perf/check_budgets.py --self-test` checks the checker itself.
 - `tools/perf/README.md` documents the scripts in full; `baselines.md` holds the P1 baselines.
 
+On **Windows (WP8.6)**, `tools/perf/windows-measure.ps1` mirrors `linux-measure.sh` (Private
+Bytes, Working Set, CPU % of one core, max threads, and `AZUROSE_PERF_LOG` / `-WaitFirstWindow`
+startup) and `tools/perf/check_budgets.py --platform windows` checks the `"windows"` section of
+`tools/perf/budgets.json`:
+
+```powershell
+$env:AZUROSE_APPDIR = "$env:TEMP\azurose-perf-scratch"
+pwsh -File tools\perf\windows-measure.ps1 `
+  -Command app\build\windows\x64\runner\Release\azurose.exe `
+  -Label win-idle -Duration 60 `
+  -Out "$env:TEMP\win-idle.csv" -Summary "$env:TEMP\win-idle.summary"
+python tools\perf\check_budgets.py --platform windows --summary "$env:TEMP\win-idle.summary"
+```
+
 ### `azurose-cli` (headless engine harness)
 
 `crates/azurose-cli` is a small host for `azurose-engine`: it builds the backend
@@ -666,6 +701,7 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 | `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `changes` (computes the frb-relevant diff), `structure` (§3.8 checks plus every checker self-test), `frb-codegen` (the stale-bindings check; only when `changes` says the mirrored crates, generated Dart, codegen config or `tools/ci/**` changed), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
 | `android.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/android/**` or the workflow itself; `workflow_dispatch` | `rust-android` (cargo-ndk clippy/check of `azurose-bridge` for both ABIs), `plugin-tests` (`testDebugUnitTest` in `packages/azurose_platform/android`), `apk` (`flutter test`, then split-per-ABI APKs built unsigned and signed afterwards with `apksigner` — `workflow_dispatch` only, from the `ANDROID_*` secrets, which never enter the build; push/PR runs are debug-signed; the verify step asserts the `base*10+{0,1,2}` versionCodes with `aapt2` and, on signed builds, `base*10 > 22` plus the signer certificate SHA-256; artifact `azurose-release-apks`/`azurose-debug-apk` kept 14 days). No emulator job yet (documented TODO in the workflow; needs the WP6.5 integration tests) |
 | `ios.yml` | push to `dev`, `phase/p9`, `p9/**` or `v*` tags, PR to `dev`/`phase/p9`, or `workflow_dispatch` (paths `app/**`, `packages/**`, `crates/**`, Cargo/rust-toolchain/frb config, `tools/ios/**`, the workflow) | `rust-ios` (pinned Rust toolchain + iOS device/simulator targets; clippy `aarch64-apple-ios`, check `aarch64-apple-ios-sim`, and asserts YTM stays default-off on iOS per D-24/WP10.3), `ipa` (Flutter 3.50.3 + CocoaPods, `flutter build ios --release --no-codesign`, packages and verifies `Payload/Runner.app` into `Azurose-<version>-ios-unsigned.ipa`, uploads it for 14 days; see `docs/IOS_SIDELOAD.md`) |
+| `windows.yml` | push to `main`, `dev`, `phase/**`, `p8/**` or `v*` tags, PR to `main`/`dev`/`phase/**` (Windows-relevant `app/**`, `packages/**`, `crates/**`, `packaging/windows/**`, Windows perf files), or `workflow_dispatch` | single `windows-latest` job: MSVC `cargo clippy -- -D warnings` & `cargo test` across all 6 Windows crates (`azurose-core`, `azurose-audio-mpv`, `azurose-platform-windows`, `azurose-online`, `azurose-engine`, `azurose-bridge`), SHA-256-verified WebView2 SDK + `flutter build windows --release` (Cargokit `release-ffi`), SHA-256-verified GPL-3.0 `libmpv-2.dll` + V-09 licenses, `packaging/windows/package.ps1` (portable ZIP + unsigned Inno Setup installer + byte-verified LF/no-BOM `SHA256SUMS.txt`), `windows-measure.ps1` AST/safety/smoke check + `check_budgets.py --self-test`, uploads `azurose-windows-x64` & `azurose-windows-x64-dist` (14 days) |
 
 `frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7 because regenerating the bindings
 needs the Flutter/Dart SDK, so it belongs with the Flutter jobs. `rust.yml` no longer runs it and
@@ -695,7 +731,18 @@ had them:
 
 ---
 
-## 4. Packaging (`packaging/linux/`)
+## 4. Packaging (`packaging/linux/` & `packaging/windows/`)
+
+### Windows (`packaging/windows/`, WP8.5)
+
+| File | Does |
+|---|---|
+| `package.ps1` | stages the Flutter Windows release bundle, copies app-local Visual C++ Runtime DLLs (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`, …) from VS Build Tools, builds `dist/windows/azurose-<version>-windows-x64.zip`, invokes Inno Setup 6.3+ (`ISCC.exe`) for `azurose-<version>-windows-x64-setup.exe`, and emits LF no-BOM `SHA256SUMS.txt`. |
+| `azurose.iss` | Inno Setup 6.3+ script (`x64compatible`, fixed `AppId`, `PrivilegesRequired=lowest` with optional admin override, `[InstallDelete]` pruning stale `data\flutter_assets` on upgrades, never deleting `%APPDATA%\Azurose`). |
+| `LICENSES.txt` / `LICENSE-GPL-3.0.txt` | third-party redistribution notices covering Azurose (EUPL-1.2), pinned `shinchiro/mpv-winbuild-cmake` `libmpv-2.dll` (GPL-3.0, V-09), app-local VC++ Runtime DLLs, and `WebView2Loader.dll`. |
+| `README.md` | SmartScreen ("More info → Run anyway") instructions for unsigned releases, SHA-256 verification, and local build steps. |
+
+### Linux (`packaging/linux/`)
 
 | Script | Does |
 |---|---|

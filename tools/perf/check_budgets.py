@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""Compare a tools/perf/linux-measure.sh summary with the §7 Linux budgets.
+"""Compare a linux-measure.sh / windows-measure.ps1 summary with the §7 budgets.
 
 The budgets live in tools/perf/budgets.json (source of truth: `docs/FLUTTER_MIGRATION_PLAN.md`
-§7; the PSS ceilings are D-23, checked on the owner's GPU session and reported only in CI).
+§7; the Linux PSS and Windows Private Bytes ceilings are checked on the owner's GPU session and
+reported only in CI).
 
 Usage:
     tools/perf/check_budgets.py --summary idle.summary
+    tools/perf/check_budgets.py --platform windows --summary win-idle.summary
     tools/perf/check_budgets.py --summary idle.summary --github-summary "$GITHUB_STEP_SUMMARY"
     tools/perf/check_budgets.py --self-test
 
 Prints a Markdown table (also appended to --github-summary when given) and exits 1 when a metric
 with an enforced budget exceeds it by more than the tolerance (10 %). A metric with
-`"ci_enforced": false` is still compared and reported, but does not fail the job: cold start uses
-that for cold start and idle PSS on the Xvfb runner, whose software rendering is not comparable with the owner's GPU session.
+`"ci_enforced": false` is still compared and reported, but does not fail the job. A metric with
+`"informational": true` and `"budget": null` is displayed for context without failing or counting
+as a pending owner budget.
 
-An empty or renamed `linux` section fails instead of passing with no metrics checked. The
-self-test covers pass, fail, missing metric, advisory (`ci_enforced: false`) and empty-metrics
-results.
+An empty or renamed platform section fails instead of passing with no metrics checked. The
+self-test covers pass, fail, missing metric, advisory (`ci_enforced: false`), informational,
+empty-metrics, and Windows platform results.
 """
 
 import argparse
@@ -27,7 +30,7 @@ from pathlib import Path
 
 def parse_summary(path):
     values = {}
-    for line in Path(path).read_text().splitlines():
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -56,17 +59,18 @@ def fmt(value, unit):
     return f"{value:.1f} {unit}"
 
 
-def evaluate(values, budgets):
+def evaluate(values, budgets, platform="linux"):
     """Return (markdown, failures, advisory, compared) for a parsed summary and budget config."""
     tolerance = float(budgets.get("tolerance_pct", 10))
-    metrics = budgets.get("linux")
+    platform_title = platform.capitalize()
+    metrics = budgets.get(platform)
 
     if not isinstance(metrics, dict) or not metrics:
         markdown = "\n".join(
             [
-                "### Linux performance",
+                f"### {platform_title} performance",
                 "",
-                "**FAILED**: no Linux metrics in `tools/perf/budgets.json` (the `linux` key is "
+                f"**FAILED**: no {platform_title} metrics in `tools/perf/budgets.json` (the `{platform}` key is "
                 "missing or empty). A renamed metric would otherwise pass with nothing checked.",
             ]
         )
@@ -93,6 +97,7 @@ def evaluate(values, budgets):
         configured = metric.get("budget")
         limit = None if configured is None else float(configured) * (1 + tolerance / 100)
         enforced = bool(metric.get("ci_enforced", True))
+        informational = bool(metric.get("informational", False))
 
         if summary_key is None:
             status = "not measured in CI"
@@ -104,11 +109,14 @@ def evaluate(values, budgets):
                 status = "FAIL (missing)"
                 failures += 1
         elif configured is None:
-            status = "no budget (owner decision pending)"
-            pending += 1
+            if informational:
+                status = "informational"
+            else:
+                status = "no budget (owner decision pending)"
+                pending += 1
         elif measured > limit and not enforced:
             # The §7 number is a product budget measured on the owner's machine; a CI runner
-            # under Xvfb/llvmpipe is not that environment. Report the comparison, do not gate.
+            # without a real GPU is not that environment. Report the comparison, do not gate.
             status = "over §7 budget (reported only)"
             advisory += 1
             compared += 1
@@ -143,7 +151,7 @@ def evaluate(values, budgets):
         )
 
     lines = [
-        f"### Linux performance: `{label}`",
+        f"### {platform_title} performance: `{label}`",
         "",
         "Budgets: `docs/FLUTTER_MIGRATION_PLAN.md` §7.2 through `tools/perf/budgets.json` "
         f"(tolerance {tolerance:g} %).",
@@ -272,6 +280,67 @@ def self_test():
             failures,
         )
 
+    # Windows platform checks against the committed budgets.json (WP8.6).
+    real_budgets = json.loads(
+        (Path(__file__).resolve().parent / "budgets.json").read_text(encoding="utf-8")
+    )
+    win_pass_summary = {
+        "label": "win-idle",
+        "private_median_kb": str(180 * 1024),
+        "working_set_median_kb": str(220 * 1024),
+        "cpu_median_pct": "0.40",
+        "cold_start_ms": "450",
+        "cold_start_source": "app-log",
+    }
+    markdown, count, advisory, compared = evaluate(
+        win_pass_summary, real_budgets, platform="windows"
+    )
+    failures = _expect(
+        "windows summary within real budgets.json passes",
+        count == 0
+        and advisory == 0
+        and compared == 3
+        and "### Windows performance: `win-idle`" in markdown
+        and "| informational |" in markdown,
+        f"failures={count} advisory={advisory} compared={compared}",
+        failures,
+    )
+
+    win_advisory_summary = dict(win_pass_summary)
+    win_advisory_summary["private_median_kb"] = str(350 * 1024)
+    win_advisory_summary["cold_start_ms"] = "1500"
+    markdown, count, advisory, compared = evaluate(
+        win_advisory_summary, real_budgets, platform="windows"
+    )
+    failures = _expect(
+        "windows ci_enforced=false metrics report advisory without failing",
+        count == 0 and advisory == 2 and compared == 3,
+        f"failures={count} advisory={advisory} compared={compared}",
+        failures,
+    )
+
+    win_cpu_fail_summary = dict(win_pass_summary)
+    win_cpu_fail_summary["cpu_median_pct"] = "2.50"
+    markdown, count, _, _ = evaluate(
+        win_cpu_fail_summary, real_budgets, platform="windows"
+    )
+    failures = _expect(
+        "windows enforced cpu_idle_pct fails when exceeded",
+        count == 1 and "| FAIL |" in markdown,
+        f"failures={count}",
+        failures,
+    )
+
+    markdown, count, _, _ = evaluate(
+        win_pass_summary, {"tolerance_pct": 10, "windows": {}}, platform="windows"
+    )
+    failures = _expect(
+        "an empty windows section fails",
+        count == 1 and "no Windows metrics" in markdown,
+        markdown,
+        failures,
+    )
+
     print(
         "check_budgets: self-test OK"
         if failures == 0
@@ -282,7 +351,16 @@ def self_test():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--summary", help="linux-measure.sh --summary file")
+    parser.add_argument(
+        "--summary",
+        help="linux-measure.sh --summary or windows-measure.ps1 -Summary file",
+    )
+    parser.add_argument(
+        "--platform",
+        choices=("linux", "windows"),
+        default="linux",
+        help="budget section to evaluate (default: linux)",
+    )
     parser.add_argument(
         "--budgets",
         default=str(Path(__file__).resolve().parent / "budgets.json"),
@@ -305,8 +383,8 @@ def main():
         parser.error("--summary is required unless --self-test is given")
 
     values = parse_summary(args.summary)
-    budgets = json.loads(Path(args.budgets).read_text())
-    markdown, failures, _, _ = evaluate(values, budgets)
+    budgets = json.loads(Path(args.budgets).read_text(encoding="utf-8"))
+    markdown, failures, _, _ = evaluate(values, budgets, platform=args.platform)
 
     sys.stdout.write(markdown)
     if args.github_summary:
