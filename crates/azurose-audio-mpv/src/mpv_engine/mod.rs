@@ -1364,9 +1364,14 @@ mod tests {
 
     #[test]
     fn play_target_validates_local_and_googlevideo_https_urls() {
+        let local = if cfg!(windows) {
+            r"C:\music\song.flac"
+        } else {
+            "/music/song.flac"
+        };
         assert_eq!(
-            PlayTarget::LocalFile(PathBuf::from("/music/song.flac")).validate(),
-            Ok("/music/song.flac")
+            PlayTarget::LocalFile(PathBuf::from(local)).validate(),
+            Ok(local)
         );
         assert!(PlayTarget::LocalFile(PathBuf::from("relative/song.flac"))
             .validate()
