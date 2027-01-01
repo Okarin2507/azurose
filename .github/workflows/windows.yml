@@ -77,6 +77,8 @@ jobs:
       - name: Install the Rust toolchain pinned by rust-toolchain.toml
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           rustup toolchain install
           rustup show active-toolchain
 
@@ -117,7 +119,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~\AppData\Local\Pub\Cache
-          key: pub-windows-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'app/rust_builder/pubspec.yaml', 'packages/azurose_ui/pubspec.yaml', 'packages/azurose_ui/pubspec.lock', 'packages/azurose_platform/pubspec.yaml') }}
+          key: pub-windows-${{ hashFiles('app/pubspec.yaml', 'app/pubspec.lock', 'app/rust_builder/pubspec.yaml', 'packages/azurose_ui/pubspec.yaml', 'packages/azurose_platform/pubspec.yaml') }}
           restore-keys: pub-windows-
 
       - name: Flutter pub get

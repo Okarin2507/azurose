@@ -9,8 +9,26 @@ use std::future::pending;
 /// Which OS shutdown signal woke the coordinator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShutdownSignal {
+    #[cfg_attr(not(unix), allow(dead_code))]
     Term,
+    #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
     Int,
+}
+
+impl ShutdownSignal {
+    /// Human-readable name for shutdown logs.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Term => "SIGTERM",
+            Self::Int => {
+                if cfg!(windows) {
+                    "Ctrl+C"
+                } else {
+                    "SIGINT"
+                }
+            }
+        }
+    }
 }
 
 /// Platform shutdown signals prepared when the engine runtime starts.

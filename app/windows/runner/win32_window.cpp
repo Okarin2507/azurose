@@ -25,6 +25,29 @@ constexpr int kMinLogicalHeight = 560;
 static int g_active_window_count = 0;
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
+using AdjustWindowRectExForDpiFn = BOOL __stdcall(LPRECT lpRect,
+                                                  DWORD dwStyle,
+                                                  BOOL bMenu,
+                                                  DWORD dwExStyle,
+                                                  UINT dpi);
+
+// Adjusts a client rect to window dimensions using the monitor's DPI when
+// running on Windows 10 1607+, falling back to system-DPI AdjustWindowRectEx.
+void AdjustWindowRectForDpiCompat(RECT* rect,
+                                  DWORD style,
+                                  DWORD ex_style,
+                                  UINT dpi) {
+  HMODULE user32 = GetModuleHandleW(L"user32.dll");
+  if (user32 != nullptr) {
+    auto adjust_for_dpi = reinterpret_cast<AdjustWindowRectExForDpiFn*>(
+        GetProcAddress(user32, "AdjustWindowRectExForDpi"));
+    if (adjust_for_dpi != nullptr) {
+      adjust_for_dpi(rect, style, FALSE, ex_style, dpi);
+      return;
+    }
+  }
+  AdjustWindowRectEx(rect, style, FALSE, ex_style);
+}
 
 // Scale helper to convert logical scaler values to physical using passed in
 // scale factor.
@@ -119,6 +142,9 @@ bool Win32Window::Create(const std::wstring& title,
                               static_cast<LONG>(origin.y)};
   HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  if (dpi == 0) {
+    dpi = 96;
+  }
   double scale_factor = dpi / 96.0;
 
   HWND window = CreateWindow(
@@ -239,7 +265,7 @@ LRESULT Win32Window::MessageHandler(HWND hwnd,
                        Scale(kMinLogicalHeight, scale_factor)};
       DWORD style = static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_STYLE));
       DWORD ex_style = static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_EXSTYLE));
-      AdjustWindowRectEx(&min_rect, style, FALSE, ex_style);
+      AdjustWindowRectForDpiCompat(&min_rect, style, ex_style, dpi);
       info->ptMinTrackSize.x = min_rect.right - min_rect.left;
       info->ptMinTrackSize.y = min_rect.bottom - min_rect.top;
       return 0;

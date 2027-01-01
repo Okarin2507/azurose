@@ -215,16 +215,12 @@ pub(super) async fn run_signal_shutdown(
     tokio::select! {
         _ = coord.shutdown() => {}
         sig = signals.recv() => {
-            match sig {
-                super::ShutdownSignal::Term => {
-                    warn!("Received second SIGTERM during shutdown; exiting immediately");
-                    std::process::exit(143);
-                }
-                super::ShutdownSignal::Int => {
-                    warn!("Received second SIGINT during shutdown; exiting immediately");
-                    std::process::exit(130);
-                }
-            }
+            warn!("Received second {} during shutdown; exiting immediately", sig.label());
+            let code = match sig {
+                super::signals::ShutdownSignal::Term => 143,
+                super::signals::ShutdownSignal::Int => 130,
+            };
+            std::process::exit(code);
         }
     }
     coord.emit(EventKind::Engine(event::engine::Event::ShutdownComplete));
