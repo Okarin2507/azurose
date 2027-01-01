@@ -347,11 +347,11 @@ impl Engine {
         Ok(detection.sources)
     }
 
-    /// Opens a validated YouTube Music watch URL in the desktop browser (Linux only).
+    /// Opens a validated YouTube Music watch URL in the desktop browser (Linux and Windows).
     #[cfg(feature = "ytm")]
     pub async fn ytm_open_in_browser(&self, video_id: String) -> Result<(), YtmQueryError> {
         validate_video_id(&video_id)?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             let result = self
                 .handle
@@ -362,7 +362,7 @@ impl Engine {
                 .map_err(|_| YtmQueryError::Failed)?;
             self.finish_ytm_result(result, 0)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             Err(YtmQueryError::Unsupported)
         }

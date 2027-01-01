@@ -2,6 +2,7 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include "azurose_preinit.h"
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -13,15 +14,22 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance,
     CreateAndAttachConsole();
   }
 
+  std::vector<std::string> command_line_arguments = GetCommandLineArguments();
+
+  // WP8.3: claim single-instance ownership (or forward launch paths to the
+  // running primary and exit before creating any window).
+  if (azurose::Preinit(command_line_arguments) == 1) {
+    return EXIT_SUCCESS;
+  }
+
   HRESULT co_hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   bool com_initialized = SUCCEEDED(co_hr);
 
   flutter::DartProject project(L"data");
-
-  std::vector<std::string> command_line_arguments = GetCommandLineArguments();
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
+  window.SetInitialDark(azurose::PreinitInitialDark());
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"Azurose", origin, size)) {

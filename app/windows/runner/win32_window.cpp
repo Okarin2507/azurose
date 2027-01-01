@@ -11,6 +11,14 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
+
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
@@ -21,41 +29,27 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] =
 constexpr int kMinLogicalWidth = 480;
 constexpr int kMinLogicalHeight = 560;
 
-// The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
-using AdjustWindowRectExForDpiFn = BOOL __stdcall(LPRECT lpRect,
-                                                  DWORD dwStyle,
-                                                  BOOL bMenu,
-                                                  DWORD dwExStyle,
-                                                  UINT dpi);
+using GetSystemMetricsForDpiFn = int __stdcall(int nIndex, UINT dpi);
 
-// Adjusts a client rect to window dimensions using the monitor's DPI when
-// running on Windows 10 1607+, falling back to system-DPI AdjustWindowRectEx.
-void AdjustWindowRectForDpiCompat(RECT* rect,
-                                  DWORD style,
-                                  DWORD ex_style,
-                                  UINT dpi) {
+int GetSystemMetricsForDpiCompat(int index, UINT dpi) {
   HMODULE user32 = GetModuleHandleW(L"user32.dll");
   if (user32 != nullptr) {
-    auto adjust_for_dpi = reinterpret_cast<AdjustWindowRectExForDpiFn*>(
-        GetProcAddress(user32, "AdjustWindowRectExForDpi"));
-    if (adjust_for_dpi != nullptr) {
-      adjust_for_dpi(rect, style, FALSE, ex_style, dpi);
-      return;
+    auto fn = reinterpret_cast<GetSystemMetricsForDpiFn*>(
+        GetProcAddress(user32, "GetSystemMetricsForDpi"));
+    if (fn != nullptr) {
+      return fn(index, dpi);
     }
   }
-  AdjustWindowRectEx(rect, style, FALSE, ex_style);
+  return GetSystemMetrics(index);
 }
 
-// Scale helper to convert logical scaler values to physical using passed in
-// scale factor.
 int Scale(int source, double scale_factor) {
   return static_cast<int>(source * scale_factor);
 }
 
-// Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
 void EnableFullDpiSupportIfAvailable(HWND hwnd) {
   HMODULE user32_module = LoadLibraryA("User32.dll");
   if (!user32_module) {
@@ -72,7 +66,6 @@ void EnableFullDpiSupportIfAvailable(HWND hwnd) {
 
 }  // namespace
 
-// Manages the Win32Window's registered class for all instances.
 class WindowClassRegistrar {
  public:
   ~WindowClassRegistrar() = default;
@@ -160,6 +153,9 @@ bool Win32Window::Create(const std::wstring& title,
   }
 
   UpdateTheme(window);
+  ConfigureDwmFrame(window);
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
 
   return OnCreate();
 }
@@ -212,6 +208,18 @@ void Win32Window::SetQuitOnClose(bool quit_on_close) {
   quit_on_close_ = quit_on_close;
 }
 
+void Win32Window::SetInitialDark(bool dark) {
+  initial_dark_ = dark;
+}
+
+void Win32Window::SetMiniModeBounds(bool enabled,
+                                    int width_logical,
+                                    int height_logical) {
+  mini_mode_ = enabled;
+  mini_width_logical_ = width_logical;
+  mini_height_logical_ = height_logical;
+}
+
 LRESULT CALLBACK Win32Window::WndProc(HWND const window,
                                       UINT const message,
                                       WPARAM const wparam,
@@ -244,6 +252,46 @@ LRESULT Win32Window::MessageHandler(HWND hwnd,
       }
       return 0;
 
+    case WM_NCCALCSIZE: {
+      if (wparam == TRUE) {
+        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+        UINT dpi = FlutterDesktopGetDpiForHWND(hwnd);
+        if (dpi == 0) {
+          dpi = 96;
+        }
+        const int frame_x = GetSystemMetricsForDpiCompat(SM_CXFRAME, dpi) +
+                            GetSystemMetricsForDpiCompat(SM_CXPADDEDBORDER, dpi);
+        const int frame_y = GetSystemMetricsForDpiCompat(SM_CYFRAME, dpi) +
+                            GetSystemMetricsForDpiCompat(SM_CXPADDEDBORDER, dpi);
+        if (IsZoomed(hwnd)) {
+          // Keep maximized borderless window strictly inside the monitor work area.
+          params->rgrc[0].left += frame_x;
+          params->rgrc[0].right -= frame_x;
+          params->rgrc[0].top += frame_y;
+          params->rgrc[0].bottom -= frame_y;
+        } else if (!mini_mode_) {
+          // Preserve invisible DWM outer resize borders on left/right/bottom
+          // while removing the native top title bar.
+          params->rgrc[0].left += frame_x;
+          params->rgrc[0].right -= frame_x;
+          params->rgrc[0].bottom -= frame_y;
+        }
+        return 0;
+      }
+      break;
+    }
+
+    case WM_ERASEBKGND: {
+      HDC hdc = reinterpret_cast<HDC>(wparam);
+      RECT rect;
+      GetClientRect(hwnd, &rect);
+      HBRUSH brush = CreateSolidBrush(
+          initial_dark_ ? RGB(18, 18, 18) : RGB(250, 250, 250));
+      FillRect(hdc, &rect, brush);
+      DeleteObject(brush);
+      return 1;
+    }
+
     case WM_DPICHANGED: {
       auto newRectSize = reinterpret_cast<RECT*>(lparam);
       LONG newWidth = newRectSize->right - newRectSize->left;
@@ -261,13 +309,23 @@ LRESULT Win32Window::MessageHandler(HWND hwnd,
         dpi = 96;
       }
       double scale_factor = dpi / 96.0;
-      RECT min_rect = {0, 0, Scale(kMinLogicalWidth, scale_factor),
-                       Scale(kMinLogicalHeight, scale_factor)};
-      DWORD style = static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_STYLE));
-      DWORD ex_style = static_cast<DWORD>(GetWindowLongPtr(hwnd, GWL_EXSTYLE));
-      AdjustWindowRectForDpiCompat(&min_rect, style, ex_style, dpi);
-      info->ptMinTrackSize.x = min_rect.right - min_rect.left;
-      info->ptMinTrackSize.y = min_rect.bottom - min_rect.top;
+      if (mini_mode_) {
+        const int w = Scale(mini_width_logical_, scale_factor);
+        const int h = Scale(mini_height_logical_, scale_factor);
+        info->ptMinTrackSize.x = w;
+        info->ptMinTrackSize.y = h;
+        info->ptMaxTrackSize.x = w;
+        info->ptMaxTrackSize.y = h;
+      } else {
+        const int frame_x = GetSystemMetricsForDpiCompat(SM_CXFRAME, dpi) +
+                            GetSystemMetricsForDpiCompat(SM_CXPADDEDBORDER, dpi);
+        const int frame_y = GetSystemMetricsForDpiCompat(SM_CYFRAME, dpi) +
+                            GetSystemMetricsForDpiCompat(SM_CXPADDEDBORDER, dpi);
+        info->ptMinTrackSize.x =
+            Scale(kMinLogicalWidth, scale_factor) + 2 * frame_x;
+        info->ptMinTrackSize.y =
+            Scale(kMinLogicalHeight, scale_factor) + frame_y;
+      }
       return 0;
     }
 
@@ -292,6 +350,17 @@ LRESULT Win32Window::MessageHandler(HWND hwnd,
   }
 
   return DefWindowProc(hwnd, message, wparam, lparam);
+}
+
+void Win32Window::ConfigureDwmFrame(HWND const window) {
+  // Extend 1px into the client area so DWM keeps the drop shadow and Win11 border.
+  const MARGINS margins = {0, 0, 1, 0};
+  DwmExtendFrameIntoClientArea(window, &margins);
+
+  // Request Windows 11 rounded corners (gracefully ignored on Windows 10).
+  const DWORD corner_pref = DWMWCP_ROUND;
+  DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &corner_pref,
+                        sizeof(corner_pref));
 }
 
 void Win32Window::UpdateTheme(HWND const window) {

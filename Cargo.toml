@@ -6,6 +6,7 @@ members = [
     "crates/azurose-audio-linux",
     "crates/azurose-online",
     "crates/azurose-platform-linux",
+    "crates/azurose-platform-windows",
     "crates/azurose-engine",
     "crates/azurose-bridge",
     "crates/azurose-cli",
@@ -27,6 +28,7 @@ azurose-audio-mpv = { path = "crates/azurose-audio-mpv", default-features = fals
 azurose-audio-linux = { path = "crates/azurose-audio-linux", default-features = false }
 azurose-online = { path = "crates/azurose-online", default-features = false }
 azurose-platform-linux = { path = "crates/azurose-platform-linux", default-features = false }
+azurose-platform-windows = { path = "crates/azurose-platform-windows" }
 azurose-engine = { path = "crates/azurose-engine" }
 azurose-usb = { path = "crates/azurose-usb" }
 # The Kotlin/Swift face of the one native library (WP6.2, D-12/V-01). Only azurose-bridge may

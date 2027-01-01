@@ -17,7 +17,7 @@ use azurose_engine::protocol::command::library;
 use azurose_engine::protocol::query::TrackScope;
 
 use crate::api::engine::{ArtistPictureInfo, BridgeError, MAX_PAGE_ROWS, TrackRef, engine};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::api::engine::BridgeErrorCode;
 use crate::api::player::{QueueRefDto, QueueSectionDto};
 
@@ -286,26 +286,28 @@ pub fn remove_folder(path: String) -> Result<(), BridgeError> {
 /// Other platforms have no picker yet (Windows P8, mobile P6/P9) and
 /// return an empty list, which the UI reads as "cancelled".
 pub async fn pick_music_folders() -> Result<Vec<String>, BridgeError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     {
-        azurose_platform_linux::pick_music_folders()
-            .await
-            .map(|paths| {
-                paths
-                    .iter()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .collect()
-            })
-            .map_err(|error| {
-                let code = if error.is_unavailable() {
-                    BridgeErrorCode::FolderPickerUnavailable
-                } else {
-                    BridgeErrorCode::Internal
-                };
-                BridgeError::new(code, error.to_string())
-            })
+        #[cfg(target_os = "linux")]
+        let res = azurose_platform_linux::pick_music_folders().await;
+        #[cfg(target_os = "windows")]
+        let res = azurose_platform_windows::pick_music_folders().await;
+        res.map(|paths| {
+            paths
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect()
+        })
+        .map_err(|error| {
+            let code = if error.is_unavailable() {
+                BridgeErrorCode::FolderPickerUnavailable
+            } else {
+                BridgeErrorCode::Internal
+            };
+            BridgeError::new(code, error.to_string())
+        })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         Ok(Vec::new())
     }

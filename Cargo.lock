@@ -254,6 +254,7 @@ dependencies = [
  "azurose-core",
  "azurose-engine",
  "azurose-platform-linux",
+ "azurose-platform-windows",
  "azurose-usb",
  "flutter_rust_bridge",
  "log",
@@ -345,6 +346,16 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus 6.5.0",
+]
+
+[[package]]
+name = "azurose-platform-windows"
+version = "1.0.0"
+dependencies = [
+ "azurose-core",
+ "tokio",
+ "tracing",
+ "windows",
 ]
 
 [[package]]
