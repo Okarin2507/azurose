@@ -59,6 +59,10 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
   FLUTTER_VERSION: "3.50.3"
+  # Pinned shinchiro/mpv-winbuild-cmake x86_64 GPL-3.0 (non-nonfree) release (D-34 / V-09).
+  MPV_WINBUILD_TAG: "20261210"
+  MPV_WINBUILD_ASSET: "mpv-dev-x86_64-20261210-git-afd386480c.7z"
+  MPV_WINBUILD_SHA256: "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5"
 
 concurrency:
   group: windows-${{ github.ref }}
@@ -130,16 +134,57 @@ jobs:
       - name: Build Windows release bundle (Cargokit release-ffi)
         shell: pwsh
         working-directory: app
-        run: flutter build windows --release
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          flutter build windows --release
+
+      - name: Cache pinned libmpv-2.dll archive
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ci-cache/libmpv
+          key: libmpv-windows-x64-${{ env.MPV_WINBUILD_TAG }}-${{ env.MPV_WINBUILD_SHA256 }}
+
+      - name: Bundle verified libmpv-2.dll and license notice (V-09)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cacheDir = ".ci-cache\libmpv"
+          New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+          $archive = Join-Path $cacheDir $env:MPV_WINBUILD_ASSET
+          if (-not (Test-Path $archive)) {
+            $url = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/$($env:MPV_WINBUILD_TAG)/$($env:MPV_WINBUILD_ASSET)"
+            Invoke-WebRequest -Uri $url -OutFile $archive
+          }
+          $actualHash = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $env:MPV_WINBUILD_SHA256.ToLowerInvariant()) {
+            Remove-Item -Force $archive
+            throw "SHA-256 mismatch for $($env:MPV_WINBUILD_ASSET): expected $($env:MPV_WINBUILD_SHA256), got $actualHash"
+          }
+          $extractDir = Join-Path $env:RUNNER_TEMP "libmpv-extract"
+          if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+          New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+          7z x $archive "-o$extractDir" -y | Out-Null
+          $dll = Get-ChildItem -Path $extractDir -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          if (-not $dll) {
+            throw "libmpv-2.dll not found inside $($env:MPV_WINBUILD_ASSET)"
+          }
+          $releaseDir = "app\build\windows\x64\runner\Release"
+          Copy-Item -Force $dll.FullName (Join-Path $releaseDir "libmpv-2.dll")
+          Copy-Item -Force "packaging\windows\LICENSES.txt" (Join-Path $releaseDir "LICENSES.txt")
 
       - name: Verify release bundle layout
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $releaseDir = "app\build\windows\x64\runner\Release"
           $required = @(
             "$releaseDir\azurose.exe",
             "$releaseDir\azurose_bridge.dll",
             "$releaseDir\flutter_windows.dll",
+            "$releaseDir\libmpv-2.dll",
+            "$releaseDir\LICENSES.txt",
             "$releaseDir\data\icudtl.dat",
             "$releaseDir\data\app.so",
             "$releaseDir\data\flutter_assets"

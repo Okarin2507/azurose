@@ -31,8 +31,11 @@ fn caps_describe_the_mpv_backend() {
     if cfg!(target_os = "linux") {
         assert_eq!(caps.bit_perfect, BitPerfect::Verified);
         assert!(caps.hw_volume);
+    } else if cfg!(target_os = "windows") {
+        assert_eq!(caps.bit_perfect, BitPerfect::Unverified);
+        assert!(caps.hw_volume);
     } else {
-        // mpv cannot prove (or offer) bit-perfect output off the ALSA path.
+        // mpv cannot prove (or offer) bit-perfect output off Linux/Windows.
         assert_eq!(caps.bit_perfect, BitPerfect::Unsupported);
         assert!(!caps.hw_volume);
     }
@@ -52,13 +55,37 @@ fn output_ids_map_to_mpv_and_direct_modes() {
         "pipewire/alsa_output.x"
     );
     assert_eq!(
-        crate::mpv_engine::MpvEngine::ao_for("alsa/hw:CARD=Pro,DEV=0"),
-        "alsa"
+        OutputId::from_setting("wasapi-exclusive/{0.0.0.00000000}.{abc}"),
+        OutputId::Direct("wasapi-exclusive/{0.0.0.00000000}.{abc}".to_owned())
     );
     assert_eq!(
-        crate::mpv_engine::MpvEngine::ao_for("pipewire/x"),
-        "pipewire,pulse,alsa"
+        crate::mpv_engine::MpvEngine::ao_for("wasapi/{0.0.0.00000000}.{abc}"),
+        "wasapi"
     );
+    assert_eq!(
+        crate::mpv_engine::MpvEngine::ao_for("wasapi-exclusive/{0.0.0.00000000}.{abc}"),
+        "wasapi"
+    );
+    assert_eq!(
+        crate::mpv_engine::mpv_device_and_exclusive("wasapi-exclusive/{0.0.0.00000000}.{abc}"),
+        ("wasapi/{0.0.0.00000000}.{abc}".to_owned(), true)
+    );
+    assert_eq!(
+        crate::mpv_engine::mpv_device_and_exclusive("wasapi/{0.0.0.00000000}.{abc}"),
+        ("wasapi/{0.0.0.00000000}.{abc}".to_owned(), false)
+    );
+    if cfg!(target_os = "windows") {
+        assert_eq!(crate::mpv_engine::MpvEngine::ao_for("auto"), "wasapi");
+    } else {
+        assert_eq!(
+            crate::mpv_engine::MpvEngine::ao_for("alsa/hw:CARD=Pro,DEV=0"),
+            "alsa"
+        );
+        assert_eq!(
+            crate::mpv_engine::MpvEngine::ao_for("pipewire/x"),
+            "pipewire,pulse,alsa"
+        );
+    }
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Output ids, requests and the status the backend reports back.
 
-use super::{DIRECT_OUTPUT_PREFIX, USB_DIRECT_OUTPUT_ID};
+use super::{DIRECT_OUTPUT_PREFIX, USB_DIRECT_OUTPUT_ID, WASAPI_EXCLUSIVE_OUTPUT_PREFIX};
 
 /// The selected output.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +25,9 @@ impl OutputId {
             Self::SystemDefault
         } else if device.starts_with(DIRECT_OUTPUT_PREFIX) {
             Self::DirectAlsa(device.to_owned())
-        } else if device == USB_DIRECT_OUTPUT_ID {
+        } else if device == USB_DIRECT_OUTPUT_ID
+            || device.starts_with(WASAPI_EXCLUSIVE_OUTPUT_PREFIX)
+        {
             Self::Direct(device.to_owned())
         } else {
             Self::Named(device.to_owned())

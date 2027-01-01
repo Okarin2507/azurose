@@ -494,6 +494,14 @@ pub(super) async fn wait_for_card_free(device: &str) -> Result<(), Vec<String>> 
     if still.is_empty() { Ok(()) } else { Err(still) }
 }
 
+/// Returns the device string if this `OutputId` is a Linux Direct ALSA output.
+pub(super) fn accepts_output_id(id: &azurose_core::backend::OutputId) -> Option<&str> {
+    match id {
+        azurose_core::backend::OutputId::DirectAlsa(device) => Some(device.as_str()),
+        _ => None,
+    }
+}
+
 /// The programs holding the playback PCM behind `device` (empty off Linux or when readable).
 pub(super) fn pcm_holders(device: &str) -> Vec<String> {
     AlsaDirect::pcm_holders(device)
