@@ -203,9 +203,57 @@ jobs:
           }
           Get-ChildItem $releaseDir | Format-Table Name, Length
 
+      - name: Package portable ZIP and Inno Setup installer (WP8.5)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          & packaging\windows\package.ps1 -DistDir dist\windows
+
+      - name: Verify packaged Windows deliverables and checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sumsFile = "dist\windows\SHA256SUMS.txt"
+          if (-not (Test-Path $sumsFile)) { throw "Missing $sumsFile" }
+          $entries = Get-Content $sumsFile | Where-Object { $_.Trim() -ne "" }
+          if ($entries.Count -lt 2) { throw "Expected both portable ZIP and Inno Setup installer in SHA256SUMS.txt" }
+          foreach ($line in $entries) {
+            if ($line -notmatch '^([0-9a-f]{64})  (.+)$') {
+              throw "Malformed SHA256SUMS.txt line: $line"
+            }
+            $expected = $Matches[1]
+            $file = Join-Path "dist\windows" $Matches[2]
+            if (-not (Test-Path $file)) { throw "Missing packaged file listed in SHA256SUMS.txt: $file" }
+            if ((Get-Item $file).Length -le 0) { throw "Empty packaged file: $file" }
+            $actual = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) {
+              throw "Checksum mismatch for ${file}: expected $expected, got $actual"
+            }
+          }
+          $zip = Get-ChildItem "dist\windows\azurose-*-windows-x64.zip" | Select-Object -First 1
+          $setup = Get-ChildItem "dist\windows\azurose-*-windows-x64-setup.exe" | Select-Object -First 1
+          if (-not $zip) { throw "Missing portable ZIP in dist\windows" }
+          if (-not $setup) { throw "Missing Inno Setup installer in dist\windows" }
+          # Verify portable ZIP contains VC++ runtime DLLs and V-09 license files.
+          $listing = (& 7z l -slt $zip.FullName) -join "`n"
+          foreach ($needle in @("azurose.exe", "libmpv-2.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "LICENSES.txt")) {
+            if ($listing -notmatch [regex]::Escape($needle)) {
+              throw "Portable ZIP missing expected entry: $needle"
+            }
+          }
+
       - name: Upload Windows release bundle artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: azurose-windows-x64
           path: app/build/windows/x64/runner/Release
+          retention-days: 14
+
+      - name: Upload Windows installer and portable ZIP artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: azurose-windows-x64-dist
+          path: dist/windows
           retention-days: 14

@@ -43,3 +43,9 @@ Azurose for Windows — Third-Party Licenses & Distribution Notice
 3. Flutter Engine & Dart SDK
    License: BSD-3-Clause
    Source:  https://github.com/flutter/flutter
+
+4. Microsoft Visual C++ Runtime (app-local redistributable DLLs)
+   Files:   vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll,
+            msvcp140_1.dll, msvcp140_2.dll, concrt140.dll
+   License: Microsoft Visual Studio Redistributable License Terms
+   Info:    https://learn.microsoft.com/visualstudio/releases/2022/redistribution
