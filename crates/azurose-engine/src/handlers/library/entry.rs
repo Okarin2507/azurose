@@ -105,7 +105,9 @@ impl Coordinator {
                 let already_covered = self.settings.library_folders.iter().any(|f| {
                     let root = Path::new(f);
                     let root_canon = azurose_core::paths::canonicalize_clean(root).ok();
-                    p.starts_with(root) || root_canon.is_some_and(|rc| p.starts_with(rc))
+                    azurose_core::paths::path_starts_with(&p, root)
+                        || root_canon
+                            .is_some_and(|rc| azurose_core::paths::path_starts_with(&p, &rc))
                 });
                 if !already_covered {
                     self.settings

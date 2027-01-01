@@ -10,6 +10,9 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tokio::sync::{Notify, mpsc};
 
 use crate::error_log;
+use crate::paths::{
+    canonicalize_clean, os_fs_path, path_starts_with, paths_equal, strip_windows_verbatim,
+};
 use crate::scanner::Scanner;
 
 const DEBOUNCE_DELAY: Duration = Duration::from_secs(4);
@@ -42,6 +45,13 @@ impl FolderWatcher {
     pub fn start(
         roots: &[PathBuf],
     ) -> Result<(Self, mpsc::UnboundedReceiver<Vec<PathBuf>>), notify::Error> {
+        Self::start_with_debounce(roots, DEBOUNCE_DELAY)
+    }
+
+    pub(crate) fn start_with_debounce(
+        roots: &[PathBuf],
+        debounce: Duration,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Vec<PathBuf>>), notify::Error> {
         let top_roots = top_level_roots(roots);
         let pending = Arc::new(Mutex::new(PendingQueue::default()));
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -67,13 +77,15 @@ impl FolderWatcher {
             }
             let mut to_queue: Vec<PathBuf> = Vec::new();
             let mut needs_ancestor: Vec<PathBuf> = Vec::new();
-            for path in ev.paths {
+            for raw_path in ev.paths {
+                let path = strip_windows_verbatim(&raw_path);
                 if is_hidden_name(&path) {
                     continue;
                 }
-                if path.is_dir() || (Scanner::is_audio_file(&path) && path.exists()) {
+                let fs_p = os_fs_path(&path);
+                if fs_p.is_dir() || (Scanner::is_audio_file(&path) && fs_p.exists()) {
                     to_queue.push(path);
-                } else if !path.exists() {
+                } else if !fs_p.exists() {
                     let should_rescan_parent = match ev.kind {
                         EventKind::Remove(notify::event::RemoveKind::File) => {
                             Scanner::is_audio_file(&path)
@@ -104,14 +116,14 @@ impl FolderWatcher {
                     guard.retries.remove(&path);
                     guard.paths.insert(path);
                 }
-                guard.deadline = Some(Instant::now() + DEBOUNCE_DELAY);
+                guard.deadline = Some(Instant::now() + debounce);
                 drop(guard);
                 cb_wake.notify_one();
             }
         })?;
 
         for root in top_roots {
-            match watcher.watch(&root, RecursiveMode::Recursive) {
+            match watcher.watch(os_fs_path(&root).as_ref(), RecursiveMode::Recursive) {
                 Ok(()) => active_roots.push(root),
                 Err(err) => error_log::write("watch", &format!("{}: {err}", root.display())),
             }
@@ -182,12 +194,13 @@ impl FolderWatcher {
                     let mut retry_later = Vec::new();
                     let mut vanished = Vec::new();
                     for (p, tries) in all {
-                        if p.is_dir() {
+                        let fs_p = os_fs_path(&p);
+                        if fs_p.is_dir() {
                             if !is_hidden_name(&p) {
                                 ready.push(p);
                             }
-                        } else if p.exists() {
-                            match File::open(&p) {
+                        } else if fs_p.exists() {
+                            match File::open(fs_p.as_ref()) {
                                 Ok(_) => ready.push(p),
                                 Err(e) if e.kind() == ErrorKind::PermissionDenied => {}
                                 Err(_) if tries < MAX_OPEN_RETRIES => {
@@ -220,7 +233,7 @@ impl FolderWatcher {
                     }
                     guard
                         .deadline
-                        .get_or_insert_with(|| Instant::now() + DEBOUNCE_DELAY);
+                        .get_or_insert_with(|| Instant::now() + debounce);
                 }
 
                 if !ready.is_empty() && tx.send(ready).is_err() {
@@ -244,15 +257,18 @@ impl FolderWatcher {
         let next = top_level_roots(next_roots);
         let prev = self.roots.lock().map(|g| g.clone()).unwrap_or_default();
         for old in &prev {
-            if !next.contains(old) {
-                let _ = self.watcher.unwatch(old);
+            if !next.iter().any(|n| paths_equal(n, old)) {
+                let _ = self.watcher.unwatch(os_fs_path(old).as_ref());
             }
         }
         let mut active = Vec::with_capacity(next.len());
         for r in next {
-            if prev.contains(&r) {
+            if prev.iter().any(|old| paths_equal(old, &r)) {
                 active.push(r);
-            } else if let Err(err) = self.watcher.watch(&r, RecursiveMode::Recursive) {
+            } else if let Err(err) = self
+                .watcher
+                .watch(os_fs_path(&r).as_ref(), RecursiveMode::Recursive)
+            {
                 error_log::write("watch", &format!("{}: {err}", r.display()));
             } else {
                 active.push(r);
@@ -265,12 +281,13 @@ impl FolderWatcher {
 }
 
 pub fn nearest_watched_ancestor(path: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
-    if path.is_dir() && roots.iter().any(|r| path.starts_with(r)) {
-        return Some(path.to_path_buf());
+    let clean = strip_windows_verbatim(path);
+    if os_fs_path(&clean).is_dir() && roots.iter().any(|r| path_starts_with(&clean, r)) {
+        return Some(clean);
     }
-    let mut cur = path.parent();
+    let mut cur = clean.parent();
     while let Some(dir) = cur {
-        if dir.is_dir() && roots.iter().any(|r| dir.starts_with(r)) {
+        if os_fs_path(dir).is_dir() && roots.iter().any(|r| path_starts_with(dir, r)) {
             return Some(dir.to_path_buf());
         }
         cur = dir.parent();
@@ -291,14 +308,16 @@ pub(crate) fn collapse_watched_paths(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
             .cmp(&b.as_os_str().len())
             .then_with(|| a.cmp(b))
     });
-    paths.dedup();
     let mut kept_dirs: Vec<PathBuf> = Vec::new();
     let mut kept: Vec<PathBuf> = Vec::new();
-    for p in paths {
-        if kept_dirs.iter().any(|d| p.starts_with(d)) {
+    for raw in paths {
+        let p = strip_windows_verbatim(&raw);
+        if kept.iter().any(|k| paths_equal(&p, k))
+            || kept_dirs.iter().any(|d| path_starts_with(&p, d))
+        {
             continue;
         }
-        if p.is_dir() {
+        if os_fs_path(&p).is_dir() {
             kept_dirs.push(p.clone());
         }
         kept.push(p);
@@ -307,17 +326,21 @@ pub(crate) fn collapse_watched_paths(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 fn top_level_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
-    // `components().collect()` normalizes trailing `/` without lossy UTF-8 conversion.
+    // Canonicalize when possible (stripping `\\?\` on Windows) so `ReadDirectoryChangesW` /
+    // `inotify` events match the stored roots; fall back to component normalization.
     let mut cleaned: Vec<PathBuf> = roots
         .iter()
-        .filter(|p| p.is_dir())
-        .map(|p| p.components().collect::<PathBuf>())
+        .filter(|p| os_fs_path(p).is_dir())
+        .map(|p| {
+            canonicalize_clean(p)
+                .unwrap_or_else(|_| strip_windows_verbatim(p).components().collect())
+        })
         .collect();
     cleaned.sort_by_key(|p| p.as_os_str().len());
 
     let mut kept: Vec<PathBuf> = Vec::new();
     for r in cleaned {
-        if !kept.iter().any(|k| r.starts_with(k)) {
+        if !kept.iter().any(|k| path_starts_with(&r, k)) {
             kept.push(r);
         }
     }
@@ -370,5 +393,58 @@ mod tests {
             base.to_path_buf(),
         ]);
         assert_eq!(collapsed, vec![base.to_path_buf()]);
+    }
+
+    #[tokio::test]
+    async fn watcher_emits_created_and_removed_audio_without_verbatim_prefix() {
+        let base = TempDir::new("watch-live");
+        let root = base.join("Music");
+        let album = root.join("Album");
+        fs::create_dir_all(&album).unwrap();
+
+        let (_watcher, mut rx) =
+            FolderWatcher::start_with_debounce(&[root.clone()], Duration::from_millis(120))
+                .expect("start folder watcher");
+
+        // Create an audio file under the watched root (exercises ReadDirectoryChangesW on Windows
+        // and inotify on Linux).
+        let track = album.join("01.flac");
+        fs::write(&track, b"fLaC").unwrap();
+
+        let created_batch = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("watcher timed out waiting for create event")
+            .expect("watcher channel closed");
+        assert!(
+            created_batch
+                .iter()
+                .all(|p| !p.to_string_lossy().starts_with(r"\\?\")),
+            "emitted paths must never carry \\\\?\\ prefix: {created_batch:?}"
+        );
+        assert!(
+            created_batch
+                .iter()
+                .any(|p| paths_equal(p, &track) || path_starts_with(&track, p)),
+            "expected created track or ancestor in batch: {created_batch:?}"
+        );
+
+        // Delete the file and verify the surviving ancestor folder is queued for rescan.
+        fs::remove_file(&track).unwrap();
+        let removed_batch = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("watcher timed out waiting for remove event")
+            .expect("watcher channel closed");
+        assert!(
+            removed_batch
+                .iter()
+                .all(|p| !p.to_string_lossy().starts_with(r"\\?\")),
+            "emitted paths must never carry \\\\?\\ prefix: {removed_batch:?}"
+        );
+        assert!(
+            removed_batch
+                .iter()
+                .any(|p| paths_equal(p, &album) || paths_equal(p, &root)),
+            "expected surviving ancestor in batch: {removed_batch:?}"
+        );
     }
 }

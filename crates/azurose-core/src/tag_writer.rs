@@ -232,7 +232,8 @@ impl TagWriter {
         if is_dsd_path(path) {
             return Err(TagWriteError::ReadOnly);
         }
-        let dest = fs::canonicalize(path).map_err(|e| TagWriteError::Lofty(e.to_string()))?;
+        let dest = fs::canonicalize(crate::paths::os_fs_path(path).as_ref())
+            .map_err(|e| TagWriteError::Lofty(e.to_string()))?;
         // Same directory (so the rename never crosses a filesystem) and same extension (lofty
         // recognises the format by it).
         let tmp = unique_sibling(&dest);

@@ -257,7 +257,8 @@ fn normalize_root_segments(rest: &str) -> Vec<String> {
 /// `root:<rootId>` track ID as `[<rootId>, <relPath…>]` (ADR 0002) so a `root:<rootId>`
 /// source-root hint prefix-matches it.
 pub fn normalize_path_segments(raw: &str) -> Vec<String> {
-    let replaced = raw.trim().replace('\\', "/");
+    let stripped = crate::paths::strip_windows_verbatim_str(raw.trim());
+    let replaced = stripped.replace('\\', "/");
     if replaced.is_empty() {
         return Vec::new();
     }

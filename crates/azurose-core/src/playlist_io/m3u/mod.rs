@@ -419,8 +419,8 @@ pub fn import_m3u_str(
             }
             if *allow_probe {
                 let p = Path::new(cand);
-                if p.is_file()
-                    && let Ok(canon) = fs::canonicalize(p)
+                if crate::paths::os_fs_path(p).is_file()
+                    && let Ok(canon) = crate::paths::canonicalize_clean(p)
                     && let Some(id) = mapper.map_exact(&canon.to_string_lossy())
                 {
                     tier1_match = Some(id);

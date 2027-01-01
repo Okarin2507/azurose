@@ -203,7 +203,9 @@ impl Coordinator {
             LibraryCommand::ScanFiles(files) => self.scan_files(files),
             LibraryCommand::ImportPaths(paths) => self.import_paths(paths).await,
             LibraryCommand::RemoveFolder(folder) => {
-                self.settings.library_folders.retain(|f| f != &folder);
+                self.settings
+                    .library_folders
+                    .retain(|f| !azurose_core::paths::paths_equal(Path::new(f), Path::new(&folder)));
                 self.save_settings_async();
                 self.emit(EventKind::Settings(event::settings::Event::Saved(
                     Box::new(self.settings.clone()),
@@ -377,19 +379,20 @@ impl Coordinator {
         paths
             .iter()
             .filter_map(|p| {
-                let canon = std::fs::canonicalize(p).ok();
+                let canon = azurose_core::paths::canonicalize_clean(p).ok();
                 let file_name = p.file_name();
                 self.albums
                     .iter()
                     .flat_map(|a| a.tracks.iter())
                     .find(|t| {
                         let tp = Path::new(&t.file_path);
-                        if tp == p.as_path() {
+                        if azurose_core::paths::paths_equal(tp, p) {
                             return true;
                         }
                         tp.file_name() == file_name
                             && canon.is_some()
-                            && std::fs::canonicalize(t.local_path()).ok() == canon
+                            && azurose_core::paths::canonicalize_clean(&t.local_path()).ok()
+                                == canon
                     })
                     .cloned()
             })
@@ -444,8 +447,16 @@ impl Coordinator {
         let paths: Vec<PathBuf> = paths
             .into_iter()
             .filter(|p| {
-                !self.library.suppress_watch_paths.contains_key(p)
-                    && !self.replaygain.active_paths.contains(p)
+                !self
+                    .library
+                    .suppress_watch_paths
+                    .keys()
+                    .any(|s| azurose_core::paths::paths_equal(s, p))
+                    && !self
+                        .replaygain
+                        .active_paths
+                        .iter()
+                        .any(|a| azurose_core::paths::paths_equal(a, p))
             })
             .collect();
         if paths.is_empty() {
@@ -453,8 +464,16 @@ impl Coordinator {
         }
         if self.is_scan_or_rg_busy() {
             for p in paths {
-                if !self.library.pending_watch_paths.contains(&p)
-                    && !self.library.pending_manual_paths.contains(&p)
+                if !self
+                    .library
+                    .pending_watch_paths
+                    .iter()
+                    .any(|q| azurose_core::paths::paths_equal(q, &p))
+                    && !self
+                        .library
+                        .pending_manual_paths
+                        .iter()
+                        .any(|q| azurose_core::paths::paths_equal(q, &p))
                 {
                     self.library.pending_watch_paths.push(p);
                 }

@@ -130,16 +130,17 @@ impl LyricsLoader {
     /// it truncated.
     pub fn write_lrc(audio_path: &Path, content: &str) -> std::io::Result<PathBuf> {
         let dest = Self::lrc_path(audio_path);
-        if let Some(parent) = dest.parent()
+        let dest_fs = crate::paths::os_fs_path(&dest);
+        if let Some(parent) = dest_fs.parent()
             && !parent.as_os_str().is_empty()
         {
             fs::create_dir_all(parent)?;
         }
-        if let Err(err) = crate::json_store::write_atomic(&dest, content.as_bytes()) {
-            if fs::symlink_metadata(&dest).is_ok() {
+        if let Err(err) = crate::json_store::write_atomic(dest_fs.as_ref(), content.as_bytes()) {
+            if fs::symlink_metadata(dest_fs.as_ref()).is_ok() {
                 return Err(err);
             }
-            fs::write(&dest, content.as_bytes())?;
+            fs::write(dest_fs.as_ref(), content.as_bytes())?;
         }
         Ok(dest)
     }
@@ -154,7 +155,7 @@ impl LyricsLoader {
                 .map(|s| s.trim().to_owned())
                 .unwrap_or_default()
         };
-        let Ok(probe) = Probe::open(audio_path) else {
+        let Ok(probe) = Probe::open(crate::paths::os_fs_path(audio_path).as_ref()) else {
             return (stem_fallback(), String::new(), String::new(), None);
         };
         let Ok(tagged) = probe
@@ -184,29 +185,31 @@ impl LyricsLoader {
 
     pub fn load(audio_path: &Path) -> Option<LyricsDoc> {
         let lrc_path = Self::lrc_path(audio_path);
-        if fs::metadata(&lrc_path).is_ok_and(|m| m.is_file() && m.len() <= MAX_LRC_BYTES)
-            && let Ok(bytes) = fs::read(&lrc_path)
+        let lrc_fs = crate::paths::os_fs_path(&lrc_path);
+        if fs::metadata(lrc_fs.as_ref()).is_ok_and(|m| m.is_file() && m.len() <= MAX_LRC_BYTES)
+            && let Ok(bytes) = fs::read(lrc_fs.as_ref())
             && let Some(doc) = Self::parse(&decode_text(&bytes), "LRC")
         {
             return Some(doc);
         }
 
-        let file = fs::File::open(audio_path).ok()?;
+        let file = fs::File::open(crate::paths::os_fs_path(audio_path).as_ref()).ok()?;
         Self::load_embedded(std::io::BufReader::new(file), audio_path)
     }
 
     /// Raw text from sidecar `.lrc` or embedded tag (for the Tag Editor).
     pub fn load_raw(audio_path: &Path) -> Option<String> {
         let lrc_path = Self::lrc_path(audio_path);
-        if fs::metadata(&lrc_path).is_ok_and(|m| m.is_file() && m.len() <= MAX_LRC_BYTES)
-            && let Ok(bytes) = fs::read(&lrc_path)
+        let lrc_fs = crate::paths::os_fs_path(&lrc_path);
+        if fs::metadata(lrc_fs.as_ref()).is_ok_and(|m| m.is_file() && m.len() <= MAX_LRC_BYTES)
+            && let Ok(bytes) = fs::read(lrc_fs.as_ref())
         {
             let text = decode_text(&bytes);
             if !text.trim().is_empty() {
                 return Some(text);
             }
         }
-        let file = fs::File::open(audio_path).ok()?;
+        let file = fs::File::open(crate::paths::os_fs_path(audio_path).as_ref()).ok()?;
         Self::load_raw_embedded(std::io::BufReader::new(file), audio_path)
     }
 
