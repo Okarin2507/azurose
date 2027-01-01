@@ -67,6 +67,9 @@ void main() {
   testWidgets(
     'ScaledAppViewport scales logical MediaQuery size and resets at 1.0',
     (WidgetTester tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1000, 800);
+      addTearDown(tester.view.reset);
       Size? seenSize;
       double? seenDpr;
 
