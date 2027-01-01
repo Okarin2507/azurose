@@ -74,6 +74,14 @@ fn output_ids_map_to_mpv_and_direct_modes() {
         crate::mpv_engine::mpv_device_and_exclusive("wasapi/{0.0.0.00000000}.{abc}"),
         ("wasapi/{0.0.0.00000000}.{abc}".to_owned(), false)
     );
+    assert_eq!(
+        crate::mpv_engine::mpv_device_and_exclusive("wasapi-exclusive/"),
+        ("auto".to_owned(), true)
+    );
+    assert_eq!(
+        crate::mpv_engine::mpv_device_and_exclusive("wasapi-exclusive/auto"),
+        ("auto".to_owned(), true)
+    );
     if cfg!(target_os = "windows") {
         assert_eq!(crate::mpv_engine::MpvEngine::ao_for("auto"), "wasapi");
     } else {

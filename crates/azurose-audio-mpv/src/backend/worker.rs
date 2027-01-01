@@ -359,7 +359,8 @@ impl BackendWorker {
             ));
         } else {
             let device = request.id.as_setting().to_owned();
-            if self.direct.is_active() || self.mode == OutputMode::Direct {
+            let left_direct = self.direct.is_active() || self.mode == OutputMode::Direct;
+            if left_direct {
                 let restored = self
                     .direct
                     .leave(&mut self.engine, &device, request.live, request.playing)
@@ -386,6 +387,9 @@ impl BackendWorker {
                 self.engine.set_audio_device(&self.device);
                 self.apply_dsp_now();
                 self.apply_volume_now();
+                if left_direct && request.live && request.playing {
+                    self.engine.set_paused(false);
+                }
             }
             // A kept spare follows the new output instead of staying on the old device.
             let target = self.engine_device();

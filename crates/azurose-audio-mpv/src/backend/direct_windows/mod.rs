@@ -11,11 +11,9 @@ use azurose_core::backend::{
     OutputStatus, ReplayGainMode, VolumeApply, WASAPI_EXCLUSIVE_OUTPUT_PREFIX,
 };
 use azurose_core::replaygain::ReplayGainTags;
-use tracing::info;
+use tracing::{info, warn};
 
-use self::com::{
-    EndpointHwWriter, enumerate_wasapi_endpoints, inspect_endpoint, read_endpoint_state,
-};
+use self::com::{EndpointHwWriter, enumerate_wasapi_endpoints, inspect_endpoint};
 use super::wasapi::{
     base_db_after_external_change, evaluate_wasapi_bit_perfect, target_endpoint_db,
     wasapi_reasons_for_alteration,
@@ -57,13 +55,12 @@ impl LeaveResult {
 pub(super) struct DirectOutput {
     device: Option<String>,
     endpoint_id: Option<String>,
-    friendly_name: Option<String>,
     has_hw_volume: bool,
     has_hw_mute: bool,
     min_db: f64,
     max_db: f64,
-    saved_db: f64,
-    saved_muted: bool,
+    saved_db: Option<f64>,
+    saved_muted: Option<bool>,
     base_db: f64,
     app_volume: f64,
     app_muted: bool,
@@ -80,13 +77,12 @@ impl DirectOutput {
         Self {
             device: None,
             endpoint_id: None,
-            friendly_name: None,
             has_hw_volume: false,
             has_hw_mute: false,
             min_db: -60.0,
             max_db: 0.0,
-            saved_db: 0.0,
-            saved_muted: false,
+            saved_db: None,
+            saved_muted: None,
             base_db: 0.0,
             app_volume: 1.0,
             app_muted: false,
@@ -147,6 +143,25 @@ impl DirectOutput {
         )
     }
 
+    /// Downgrades hardware volume/mute capabilities if the background writer observed driver errors.
+    fn reconcile_hw_failures(&mut self, engine: Option<&MpvEngine>) -> bool {
+        let mut changed = false;
+        if self.has_hw_volume && self.hw_writer.vol_failed() {
+            warn!("Disabling WASAPI hardware volume control after endpoint write failure");
+            self.has_hw_volume = false;
+            changed = true;
+        }
+        if self.has_hw_mute && self.hw_writer.mute_failed() {
+            warn!("Disabling WASAPI hardware mute control after endpoint write failure");
+            self.has_hw_mute = false;
+            if let Some(engine) = engine {
+                engine.set_mute(self.app_muted);
+            }
+            changed = true;
+        }
+        changed
+    }
+
     pub(super) fn refresh_gain(&self) {
         if self.is_active() && self.has_hw_volume && !self.app_muted {
             self.hw_writer.push_db(self.target_db());
@@ -154,9 +169,10 @@ impl DirectOutput {
     }
 
     pub(super) fn set_app_volume(&mut self, app_volume: f64, muted: bool) -> VolumeApply {
-        self.app_volume = app_volume.clamp(0.0, 1.0);
+        self.reconcile_hw_failures(None);
         self.app_muted = muted;
         if self.has_hw_volume {
+            self.app_volume = app_volume.clamp(0.0, 1.0);
             self.refresh_gain();
             VolumeApply::Applied
         } else {
@@ -172,6 +188,7 @@ impl DirectOutput {
 
     pub(super) fn set_app_mute(&mut self, muted: bool, engine: &MpvEngine) {
         self.app_muted = muted;
+        self.reconcile_hw_failures(Some(engine));
         if !self.is_active() {
             return;
         }
@@ -187,20 +204,25 @@ impl DirectOutput {
 
     async fn restore_endpoint(&mut self) {
         if self.is_active() {
-            if self.has_hw_volume {
-                self.hw_writer.push_db(self.saved_db);
+            if self.has_hw_volume
+                && let Some(db) = self.saved_db
+            {
+                self.hw_writer.push_db(db);
             }
-            if self.has_hw_mute {
-                self.hw_writer.push_mute(self.saved_muted);
+            if self.has_hw_mute
+                && let Some(muted) = self.saved_muted
+            {
+                self.hw_writer.push_mute(muted);
             }
             self.hw_writer.flush_timeout(Duration::from_secs(1)).await;
         }
         self.hw_writer.set_endpoint(None);
         self.device = None;
         self.endpoint_id = None;
-        self.friendly_name = None;
         self.has_hw_volume = false;
         self.has_hw_mute = false;
+        self.saved_db = None;
+        self.saved_muted = None;
         self.rg_db = 0.0;
         self.hw_baseline = None;
         self.alteration = None;
@@ -222,6 +244,20 @@ impl DirectOutput {
         };
 
         if self.endpoint_id.as_deref() == Some(endpoint_id) {
+            self.app_volume = request.volume.clamp(0.0, 1.0);
+            self.app_muted = request.muted;
+            self.rg_mode = rg_mode;
+            self.current_gain = gain;
+            self.rg_db = rg_mode.gain_db(gain);
+            if self.has_hw_volume && !self.app_muted {
+                self.hw_writer.push_db(self.target_db());
+            }
+            if self.has_hw_mute {
+                self.hw_writer.push_mute(self.app_muted);
+            }
+            self.hw_writer.flush_timeout(Duration::from_secs(1)).await;
+            self.reconcile_hw_failures(Some(engine));
+            engine.set_mute(!self.has_hw_mute && self.app_muted);
             if request.live {
                 engine.set_audio_device(device);
             }
@@ -247,14 +283,13 @@ impl DirectOutput {
 
         self.device = Some(device.to_owned());
         self.endpoint_id = Some(endpoint_id.to_owned());
-        self.friendly_name = Some(caps.friendly_name.clone());
         self.has_hw_volume = caps.has_hw_volume;
         self.has_hw_mute = caps.has_hw_mute;
         self.min_db = caps.min_db;
         self.max_db = caps.max_db;
         self.saved_db = caps.saved_db;
         self.saved_muted = caps.saved_muted;
-        self.base_db = caps.saved_db;
+        self.base_db = caps.saved_db.unwrap_or(0.0);
         self.app_volume = request.volume.clamp(0.0, 1.0);
         self.app_muted = request.muted;
         self.rg_mode = rg_mode;
@@ -271,6 +306,7 @@ impl DirectOutput {
             self.hw_writer.push_mute(self.app_muted);
         }
         self.hw_writer.flush_timeout(Duration::from_secs(1)).await;
+        self.reconcile_hw_failures(None);
 
         engine.set_peq_filters(false, true, 0.0, &[], None);
         engine.set_replay_gain("no");
@@ -284,40 +320,35 @@ impl DirectOutput {
         }
         info!(
             endpoint = %caps.friendly_name,
-            hw_volume = caps.has_hw_volume,
-            hw_mute = caps.has_hw_mute,
+            hw_volume = self.has_hw_volume,
+            hw_mute = self.has_hw_mute,
             "Entered WASAPI Exclusive output"
         );
         Ok(None)
     }
 
+    /// Releases the exclusive endpoint and restores its saved hardware volume/mute.
+    ///
+    /// Leaves mpv paused on `"null"` when `live`; `BackendWorker::select_output_impl` switches to
+    /// the new shared device, restores PEQ/ReplayGain and app volume, then unpauses so no audio
+    /// leaks at stale DSP or volume.
     pub(super) async fn leave(
         &mut self,
         engine: &mut MpvEngine,
-        device: &str,
+        _device: &str,
         live: bool,
         playing: bool,
     ) -> LeaveResult {
         if !self.is_active() {
             return LeaveResult::unchanged();
         }
-        let was_playing = live && playing;
         if live {
-            if was_playing {
+            if playing {
                 engine.set_paused(true);
             }
             engine.set_audio_device("null");
         }
         self.restore_endpoint().await;
-        if live {
-            engine.set_volume(self.app_volume);
-            engine.set_mute(self.app_muted);
-            engine.set_audio_device(device);
-            engine.reload_audio();
-            if was_playing {
-                engine.set_paused(false);
-            }
-        }
         LeaveResult::unchanged()
     }
 
@@ -405,7 +436,7 @@ impl DirectOutput {
     }
 
     pub(super) async fn refresh(&mut self, engine: &MpvEngine) {
-        if !self.is_active() {
+        if !self.is_active() || !engine.is_running() {
             return;
         }
         self.alteration = engine.get_sample_alteration().await;
@@ -419,27 +450,26 @@ impl DirectOutput {
     ) -> (bool, Option<bool>) {
         self.app_volume = app_volume;
         self.app_muted = app_muted;
-        let Some(ep_id) = self.endpoint_id.clone() else {
+        if !self.is_active() {
             return (false, None);
-        };
+        }
 
-        let mut status_changed = false;
+        let mut status_changed = self.reconcile_hw_failures(Some(engine));
         let mut app_muted_change = None;
 
-        let next_alteration = engine.get_sample_alteration().await;
-        if next_alteration != self.alteration {
-            self.alteration = next_alteration;
-            status_changed = true;
+        if engine.is_running() {
+            let next_alteration = engine.get_sample_alteration().await;
+            if next_alteration != self.alteration {
+                self.alteration = next_alteration;
+                status_changed = true;
+            }
         }
 
         if (self.has_hw_volume || self.has_hw_mute)
             && !self.hw_writer.recently_wrote(HW_WRITE_WINDOW)
         {
             let gen_before = self.hw_writer.write_generation();
-            let (hw_db, hw_mute) =
-                tokio::task::spawn_blocking(move || read_endpoint_state(&ep_id))
-                    .await
-                    .unwrap_or((None, None));
+            let (hw_db, hw_mute) = self.hw_writer.read_state().await;
             let gen_after = self.hw_writer.write_generation();
 
             if gen_before == gen_after && (hw_db.is_some() || hw_mute.is_some()) {
@@ -466,6 +496,10 @@ impl DirectOutput {
                         && prev_m != now_m
                     {
                         self.app_muted = now_m;
+                        if !now_m && self.has_hw_volume {
+                            // Re-apply the current target dB in case volume/RG changed while muted.
+                            self.hw_writer.push_db(self.target_db());
+                        }
                         app_muted_change = Some(now_m);
                         status_changed = true;
                     }
@@ -495,11 +529,13 @@ pub(super) async fn list_direct_devices() -> Vec<(String, String)> {
 }
 
 pub(super) fn saved_device_replacement(saved: &str) -> Option<String> {
-    // Reject Linux Direct ALSA / PipeWire / PulseAudio / Android USB-direct ids carried over
-    // from a restored backup.
+    // Reject non-Windows output ids carried over from a restored backup.
     if saved.starts_with(azurose_core::backend::DIRECT_OUTPUT_PREFIX)
         || saved.starts_with("pipewire/")
         || saved.starts_with("pulse/")
+        || saved.starts_with("openal/")
+        || saved.starts_with("sdl/")
+        || saved.starts_with("coreaudio/")
         || saved == azurose_core::backend::USB_DIRECT_OUTPUT_ID
     {
         return Some("auto".to_owned());

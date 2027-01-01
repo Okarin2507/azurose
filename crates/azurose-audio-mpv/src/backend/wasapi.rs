@@ -133,7 +133,7 @@ fn push_disambiguated(opts: &mut Vec<OutputInfo>, incoming: Vec<OutputInfo>) {
 /// Effective integer bit precision of an mpv audio format string (`s16`, `s24`, `s32`, `float`, ...).
 /// Returns 0 for unknown formats.
 pub(crate) fn mpv_format_bits(format: &str) -> i32 {
-    match format.trim_end_matches('p') {
+    match format.strip_suffix('p').unwrap_or(format) {
         "u8" | "s8" => 8,
         "s16" | "u16" => 16,
         "s24" | "u24" => 24,
@@ -147,7 +147,7 @@ pub(crate) fn mpv_format_bits(format: &str) -> i32 {
 
 /// Integer bit depth of a decoded source format (`0` for float / lossy sources).
 pub(crate) fn source_integer_bits(info: &AudioFormatInfo) -> i32 {
-    match info.format.trim_end_matches('p') {
+    match info.format.strip_suffix('p').unwrap_or(&info.format) {
         "u8" | "s8" => 8,
         "s16" | "u16" => 16,
         "s24" | "u24" => 24,
@@ -215,6 +215,15 @@ pub(crate) fn evaluate_wasapi_bit_perfect(
                 src.channels, out.channels
             ),
             vec![BitPerfectReason::ChannelMixing],
+        );
+    }
+    if !lossy && out_bits == 0 {
+        return BitPerfectStatus::new(
+            BitPerfectKind::Unknown,
+            format!(
+                "Active. Could not verify WASAPI output sample format ({}).",
+                out.format
+            ),
         );
     }
     if !lossy && out_bits < src_bits {
@@ -371,6 +380,16 @@ mod tests {
         let altered = evaluate_wasapi_bit_perfect(&path, 24, Some("software volume is on"));
         assert_eq!(altered.kind, BitPerfectKind::NotPerfect);
         assert_eq!(altered.reasons, vec![BitPerfectReason::Volume]);
+
+        // Unknown output format -> Unknown (never falsely claim bit-depth reduction).
+        let unknown_out = AudioPathInfo {
+            input: Some(fmt("s24", 48_000, 2)),
+            output: Some(fmt("spdif-ac3", 48_000, 2)),
+        };
+        assert_eq!(
+            evaluate_wasapi_bit_perfect(&unknown_out, 24, None).kind,
+            BitPerfectKind::Unknown
+        );
 
         // Missing output params -> Unknown.
         let idle = AudioPathInfo {

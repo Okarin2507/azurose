@@ -255,10 +255,15 @@ unsafe fn open_libmpv_library() -> Result<Library, LibMpvError> {
     {
         for name in ["libmpv-2.dll", "mpv-2.dll"] {
             let candidate = dir.join(name);
-            if candidate.is_file()
-                && let Ok(lib) = unsafe { Library::new(&candidate) }
-            {
-                return Ok(lib);
+            if candidate.is_file() {
+                match unsafe { Library::new(&candidate) } {
+                    Ok(lib) => return Ok(lib),
+                    Err(err) => warn!(
+                        path = %candidate.display(),
+                        error = %err,
+                        "Failed to load bundled libmpv DLL beside executable"
+                    ),
+                }
             }
         }
     }

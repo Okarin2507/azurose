@@ -1,7 +1,7 @@
 //! Win32 Core Audio COM helpers for WASAPI endpoint enumeration and `IAudioEndpointVolume`.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -59,26 +59,31 @@ pub(super) struct EndpointCaps {
     pub(super) has_hw_mute: bool,
     pub(super) min_db: f64,
     pub(super) max_db: f64,
-    pub(super) saved_db: f64,
-    pub(super) saved_muted: bool,
+    pub(super) saved_db: Option<f64>,
+    pub(super) saved_muted: Option<bool>,
 }
+
+type StateReply = tokio::sync::oneshot::Sender<(Option<f64>, Option<bool>)>;
 
 #[derive(Default)]
 struct WriterState {
     endpoint_id: Option<String>,
     pending_db: Option<f32>,
     pending_mute: Option<bool>,
+    pending_read: Option<StateReply>,
     flush_waiters: u64,
     flushed_seq: u64,
     shutdown: bool,
 }
 
-/// Coalesced background writer for `IAudioEndpointVolume` so rapid volume drags never flood
-/// `spawn_blocking` or reorder writes.
+/// Coalesced background worker for `IAudioEndpointVolume` writes and reads, keeping a single
+/// COM MTA apartment and cached endpoint interface instead of re-initializing COM per tick.
 pub(super) struct EndpointHwWriter {
     state: Arc<(Mutex<WriterState>, Condvar)>,
     generation: Arc<AtomicU64>,
     last_write: Arc<Mutex<Option<Instant>>>,
+    vol_failed: Arc<AtomicBool>,
+    mute_failed: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -87,21 +92,32 @@ impl EndpointHwWriter {
         let state = Arc::new((Mutex::new(WriterState::default()), Condvar::new()));
         let generation = Arc::new(AtomicU64::new(0));
         let last_write = Arc::new(Mutex::new(None));
+        let vol_failed = Arc::new(AtomicBool::new(false));
+        let mute_failed = Arc::new(AtomicBool::new(false));
         let st = Arc::clone(&state);
         let gen_bg = Arc::clone(&generation);
         let lw_bg = Arc::clone(&last_write);
+        let vf_bg = Arc::clone(&vol_failed);
+        let mf_bg = Arc::clone(&mute_failed);
         let thread = std::thread::Builder::new()
             .name("azurose-wasapi-vol".to_owned())
             .spawn(move || {
-                let _com = ComGuard::init();
+                let _com = match ComGuard::init() {
+                    Ok(guard) => Some(guard),
+                    Err(err) => {
+                        warn!(error = %err, "Failed to initialize COM on WASAPI volume thread");
+                        None
+                    }
+                };
                 let mut cached: Option<(String, IAudioEndpointVolume)> = None;
                 loop {
-                    let (endpoint_id, db, mute, flush_target) = {
+                    let (endpoint_id, db, mute, read_reply, flush_target) = {
                         let (lock, cv) = &*st;
                         let mut guard = lock.lock().unwrap_or_else(|p| p.into_inner());
                         while !guard.shutdown
                             && guard.pending_db.is_none()
                             && guard.pending_mute.is_none()
+                            && guard.pending_read.is_none()
                             && guard.flush_waiters == guard.flushed_seq
                         {
                             guard = cv.wait(guard).unwrap_or_else(|p| p.into_inner());
@@ -109,6 +125,7 @@ impl EndpointHwWriter {
                         if guard.shutdown
                             && guard.pending_db.is_none()
                             && guard.pending_mute.is_none()
+                            && guard.pending_read.is_none()
                         {
                             break;
                         }
@@ -116,15 +133,15 @@ impl EndpointHwWriter {
                             guard.endpoint_id.clone(),
                             guard.pending_db.take(),
                             guard.pending_mute.take(),
+                            guard.pending_read.take(),
                             guard.flush_waiters,
                         )
                     };
 
-                    if let Some(ep_id) = endpoint_id
-                        && (db.is_some() || mute.is_some())
-                    {
-                        if cached.as_ref().is_none_or(|(id, _)| id != &ep_id) {
-                            cached = open_endpoint_volume(&ep_id).map(|vol| (ep_id.clone(), vol));
+                    if let Some(ref ep_id) = endpoint_id {
+                        let needs_com = db.is_some() || mute.is_some() || read_reply.is_some();
+                        if needs_com && cached.as_ref().is_none_or(|(id, _)| id != ep_id) {
+                            cached = open_endpoint_volume(ep_id).map(|vol| (ep_id.clone(), vol));
                         }
                         if let Some((_, ref vol)) = cached {
                             let mut wrote = false;
@@ -133,21 +150,25 @@ impl EndpointHwWriter {
                                     unsafe { vol.SetMasterVolumeLevel(target_db, std::ptr::null()) }
                                 {
                                     warn!(error = %err, "WASAPI SetMasterVolumeLevel failed");
+                                    vf_bg.store(true, Ordering::Release);
                                     cached = None;
                                 } else {
                                     wrote = true;
                                 }
                             }
-                            if let Some(muted) = mute
-                                && let Some((_, ref vol)) = cached
-                            {
-                                if let Err(err) =
-                                    unsafe { vol.SetMute(BOOL::from(muted), std::ptr::null()) }
-                                {
-                                    warn!(error = %err, "WASAPI SetMute failed");
-                                    cached = None;
+                            if let Some(muted) = mute {
+                                if let Some((_, ref vol)) = cached {
+                                    if let Err(err) =
+                                        unsafe { vol.SetMute(BOOL::from(muted), std::ptr::null()) }
+                                    {
+                                        warn!(error = %err, "WASAPI SetMute failed");
+                                        mf_bg.store(true, Ordering::Release);
+                                        cached = None;
+                                    } else {
+                                        wrote = true;
+                                    }
                                 } else {
-                                    wrote = true;
+                                    mf_bg.store(true, Ordering::Release);
                                 }
                             }
                             if wrote {
@@ -156,9 +177,35 @@ impl EndpointHwWriter {
                                     *lw = Some(Instant::now());
                                 }
                             }
+                        } else if db.is_some() || mute.is_some() {
+                            if db.is_some() {
+                                vf_bg.store(true, Ordering::Release);
+                            }
+                            if mute.is_some() {
+                                mf_bg.store(true, Ordering::Release);
+                            }
                         }
-                    } else if endpoint_id.is_none() {
+
+                        if let Some(reply) = read_reply {
+                            let state = match cached.as_ref() {
+                                Some((_, vol)) => {
+                                    let cur_db = unsafe { vol.GetMasterVolumeLevel() }
+                                        .map(f64::from)
+                                        .ok()
+                                        .filter(|v| v.is_finite());
+                                    let cur_mute =
+                                        unsafe { vol.GetMute() }.map(|b| b.as_bool()).ok();
+                                    (cur_db, cur_mute)
+                                }
+                                None => (None, None),
+                            };
+                            let _ = reply.send(state);
+                        }
+                    } else {
                         cached = None;
+                        if let Some(reply) = read_reply {
+                            let _ = reply.send((None, None));
+                        }
                     }
 
                     let (lock, cv) = &*st;
@@ -174,16 +221,23 @@ impl EndpointHwWriter {
             state,
             generation,
             last_write,
+            vol_failed,
+            mute_failed,
             thread,
         }
     }
 
     pub(super) fn set_endpoint(&self, endpoint_id: Option<String>) {
+        self.vol_failed.store(false, Ordering::Release);
+        self.mute_failed.store(false, Ordering::Release);
         let (lock, cv) = &*self.state;
         let mut guard = lock.lock().unwrap_or_else(|p| p.into_inner());
         guard.endpoint_id = endpoint_id;
         guard.pending_db = None;
         guard.pending_mute = None;
+        if let Some(reply) = guard.pending_read.take() {
+            let _ = reply.send((None, None));
+        }
         cv.notify_one();
     }
 
@@ -201,6 +255,14 @@ impl EndpointHwWriter {
         cv.notify_one();
     }
 
+    pub(super) fn vol_failed(&self) -> bool {
+        self.vol_failed.load(Ordering::Acquire)
+    }
+
+    pub(super) fn mute_failed(&self) -> bool {
+        self.mute_failed.load(Ordering::Acquire)
+    }
+
     pub(super) fn write_generation(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
     }
@@ -211,6 +273,27 @@ impl EndpointHwWriter {
             .ok()
             .and_then(|lw| *lw)
             .is_some_and(|t| t.elapsed() < window)
+    }
+
+    pub(super) async fn read_state(&self) -> (Option<f64>, Option<bool>) {
+        if self.thread.is_none() {
+            return (None, None);
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        {
+            let (lock, cv) = &*self.state;
+            let mut guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+            if guard.shutdown {
+                return (None, None);
+            }
+            guard.pending_read = Some(tx);
+            cv.notify_one();
+        }
+        tokio::time::timeout(Duration::from_secs(1), rx)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or((None, None))
     }
 
     pub(super) async fn flush_timeout(&self, timeout: Duration) {
@@ -246,6 +329,9 @@ impl Drop for EndpointHwWriter {
             let (lock, cv) = &*self.state;
             let mut guard = lock.lock().unwrap_or_else(|p| p.into_inner());
             guard.shutdown = true;
+            if let Some(reply) = guard.pending_read.take() {
+                let _ = reply.send((None, None));
+            }
             cv.notify_all();
         }
         if let Some(thread) = self.thread.take() {
@@ -315,24 +401,23 @@ pub(super) fn inspect_endpoint(endpoint_id: &str) -> Option<EndpointCaps> {
                         && min_db.is_finite()
                         && max_db.is_finite()
                         && min_db < max_db;
+                // Only enable hardware volume/mute when the initial state can be read cleanly,
+                // so we never push a guessed 0 dB (full scale) or accidentally unmute the DAC.
                 let saved_db = unsafe { vol.GetMasterVolumeLevel() }
                     .map(f64::from)
                     .ok()
-                    .filter(|v| v.is_finite())
-                    .unwrap_or(0.0);
-                let saved_muted = unsafe { vol.GetMute() }
-                    .map(|b| b.as_bool())
-                    .unwrap_or(false);
+                    .filter(|v| v.is_finite());
+                let saved_muted = unsafe { vol.GetMute() }.map(|b| b.as_bool()).ok();
                 (
-                    has_vol && range_ok,
-                    has_mute,
+                    has_vol && range_ok && saved_db.is_some(),
+                    has_mute && saved_muted.is_some(),
                     f64::from(min_db),
                     f64::from(max_db),
                     saved_db,
                     saved_muted,
                 )
             }
-            Err(_) => (false, false, -60.0, 0.0, 0.0, false),
+            Err(_) => (false, false, -60.0, 0.0, None, None),
         };
 
     Some(EndpointCaps {
@@ -344,21 +429,6 @@ pub(super) fn inspect_endpoint(endpoint_id: &str) -> Option<EndpointCaps> {
         saved_db,
         saved_muted,
     })
-}
-
-pub(super) fn read_endpoint_state(endpoint_id: &str) -> (Option<f64>, Option<bool>) {
-    let Ok(_com) = ComGuard::init() else {
-        return (None, None);
-    };
-    let Some(vol) = open_endpoint_volume(endpoint_id) else {
-        return (None, None);
-    };
-    let db = unsafe { vol.GetMasterVolumeLevel() }
-        .map(f64::from)
-        .ok()
-        .filter(|v| v.is_finite());
-    let mute = unsafe { vol.GetMute() }.map(|b| b.as_bool()).ok();
-    (db, mute)
 }
 
 fn open_endpoint_volume(endpoint_id: &str) -> Option<IAudioEndpointVolume> {

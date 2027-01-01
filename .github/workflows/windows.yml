@@ -173,6 +173,8 @@ jobs:
           $releaseDir = "app\build\windows\x64\runner\Release"
           Copy-Item -Force $dll.FullName (Join-Path $releaseDir "libmpv-2.dll")
           Copy-Item -Force "packaging\windows\LICENSES.txt" (Join-Path $releaseDir "LICENSES.txt")
+          Copy-Item -Force "packaging\windows\LICENSE-GPL-3.0.txt" (Join-Path $releaseDir "LICENSE-GPL-3.0.txt")
+          Copy-Item -Force "LICENSE" (Join-Path $releaseDir "LICENSE-EUPL-1.2.txt")
 
       - name: Verify release bundle layout
         shell: pwsh
@@ -185,6 +187,8 @@ jobs:
             "$releaseDir\flutter_windows.dll",
             "$releaseDir\libmpv-2.dll",
             "$releaseDir\LICENSES.txt",
+            "$releaseDir\LICENSE-GPL-3.0.txt",
+            "$releaseDir\LICENSE-EUPL-1.2.txt",
             "$releaseDir\data\icudtl.dat",
             "$releaseDir\data\app.so",
             "$releaseDir\data\flutter_assets"
