@@ -55,7 +55,7 @@ pub(super) fn raw_track(path: &Path) -> TrackDto {
         .unwrap()
         .into_values()
         .flat_map(|album| album.tracks.unwrap_or_default())
-        .find(|track| track.file_path.as_deref() == Some(path.to_string_lossy().as_ref()))
+        .find(|track| track.file_path.as_deref().map(Path::new) == Some(path))
         .unwrap_or_else(|| panic!("track not in library.json: {}", path.display()))
 }
 

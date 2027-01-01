@@ -273,7 +273,7 @@ fn an_extra_key_survives_a_reparse_and_scanner_keys_are_overwritten() {
 #[test]
 fn collision_album_key_is_kept_on_a_force_rescan() {
     let env = TestEnv::new("album-key-stability");
-    let path = env.music.join("Album/01.flac");
+    let path = env.music.join("Album").join("01.flac");
     write_flac(&path, &Fixture::new("One", "Artist", "Album", 1));
     let path_str = path.to_string_lossy().into_owned();
 
@@ -438,9 +438,11 @@ fn a_five_thousand_track_reparse_batch_finishes_quickly_and_keeps_slots() {
     use super::super::album_refresh::AlbumObservations;
     use super::super::apply::{ApplyContext, apply_parsed};
     use super::super::metadata::Parsed;
+    use super::super::source::key_of;
 
     // A stale `scanSchema` reaches the apply stage as `changed` + one parsed result per file; this
     // drives that stage directly so the test does not need 5,000 real audio files.
+    let sources: [&dyn TrackSource; 0] = [];
     let album_key = "Big";
     let mut library = LibraryMap::new();
     let mut by_path = HashMap::new();
@@ -451,10 +453,11 @@ fn a_five_thousand_track_reparse_batch_finishes_quickly_and_keeps_slots() {
     let mut tracks = Vec::new();
     for i in 0..5_000 {
         let id = format!("/music/Big/{i:05}.flac");
-        changed.insert(id.clone());
-        stamps.insert(id.clone(), (1_700_000_000_000, 123));
-        known_paths.insert(id.clone());
-        by_path.insert(id.clone(), (album_key.to_owned(), i));
+        let key = key_of(&sources, &id);
+        changed.insert(key.clone());
+        stamps.insert(key.clone(), (1_700_000_000_000, 123));
+        known_paths.insert(key.clone());
+        by_path.insert(key.clone(), (album_key.to_owned(), i));
         tracks.push(TrackDto {
             file_path: Some(id.clone()),
             title: Some(format!("T{i}")),
@@ -462,7 +465,7 @@ fn a_five_thousand_track_reparse_batch_finishes_quickly_and_keeps_slots() {
         });
         parsed.push(Parsed {
             id,
-            key: format!("/music/Big/{i:05}.flac"),
+            key,
             album: album_key.to_owned(),
             title: format!("T{i}"),
             artist: "Artist".to_owned(),
@@ -479,7 +482,6 @@ fn a_five_thousand_track_reparse_batch_finishes_quickly_and_keeps_slots() {
         },
     );
 
-    let sources: [&dyn TrackSource; 0] = [];
     let mut folder_cache = HashMap::new();
     let mut touched = HashSet::new();
     let mut in_scan = HashSet::new();
