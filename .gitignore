@@ -30,3 +30,7 @@ opencode.jsonc
 
 # Golden-test failure artifacts (flutter test writes these next to the goldens).
 app/test/goldens/failures/
+
+# Downloaded Windows WebView2 SDK & CI cache
+app/windows/.webview2-sdk/
+.ci-cache/

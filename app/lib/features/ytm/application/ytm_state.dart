@@ -5,6 +5,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:flutter/services.dart';
 
 /// What went wrong in a YouTube Music operation, in UI-actionable terms.
 enum YtmErrorKind {
@@ -17,17 +18,21 @@ enum YtmErrorKind {
   generic,
 }
 
-/// Maps a thrown bridge error to the YouTube Music failure vocabulary.
-YtmErrorKind ytmErrorKindOf(Object error) =>
-    switch (ytmBridgeErrorKind(error)) {
-      YtmBridgeErrorKind.disabled => YtmErrorKind.disabled,
-      YtmBridgeErrorKind.notSignedIn => YtmErrorKind.notSignedIn,
-      YtmBridgeErrorKind.authExpired => YtmErrorKind.authExpired,
-      YtmBridgeErrorKind.offline => YtmErrorKind.offline,
-      YtmBridgeErrorKind.unsupported => YtmErrorKind.unsupported,
-      YtmBridgeErrorKind.cancelled => YtmErrorKind.cancelled,
-      YtmBridgeErrorKind.other => YtmErrorKind.generic,
-    };
+/// Maps a thrown bridge or platform error to the YouTube Music failure vocabulary.
+YtmErrorKind ytmErrorKindOf(Object error) {
+  if (error is PlatformException && error.code == 'webview2_unavailable') {
+    return YtmErrorKind.unsupported;
+  }
+  return switch (ytmBridgeErrorKind(error)) {
+    YtmBridgeErrorKind.disabled => YtmErrorKind.disabled,
+    YtmBridgeErrorKind.notSignedIn => YtmErrorKind.notSignedIn,
+    YtmBridgeErrorKind.authExpired => YtmErrorKind.authExpired,
+    YtmBridgeErrorKind.offline => YtmErrorKind.offline,
+    YtmBridgeErrorKind.unsupported => YtmErrorKind.unsupported,
+    YtmBridgeErrorKind.cancelled => YtmErrorKind.cancelled,
+    YtmBridgeErrorKind.other => YtmErrorKind.generic,
+  };
+}
 
 /// Whether [kind] means the request was superseded and should be ignored silently.
 bool isCancelledYtmError(YtmErrorKind? kind) => kind == YtmErrorKind.cancelled;

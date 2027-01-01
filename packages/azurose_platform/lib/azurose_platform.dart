@@ -81,10 +81,13 @@ class AzurosePlatform {
   static Future<int?> getWallpaperAccentColor() =>
       _callSoft<int>('getWallpaperAccentColor');
 
-  /// Opens the embedded YouTube Music sign-in WebView (WP10.2c) and resolves to the raw
-  /// Cookie header once the user signed in, or null when cancelled / unavailable. The
-  /// caller hands the header to the engine and must never log or display it.
-  static Future<String?> signInYtm() => _callSoft<String>('signInYtm');
+  /// Opens the embedded YouTube Music sign-in WebView / WebView2 (WP10.2c / WP8.7) and
+  /// resolves to the raw Cookie header once the user signed in, or null when cancelled or
+  /// when no platform plugin handles it. Propagates `PlatformException` (e.g.
+  /// `webview2_unavailable` on Windows) so the sign-in dialog can show an error while
+  /// keeping cookie fallbacks available. The caller hands the header to the engine and
+  /// must never log or display it.
+  static Future<String?> signInYtm() => _call<String>('signInYtm');
 
   /// Presents Android's document picker (`ACTION_OPEN_DOCUMENT` with `ACTION_GET_CONTENT`
   /// fallback) for one [kind] (`image`, `playlist`, `history`, `peq`, `audio`), copies the

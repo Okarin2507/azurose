@@ -234,6 +234,7 @@ fn an_album_purge_that_hits_the_slot_withdraws_the_undo() {
     )
     .expect("write library");
     let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
+    drain_startup_scan(&engine);
     wait_snapshot(&engine, "the library track", |snapshot| {
         snapshot.library.track_count == 1
     });
@@ -374,6 +375,7 @@ fn an_unrelated_album_purge_keeps_the_undo() {
     )
     .expect("write library");
     let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
+    drain_startup_scan(&engine);
     wait_snapshot(&engine, "two library tracks", |snapshot| {
         snapshot.library.track_count == 2
     });
@@ -465,6 +467,7 @@ fn a_library_reload_reannounces_the_current_track_with_route_keys() {
     )
     .expect("write library");
     let (engine, handle) = start_with_undo_window(&dir, base_settings(), Duration::from_secs(60));
+    drain_startup_scan(&engine);
     wait_snapshot(&engine, "two library tracks", |snapshot| {
         snapshot.library.track_count == 2
     });

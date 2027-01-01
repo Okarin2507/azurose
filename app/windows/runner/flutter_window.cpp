@@ -15,6 +15,7 @@
 namespace {
 
 constexpr const char kWindowChannelName[] = "azurose/window";
+constexpr const char kPlatformChannelName[] = "dev.okarin.azurose/platform";
 
 bool ReadIntArg(const flutter::EncodableMap& map, const char* key, int* out) {
   auto it = map.find(flutter::EncodableValue(key));
@@ -96,6 +97,10 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetupWindowChannel();
+  SetupPlatformChannel();
+  video_session_ = std::make_unique<AzuroseVideoSession>(
+      GetHandle(), flutter_controller_->engine());
+  ytm_sign_in_ = std::make_unique<AzuroseYtmSignIn>(GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([this]() {
@@ -115,7 +120,19 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   azurose::RegisterMainHwnd(nullptr);
-  window_channel_.reset();
+  if (ytm_sign_in_) {
+    ytm_sign_in_->Cancel();
+    ytm_sign_in_.reset();
+  }
+  video_session_.reset();
+  if (platform_channel_) {
+    platform_channel_->SetMethodCallHandler(nullptr);
+    platform_channel_.reset();
+  }
+  if (window_channel_) {
+    window_channel_->SetMethodCallHandler(nullptr);
+    window_channel_.reset();
+  }
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -132,6 +149,33 @@ void FlutterWindow::SetupWindowChannel() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) { HandleWindowMethodCall(call, std::move(result)); });
+}
+
+void FlutterWindow::SetupPlatformChannel() {
+  platform_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), kPlatformChannelName,
+          &flutter::StandardMethodCodec::GetInstance());
+  platform_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        HandlePlatformMethodCall(call, std::move(result));
+      });
+}
+
+void FlutterWindow::HandlePlatformMethodCall(
+    const flutter::MethodCall<flutter::EncodableValue>& call,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  if (call.method_name() == "signInYtm") {
+    if (ytm_sign_in_) {
+      ytm_sign_in_->Start(std::move(result));
+    } else {
+      result->Error("webview2_unavailable", "Sign-in host is unavailable.");
+    }
+    return;
+  }
+  result->NotImplemented();
 }
 
 void FlutterWindow::NotifyWindowState(bool maximized) {
@@ -152,6 +196,9 @@ void FlutterWindow::NotifyWindowVisibility(bool visible) {
     return;
   }
   last_visible_ = visible;
+  if (video_session_) {
+    video_session_->SetSuspended(!visible);
+  }
   if (!window_channel_) {
     return;
   }
@@ -352,6 +399,9 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd,
                                       UINT const message,
                                       WPARAM const wparam,
                                       LPARAM const lparam) noexcept {
+  if (video_session_ && video_session_->HandleMessage(message, wparam)) {
+    return 0;
+  }
   if (flutter_controller_) {
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
