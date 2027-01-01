@@ -2,12 +2,15 @@
 
 The Flutter build hook for `crates/azurose-bridge`: a Flutter FFI plugin that builds the Rust
 library with [Cargokit](https://github.com/irondash/cargokit) and bundles it with the app, so
-`RustLib.init()` finds `libazurose_bridge.so` on Linux/Android and the uniffi/frb symbols are
-linked into the iOS Runner binary (`libazurose_bridge.a`, static library).
+`RustLib.init()` finds `libazurose_bridge.so` on Linux/Android, `azurose_bridge.dll` on Windows,
+and the uniffi/frb symbols are linked into the iOS Runner binary (`libazurose_bridge.a`, static
+library).
 
-Linux (P4), Android (WP6.9) and iOS (WP9.3):
+Linux (P4), Android (WP6.9), iOS (WP9.3) and Windows (WP8.1):
 
 - `linux/` — Cargokit CMake glue; links the `cdylib` into the Linux bundle.
+- `windows/` — Cargokit CMake glue; builds `azurose_bridge.dll` (`release-ffi`) and bundles it
+  next to `azurose.exe`.
 - `android/` — `android/build.gradle` applies the vendored Cargokit Gradle plugin.
 - `ios/` — `rust_lib_azurose.podspec` runs `cargokit/build_pod.sh` (profile `release-ffi`,
   crate `../../../crates/azurose-bridge`) and `-force_load`s `libazurose_bridge.a` into the

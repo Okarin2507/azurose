@@ -1,0 +1,154 @@
+name: Windows
+
+# WP8.1: Flutter Windows x64 CI (Rust cross-crate checks/tests on MSVC + `flutter build windows
+# --release` via Cargokit with profile `release-ffi`). Every third-party action is pinned to a
+# full commit SHA, matching android.yml and ios.yml.
+
+on:
+  push:
+    branches: [main, dev, "phase/**", "p8/**"]
+    tags: ["v*"]
+    paths:
+      - "app/**"
+      - "!app/linux/**"
+      - "!app/android/**"
+      - "!app/ios/**"
+      - "packages/**"
+      - "!packages/azurose_platform/android/**"
+      - "!packages/azurose_platform/ios/**"
+      - "crates/**"
+      - "!crates/azurose-audio-linux/**"
+      - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-usb/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "flutter_rust_bridge.yaml"
+      - "packaging/windows/**"
+      - "tools/perf/windows-measure.ps1"
+      - ".github/workflows/windows.yml"
+  pull_request:
+    branches: [main, dev, "phase/**"]
+    paths:
+      - "app/**"
+      - "!app/linux/**"
+      - "!app/android/**"
+      - "!app/ios/**"
+      - "packages/**"
+      - "!packages/azurose_platform/android/**"
+      - "!packages/azurose_platform/ios/**"
+      - "crates/**"
+      - "!crates/azurose-audio-linux/**"
+      - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-usb/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "flutter_rust_bridge.yaml"
+      - "packaging/windows/**"
+      - "tools/perf/windows-measure.ps1"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # CI does not need debuginfo; keeps the cache and the build small.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  FLUTTER_VERSION: "3.50.3"
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
+
+jobs:
+  # Single Windows x64 job so Cargo's target/ cache is shared between clippy/test and the
+  # Cargokit release-ffi build.
+  windows:
+    name: Windows x64 (Rust + Flutter)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install the Rust toolchain pinned by rust-toolchain.toml
+        shell: pwsh
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Clippy Windows crates (x86_64-pc-windows-msvc)
+        shell: pwsh
+        run: |
+          cargo clippy -p azurose-core --all-targets --locked -- -D warnings
+          cargo clippy -p azurose-core --all-targets --locked --all-features -- -D warnings
+          cargo clippy -p azurose-audio-mpv --all-targets --locked --no-default-features -- -D warnings
+          cargo clippy -p azurose-online --all-targets --locked -- -D warnings
+          cargo clippy -p azurose-online --all-targets --locked --features ytm -- -D warnings
+          cargo clippy -p azurose-engine --all-targets --locked -- -D warnings
+          cargo clippy -p azurose-engine --all-targets --locked --all-features -- -D warnings
+          cargo clippy -p azurose-bridge --all-targets --locked -- -D warnings
+
+      - name: Test Windows crates (x86_64-pc-windows-msvc)
+        shell: pwsh
+        run: |
+          cargo test -p azurose-core --locked --all-features
+          cargo test -p azurose-audio-mpv --locked --no-default-features
+          cargo test -p azurose-online --locked --features ytm
+          cargo test -p azurose-engine --locked --all-features
+          cargo test -p azurose-bridge --locked
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Cache pub
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~\AppData\Local\Pub\Cache
+          key: pub-windows-${{ hashFiles('app/pubspec.lock', 'packages/azurose_ui/pubspec.yaml', 'packages/azurose_ui/pubspec.lock') }}
+          restore-keys: pub-windows-
+
+      - name: Flutter pub get
+        shell: pwsh
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build Windows release bundle (Cargokit release-ffi)
+        shell: pwsh
+        working-directory: app
+        run: flutter build windows --release
+
+      - name: Verify release bundle layout
+        shell: pwsh
+        run: |
+          $releaseDir = "app\build\windows\x64\runner\Release"
+          $required = @(
+            "$releaseDir\azurose.exe",
+            "$releaseDir\azurose_bridge.dll",
+            "$releaseDir\flutter_windows.dll",
+            "$releaseDir\data\icudtl.dat",
+            "$releaseDir\data\app.so",
+            "$releaseDir\data\flutter_assets"
+          )
+          foreach ($item in $required) {
+            if (-not (Test-Path $item)) {
+              Write-Error "Missing expected Windows release artifact: $item"
+              exit 1
+            }
+          }
+          Get-ChildItem $releaseDir | Format-Table Name, Length
+
+      - name: Upload Windows release bundle artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: azurose-windows-x64
+          path: app/build/windows/x64/runner/Release
+          retention-days: 14

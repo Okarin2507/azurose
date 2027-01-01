@@ -391,15 +391,15 @@ fn a_file_that_starts_playing_before_its_batch_is_written_is_deferred() {
 /// The write gate is respected: a read-only file is reported and left byte-identical.
 #[test]
 fn a_read_only_file_is_reported_as_failed_and_left_untouched() {
-    use std::os::unix::fs::PermissionsExt;
-
     let (_guard, dir) = app_dir("rg-read-only");
     let music = dir.path().join("music");
     std::fs::create_dir_all(&music).unwrap();
     let path = synth(&music, "locked.wav", 0.3);
     save_library(&[("Test Album", &path)]);
     let before = std::fs::read(&path).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let mut perms = std::fs::metadata(&path).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&path, perms).unwrap();
 
     let cancel = AtomicBool::new(false);
     let outcome = run_replay_gain_batches(
@@ -418,7 +418,9 @@ fn a_read_only_file_is_reported_as_failed_and_left_untouched() {
     assert_eq!(std::fs::read(&path).unwrap(), before, "the file changed");
     assert_eq!(outcome.tagged, 0);
 
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let mut perms = std::fs::metadata(&path).unwrap().permissions();
+    perms.set_readonly(false);
+    std::fs::set_permissions(&path, perms).unwrap();
 }
 
 #[test]

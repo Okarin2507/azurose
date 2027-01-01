@@ -4,7 +4,6 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 use tracing::debug;
@@ -15,7 +14,7 @@ use crate::artwork_lookup::{
 };
 
 use super::ipc::{
-    HandshakeOutcome, candidate_socket_paths, clear_and_close, connect_and_handshake,
+    HandshakeOutcome, IpcStream, candidate_socket_paths, clear_and_close, connect_and_handshake,
     drain_incoming_frames, send_activity,
 };
 use super::{
@@ -56,7 +55,7 @@ struct WorkerState<'a> {
     last_sent: Option<(DiscordPresence, Instant)>,
     pending_flush: Option<Instant>,
     send_coalesce: Duration,
-    stream: Option<UnixStream>,
+    stream: Option<IpcStream>,
     read_buf: Vec<u8>,
     last_attempt: Option<Instant>,
     rejected: bool,
