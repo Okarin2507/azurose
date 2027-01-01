@@ -249,6 +249,9 @@ final class FakeBridge implements Bridge {
   /// Cover paths by track key, served by [trackCoverPath].
   final Map<String, String?> coverPaths = <String, String?>{};
 
+  /// Stubbed `imageSeed` results by image path (wallpaper palette extraction tests).
+  final Map<String, int?> imageSeeds = <String, int?>{};
+
   /// Thrown by the next `albumsPage` call once its gate completes (a late failed page).
   Object? albumsPageError;
 
@@ -305,6 +308,12 @@ final class FakeBridge implements Bridge {
   Future<String?> trackCoverPath(String trackKey) async {
     calls.add(BridgeCall('trackCoverPath', trackKey));
     return coverPaths[trackKey];
+  }
+
+  @override
+  Future<int?> imageSeed(String imagePath) async {
+    calls.add(BridgeCall('imageSeed', imagePath));
+    return imageSeeds[imagePath];
   }
 
   /// When true, [events] never emits (the projection stays `loading`).

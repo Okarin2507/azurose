@@ -20,6 +20,8 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/wallpaper_accent.dart';
+import 'package:azurose/core/state/accent_source.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -68,6 +70,7 @@ final class AppThemeState {
     required this.seed,
     required this.accentFromCover,
     required this.colorScheme,
+    this.accentSource,
     this.systemDark,
   });
 
@@ -81,6 +84,17 @@ final class AppThemeState {
   /// `0xRRGGBB` seed for `ColorScheme.fromSeed` (Tonal Spot, D-13).
   final int seed;
   final bool accentFromCover;
+
+  /// Explicit Material accent source override (`ui.accentSource`), or null to
+  /// derive from [accentFromCover].
+  final AccentSource? accentSource;
+
+  /// The resolved accent source driving [seed].
+  AccentSource get effectiveAccentSource => AccentSource.resolve(
+    override: accentSource,
+    accentFromCover: accentFromCover,
+  );
+
   final ColorSchemePreference colorScheme;
 
   /// The desktop's reported colour-scheme preference (`true` = dark), or
@@ -91,11 +105,16 @@ final class AppThemeState {
   AppThemeState copyWith({
     int? seed,
     bool? accentFromCover,
+    AccentSource? accentSource,
+    bool clearAccentSource = false,
     ColorSchemePreference? colorScheme,
     bool? systemDark,
   }) => AppThemeState(
     seed: seed ?? this.seed,
     accentFromCover: accentFromCover ?? this.accentFromCover,
+    accentSource: clearAccentSource
+        ? null
+        : (accentSource ?? this.accentSource),
     colorScheme: colorScheme ?? this.colorScheme,
     systemDark: systemDark ?? this.systemDark,
   );
@@ -106,13 +125,41 @@ final class AppThemeState {
       other is AppThemeState &&
           seed == other.seed &&
           accentFromCover == other.accentFromCover &&
+          accentSource == other.accentSource &&
           colorScheme == other.colorScheme &&
           systemDark == other.systemDark;
 
   @override
   int get hashCode =>
-      Object.hash(seed, accentFromCover, colorScheme, systemDark);
+      Object.hash(seed, accentFromCover, accentSource, colorScheme, systemDark);
 }
+
+/// Resolves the `0xRRGGBB` seed for [source] (Default / Cover / Wallpaper), or
+/// returns null to hold the current seed while waiting for an accent update.
+int? seedForAccentSource({
+  required AccentSource source,
+  required bool explicitSource,
+  required AccentState? accent,
+  required String? currentTrackKey,
+  required int? wallpaperSeed,
+  bool wallpaperResolved = true,
+}) => switch (source) {
+  AccentSource.defaultAccent =>
+    explicitSource
+        ? defaultAccentSeed
+        : seedForAccent(
+            accent: accent,
+            currentTrackKey: currentTrackKey,
+            accentFromCover: false,
+          ),
+  AccentSource.cover => seedForAccent(
+    accent: accent,
+    currentTrackKey: currentTrackKey,
+    accentFromCover: true,
+  ),
+  AccentSource.wallpaper =>
+    wallpaperResolved ? (wallpaperSeed ?? defaultAccentSeed) : null,
+};
 
 /// The seed Rust's `scheme_seed` derives for [accent], or null to keep the
 /// current seed (no accent reported yet).
@@ -165,15 +212,67 @@ final class AppThemeController extends Notifier<AppThemeState> {
   AppThemeState build() {
     ref.onDispose(() => _disposed = true);
     ref.listen<ProjectionState>(projectionProvider, _onProjection);
+    ref.listen<AccentSource?>(accentSourceProvider, _onAccentSource);
+    ref.listen<WallpaperAccentState>(
+      wallpaperAccentProvider,
+      _onWallpaperAccent,
+    );
     // A snapshot may already exist when this provider is first read; sync
     // after the build returns (state does not exist yet inside build, so a
     // fireImmediately listener would throw).
     scheduleMicrotask(() {
       if (!_disposed) {
+        _onAccentSource(null, ref.read(accentSourceProvider));
         _onProjection(null, ref.read(projectionProvider));
       }
     });
     return AppThemeState.fromSetup(_initial);
+  }
+
+  void _syncWallpaperWatcher(AccentSource effective) {
+    ref
+        .read(wallpaperAccentProvider.notifier)
+        .setActive(effective == AccentSource.wallpaper);
+  }
+
+  void _onAccentSource(AccentSource? previous, AccentSource? next) {
+    final AppSnapshot? snapshot = ref.read(snapshotProvider);
+    final AccentSource effective = AccentSource.resolve(
+      override: next,
+      accentFromCover: state.accentFromCover,
+    );
+    _syncWallpaperWatcher(effective);
+    final WallpaperAccentState wallpaper = ref.read(wallpaperAccentProvider);
+    final int? seed = seedForAccentSource(
+      source: effective,
+      explicitSource: next != null,
+      accent: snapshot?.platform.accent,
+      currentTrackKey: snapshot?.playback.current?.key,
+      wallpaperSeed: wallpaper.seed,
+      wallpaperResolved: wallpaper.resolved,
+    );
+    final AppThemeState updated = state.copyWith(
+      seed: seed ?? state.seed,
+      accentSource: next,
+      clearAccentSource: next == null,
+    );
+    if (updated != state) {
+      state = updated;
+    }
+  }
+
+  void _onWallpaperAccent(
+    WallpaperAccentState? previous,
+    WallpaperAccentState next,
+  ) {
+    if (state.effectiveAccentSource != AccentSource.wallpaper ||
+        !next.resolved) {
+      return;
+    }
+    final int nextSeed = next.seed ?? defaultAccentSeed;
+    if (nextSeed != state.seed) {
+      state = state.copyWith(seed: nextSeed);
+    }
   }
 
   void _onProjection(ProjectionState? previous, ProjectionState next) {
@@ -181,10 +280,14 @@ final class AppThemeController extends Notifier<AppThemeState> {
     if (snapshot == null) {
       return;
     }
-    final int? seed = seedForAccent(
+    final WallpaperAccentState wallpaper = ref.read(wallpaperAccentProvider);
+    final int? seed = seedForAccentSource(
+      source: state.effectiveAccentSource,
+      explicitSource: state.accentSource != null,
       accent: snapshot.platform.accent,
       currentTrackKey: snapshot.playback.current?.key,
-      accentFromCover: state.accentFromCover,
+      wallpaperSeed: wallpaper.seed,
+      wallpaperResolved: wallpaper.resolved,
     );
     final AppThemeState updated = state.copyWith(
       seed: seed ?? state.seed,
@@ -215,14 +318,26 @@ final class AppThemeController extends Notifier<AppThemeState> {
         return;
       }
       final AppSnapshot? snapshot = ref.read(snapshotProvider);
-      final int? seed = seedForAccent(
+      final AccentSource? override = ref.read(accentSourceProvider);
+      final AccentSource effective = AccentSource.resolve(
+        override: override,
+        accentFromCover: prefs.accentFromCover,
+      );
+      _syncWallpaperWatcher(effective);
+      final WallpaperAccentState wallpaper = ref.read(wallpaperAccentProvider);
+      final int? seed = seedForAccentSource(
+        source: effective,
+        explicitSource: override != null,
         accent: snapshot?.platform.accent,
         currentTrackKey: snapshot?.playback.current?.key,
-        accentFromCover: prefs.accentFromCover,
+        wallpaperSeed: wallpaper.seed,
+        wallpaperResolved: wallpaper.resolved,
       );
       state = state.copyWith(
         seed: seed ?? state.seed,
         accentFromCover: prefs.accentFromCover,
+        accentSource: override,
+        clearAccentSource: override == null,
         colorScheme: prefs.colorScheme,
         systemDark: snapshot?.platform.systemDark ?? state.systemDark,
       );

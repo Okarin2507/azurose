@@ -29,6 +29,8 @@ final class TrackTarget {
     this.onPlay,
     this.onAddToPlaylist,
     this.onRemoveFromPlaylist,
+    this.onMoveUp,
+    this.onMoveDown,
     this.onEditTags,
     this.playable = true,
     this.includePlaybackActions = true,
@@ -73,6 +75,10 @@ final class TrackTarget {
 
   /// Removes this row from the playlist it is shown in (playlist rows only).
   final VoidCallback? onRemoveFromPlaylist;
+
+  /// Moves this row up / down inside an editable playlist (null at edges or read-only).
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
 
   /// Opens the O5 tag editor for this track (WP5.6).
   final VoidCallback? onEditTags;

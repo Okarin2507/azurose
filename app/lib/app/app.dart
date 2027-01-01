@@ -7,6 +7,7 @@ import 'package:azurose/app/ios_shared_files.dart';
 import 'package:azurose/app/keyboard_dismiss.dart';
 import 'package:azurose/app/lifecycle.dart';
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/scaled_app_viewport.dart';
 import 'package:azurose/app/shutdown.dart';
 import 'package:azurose/app/system_ui.dart';
 import 'package:azurose/app/shell/app_snackbar_host.dart';
@@ -14,6 +15,7 @@ import 'package:azurose/app/shortcuts/app_shortcuts.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/app_language.dart';
+import 'package:azurose/core/state/app_scale.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/state_message.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
@@ -72,6 +74,8 @@ class AzuroseApp extends ConsumerWidget {
     final AppThemeState effective = ref.watch(appThemeProvider(themeSetup));
     // WP5.17: the UI language is UI state (`ui.locale`); null follows the system.
     final Locale? locale = ref.watch(appLanguageProvider).locale;
+    // User-configurable interface scale (`ui.appScale`, 80%–125%).
+    final double appScale = ref.watch(appScaleProvider);
     // WP5.8 power tier: animations follow the setting, the announced render tier
     // (power-saver pauses them, legacy parity) and the system's reduce-motion flag.
     // The engine already applies the tier's poll interval and scan threads; the
@@ -104,66 +108,69 @@ class AzuroseApp extends ConsumerWidget {
     final ThemeData dark = _themeCache.dark!;
     return AppShutdownObserver(
       child: AppLifecycleObserver(
-        child: MaterialApp.router(
-          onGenerateTitle: (BuildContext context) =>
-              AppLocalizations.of(context).appTitle,
-          theme: light,
-          darkTheme: dark,
-          // Decision #7 ([MOT-01]): skip the root 200ms AnimatedTheme rebuild storm on every
-          // track change; prominent player surfaces (FullPlayerBackdrop, PlayerBar) animate
-          // their colours locally without rebuilding the entire widget tree at 60–360 fps.
-          themeAnimationDuration: Duration.zero,
-          themeMode: switch (effective.colorScheme) {
-            ColorSchemePreference.system =>
-              effective.systemDark == null
-                  ? ThemeMode.system
-                  : effective.systemDark!
-                  ? ThemeMode.dark
-                  : ThemeMode.light,
-            ColorSchemePreference.dark => ThemeMode.dark,
-            ColorSchemePreference.light => ThemeMode.light,
-          },
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: locale,
-          routerConfig: ref.watch(routerProvider),
-          scrollBehavior: const AzuroseScrollBehavior(),
-          debugShowCheckedModeBanner: false,
-          // I2: WidgetsApp installs its own `Shortcuts` for the focus arrows. Ours must sit
-          // *below* it (inside the app), otherwise `DirectionalFocusIntent` wins and the transport
-          // bindings never fire. The builder wraps the Navigator, so every route is covered.
-          // `DefaultTextEditingShortcuts` sits *above* us (it is part of WidgetsApp); a text field
-          // keeps its editing keys because our tier-1 actions disable themselves when an
-          // interactive widget has focus, so the key falls through to the field.
-          // One snackbar host for every route, above the Navigator
-          // (WP5.3 review round 2, fix 3), inside the power-tier
-          // MediaQuery override (WP5.8).
-          builder: (BuildContext context, Widget? child) {
-            final MediaQueryData mediaQuery = MediaQuery.of(context);
-            final bool appVisible = AppLifecycleObserver.isVisibleOf(context);
-            // WP6.5: transparent system bars with icon brightness matching the
-            // active theme (light surfaces get dark icons, dark surfaces light).
-            return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: systemUiOverlayStyleFor(Theme.of(context).brightness),
-              child: MediaQuery(
-                data: mediaQuery.copyWith(
-                  disableAnimations:
-                      mediaQuery.disableAnimations ||
-                      !animationsEnabled ||
-                      !appVisible,
-                ),
-                child: AppSnackBarHost(
-                  child: AppShortcuts(
-                    child: KeyboardDismiss(
-                      child: IosSharedFiles(
-                        child: child ?? const SizedBox.shrink(),
+        child: ScaledAppViewport(
+          scale: appScale,
+          child: MaterialApp.router(
+            onGenerateTitle: (BuildContext context) =>
+                AppLocalizations.of(context).appTitle,
+            theme: light,
+            darkTheme: dark,
+            // Decision #7 ([MOT-01]): skip the root 200ms AnimatedTheme rebuild storm on every
+            // track change; prominent player surfaces (FullPlayerBackdrop, PlayerBar) animate
+            // their colours locally without rebuilding the entire widget tree at 60–360 fps.
+            themeAnimationDuration: Duration.zero,
+            themeMode: switch (effective.colorScheme) {
+              ColorSchemePreference.system =>
+                effective.systemDark == null
+                    ? ThemeMode.system
+                    : effective.systemDark!
+                    ? ThemeMode.dark
+                    : ThemeMode.light,
+              ColorSchemePreference.dark => ThemeMode.dark,
+              ColorSchemePreference.light => ThemeMode.light,
+            },
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: locale,
+            routerConfig: ref.watch(routerProvider),
+            scrollBehavior: const AzuroseScrollBehavior(),
+            debugShowCheckedModeBanner: false,
+            // I2: WidgetsApp installs its own `Shortcuts` for the focus arrows. Ours must sit
+            // *below* it (inside the app), otherwise `DirectionalFocusIntent` wins and the transport
+            // bindings never fire. The builder wraps the Navigator, so every route is covered.
+            // `DefaultTextEditingShortcuts` sits *above* us (it is part of WidgetsApp); a text field
+            // keeps its editing keys because our tier-1 actions disable themselves when an
+            // interactive widget has focus, so the key falls through to the field.
+            // One snackbar host for every route, above the Navigator
+            // (WP5.3 review round 2, fix 3), inside the power-tier
+            // MediaQuery override (WP5.8).
+            builder: (BuildContext context, Widget? child) {
+              final MediaQueryData mediaQuery = MediaQuery.of(context);
+              final bool appVisible = AppLifecycleObserver.isVisibleOf(context);
+              // WP6.5: transparent system bars with icon brightness matching the
+              // active theme (light surfaces get dark icons, dark surfaces light).
+              return AnnotatedRegion<SystemUiOverlayStyle>(
+                value: systemUiOverlayStyleFor(Theme.of(context).brightness),
+                child: MediaQuery(
+                  data: mediaQuery.copyWith(
+                    disableAnimations:
+                        mediaQuery.disableAnimations ||
+                        !animationsEnabled ||
+                        !appVisible,
+                  ),
+                  child: AppSnackBarHost(
+                    child: AppShortcuts(
+                      child: KeyboardDismiss(
+                        child: IosSharedFiles(
+                          child: child ?? const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

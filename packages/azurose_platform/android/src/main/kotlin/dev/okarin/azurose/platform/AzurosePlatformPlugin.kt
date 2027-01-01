@@ -2,6 +2,7 @@ package dev.okarin.azurose.platform
 
 import android.Manifest
 import android.app.Activity
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -352,6 +353,7 @@ class AzurosePlatformPlugin :
                 "engineInstanceId" -> result.success(engineInstanceId().toLong())
                 "checkPermissions" -> checkPermissions(result)
                 "requestPermissions" -> requestPermissions(result)
+                "getWallpaperAccentColor" -> getWallpaperAccentColor(result)
                 "signInYtm" -> signInYtm(result)
                 "pickAndroidDocuments" -> {
                     val kind = call.argument<String>("kind")
@@ -423,6 +425,36 @@ class AzurosePlatformPlugin :
 
         private fun startService() {
             startMediaService()
+        }
+
+        private fun getWallpaperAccentColor(result: Result) {
+            val activeContext = activity ?: if (::appContext.isInitialized) appContext else null
+            runOnIo {
+                val color = activeContext?.let { readWallpaperAccentColor(it) }
+                runOnMain { result.success(color) }
+            }
+        }
+
+        private fun readWallpaperAccentColor(context: Context): Int? {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    return ContextCompat.getColor(
+                        context,
+                        android.R.color.system_accent1_500,
+                    ) and 0x00FFFFFF
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                runCatching {
+                    val colors = WallpaperManager.getInstance(context)
+                        .getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                    val argb = colors?.primaryColor?.toArgb()
+                    if (argb != null) {
+                        return argb and 0x00FFFFFF
+                    }
+                }
+            }
+            return null
         }
     }
 

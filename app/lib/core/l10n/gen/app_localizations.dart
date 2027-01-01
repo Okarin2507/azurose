@@ -1817,6 +1817,54 @@ abstract class AppLocalizations {
   /// **'Tint the app from the current album cover.'**
   String get settingsAccentFromCoverDescription;
 
+  /// Appearance setting label: pick Material 3 seed from default, cover, or wallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Material color source'**
+  String get settingsAccentSource;
+
+  /// One-line description of the Material color source setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Tint the app from the default palette, the playing cover, or your device wallpaper.'**
+  String get settingsAccentSourceDescription;
+
+  /// Material color source option: fixed default Azurose palette.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get settingsAccentSourceDefault;
+
+  /// Material color source option: extract accent from the playing cover.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover'**
+  String get settingsAccentSourceCover;
+
+  /// Material color source option: extract accent from the device wallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallpaper'**
+  String get settingsAccentSourceWallpaper;
+
+  /// Appearance setting label: uniform interface scaling.
+  ///
+  /// In en, this message translates to:
+  /// **'Interface scale'**
+  String get settingsAppScale;
+
+  /// One-line description of the interface scale setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale the interface to fit your screen without breaking the layout.'**
+  String get settingsAppScaleDescription;
+
+  /// Button to reset interface scale back to 100%.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get settingsAppScaleReset;
+
   /// Appearance setting label: interface animations (UX_SPEC §6.2 group 5).
   ///
   /// In en, this message translates to:

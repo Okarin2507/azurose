@@ -7,6 +7,7 @@ library;
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/platform/wallpaper_accent.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -105,6 +106,9 @@ class _AppLifecycleObserverState extends ConsumerState<AppLifecycleObserver>
     if (mode != _lastSent) {
       _lastSent = mode;
       ref.read(bridgeProvider).setTickMode(mode).ignore();
+    }
+    if (state == AppLifecycleState.resumed && !fromInit) {
+      ref.read(wallpaperAccentProvider.notifier).refreshIfActive();
     }
 
     // Treat null (early startup / widget tests) as visible so tickers keep running.

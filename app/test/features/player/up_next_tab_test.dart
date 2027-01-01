@@ -110,9 +110,9 @@ Future<(FakeBridge, ProviderContainer)> _pumpUpNext(
 List<BridgeCall> _calls(FakeBridge bridge, String name) =>
     bridge.calls.where((BridgeCall call) => call.name == name).toList();
 
-Finder _handleFor(QueueRef ref) => find.descendant(
+Finder _rowFor(QueueRef ref) => find.descendant(
   of: find.byKey(ValueKey<QueueRef>(ref)),
-  matching: find.byIcon(AzuroseIcons.dragIndicator),
+  matching: find.byType(ListTile),
 );
 
 /// Focuses the given queue row's ListTile (its keyboard owner).
@@ -195,12 +195,15 @@ void main() {
       tester,
     );
 
+    expect(find.byIcon(AzuroseIcons.dragIndicator), findsNothing);
+    expect(find.byIcon(AzuroseIcons.delete), findsNothing);
+
     final double rowHeight =
         tester.getCenter(find.text('User Two')).dy -
         tester.getCenter(find.text('User One')).dy;
     await _dragDownBy(
       tester,
-      _handleFor(const QueueRef(section: QueueSection.playNext, index: 0)),
+      _rowFor(const QueueRef(section: QueueSection.playNext, index: 0)),
       rowHeight * 0.6,
     );
 
@@ -244,7 +247,7 @@ void main() {
 
     final TestGesture gesture = await tester.startGesture(
       tester.getCenter(
-        _handleFor(const QueueRef(section: QueueSection.playNext, index: 0)),
+        _rowFor(const QueueRef(section: QueueSection.playNext, index: 0)),
       ),
     );
     await tester.pump(const Duration(milliseconds: 600));

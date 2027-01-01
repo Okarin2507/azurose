@@ -38,6 +38,10 @@ abstract final class AndroidPlatform {
   static Future<AndroidPermissions?> requestPermissions() =>
       AzurosePlatform.requestPermissions();
 
+  /// Reads Android's wallpaper / Material You accent colour (`0xRRGGBB`), or null.
+  static Future<int?> getWallpaperAccentColor() =>
+      AzurosePlatform.getWallpaperAccentColor();
+
   /// Runs the embedded YouTube Music sign-in WebView; null when cancelled or absent.
   static Future<String?> signInYtm() => AzurosePlatform.signInYtm();
 

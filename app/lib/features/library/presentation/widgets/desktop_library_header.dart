@@ -35,6 +35,7 @@ class DesktopLibraryHeader extends StatelessWidget {
     this.onViewModeChanged,
     this.showPlayButtons = false,
     this.showPlayButton = true,
+    this.showShuffleButton = true,
     this.playEnabled = false,
     this.playTooltip = '',
     this.shuffleTooltip = '',
@@ -57,6 +58,7 @@ class DesktopLibraryHeader extends StatelessWidget {
   final ValueChanged<LibraryViewMode>? onViewModeChanged;
   final bool showPlayButtons;
   final bool showPlayButton;
+  final bool showShuffleButton;
   final bool playEnabled;
   final String playTooltip;
   final String shuffleTooltip;
@@ -151,7 +153,8 @@ class DesktopLibraryHeader extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 40),
             child: Row(
               children: <Widget>[
-                if (showPlayButtons) ...<Widget>[
+                if (showPlayButtons &&
+                    (showPlayButton || showShuffleButton)) ...<Widget>[
                   if (compactHeader) ...<Widget>[
                     if (showPlayButton) ...<Widget>[
                       IconButton.filled(
@@ -159,13 +162,14 @@ class DesktopLibraryHeader extends StatelessWidget {
                         onPressed: playEnabled ? onPlay : null,
                         icon: const Icon(AzuroseIcons.playArrow),
                       ),
-                      const SizedBox(width: 4),
+                      if (showShuffleButton) const SizedBox(width: 4),
                     ],
-                    IconButton.filledTonal(
-                      tooltip: shuffleTooltip,
-                      onPressed: playEnabled ? onShuffle : null,
-                      icon: const Icon(AzuroseIcons.shuffle),
-                    ),
+                    if (showShuffleButton)
+                      IconButton.filledTonal(
+                        tooltip: shuffleTooltip,
+                        onPressed: playEnabled ? onShuffle : null,
+                        icon: const Icon(AzuroseIcons.shuffle),
+                      ),
                   ] else ...<Widget>[
                     if (showPlayButton) ...<Widget>[
                       Tooltip(
@@ -176,22 +180,23 @@ class DesktopLibraryHeader extends StatelessWidget {
                           label: Text(l10n.playerPlay),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      if (showShuffleButton) const SizedBox(width: 10),
                     ],
-                    Tooltip(
-                      message: shuffleTooltip,
-                      child: showPlayButton
-                          ? FilledButton.tonalIcon(
-                              onPressed: playEnabled ? onShuffle : null,
-                              icon: const Icon(AzuroseIcons.shuffle),
-                              label: Text(l10n.playerShuffle),
-                            )
-                          : FilledButton.icon(
-                              onPressed: playEnabled ? onShuffle : null,
-                              icon: const Icon(AzuroseIcons.shuffle),
-                              label: Text(l10n.playerShuffle),
-                            ),
-                    ),
+                    if (showShuffleButton)
+                      Tooltip(
+                        message: shuffleTooltip,
+                        child: showPlayButton
+                            ? FilledButton.tonalIcon(
+                                onPressed: playEnabled ? onShuffle : null,
+                                icon: const Icon(AzuroseIcons.shuffle),
+                                label: Text(l10n.playerShuffle),
+                              )
+                            : FilledButton.icon(
+                                onPressed: playEnabled ? onShuffle : null,
+                                icon: const Icon(AzuroseIcons.shuffle),
+                                label: Text(l10n.playerShuffle),
+                              ),
+                      ),
                   ],
                   const SizedBox(width: 10),
                 ],

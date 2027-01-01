@@ -36,6 +36,7 @@ class TrackRow extends StatefulWidget {
     this.menuController,
     this.actions = const <Widget>[],
     this.enableLongPressMenu = true,
+    this.enableLongPressSelection = true,
     this.focusNode,
     super.key,
   });
@@ -91,9 +92,14 @@ class TrackRow extends StatefulWidget {
   final List<Widget> actions;
 
   /// Whether long-pressing opens [menuController] when [onToggleSelected] is
-  /// null. Editable compact reorderable rows disable this so long-press starts
-  /// a drag instead of competing with the menu.
+  /// null. Editable reorderable rows disable this so long-press starts a drag
+  /// instead of competing with the menu.
   final bool enableLongPressMenu;
+
+  /// Whether long-pressing invokes [onToggleSelected]. Reorderable rows that
+  /// support keyboard `Space` selection disable this so long-press starts a
+  /// drag instead of competing with selection.
+  final bool enableLongPressSelection;
 
   /// Optional external focus node, so a list can own keyboard traversal.
   final FocusNode? focusNode;
@@ -215,7 +221,7 @@ class _TrackRowState extends State<TrackRow> {
   void _openMenu() => widget.menuController?.open();
 
   VoidCallback? get _longPress {
-    if (widget.onToggleSelected != null) {
+    if (widget.onToggleSelected != null && widget.enableLongPressSelection) {
       return widget.onToggleSelected;
     }
     if (!widget.enableLongPressMenu) {

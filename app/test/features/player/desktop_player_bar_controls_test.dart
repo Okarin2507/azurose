@@ -169,4 +169,24 @@ void main() {
       hasLength(3),
     );
   });
+
+  testWidgets(
+    'wide right cluster omits Lyrics button and keeps clean divider spacing',
+    (WidgetTester tester) async {
+      await pumpApp(tester, size: const Size(1440, 900), snapshot: _playing());
+
+      expect(_bar(find.byIcon(AzuroseIcons.lyrics)), findsNothing);
+      expect(_bar(find.byIcon(AzuroseIcons.playlistAdd)), findsOneWidget);
+      expect(_bar(find.byIcon(AzuroseIcons.queueMusic)), findsOneWidget);
+      expect(_bar(find.byIcon(AzuroseIcons.tune)), findsOneWidget);
+      expect(_bar(find.byIcon(AzuroseIcons.openInFull)), findsOneWidget);
+
+      // Volume slider right edge should stay well clear of the Add to playlist button.
+      final Rect volumeRect = tester.getRect(_bar(find.byType(Slider)).at(1));
+      final Rect addPlRect = tester.getRect(
+        _bar(find.byIcon(AzuroseIcons.playlistAdd)),
+      );
+      expect(addPlRect.left - volumeRect.right, greaterThanOrEqualTo(24));
+    },
+  );
 }

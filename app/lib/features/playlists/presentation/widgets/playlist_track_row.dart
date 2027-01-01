@@ -1,8 +1,7 @@
-/// One S6 track row (UX_SPEC §4.4): number, title, a drag handle and a remove button on editable
-/// playlists, plus the shared Track catalogue menu.
-///
-/// The handle exists only on a custom playlist and Favorites; a smart playlist's order comes from
-/// its rules, so its rows are read-only (no handle, no remove).
+/// One S6 track row (UX_SPEC §4.4): number, title, duration and the shared Track
+/// catalogue menu (`⋮`). Editable playlists reorder by press-and-hold drag on
+/// the row, keyboard (`Alt+↑`/`Alt+↓`), or Move up/down and Remove in `⋮`.
+/// Smart playlists are read-only.
 library;
 
 import 'package:azurose/core/actions/action_targets.dart';
@@ -18,8 +17,6 @@ import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
 import 'package:azurose/features/playlists/presentation/widgets/add_to_playlist_dialog.dart';
 import 'package:azurose/features/tag_editor/tag_editor.dart';
-import 'package:azurose_ui/adaptive/window_size_class.dart';
-import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/track_row.dart' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,9 +64,6 @@ class PlaylistTrackRow extends ConsumerWidget {
     final bool unsupported = isIosUnsupportedTrack(caps, track);
     final List<String> keys = <String>[track.key];
     final bool editable = !playlist.isSmart;
-    final bool compact =
-        WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
-        WindowSizeClass.compact;
     final TagEditorSeed seed = TagEditorSeed(
       title: track.title,
       artist: track.artist,
@@ -79,24 +73,6 @@ class PlaylistTrackRow extends ConsumerWidget {
       disc: track.discNumber > 0 ? track.discNumber : null,
     );
     void editTags() => showTagEditor(context, paths: keys, seed: seed);
-    final Widget? handle = editable && !compact
-        ? ReorderableDragStartListener(
-            index: index,
-            child: Tooltip(
-              message: l10n.playlistReorderHandle,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Icon(
-                  AzuroseIcons.dragIndicator,
-                  size: 20,
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                ),
-              ),
-            ),
-          )
-        : null;
     final Widget row = ui.TrackRow(
       title: track.title,
       subtitle: iosTrackSubtitle(
@@ -111,22 +87,7 @@ class PlaylistTrackRow extends ConsumerWidget {
       onTap: unsupported ? null : onTap,
       onPlay: unsupported ? null : onTap,
       menuController: menuController,
-      enableLongPressMenu: !(compact && editable),
-      actions: compact
-          ? const <Widget>[]
-          : <Widget>[
-              ?handle,
-              if (onRemove != null)
-                IconButton(
-                  icon: Icon(
-                    AzuroseIcons.delete,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  iconSize: 18,
-                  tooltip: l10n.actionRemoveFromPlaylist,
-                  onPressed: onRemove,
-                ),
-            ],
+      enableLongPressMenu: !editable,
       menu: ActionMenuButton(
         controller: menuController,
         tooltip: l10n.actionMoreOptions,
@@ -150,6 +111,8 @@ class PlaylistTrackRow extends ConsumerWidget {
             onAddToPlaylist: () =>
                 showAddToPlaylist(context, ref, trackKeys: keys),
             onRemoveFromPlaylist: onRemove,
+            onMoveUp: onMoveUp,
+            onMoveDown: onMoveDown,
             onEditTags: editTags,
             onGoToArtist: track.artistKey == null
                 ? null
@@ -177,7 +140,7 @@ class PlaylistTrackRow extends ConsumerWidget {
       child: IosTrackSupport(
         unsupported: unsupported,
         label: l10n.iosUnsupportedFormatLabel,
-        child: compact && editable
+        child: editable
             ? ReorderableDelayedDragStartListener(index: index, child: row)
             : row,
       ),

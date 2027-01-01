@@ -135,13 +135,12 @@ Future<_Harness> _pump(
   return _Harness(bridge, container);
 }
 
-/// Rows scroll a reorderable list with a real gesture: small steps keep the
-/// drag recognizer alive.
-Future<void> _dragHandle(WidgetTester tester, Offset offset) async {
-  final Finder handle = find.byTooltip('Drag to reorder').first;
-  final Offset from = tester.getCenter(handle);
+/// Rows reorder by press-and-hold drag (`ReorderableDelayedDragStartListener`):
+/// hold past `kLongPressTimeout`, then drag in stepped moves.
+Future<void> _dragRow(WidgetTester tester, String title, Offset offset) async {
+  final Offset from = tester.getCenter(find.text(title).first);
   final TestGesture gesture = await tester.startGesture(from);
-  await tester.pump();
+  await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
   for (int step = 1; step <= 8; step++) {
     await gesture.moveTo(Offset.lerp(from, from + offset, step / 8)!);
     await tester.pump();
@@ -202,7 +201,7 @@ void main() {
     expect(args['start'], 1);
   });
 
-  testWidgets('removing a row offers Undo that restores the order', (
+  testWidgets('hovering a row shows only the ⋮ menu and remove offers Undo', (
     WidgetTester tester,
   ) async {
     final _Harness harness = await _pump(
@@ -211,7 +210,14 @@ void main() {
     );
 
     await _hover(tester, 'One');
-    await tester.tap(find.byTooltip('Remove from this playlist').first);
+    expect(find.byTooltip('Drag to reorder'), findsNothing);
+    expect(find.byTooltip('Remove from this playlist'), findsNothing);
+
+    // The header menu is index 0; row 1's ⋮ button is index 1.
+    await tester.tap(find.byTooltip('More options').at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Move down'), findsOneWidget);
+    await tester.tap(find.text('Remove from this playlist'));
     await tester.pumpAndSettle();
 
     expect(
@@ -248,8 +254,7 @@ void main() {
       playlist: const PlaylistRef.custom(7),
     );
 
-    await _hover(tester, 'One');
-    await _dragHandle(tester, const Offset(0, 120));
+    await _dragRow(tester, 'One', const Offset(0, 120));
 
     final BridgeCall call = _calls(harness.bridge, 'setPlaylistOrder').single;
     expect(call.argument, <String, Object>{
@@ -258,16 +263,17 @@ void main() {
     });
   });
 
-  testWidgets('the custom header omits playlist badge, duplicate rename button, and export', (
-    WidgetTester tester,
-  ) async {
-    await _pump(tester, playlist: const PlaylistRef.custom(7));
+  testWidgets(
+    'the custom header omits playlist badge, duplicate rename button, and export',
+    (WidgetTester tester) async {
+      await _pump(tester, playlist: const PlaylistRef.custom(7));
 
-    expect(find.text('Playlist'), findsNothing);
-    expect(find.byTooltip('Add to queue'), findsOneWidget);
-    expect(find.byTooltip('Rename'), findsNothing);
-    expect(find.byTooltip('Export as M3U8'), findsNothing);
-  });
+      expect(find.text('Playlist'), findsNothing);
+      expect(find.byTooltip('Add to queue'), findsOneWidget);
+      expect(find.byTooltip('Rename'), findsNothing);
+      expect(find.byTooltip('Export as M3U8'), findsNothing);
+    },
+  );
 
   testWidgets('the compact playlist header stacks cleanly without overflow', (
     WidgetTester tester,
@@ -363,8 +369,7 @@ void main() {
       playlist: const PlaylistRef.liked(),
     );
 
-    await _hover(tester, 'One');
-    await _dragHandle(tester, const Offset(0, 120));
+    await _dragRow(tester, 'One', const Offset(0, 120));
 
     expect(_calls(harness.bridge, 'setLikedOrder').single.argument, <String>[
       '/music/two.flac',

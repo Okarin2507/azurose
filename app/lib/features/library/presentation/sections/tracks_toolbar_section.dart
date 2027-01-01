@@ -1,5 +1,5 @@
 /// The Tracks tab's toolbar block (UX_SPEC §4.2): the shared `LibraryToolbar`
-/// wired to the tracks notifier, with Play/Shuffle over the shown tracks.
+/// wired to the tracks notifier, with Play over the shown tracks.
 library;
 
 import 'dart:async';
@@ -14,7 +14,7 @@ import 'package:azurose/features/library/presentation/widgets/library_toolbar.da
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Filter, chips, sort and Play/Shuffle for the Tracks tab.
+/// Filter, chips, sort and Play for the Tracks tab.
 class TracksToolbarSection extends ConsumerWidget {
   const TracksToolbarSection({
     required this.state,
@@ -62,39 +62,26 @@ class TracksToolbarSection extends ConsumerWidget {
       LibraryToolbarChip.dsd: filter.dsd,
       LibraryToolbarChip.recentlyAdded: filter.recentlyAdded,
     };
-    void onChipChanged(LibraryToolbarChip chip, bool selected) => setFilter(
-      switch (chip) {
-        LibraryToolbarChip.favorites => filter.copyWith(favorites: selected),
-        LibraryToolbarChip.hiRes => filter.copyWith(hiRes: selected),
-        LibraryToolbarChip.lossless => filter.copyWith(lossless: selected),
-        LibraryToolbarChip.dsd => filter.copyWith(dsd: selected),
-        LibraryToolbarChip.recentlyAdded => filter.copyWith(
-          recentlyAdded: selected,
-        ),
-      },
-    );
+    void onChipChanged(LibraryToolbarChip chip, bool selected) =>
+        setFilter(switch (chip) {
+          LibraryToolbarChip.favorites => filter.copyWith(favorites: selected),
+          LibraryToolbarChip.hiRes => filter.copyWith(hiRes: selected),
+          LibraryToolbarChip.lossless => filter.copyWith(lossless: selected),
+          LibraryToolbarChip.dsd => filter.copyWith(dsd: selected),
+          LibraryToolbarChip.recentlyAdded => filter.copyWith(
+            recentlyAdded: selected,
+          ),
+        });
     final bool playEnabled = state.total > 0;
     final String playTooltip = state.total == 0
         ? l10n.libraryNothingToPlay
         : l10n.libraryPlayTracksShown(state.total);
-    final String shuffleTooltip = state.total == 0
-        ? l10n.libraryNothingToPlay
-        : l10n.libraryShuffleTracksShown(state.total);
     void onPlay() => ref
         .read(libraryPlaybackProvider)
         .playScope(
           const TrackScope.all(),
           sort: state.sort,
           filter: state.filter,
-        )
-        .ignore();
-    void onShuffle() => ref
-        .read(libraryPlaybackProvider)
-        .playScope(
-          const TrackScope.all(),
-          sort: state.sort,
-          filter: state.filter,
-          shuffle: true,
         )
         .ignore();
 
@@ -113,11 +100,10 @@ class TracksToolbarSection extends ConsumerWidget {
         chipStates: chipStates,
         onChipChanged: onChipChanged,
         showPlayButtons: true,
+        showShuffleButton: false,
         playEnabled: playEnabled,
         playTooltip: playTooltip,
-        shuffleTooltip: shuffleTooltip,
         onPlay: onPlay,
-        onShuffle: onShuffle,
       );
     }
     return LibraryToolbar(
@@ -137,11 +123,10 @@ class TracksToolbarSection extends ConsumerWidget {
       chipStates: chipStates,
       onChipChanged: onChipChanged,
       showPlayButtons: true,
+      showShuffleButton: false,
       playEnabled: playEnabled,
       playTooltip: playTooltip,
-      shuffleTooltip: shuffleTooltip,
       onPlay: onPlay,
-      onShuffle: onShuffle,
     );
   }
 }
