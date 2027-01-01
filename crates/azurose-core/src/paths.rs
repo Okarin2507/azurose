@@ -130,15 +130,32 @@ fn is_temp_cover_name(name: &str) -> bool {
     name.contains(".tmp") || name.ends_with(".resync-old") || name.ends_with(".shrink-tmp")
 }
 
+/// Threshold (UTF-16 code units) above which a Windows absolute path is promoted to
+/// extended-length verbatim syntax (`\\?\C:\…` or `\\?\UNC\…`) for Win32 file I/O.
+/// 248 is `MAX_PATH` (260) minus the 12-character 8.3 directory reserve.
+const WINDOWS_LONG_PATH_THRESHOLD: usize = 248;
+
 /// Strips Windows extended-length verbatim prefixes (`\\?\C:\...` -> `C:\...`,
 /// `\\?\UNC\server\share` -> `\\server\share`) from a string slice when present.
+/// Lowercase ASCII drive letters inside a `\\?\` prefix are uppercased so stored IDs use a
+/// single canonical spelling (ADR 0002).
 pub(crate) fn strip_windows_verbatim_str(raw: &str) -> std::borrow::Cow<'_, str> {
-    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
-        return std::borrow::Cow::Owned(format!(r"\\{rest}"));
+    if raw
+        .as_bytes()
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case(br"\\?\UNC\"))
+    {
+        return std::borrow::Cow::Owned(format!(r"\\{}", &raw[8..]));
     }
     if let Some(rest) = raw.strip_prefix(r"\\?\") {
         let b = rest.as_bytes();
         if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+            if b[0].is_ascii_lowercase() {
+                let mut out = String::with_capacity(rest.len());
+                out.push((b[0] as char).to_ascii_uppercase());
+                out.push_str(&rest[1..]);
+                return std::borrow::Cow::Owned(out);
+            }
             return std::borrow::Cow::Borrowed(rest);
         }
     }
@@ -155,10 +172,174 @@ pub fn strip_windows_verbatim(path: &Path) -> PathBuf {
     }
 }
 
+/// Formats an absolute Windows path with a `\\?\` (or `\\?\UNC\`) extended-length prefix when it
+/// reaches [`WINDOWS_LONG_PATH_THRESHOLD`] UTF-16 code units, resolving `.` / `..` segments and
+/// normalizing `/` to `\` (Win32 disables automatic lexical normalization for `\\?\` paths).
+/// Short paths, relative paths, already-verbatim paths, and non-Windows paths are returned
+/// unchanged.
+pub fn to_windows_long_path_str(raw: &str) -> std::borrow::Cow<'_, str> {
+    if raw.starts_with(r"\\?\") || raw.starts_with(r"\\.\") {
+        return std::borrow::Cow::Borrowed(raw);
+    }
+    if raw.encode_utf16().count() < WINDOWS_LONG_PATH_THRESHOLD {
+        return std::borrow::Cow::Borrowed(raw);
+    }
+    if let Some(unc_body) = raw.strip_prefix(r"\\").or_else(|| raw.strip_prefix("//")) {
+        let mut parts = unc_body.split(['\\', '/']).filter(|s| !s.is_empty());
+        let (Some(server), Some(share)) = (parts.next(), parts.next()) else {
+            return std::borrow::Cow::Borrowed(raw);
+        };
+        let mut rel: Vec<&str> = Vec::new();
+        for seg in parts {
+            match seg {
+                "." => {}
+                ".." => {
+                    rel.pop();
+                }
+                other => rel.push(other),
+            }
+        }
+        let mut out = format!(r"\\?\UNC\{server}\{share}");
+        for seg in rel {
+            out.push('\\');
+            out.push_str(seg);
+        }
+        return std::borrow::Cow::Owned(out);
+    }
+    let b = raw.as_bytes();
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/') {
+        let drive = (b[0] as char).to_ascii_uppercase();
+        let mut rel: Vec<&str> = Vec::new();
+        for seg in raw[3..].split(['\\', '/']) {
+            match seg {
+                "" | "." => {}
+                ".." => {
+                    rel.pop();
+                }
+                other => rel.push(other),
+            }
+        }
+        let mut out = format!(r"\\?\{drive}:\");
+        out.push_str(&rel.join(r"\"));
+        return std::borrow::Cow::Owned(out);
+    }
+    std::borrow::Cow::Borrowed(raw)
+}
+
+/// Returns a path safe for OS filesystem calls (`std::fs::*`), promoting long Windows absolute
+/// paths (>= 248 UTF-16 units) to `\\?\` verbatim syntax on Windows so I/O succeeds even when
+/// `LongPathsEnabled` is unset in the registry. Zero-allocation borrow on Unix and short paths.
+pub fn os_fs_path(path: &Path) -> std::borrow::Cow<'_, Path> {
+    #[cfg(windows)]
+    {
+        if let Some(raw) = path.to_str()
+            && let std::borrow::Cow::Owned(extended) = to_windows_long_path_str(raw)
+        {
+            return std::borrow::Cow::Owned(PathBuf::from(extended));
+        }
+        std::borrow::Cow::Borrowed(path)
+    }
+    #[cfg(not(windows))]
+    {
+        std::borrow::Cow::Borrowed(path)
+    }
+}
+
 /// Canonicalizes `path` and strips Windows `\\?\` verbatim disk prefixes so stored track/folder
 /// IDs stay canonical `C:\…` paths (ADR 0002) instead of `\\?\C:\…`.
 pub fn canonicalize_clean(path: &Path) -> std::io::Result<PathBuf> {
-    std::fs::canonicalize(path).map(|canon| strip_windows_verbatim(&canon))
+    std::fs::canonicalize(os_fs_path(path).as_ref()).map(|canon| strip_windows_verbatim(&canon))
+}
+
+fn normalize_windows_compare_key(raw: &str) -> String {
+    let stripped = strip_windows_verbatim_str(raw);
+    let unc = stripped.starts_with(r"\\") || stripped.starts_with("//");
+    let body = if unc {
+        stripped.trim_start_matches(['\\', '/'])
+    } else {
+        stripped.as_ref()
+    };
+    let mut segs: Vec<String> = Vec::new();
+    for seg in body.split(['\\', '/']) {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            // Never pop the UNC `server`/`share` pair or a drive letter (`c:`).
+            let min_keep = if unc {
+                2
+            } else if segs.first().is_some_and(|s| {
+                let b = s.as_bytes();
+                b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+            }) {
+                1
+            } else {
+                0
+            };
+            if segs.len() > min_keep {
+                segs.pop();
+            }
+            continue;
+        }
+        segs.push(seg.to_lowercase());
+    }
+    if unc {
+        format!("//{}", segs.join("/"))
+    } else if stripped.starts_with(['\\', '/']) {
+        format!("/{}", segs.join("/"))
+    } else {
+        segs.join("/")
+    }
+}
+
+/// Windows path equality: strips `\\?\` verbatim prefixes, treats `/` and `\` identically, and
+/// compares case-insensitively.
+pub fn windows_paths_equal(a: &str, b: &str) -> bool {
+    normalize_windows_compare_key(a) == normalize_windows_compare_key(b)
+}
+
+/// Windows path prefix check (`path` equals or lies under `prefix`): strips `\\?\` verbatim
+/// prefixes, treats `/` and `\` identically, and compares case-insensitively on component
+/// boundaries.
+pub fn windows_path_starts_with(path: &str, prefix: &str) -> bool {
+    let p = normalize_windows_compare_key(path);
+    let pre = normalize_windows_compare_key(prefix);
+    if pre.is_empty() {
+        return false;
+    }
+    if p == pre {
+        return true;
+    }
+    if pre == "/" {
+        return p.starts_with('/');
+    }
+    p.len() > pre.len() && p.starts_with(&pre) && p.as_bytes()[pre.len()] == b'/'
+}
+
+/// Platform-aware path equality: case-insensitive and `\\?\`/separator-normalized on Windows;
+/// exact [`Path`] equality on Unix.
+pub fn paths_equal(a: &Path, b: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        windows_paths_equal(&a.to_string_lossy(), &b.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
+    }
+}
+
+/// Platform-aware path prefix check: case-insensitive and `\\?\`/separator-normalized on Windows;
+/// standard [`Path::starts_with`] on Unix.
+pub fn path_starts_with(path: &Path, prefix: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        windows_path_starts_with(&path.to_string_lossy(), &prefix.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        path.starts_with(prefix)
+    }
 }
 
 fn is_windows_drive_str(s: &str) -> bool {
@@ -287,14 +468,12 @@ impl CoverPaths {
     }
 
     /// Whether `path`'s parent directory is [`Self::cover_dir`], tolerating Windows `\\?\`
-    /// verbatim prefixes and `/` vs `\` separators.
+    /// verbatim prefixes, `/` vs `\` separators, and case-insensitive Windows paths.
     pub fn is_in_cover_dir(path: &Path) -> bool {
         let Some(parent) = path.parent() else {
             return false;
         };
-        let parent = strip_windows_verbatim(parent);
-        let cover_dir = strip_windows_verbatim(&Self::cover_dir());
-        parent == cover_dir
+        paths_equal(parent, &Self::cover_dir())
     }
 
     pub fn is_content_cover_file(path: &Path) -> bool {
@@ -563,5 +742,74 @@ mod tests {
         assert_eq!(resolve_app_dir(None, Some(env.clone()), default), env);
         assert_eq!(resolve_app_dir(None, Some(PathBuf::new()), default), default());
         assert_eq!(resolve_app_dir(None, None, default), default());
+    }
+
+    #[test]
+    fn windows_verbatim_and_long_paths_normalize_cleanly() {
+        assert_eq!(
+            strip_windows_verbatim_str(r"\\?\C:\Users\u\Music\01.flac").as_ref(),
+            r"C:\Users\u\Music\01.flac"
+        );
+        assert_eq!(
+            strip_windows_verbatim_str(r"\\?\c:\Users\u\Music\01.flac").as_ref(),
+            r"C:\Users\u\Music\01.flac"
+        );
+        assert_eq!(
+            strip_windows_verbatim_str(r"\\?\UNC\nas\Music\01.flac").as_ref(),
+            r"\\nas\Music\01.flac"
+        );
+
+        // Short paths stay unprefixed.
+        assert_eq!(
+            to_windows_long_path_str(r"C:\Users\u\Music\01.flac").as_ref(),
+            r"C:\Users\u\Music\01.flac"
+        );
+        // Paths at/above 248 UTF-16 code units get `\\?\`, normalized separators, and `.`/`..`
+        // resolved lexically so Win32 APIs accept them even when LongPathsEnabled=0.
+        let deep = format!(
+            "c:/Music/{}/./sub/../01.flac",
+            ["VeryLongFolderSegmentName"; 12].join("/")
+        );
+        let extended = to_windows_long_path_str(&deep);
+        assert!(extended.starts_with(r"\\?\C:\Music\"), "{extended}");
+        assert!(!extended.contains('/'), "{extended}");
+        assert!(!extended.contains(r"\..\"), "{extended}");
+        assert!(!extended.contains(r"\.\"), "{extended}");
+        assert!(extended.ends_with(r"\01.flac"), "{extended}");
+        // Already verbatim stays verbatim.
+        assert_eq!(to_windows_long_path_str(&extended).as_ref(), extended.as_ref());
+
+        // Long UNC path -> `\\?\UNC\server\share\...`.
+        let deep_unc = format!(
+            r"\\nas\Media\{}\01.flac",
+            ["VeryLongFolderSegmentName"; 12].join(r"\")
+        );
+        let extended_unc = to_windows_long_path_str(&deep_unc);
+        assert!(
+            extended_unc.starts_with(r"\\?\UNC\nas\Media\"),
+            "{extended_unc}"
+        );
+        // Stripping round-trips back to canonical path without `\\?\`.
+        assert_eq!(strip_windows_verbatim_str(&extended_unc).as_ref(), deep_unc);
+    }
+
+    #[test]
+    fn windows_path_compare_is_case_and_separator_insensitive() {
+        assert!(windows_paths_equal(
+            r"C:\Users\Okarin\Music\Album",
+            r"\\?\c:/users/okarin/music/album/"
+        ));
+        assert!(windows_paths_equal(
+            r"\\?\UNC\NAS\Music\A",
+            r"\\nas\music\a"
+        ));
+        assert!(windows_path_starts_with(
+            r"\\?\c:\Users\Okarin\Music\Album\01.flac",
+            r"C:\users\okarin\music"
+        ));
+        assert!(!windows_path_starts_with(
+            r"C:\Users\Okarin\Music2\01.flac",
+            r"C:\Users\Okarin\Music"
+        ));
     }
 }

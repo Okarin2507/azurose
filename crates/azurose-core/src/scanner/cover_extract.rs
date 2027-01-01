@@ -119,8 +119,9 @@ pub(super) fn find_and_save_cover(
             }
         }
         for image in images {
-            if fs::metadata(&image).is_ok_and(|meta| meta.len() <= MAX_COVER_FILE_BYTES)
-                && let Ok(bytes) = fs::read(&image)
+            let image_fs = crate::paths::os_fs_path(&image);
+            if fs::metadata(image_fs.as_ref()).is_ok_and(|meta| meta.len() <= MAX_COVER_FILE_BYTES)
+                && let Ok(bytes) = fs::read(image_fs.as_ref())
             {
                 data = Some(bytes);
                 break;

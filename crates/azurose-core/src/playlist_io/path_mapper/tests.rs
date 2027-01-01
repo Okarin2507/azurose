@@ -325,3 +325,38 @@ fn track_directly_at_a_root_needs_a_second_segment() {
         MapOutcome::Unmatched("root:r2/01.flac".to_owned())
     );
 }
+
+#[test]
+fn verbatim_and_unc_windows_paths_normalize_and_remap() {
+    assert_eq!(
+        normalize_path_segments(r"\\?\C:\Users\Okarin\Music\Artist\Album\01.flac"),
+        ["users", "okarin", "music", "artist", "album", "01.flac"]
+    );
+    assert_eq!(
+        normalize_path_segments(r"\\?\UNC\NAS\Music\Artist\Album\01.flac"),
+        ["nas", "music", "artist", "album", "01.flac"]
+    );
+
+    let win_local = mapper_for(
+        &[r"C:\Users\Okarin\Music\Artist\Album\01.flac"],
+        &["/home/okarin/Music"],
+    );
+    // Exact match ignores `\\?\`, drive/path casing, and slash direction.
+    assert_eq!(
+        win_local.map_id(r"\\?\c:\users\okarin\music\artist\album\01.FLAC"),
+        MapOutcome::Exact(r"C:\Users\Okarin\Music\Artist\Album\01.flac".to_owned())
+    );
+    assert_eq!(
+        win_local.map_id("c:/Users/okarin/Music/Artist/Album/01.flac"),
+        MapOutcome::Exact(r"C:\Users\Okarin\Music\Artist\Album\01.flac".to_owned())
+    );
+    // Verbatim source path maps to Linux library via suffix segments too.
+    let linux_local = mapper_for(
+        &["/home/okarin/Music/Artist/Album/01.flac"],
+        &[r"\\?\C:\Users\Okarin\Music"],
+    );
+    assert_eq!(
+        linux_local.map_id(r"\\?\C:\Users\Okarin\Music\Artist\Album\01.flac"),
+        MapOutcome::Remapped("/home/okarin/Music/Artist/Album/01.flac".to_owned())
+    );
+}

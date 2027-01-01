@@ -32,7 +32,8 @@ pub(crate) fn resolve_open_uri(raw: &str) -> Option<PathBuf> {
     } else {
         PathBuf::from(raw)
     };
-    path.exists()
+    azurose_core::paths::os_fs_path(&path)
+        .exists()
         .then(|| azurose_core::paths::canonicalize_clean(&path).unwrap_or(path))
 }
 
@@ -59,7 +60,10 @@ pub(crate) fn library_roots(folders: &[String], albums: &[Album]) -> Vec<PathBuf
     dirs.dedup();
     let mut roots: Vec<PathBuf> = Vec::new();
     for d in dirs {
-        if !roots.iter().any(|r| d.starts_with(r)) {
+        if !roots
+            .iter()
+            .any(|r| azurose_core::paths::path_starts_with(&d, r))
+        {
             roots.push(d);
         }
     }
@@ -316,7 +320,7 @@ impl Coordinator {
                 self.library.pending_full_rescan = false;
                 self.library
                     .pending_watch_paths
-                    .retain(|p| !roots.iter().any(|r| p.starts_with(r)));
+                    .retain(|p| !roots.iter().any(|r| azurose_core::paths::path_starts_with(p, r)));
                 self.start_scan_paths(roots, ScanKind::CoverResync, PrunePolicy::Never);
                 return;
             }
@@ -326,7 +330,7 @@ impl Coordinator {
             let roots = self.scan_roots();
             self.library
                 .pending_watch_paths
-                .retain(|p| !roots.iter().any(|r| p.starts_with(r)));
+                .retain(|p| !roots.iter().any(|r| azurose_core::paths::path_starts_with(p, r)));
             if !roots.is_empty() || self.external_feed_expected() {
                 self.start_scan_paths(roots, ScanKind::Manual, PrunePolicy::Safe);
                 return;
@@ -341,7 +345,7 @@ impl Coordinator {
             };
             self.library
                 .pending_watch_paths
-                .retain(|p| !roots.iter().any(|r| p.starts_with(r)));
+                .retain(|p| !roots.iter().any(|r| azurose_core::paths::path_starts_with(p, r)));
             self.start_scan_paths(roots, ScanKind::Startup, PrunePolicy::Safe);
             return;
         }

@@ -68,8 +68,17 @@ impl DirectoryWalker {
     }
 
     fn under_str(&self, id: &str, root: &str) -> bool {
-        let id = self.key_case.apply(id);
-        let root = self.key_case.apply(root.trim_end_matches(['/', '\\']));
+        let mut id = self
+            .key_case
+            .apply(crate::paths::strip_windows_verbatim_str(id).as_ref());
+        let mut root = self.key_case.apply(
+            crate::paths::strip_windows_verbatim_str(root)
+                .trim_end_matches(['/', '\\']),
+        );
+        if cfg!(windows) {
+            id = id.replace('\\', "/");
+            root = root.replace('\\', "/");
+        }
         id.len() > root.len()
             && id.starts_with(&root)
             && matches!(id.as_bytes().get(root.len()), Some(b'/') | Some(b'\\'))
@@ -86,28 +95,33 @@ impl TrackSource for DirectoryWalker {
             if cancel() {
                 state.interrupted = true;
             }
-            if root.is_dir() {
-                let dir = crate::paths::canonicalize_clean(root).unwrap_or_else(|_| root.clone());
-                if root != &dir {
-                    state.aliases.push((dir.clone(), root.clone()));
+            let root_fs = crate::paths::os_fs_path(root);
+            if root_fs.is_dir() {
+                let dir = crate::paths::canonicalize_clean(root).unwrap_or_else(|_| {
+                    crate::paths::strip_windows_verbatim(root)
+                });
+                let clean_root = crate::paths::strip_windows_verbatim(root);
+                if clean_root != dir {
+                    state.aliases.push((dir.clone(), clean_root.clone()));
                 }
                 // A cancelled walk still reports the root, so it can never prune: the coarse
                 // status below turns it into `Partial`.
-                dir_inputs.push((root.clone(), dir.clone()));
+                dir_inputs.push((clean_root, dir.clone()));
                 if !state.interrupted {
                     state.visit(&dir, true);
                 }
             } else if state.interrupted {
                 continue;
-            } else if root.is_file() {
+            } else if root_fs.is_file() {
                 if Scanner::is_audio_file(root) {
-                    let path =
-                        crate::paths::canonicalize_clean(root).unwrap_or_else(|_| root.clone());
+                    let path = crate::paths::canonicalize_clean(root)
+                        .unwrap_or_else(|_| crate::paths::strip_windows_verbatim(root));
                     state.push_file(&path);
                 }
             } else if root.is_absolute() {
                 // An absent root (a moved folder, an unmounted drive) makes its tracks suspect.
-                state.push_root(root, RootStatus::Absent);
+                let clean_root = crate::paths::strip_windows_verbatim(root);
+                state.push_root(&clean_root, RootStatus::Absent);
             }
         }
 
@@ -161,7 +175,12 @@ impl TrackSource for DirectoryWalker {
     }
 
     fn key(&self, id: &str) -> String {
-        self.key_case.apply(id)
+        if self.key_case == KeyCase::Insensitive {
+            self.key_case
+                .apply(crate::paths::strip_windows_verbatim_str(id).as_ref())
+        } else {
+            self.key_case.apply(id)
+        }
     }
 
     fn play_uri(&self, id: &str) -> Option<String> {
@@ -169,7 +188,7 @@ impl TrackSource for DirectoryWalker {
     }
 
     fn open(&self, id: &str) -> Option<fs::File> {
-        fs::File::open(id).ok()
+        fs::File::open(crate::paths::os_fs_path(Path::new(id)).as_ref()).ok()
     }
 
     fn stamp(&self, id: &str) -> Option<(i64, i64)> {
@@ -180,7 +199,7 @@ impl TrackSource for DirectoryWalker {
         if is_saf_path(id) || is_root_id(id) || !Path::new(id).is_absolute() {
             return Gone::Unknown;
         }
-        if Path::new(id).exists() {
+        if crate::paths::os_fs_path(Path::new(id)).exists() {
             Gone::Present
         } else {
             Gone::Gone
@@ -207,13 +226,13 @@ impl TrackSource for DirectoryWalker {
 /// track folder and the album folder (the parent of a `CD1`/`Disc 2` directory), like the 1.x
 /// scanner.
 pub(super) fn folder_image_files(folder: &str) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(folder) else {
+    let Ok(entries) = fs::read_dir(crate::paths::os_fs_path(Path::new(folder)).as_ref()) else {
         return Vec::new();
     };
     let mut images: Vec<(String, PathBuf)> = entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .map(|e| e.path())
+        .map(|e| crate::paths::strip_windows_verbatim(&e.path()))
         .filter(|p| PlaylistCovers::is_supported_ext(p))
         .filter_map(|p| {
             let stem = p.file_stem()?.to_str()?.to_ascii_lowercase();
@@ -483,7 +502,7 @@ impl WalkState {
     }
 
     fn visit(&mut self, dir: &Path, is_root: bool) {
-        match fs::read_dir(dir) {
+        match fs::read_dir(crate::paths::os_fs_path(dir).as_ref()) {
             Ok(entries) => {
                 let first_visit =
                     !is_root || dir_identity(dir).is_none_or(|id| self.visited_dirs.insert(id));
@@ -493,7 +512,7 @@ impl WalkState {
                     if !first_visit {
                         break;
                     }
-                    let path = entry.path();
+                    let path = crate::paths::strip_windows_verbatim(&entry.path());
                     let Ok(ft) = entry.file_type() else {
                         continue;
                     };

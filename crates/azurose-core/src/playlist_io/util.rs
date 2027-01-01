@@ -10,9 +10,10 @@ pub(crate) fn write_file_direct_or_cleanup(
     dest: &Path,
     write_fn: impl FnOnce(File) -> Result<(), PlaylistIoError>,
 ) -> Result<(), PlaylistIoError> {
-    let file = File::create(dest)?;
+    let dest_fs = crate::paths::os_fs_path(dest);
+    let file = File::create(dest_fs.as_ref())?;
     if let Err(err) = write_fn(file) {
-        let _ = fs::remove_file(dest);
+        let _ = fs::remove_file(dest_fs.as_ref());
         return Err(err);
     }
     Ok(())
