@@ -118,7 +118,9 @@ Future<String?> _readKdeWallpaper(String configHome, String home) async {
       await file.readAsString(),
       home: home,
     );
-    return candidate == null ? null : _resolveImageOrPackageDir(candidate);
+    return candidate == null
+        ? null
+        : await _resolveImageOrPackageDir(candidate);
   } on Object {
     return null;
   }
