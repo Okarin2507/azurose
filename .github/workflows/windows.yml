@@ -85,6 +85,83 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Verify Windows perf harness and budget checker (WP8.6)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          # 1. PowerShell AST syntax check for windows-measure.ps1 and package.ps1.
+          foreach ($script in @('tools\perf\windows-measure.ps1', 'packaging\windows\package.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              throw "PowerShell parse errors in ${script}: $($errors | Out-String)"
+            }
+          }
+          # 2. Budget checker unit self-test (Linux + Windows).
+          python tools\perf\check_budgets.py --self-test
+          # 3. Safety-guard checks: missing AZUROSE_APPDIR and real %APPDATA%\Azurose / %USERPROFILE%\.azurose must be rejected with exit 2.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $scratch = Join-Path $env:RUNNER_TEMP 'azurose-perf-selftest'
+          if (Test-Path $scratch) { Remove-Item -Recurse -Force $scratch }
+          New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+          $pwshExe = (Get-Process -Id $PID).Path
+          $scriptPath = (Resolve-Path 'tools\perf\windows-measure.ps1').Path
+          $origAppDir = $env:AZUROSE_APPDIR
+          try {
+            Remove-Item Env:AZUROSE_APPDIR -ErrorAction SilentlyContinue
+            $err1 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject1.csv') 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 2 -or $err1 -notmatch 'refusing to launch without AZUROSE_APPDIR') {
+              throw "Expected exit 2 (unset AZUROSE_APPDIR), got exit=${LASTEXITCODE}: $err1"
+            }
+
+            $env:AZUROSE_APPDIR = Join-Path $env:APPDATA 'Azurose'
+            $err2 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject2.csv') 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 2 -or $err2 -notmatch 'overlaps real user data') {
+              throw "Expected exit 2 (%APPDATA%\Azurose), got exit=${LASTEXITCODE}: $err2"
+            }
+
+            $env:AZUROSE_APPDIR = Join-Path $env:USERPROFILE '.azurose'
+            $err3 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject3.csv') 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 2 -or $err3 -notmatch 'overlaps real user data') {
+              throw "Expected exit 2 (%USERPROFILE%\.azurose), got exit=${LASTEXITCODE}: $err3"
+            }
+
+            $env:AZUROSE_APPDIR = '\\?\' + (Join-Path $env:APPDATA 'Azurose')
+            $err4 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject4.csv') 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 2 -or $err4 -notmatch 'overlaps real user data') {
+              throw "Expected exit 2 (\\?\ + %APPDATA%\Azurose), got exit=${LASTEXITCODE}: $err4"
+            }
+
+            # 4. Live 4-second smoke run with a synthetic first_frame emitter + check_budgets.py --platform windows.
+            $env:AZUROSE_APPDIR = $scratch
+            $csvPath = Join-Path $scratch 'smoke.csv'
+            $sumPath = Join-Path $scratch 'smoke.summary'
+            $childPath = Join-Path $scratch 'child.ps1'
+            @(
+              'Start-Sleep -Milliseconds 1000'
+              '$epochTicks = (New-Object System.DateTime(1970, 1, 1, 0, 0, 0, [System.DateTimeKind]::Utc)).Ticks'
+              '$ns = ([System.DateTime]::UtcNow.Ticks - $epochTicks) * 100L'
+              '[System.IO.File]::AppendAllText($env:AZUROSE_PERF_LOG, "first_frame $ns`n")'
+              'Start-Sleep -Seconds 10'
+            ) | Set-Content -LiteralPath $childPath -Encoding Ascii
+            $PSNativeCommandUseErrorActionPreference = $true
+            & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-File','$childPath') -Label ci-win-smoke -Duration 4 -Out '$csvPath' -Summary '$sumPath'; exit `$LASTEXITCODE"
+            if (-not (Test-Path $csvPath) -or -not (Test-Path $sumPath)) { throw "Expected CSV and summary files from smoke run" }
+            $csvLines = @(Get-Content -LiteralPath $csvPath)
+            if ($csvLines.Count -lt 4) { throw "Expected header + >=3 CSV rows, got $($csvLines.Count)" }
+            $summaryText = Get-Content -Raw -LiteralPath $sumPath
+            foreach ($key in @('private_median_kb=', 'working_set_median_kb=', 'cpu_median_pct=', 'threads_max=', 'cold_start_ms=', 'cold_start_source=app-log')) {
+              if ($summaryText -notmatch [regex]::Escape($key)) {
+                throw "Smoke summary missing expected key: $key`n$summaryText"
+              }
+            }
+            python tools\perf\check_budgets.py --platform windows --summary $sumPath
+          } finally {
+            if ($null -eq $origAppDir) { Remove-Item Env:AZUROSE_APPDIR -ErrorAction SilentlyContinue } else { $env:AZUROSE_APPDIR = $origAppDir }
+          }
+
       - name: Install the Rust toolchain pinned by rust-toolchain.toml
         shell: pwsh
         run: |
@@ -308,83 +385,6 @@ jobs:
             if ($listing -notmatch [regex]::Escape($needle)) {
               throw "Portable ZIP missing expected entry: $needle"
             }
-          }
-
-      - name: Verify Windows perf harness and budget checker (WP8.6)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          # 1. PowerShell AST syntax check for windows-measure.ps1 and package.ps1.
-          foreach ($script in @('tools\perf\windows-measure.ps1', 'packaging\windows\package.ps1')) {
-            $tokens = $null
-            $errors = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path, [ref]$tokens, [ref]$errors)
-            if ($errors.Count -gt 0) {
-              throw "PowerShell parse errors in ${script}: $($errors | Out-String)"
-            }
-          }
-          # 2. Budget checker unit self-test (Linux + Windows).
-          python tools\perf\check_budgets.py --self-test
-          # 3. Safety-guard checks: missing AZUROSE_APPDIR and real %APPDATA%\Azurose / %USERPROFILE%\.azurose must be rejected with exit 2.
-          $PSNativeCommandUseErrorActionPreference = $false
-          $scratch = Join-Path $env:RUNNER_TEMP 'azurose-perf-selftest'
-          if (Test-Path $scratch) { Remove-Item -Recurse -Force $scratch }
-          New-Item -ItemType Directory -Force -Path $scratch | Out-Null
-          $pwshExe = (Get-Process -Id $PID).Path
-          $scriptPath = (Resolve-Path 'tools\perf\windows-measure.ps1').Path
-          $origAppDir = $env:AZUROSE_APPDIR
-          try {
-            Remove-Item Env:AZUROSE_APPDIR -ErrorAction SilentlyContinue
-            $err1 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject1.csv') 2>&1 | Out-String)
-            if ($LASTEXITCODE -ne 2 -or $err1 -notmatch 'refusing to launch without AZUROSE_APPDIR') {
-              throw "Expected exit 2 (unset AZUROSE_APPDIR), got exit=${LASTEXITCODE}: $err1"
-            }
-
-            $env:AZUROSE_APPDIR = Join-Path $env:APPDATA 'Azurose'
-            $err2 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject2.csv') 2>&1 | Out-String)
-            if ($LASTEXITCODE -ne 2 -or $err2 -notmatch 'overlaps real user data') {
-              throw "Expected exit 2 (%APPDATA%\Azurose), got exit=${LASTEXITCODE}: $err2"
-            }
-
-            $env:AZUROSE_APPDIR = Join-Path $env:USERPROFILE '.azurose'
-            $err3 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject3.csv') 2>&1 | Out-String)
-            if ($LASTEXITCODE -ne 2 -or $err3 -notmatch 'overlaps real user data') {
-              throw "Expected exit 2 (%USERPROFILE%\.azurose), got exit=${LASTEXITCODE}: $err3"
-            }
-
-            $env:AZUROSE_APPDIR = '\\?\' + (Join-Path $env:APPDATA 'Azurose')
-            $err4 = (& pwsh -NoProfile -File $scriptPath -Command $pwshExe -Duration 1 -Out (Join-Path $scratch 'reject4.csv') 2>&1 | Out-String)
-            if ($LASTEXITCODE -ne 2 -or $err4 -notmatch 'overlaps real user data') {
-              throw "Expected exit 2 (\\?\ + %APPDATA%\Azurose), got exit=${LASTEXITCODE}: $err4"
-            }
-
-            # 4. Live 4-second smoke run with a synthetic first_frame emitter + check_budgets.py --platform windows.
-            $env:AZUROSE_APPDIR = $scratch
-            $csvPath = Join-Path $scratch 'smoke.csv'
-            $sumPath = Join-Path $scratch 'smoke.summary'
-            $childPath = Join-Path $scratch 'child.ps1'
-            @(
-              'Start-Sleep -Milliseconds 1000'
-              '$epochTicks = (New-Object System.DateTime(1970, 1, 1, 0, 0, 0, [System.DateTimeKind]::Utc)).Ticks'
-              '$ns = ([System.DateTime]::UtcNow.Ticks - $epochTicks) * 100L'
-              '[System.IO.File]::AppendAllText($env:AZUROSE_PERF_LOG, "first_frame $ns`n")'
-              'Start-Sleep -Seconds 10'
-            ) | Set-Content -LiteralPath $childPath -Encoding Ascii
-            $PSNativeCommandUseErrorActionPreference = $true
-            & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-File','$childPath') -Label ci-win-smoke -Duration 4 -Out '$csvPath' -Summary '$sumPath'; exit `$LASTEXITCODE"
-            if (-not (Test-Path $csvPath) -or -not (Test-Path $sumPath)) { throw "Expected CSV and summary files from smoke run" }
-            $csvLines = @(Get-Content -LiteralPath $csvPath)
-            if ($csvLines.Count -lt 4) { throw "Expected header + >=3 CSV rows, got $($csvLines.Count)" }
-            $summaryText = Get-Content -Raw -LiteralPath $sumPath
-            foreach ($key in @('private_median_kb=', 'working_set_median_kb=', 'cpu_median_pct=', 'threads_max=', 'cold_start_ms=', 'cold_start_source=app-log')) {
-              if ($summaryText -notmatch [regex]::Escape($key)) {
-                throw "Smoke summary missing expected key: $key`n$summaryText"
-              }
-            }
-            python tools\perf\check_budgets.py --platform windows --summary $sumPath
-          } finally {
-            if ($null -eq $origAppDir) { Remove-Item Env:AZUROSE_APPDIR -ErrorAction SilentlyContinue } else { $env:AZUROSE_APPDIR = $origAppDir }
           }
 
       - name: Upload Windows release bundle artifact
