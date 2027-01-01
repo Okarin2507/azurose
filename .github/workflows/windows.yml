@@ -63,6 +63,9 @@ env:
   MPV_WINBUILD_TAG: "20261210"
   MPV_WINBUILD_ASSET: "mpv-dev-x86_64-20261210-git-afd386480c.7z"
   MPV_WINBUILD_SHA256: "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5"
+  # Pinned Microsoft.Web.WebView2 NuGet SDK for embedded YTM sign-in (WP8.7 / D-34).
+  WEBVIEW2_VERSION: "1.0.4443.33"
+  WEBVIEW2_SHA256: "a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b"
 
 concurrency:
   group: windows-${{ github.ref }}
@@ -133,6 +136,39 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      - name: Cache pinned Microsoft.Web.WebView2 SDK
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ci-cache/webview2
+          key: webview2-sdk-${{ env.WEBVIEW2_VERSION }}-${{ env.WEBVIEW2_SHA256 }}
+
+      - name: Prepare verified WebView2 SDK (WP8.7)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cacheDir = ".ci-cache\webview2"
+          New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+          $nupkg = Join-Path $cacheDir "microsoft.web.webview2.$($env:WEBVIEW2_VERSION).nupkg"
+          if (-not (Test-Path $nupkg)) {
+            $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$($env:WEBVIEW2_VERSION)/microsoft.web.webview2.$($env:WEBVIEW2_VERSION).nupkg"
+            Invoke-WebRequest -Uri $url -OutFile $nupkg
+          }
+          $actualHash = (Get-FileHash -Path $nupkg -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $env:WEBVIEW2_SHA256.ToLowerInvariant()) {
+            Remove-Item -Force $nupkg
+            throw "SHA-256 mismatch for WebView2 NuGet: expected $($env:WEBVIEW2_SHA256), got $actualHash"
+          }
+          $sdkDir = "app\windows\.webview2-sdk"
+          if (Test-Path $sdkDir) { Remove-Item -Recurse -Force $sdkDir }
+          New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+          7z x $nupkg "-o$sdkDir" -y | Out-Null
+          foreach ($rel in @("build\native\include\WebView2.h", "build\native\x64\WebView2Loader.dll.lib", "build\native\x64\WebView2Loader.dll")) {
+            if (-not (Test-Path (Join-Path $sdkDir $rel))) {
+              throw "Missing expected WebView2 SDK file: $rel"
+            }
+          }
+
       - name: Build Windows release bundle (Cargokit release-ffi)
         shell: pwsh
         working-directory: app
@@ -187,6 +223,7 @@ jobs:
             "$releaseDir\azurose.exe",
             "$releaseDir\azurose_bridge.dll",
             "$releaseDir\flutter_windows.dll",
+            "$releaseDir\WebView2Loader.dll",
             "$releaseDir\libmpv-2.dll",
             "$releaseDir\LICENSES.txt",
             "$releaseDir\LICENSE-GPL-3.0.txt",
@@ -255,6 +292,7 @@ jobs:
             "azurose.exe",
             "azurose_bridge.dll",
             "flutter_windows.dll",
+            "WebView2Loader.dll",
             "libmpv-2.dll",
             "vcruntime140.dll",
             "vcruntime140_1.dll",

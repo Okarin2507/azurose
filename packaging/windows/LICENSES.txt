@@ -49,3 +49,9 @@ Azurose for Windows — Third-Party Licenses & Distribution Notice
             msvcp140_1.dll, msvcp140_2.dll, concrt140.dll
    License: Microsoft Visual Studio Redistributable License Terms
    Info:    https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+
+5. Microsoft Edge WebView2 Loader (WebView2Loader.dll)
+   Package: Microsoft.Web.WebView2 1.0.4443.33 (NuGet)
+   SHA-256: a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b
+   License: Microsoft Edge WebView2 SDK License Terms (BSD-3-Clause / Microsoft)
+   Info:    https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33

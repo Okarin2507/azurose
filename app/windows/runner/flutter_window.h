@@ -8,9 +8,12 @@
 
 #include <memory>
 
+#include "azurose_video_texture.h"
+#include "azurose_ytm_signin.h"
 #include "win32_window.h"
 
-// Hosts the Flutter view and the native `azurose/window` MethodChannel.
+// Hosts the Flutter view and the native `azurose/window`,
+// `dev.okarin.azurose/video`, and `dev.okarin.azurose/platform` MethodChannels.
 class FlutterWindow : public Win32Window {
  public:
   explicit FlutterWindow(const flutter::DartProject& project);
@@ -26,7 +29,11 @@ class FlutterWindow : public Win32Window {
 
  private:
   void SetupWindowChannel();
+  void SetupPlatformChannel();
   void HandleWindowMethodCall(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandlePlatformMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
   void NotifyWindowState(bool maximized);
@@ -38,6 +45,10 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      platform_channel_;
+  std::unique_ptr<AzuroseVideoSession> video_session_;
+  std::unique_ptr<AzuroseYtmSignIn> ytm_sign_in_;
 
   bool last_maximized_ = false;
   bool last_visible_ = false;

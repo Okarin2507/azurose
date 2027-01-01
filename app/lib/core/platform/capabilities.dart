@@ -106,6 +106,11 @@ final class PlatformCapabilities {
   /// The separate mini-player window is a desktop feature (UX_SPEC §2.4).
   bool get supportsMiniPlayerWindow => isDesktop;
 
+  /// Embedded WebView / WebView2 sign-in for YouTube Music (Android WebView,
+  /// iOS WKWebView, and Windows WebView2 per WP8.7 / D-34). Linux detects
+  /// local desktop browsers instead.
+  bool get supportsEmbeddedYtmSignIn => isMobile || os == HostOs.windows;
+
   /// Whether [pathOrCodec] is an audio format this host can play.
   ///
   /// Every host except iOS accepts every format (no behavior change on Linux,
