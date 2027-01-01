@@ -55,7 +55,7 @@ impl TrackPathMapper {
                     if key.is_empty() {
                         continue;
                     }
-                    let low = key.to_lowercase();
+                    let low = canonical_exact_key(key);
                     ci_exact
                         .entry(low)
                         .and_modify(|slot| {
@@ -119,7 +119,7 @@ impl TrackPathMapper {
         if let Some(local) = self.exact.get(raw_id) {
             return Some(local.clone());
         }
-        if let Some(Some(local)) = self.ci_exact.get(&raw_id.to_lowercase()) {
+        if let Some(Some(local)) = self.ci_exact.get(&canonical_exact_key(raw_id)) {
             return Some(local.clone());
         }
         // An absolute path inside an open iOS root names the track the library knows by `root:` ID.
@@ -328,6 +328,13 @@ pub(super) fn is_absolute_or_drive(raw: &str) -> bool {
             .as_bytes()
             .get(..7)
             .is_some_and(|b| b.eq_ignore_ascii_case(b"file://"))
+}
+
+/// Case-insensitive, separator-normalised key for exact path lookups across Windows (`\` vs `/`,
+/// `\\?\` verbatim disk prefix) and POSIX paths.
+fn canonical_exact_key(raw: &str) -> String {
+    let stripped = crate::paths::strip_windows_verbatim_str(raw);
+    stripped.replace('\\', "/").to_lowercase()
 }
 
 pub(super) fn resolve_relative_lexically(base_dir: &Path, rel: &str) -> PathBuf {

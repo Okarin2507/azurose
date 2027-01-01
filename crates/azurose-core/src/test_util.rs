@@ -105,7 +105,9 @@ impl TestEnv {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("app")).expect("mkdir app");
         fs::create_dir_all(root.join("music")).expect("mkdir music");
-        let root = fs::canonicalize(&root).expect("canonicalize");
+        let root = crate::paths::strip_windows_verbatim(
+            &fs::canonicalize(&root).expect("canonicalize"),
+        );
         let app_dir = root.join("app");
         let music = root.join("music");
         Self {

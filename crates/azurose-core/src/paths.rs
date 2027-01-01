@@ -130,6 +130,36 @@ fn is_temp_cover_name(name: &str) -> bool {
     name.contains(".tmp") || name.ends_with(".resync-old") || name.ends_with(".shrink-tmp")
 }
 
+/// Strips Windows extended-length verbatim prefixes (`\\?\C:\...` -> `C:\...`,
+/// `\\?\UNC\server\share` -> `\\server\share`) from a string slice when present.
+pub(crate) fn strip_windows_verbatim_str(raw: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        return std::borrow::Cow::Owned(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        let b = rest.as_bytes();
+        if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+            return std::borrow::Cow::Borrowed(rest);
+        }
+    }
+    std::borrow::Cow::Borrowed(raw)
+}
+
+/// Strips a Windows `\\?\` verbatim disk/UNC prefix from a [`Path`], preserving it unchanged on
+/// non-Windows paths (or non-drive extended paths).
+pub(crate) fn strip_windows_verbatim(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    match strip_windows_verbatim_str(&raw) {
+        std::borrow::Cow::Borrowed(s) if s.len() == raw.len() => path.to_path_buf(),
+        stripped => PathBuf::from(stripped.into_owned()),
+    }
+}
+
+fn is_windows_drive_str(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
 /// Decodes `file://` / `file://localhost/` URIs (stripping `?query` and `#fragment` and
 /// legacy `/C:/` drive prefixes). Returns `None` if `raw` does not start with `file://`.
 pub(crate) fn decode_file_uri(raw: &str) -> Option<String> {
@@ -154,20 +184,15 @@ pub(crate) fn decode_file_uri(raw: &str) -> Option<String> {
         (None, Some(h)) => &body[..h],
         (None, None) => body,
     };
-    let bytes = before_qf.as_bytes();
-    let p = if bytes.len() > 2
-        && bytes[0] == b'/'
-        && bytes[2] == b':'
-        && bytes[1].is_ascii_alphabetic()
-    {
-        &before_qf[1..]
-    } else {
-        before_qf
-    };
-    let decoded = urlencoding::decode(p)
+    let decoded = urlencoding::decode(before_qf)
         .map(|c| c.into_owned())
-        .unwrap_or_else(|_| p.to_owned());
-    Some(decoded)
+        .unwrap_or_else(|_| before_qf.to_owned());
+    let bytes = decoded.as_bytes();
+    if bytes.len() > 2 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
+        Some(decoded[1..].to_owned())
+    } else {
+        Some(decoded)
+    }
 }
 
 impl CoverPaths {
@@ -255,8 +280,19 @@ impl CoverPaths {
         Self::cover_dir().join(format!("c_{hash_hex}.{ext}"))
     }
 
+    /// Whether `path`'s parent directory is [`Self::cover_dir`], tolerating Windows `\\?\`
+    /// verbatim prefixes and `/` vs `\` separators.
+    pub fn is_in_cover_dir(path: &Path) -> bool {
+        let Some(parent) = path.parent() else {
+            return false;
+        };
+        let parent = strip_windows_verbatim(parent);
+        let cover_dir = strip_windows_verbatim(&Self::cover_dir());
+        parent == cover_dir
+    }
+
     pub fn is_content_cover_file(path: &Path) -> bool {
-        if path.parent() != Some(Self::cover_dir().as_path()) {
+        if !Self::is_in_cover_dir(path) {
             return false;
         }
         path.file_name()
@@ -271,7 +307,7 @@ impl CoverPaths {
     /// A blurred-backdrop cache file (`<stem>_blur.jpg` or `blur_<hash>.jpg`) directly in the cover
     /// cache. These are derived from covers and are never covers themselves.
     pub fn is_blur_cache_file(path: &Path) -> bool {
-        if path.parent() != Some(Self::cover_dir().as_path()) {
+        if !Self::is_in_cover_dir(path) {
             return false;
         }
         path.file_name()
@@ -286,7 +322,7 @@ impl CoverPaths {
     }
 
     pub fn is_managed_cover_file(path: &Path) -> bool {
-        if path.parent() != Some(Self::cover_dir().as_path()) {
+        if !Self::is_in_cover_dir(path) {
             return false;
         }
         if Self::is_blur_cache_file(path) {
@@ -318,7 +354,21 @@ impl CoverPaths {
     }
 
     pub fn to_file_url(path: &Path) -> String {
-        let normalized = path.to_string_lossy().replace('\\', "/");
+        let stripped = strip_windows_verbatim(path);
+        let normalized = stripped.to_string_lossy().replace('\\', "/");
+        if is_windows_drive_str(&normalized) {
+            let mut parts = normalized.split('/');
+            let drive = parts.next().unwrap_or_default();
+            let encoded_rest = parts
+                .map(|seg| urlencoding::encode(seg).into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            return if encoded_rest.is_empty() {
+                format!("file:///{drive}")
+            } else {
+                format!("file:///{drive}/{encoded_rest}")
+            };
+        }
         let encoded = normalized
             .split('/')
             .map(|seg| urlencoding::encode(seg).into_owned())
