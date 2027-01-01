@@ -144,6 +144,10 @@ impl DirectOutput {
     }
 
     /// Downgrades hardware volume/mute capabilities if the background writer observed driver errors.
+    ///
+    /// Hardware mute is only downgraded when `engine` is available so mpv can immediately take over
+    /// the muted state; `set_app_volume` passes `None` and leaves mute fallback for `tick()` /
+    /// `set_app_mute()` / `enter()`.
     fn reconcile_hw_failures(&mut self, engine: Option<&MpvEngine>) -> bool {
         let mut changed = false;
         if self.has_hw_volume && self.hw_writer.vol_failed() {
@@ -151,12 +155,13 @@ impl DirectOutput {
             self.has_hw_volume = false;
             changed = true;
         }
-        if self.has_hw_mute && self.hw_writer.mute_failed() {
+        if let Some(engine) = engine
+            && self.has_hw_mute
+            && self.hw_writer.mute_failed()
+        {
             warn!("Disabling WASAPI hardware mute control after endpoint write failure");
             self.has_hw_mute = false;
-            if let Some(engine) = engine {
-                engine.set_mute(self.app_muted);
-            }
+            engine.set_mute(self.app_muted);
             changed = true;
         }
         changed
@@ -306,7 +311,7 @@ impl DirectOutput {
             self.hw_writer.push_mute(self.app_muted);
         }
         self.hw_writer.flush_timeout(Duration::from_secs(1)).await;
-        self.reconcile_hw_failures(None);
+        self.reconcile_hw_failures(Some(engine));
 
         engine.set_peq_filters(false, true, 0.0, &[], None);
         engine.set_replay_gain("no");

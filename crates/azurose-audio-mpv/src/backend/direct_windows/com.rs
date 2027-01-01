@@ -145,31 +145,31 @@ impl EndpointHwWriter {
                         }
                         if let Some((_, ref vol)) = cached {
                             let mut wrote = false;
+                            let mut drop_cache = false;
                             if let Some(target_db) = db {
                                 if let Err(err) =
                                     unsafe { vol.SetMasterVolumeLevel(target_db, std::ptr::null()) }
                                 {
                                     warn!(error = %err, "WASAPI SetMasterVolumeLevel failed");
                                     vf_bg.store(true, Ordering::Release);
-                                    cached = None;
+                                    drop_cache = true;
                                 } else {
                                     wrote = true;
                                 }
                             }
                             if let Some(muted) = mute {
-                                if let Some((_, ref vol)) = cached {
-                                    if let Err(err) =
-                                        unsafe { vol.SetMute(BOOL::from(muted), std::ptr::null()) }
-                                    {
-                                        warn!(error = %err, "WASAPI SetMute failed");
-                                        mf_bg.store(true, Ordering::Release);
-                                        cached = None;
-                                    } else {
-                                        wrote = true;
-                                    }
-                                } else {
+                                if let Err(err) =
+                                    unsafe { vol.SetMute(BOOL::from(muted), std::ptr::null()) }
+                                {
+                                    warn!(error = %err, "WASAPI SetMute failed");
                                     mf_bg.store(true, Ordering::Release);
+                                    drop_cache = true;
+                                } else {
+                                    wrote = true;
                                 }
+                            }
+                            if drop_cache {
+                                cached = None;
                             }
                             if wrote {
                                 gen_bg.fetch_add(1, Ordering::AcqRel);

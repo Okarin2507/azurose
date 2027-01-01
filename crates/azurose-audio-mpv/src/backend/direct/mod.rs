@@ -524,6 +524,7 @@ pub(super) async fn list_direct_devices() -> Vec<(String, String)> {
 pub(super) fn saved_device_replacement(saved: &str) -> Option<String> {
     if saved.starts_with("wasapi/")
         || saved.starts_with(azurose_core::backend::WASAPI_EXCLUSIVE_OUTPUT_PREFIX)
+        || saved.starts_with("coreaudio/")
         || saved == azurose_core::backend::USB_DIRECT_OUTPUT_ID
     {
         return Some("auto".to_owned());
