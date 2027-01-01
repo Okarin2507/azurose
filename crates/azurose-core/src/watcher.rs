@@ -408,9 +408,11 @@ mod tests {
         let root = canonicalize_clean(&raw_root).unwrap_or(raw_root);
         let album = root.join("Album");
 
-        let (_watcher, mut rx) =
-            FolderWatcher::start_with_debounce(&[root.clone()], Duration::from_millis(120))
-                .expect("start folder watcher");
+        let (_watcher, mut rx) = FolderWatcher::start_with_debounce(
+            std::slice::from_ref(&root),
+            Duration::from_millis(120),
+        )
+        .expect("start folder watcher");
 
         async fn wait_for_match(
             rx: &mut mpsc::UnboundedReceiver<Vec<PathBuf>>,
