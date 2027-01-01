@@ -956,12 +956,14 @@ impl MpvEngine {
 
     /// The last mute written (unit tests only; without libmpv nothing else records it).
     #[cfg(test)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) fn recorded_mute(&self) -> Option<bool> {
         *self.last_mute.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Ordered test-only record of shutdown-relevant calls.
     #[cfg(test)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) fn recorded_ops(&self) -> Vec<&'static str> {
         self.test_ops
             .lock()
