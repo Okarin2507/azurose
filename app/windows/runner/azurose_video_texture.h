@@ -6,7 +6,8 @@
 #include <flutter/encodable_value.h>
 #include <flutter/flutter_engine.h>
 #include <flutter/method_channel.h>
-#include <flutter/texture_registrar.h>
+#include <flutter_plugin_registrar.h>
+#include <flutter_texture_registrar.h>
 
 #include <cstdint>
 #include <memory>
@@ -22,6 +23,8 @@ constexpr UINT_PTR kAzuroseVideoRetryTimerId = 0xA205;
 // Nothing is allocated, registered, or polled while detached.
 class AzuroseVideoSession {
  public:
+  struct TextureState;
+
   AzuroseVideoSession(HWND hwnd, flutter::FlutterEngine* engine);
   ~AzuroseVideoSession();
 
@@ -36,8 +39,6 @@ class AzuroseVideoSession {
   void SetSuspended(bool suspended);
 
  private:
-  struct TextureState;
-
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
@@ -57,10 +58,12 @@ class AzuroseVideoSession {
                         uint32_t height);
 
   HWND hwnd_ = nullptr;
-  flutter::TextureRegistrar* registrar_ = nullptr;
+  FlutterDesktopTextureRegistrarRef registrar_ = nullptr;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
-  std::unique_ptr<flutter::TextureVariant> texture_variant_;
   std::shared_ptr<TextureState> texture_state_;
+  // Heap-allocated shared_ptr handle passed as Flutter's texture `user_data`
+  // and deleted in `OnTextureUnregistered` once Flutter finishes unregistering.
+  std::shared_ptr<TextureState>* texture_user_data_ = nullptr;
   int64_t texture_id_ = -1;
 
   bool suspended_ = false;

@@ -208,6 +208,71 @@ void ReleaseFrameLease(void* context) {
   delete lease;
 }
 
+const FlutterDesktopPixelBuffer* CopyPixelBufferCallback(size_t /*req_width*/,
+                                                         size_t /*req_height*/,
+                                                         void* user_data) {
+  auto* holder =
+      static_cast<std::shared_ptr<AzuroseVideoSession::TextureState>*>(
+          user_data);
+  if (holder == nullptr || !(*holder)) {
+    return &kEmptyBuffer;
+  }
+  const std::shared_ptr<AzuroseVideoSession::TextureState>& state = *holder;
+  if (!state->active.load(std::memory_order_acquire)) {
+    return &kEmptyBuffer;
+  }
+  VideoApi& api = GetVideoApi();
+  if (api.copy_rgba == nullptr) {
+    return &kEmptyBuffer;
+  }
+
+  PixelBuffer pixels = state->AcquireBuffer();
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    uint32_t frame_width = 0;
+    uint32_t frame_height = 0;
+    uint64_t generation = 0;
+    uint8_t* dst = pixels.data ? pixels.data.get() : nullptr;
+    const int32_t res = api.copy_rgba(dst, pixels.capacity, &frame_width,
+                                      &frame_height, &generation);
+    if (res > 0 && frame_width > 0 && frame_height > 0 && pixels.data &&
+        static_cast<size_t>(res) <= pixels.capacity) {
+      const uint64_t packed =
+          (static_cast<uint64_t>(frame_width) << 32) | frame_height;
+      state->last_size.store(packed, std::memory_order_release);
+
+      auto* lease = new (std::nothrow) FrameLease();
+      if (lease == nullptr) {
+        state->RecycleBuffer(std::move(pixels));
+        return &kEmptyBuffer;
+      }
+      lease->state = state;
+      lease->pixels = std::move(pixels);
+      lease->descriptor.buffer = lease->pixels.data.get();
+      lease->descriptor.width = frame_width;
+      lease->descriptor.height = frame_height;
+      lease->descriptor.release_callback = ReleaseFrameLease;
+      lease->descriptor.release_context = lease;
+      return &lease->descriptor;
+    }
+    if (res < -1) {
+      const int64_t signed_required = -static_cast<int64_t>(res);
+      if (signed_required <= 0 ||
+          !pixels.EnsureCapacity(static_cast<size_t>(signed_required))) {
+        break;
+      }
+      continue;
+    }
+    break;
+  }
+  state->RecycleBuffer(std::move(pixels));
+  return &kEmptyBuffer;
+}
+
+void OnTextureUnregistered(void* user_data) {
+  delete static_cast<std::shared_ptr<AzuroseVideoSession::TextureState>*>(
+      user_data);
+}
+
 }  // namespace
 
 AzuroseVideoSession::AzuroseVideoSession(HWND hwnd,
@@ -216,7 +281,11 @@ AzuroseVideoSession::AzuroseVideoSession(HWND hwnd,
   if (engine == nullptr) {
     return;
   }
-  registrar_ = engine->texture_registrar();
+  FlutterDesktopPluginRegistrarRef plugin_registrar =
+      engine->GetRegistrarForPlugin("AzuroseVideoTexture");
+  if (plugin_registrar != nullptr) {
+    registrar_ = FlutterDesktopRegistrarGetTextureRegistrar(plugin_registrar);
+  }
   channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       engine->messenger(), kVideoChannelName,
       &flutter::StandardMethodCodec::GetInstance());
@@ -304,71 +373,29 @@ void AzuroseVideoSession::Attach(
   }
 
   auto state = std::make_shared<TextureState>();
-  auto variant = std::make_unique<flutter::TextureVariant>(
-      flutter::PixelBufferTexture(
-          [state](size_t /*req_width*/,
-                  size_t /*req_height*/) -> const FlutterDesktopPixelBuffer* {
-            if (!state->active.load(std::memory_order_acquire)) {
-              return &kEmptyBuffer;
-            }
-            VideoApi& api = GetVideoApi();
-            if (api.copy_rgba == nullptr) {
-              return &kEmptyBuffer;
-            }
+  auto* user_data = new (std::nothrow) std::shared_ptr<TextureState>(state);
+  if (user_data == nullptr) {
+    state->Deactivate();
+    result->Error("Failed", "out of memory registering video texture");
+    return;
+  }
 
-            PixelBuffer pixels = state->AcquireBuffer();
-            for (int attempt = 0; attempt < 2; ++attempt) {
-              uint32_t frame_width = 0;
-              uint32_t frame_height = 0;
-              uint64_t generation = 0;
-              uint8_t* dst = pixels.data ? pixels.data.get() : nullptr;
-              const int32_t res = api.copy_rgba(dst, pixels.capacity,
-                                                &frame_width, &frame_height,
-                                                &generation);
-              if (res > 0 && frame_width > 0 && frame_height > 0 &&
-                  pixels.data && static_cast<size_t>(res) <= pixels.capacity) {
-                const uint64_t packed =
-                    (static_cast<uint64_t>(frame_width) << 32) | frame_height;
-                state->last_size.store(packed, std::memory_order_release);
+  FlutterDesktopTextureInfo info{};
+  info.type = kFlutterDesktopPixelBufferTexture;
+  info.pixel_buffer_config.callback = CopyPixelBufferCallback;
+  info.pixel_buffer_config.user_data = user_data;
 
-                auto* lease = new (std::nothrow) FrameLease();
-                if (lease == nullptr) {
-                  state->RecycleBuffer(std::move(pixels));
-                  return &kEmptyBuffer;
-                }
-                lease->state = state;
-                lease->pixels = std::move(pixels);
-                lease->descriptor.buffer = lease->pixels.data.get();
-                lease->descriptor.width = frame_width;
-                lease->descriptor.height = frame_height;
-                lease->descriptor.release_callback = ReleaseFrameLease;
-                lease->descriptor.release_context = lease;
-                return &lease->descriptor;
-              }
-              if (res < -1) {
-                const int64_t signed_required = -static_cast<int64_t>(res);
-                if (signed_required <= 0 ||
-                    !pixels.EnsureCapacity(
-                        static_cast<size_t>(signed_required))) {
-                  break;
-                }
-                continue;
-              }
-              break;
-            }
-            state->RecycleBuffer(std::move(pixels));
-            return &kEmptyBuffer;
-          }));
-
-  const int64_t id = registrar_->RegisterTexture(variant.get());
+  const int64_t id =
+      FlutterDesktopTextureRegistrarRegisterExternalTexture(registrar_, &info);
   if (id < 0) {
     state->Deactivate();
+    delete user_data;
     result->Error("Failed", "could not register video texture");
     return;
   }
 
   texture_state_ = std::move(state);
-  texture_variant_ = std::move(variant);
+  texture_user_data_ = user_data;
   texture_id_ = id;
   last_generation_ = 0;
   metrics_initialized_ = false;
@@ -391,16 +418,15 @@ void AzuroseVideoSession::DropTexture() {
     texture_state_->Deactivate();
   }
   if (texture_id_ >= 0 && registrar_ != nullptr) {
-    // Keep `texture_variant_` alive until Flutter finishes unregistering on the
-    // raster thread (`UnregisterTexture(id, callback)`).
-    auto shared_variant =
-        std::shared_ptr<flutter::TextureVariant>(std::move(texture_variant_));
     const int64_t id = texture_id_;
+    auto* user_data = texture_user_data_;
     texture_id_ = -1;
-    registrar_->UnregisterTexture(
-        id, [shared_variant = std::move(shared_variant)]() {});
+    texture_user_data_ = nullptr;
+    FlutterDesktopTextureRegistrarUnregisterExternalTexture(
+        registrar_, id, OnTextureUnregistered, user_data);
   } else {
-    texture_variant_.reset();
+    delete texture_user_data_;
+    texture_user_data_ = nullptr;
     texture_id_ = -1;
   }
   texture_state_.reset();
@@ -543,7 +569,8 @@ void AzuroseVideoSession::PumpFrameStep(bool* out_retry_fast,
   crop_retry_count_ = 0;
   const bool new_generation = generation != last_generation_;
   if (new_generation && registrar_ != nullptr) {
-    if (registrar_->MarkTextureFrameAvailable(texture_id_)) {
+    if (FlutterDesktopTextureRegistrarMarkExternalTextureFrameAvailable(
+            registrar_, texture_id_)) {
       last_generation_ = generation;
     } else if (out_retry_fast != nullptr) {
       *out_retry_fast = true;
