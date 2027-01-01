@@ -140,8 +140,12 @@ const WINDOWS_LONG_PATH_THRESHOLD: usize = 248;
 /// Lowercase ASCII drive letters inside a `\\?\` prefix are uppercased so stored IDs use a
 /// single canonical spelling (ADR 0002).
 pub(crate) fn strip_windows_verbatim_str(raw: &str) -> std::borrow::Cow<'_, str> {
-    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
-        return std::borrow::Cow::Owned(format!(r"\\{rest}"));
+    if raw
+        .as_bytes()
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case(br"\\?\UNC\"))
+    {
+        return std::borrow::Cow::Owned(format!(r"\\{}", &raw[8..]));
     }
     if let Some(rest) = raw.strip_prefix(r"\\?\") {
         let b = rest.as_bytes();
@@ -258,6 +262,23 @@ fn normalize_windows_compare_key(raw: &str) -> String {
     let mut segs: Vec<String> = Vec::new();
     for seg in body.split(['\\', '/']) {
         if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            // Never pop the UNC `server`/`share` pair or a drive letter (`c:`).
+            let min_keep = if unc {
+                2
+            } else if segs.first().is_some_and(|s| {
+                let b = s.as_bytes();
+                b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+            }) {
+                1
+            } else {
+                0
+            };
+            if segs.len() > min_keep {
+                segs.pop();
+            }
             continue;
         }
         segs.push(seg.to_lowercase());

@@ -333,7 +333,7 @@ impl Coordinator {
         }
         let audio: Vec<PathBuf> = paths
             .iter()
-            .filter(|p| p.is_file() && Scanner::is_audio_file(p))
+            .filter(|p| azurose_core::paths::os_fs_path(p).is_file() && Scanner::is_audio_file(p))
             .cloned()
             .collect();
         if !audio.is_empty() {

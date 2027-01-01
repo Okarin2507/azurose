@@ -79,11 +79,12 @@ impl LyricsLoader {
     /// Raw text from the app-private lyrics cache (preserves original LRC timestamps).
     pub fn load_raw_cached(track_id: &str) -> Option<String> {
         let path = Self::cache_path(track_id);
-        let meta = fs::metadata(&path).ok()?;
+        let fs_path = crate::paths::os_fs_path(&path);
+        let meta = fs::metadata(fs_path.as_ref()).ok()?;
         if !meta.is_file() || meta.len() > MAX_LRC_BYTES {
             return None;
         }
-        let bytes = fs::read(&path).ok()?;
+        let bytes = fs::read(fs_path.as_ref()).ok()?;
         let text = decode_text(&bytes);
         if text.trim().is_empty() {
             None
@@ -100,7 +101,8 @@ impl LyricsLoader {
             return Ok(None);
         }
         let path = Self::cache_path(track_id);
-        if let Some(parent) = path.parent() {
+        let fs_path = crate::paths::os_fs_path(&path);
+        if let Some(parent) = fs_path.parent() {
             fs::create_dir_all(parent)?;
         }
         crate::json_store::write_atomic(&path, trimmed.as_bytes())?;
@@ -110,8 +112,9 @@ impl LyricsLoader {
     /// Removes any cached fetched lyrics for `track_id`.
     pub fn clear_cached(track_id: &str) {
         let path = Self::cache_path(track_id);
-        if path.exists() {
-            let _ = fs::remove_file(path);
+        let fs_path = crate::paths::os_fs_path(&path);
+        if fs_path.exists() {
+            let _ = fs::remove_file(fs_path.as_ref());
         }
     }
 

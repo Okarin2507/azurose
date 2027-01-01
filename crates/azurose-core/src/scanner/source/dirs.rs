@@ -68,9 +68,14 @@ impl DirectoryWalker {
     }
 
     fn under_str(&self, id: &str, root: &str) -> bool {
-        let mut id = self.key_case.apply(id);
-        let mut root = self.key_case.apply(root.trim_end_matches(['/', '\\']));
-        if self.key_case == KeyCase::Insensitive {
+        let mut id = self
+            .key_case
+            .apply(crate::paths::strip_windows_verbatim_str(id).as_ref());
+        let mut root = self.key_case.apply(
+            crate::paths::strip_windows_verbatim_str(root)
+                .trim_end_matches(['/', '\\']),
+        );
+        if cfg!(windows) {
             id = id.replace('\\', "/");
             root = root.replace('\\', "/");
         }
@@ -170,7 +175,12 @@ impl TrackSource for DirectoryWalker {
     }
 
     fn key(&self, id: &str) -> String {
-        self.key_case.apply(id)
+        if self.key_case == KeyCase::Insensitive {
+            self.key_case
+                .apply(crate::paths::strip_windows_verbatim_str(id).as_ref())
+        } else {
+            self.key_case.apply(id)
+        }
     }
 
     fn play_uri(&self, id: &str) -> Option<String> {

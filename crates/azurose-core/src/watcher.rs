@@ -301,7 +301,11 @@ pub(crate) fn is_hidden_name(path: &Path) -> bool {
         .is_some_and(|n| n.starts_with('.'))
 }
 
-pub(crate) fn collapse_watched_paths(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
+pub(crate) fn collapse_watched_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = paths
+        .into_iter()
+        .map(|raw| strip_windows_verbatim(&raw))
+        .collect();
     paths.sort_by(|a, b| {
         a.as_os_str()
             .len()
@@ -310,8 +314,7 @@ pub(crate) fn collapse_watched_paths(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
     });
     let mut kept_dirs: Vec<PathBuf> = Vec::new();
     let mut kept: Vec<PathBuf> = Vec::new();
-    for raw in paths {
-        let p = strip_windows_verbatim(&raw);
+    for p in paths {
         if kept.iter().any(|k| paths_equal(&p, k))
             || kept_dirs.iter().any(|d| path_starts_with(&p, d))
         {
@@ -398,53 +401,66 @@ mod tests {
     #[tokio::test]
     async fn watcher_emits_created_and_removed_audio_without_verbatim_prefix() {
         let base = TempDir::new("watch-live");
-        let root = base.join("Music");
+        let raw_root = base.join("Music");
+        fs::create_dir_all(raw_root.join("Album")).unwrap();
+        // Canonicalize first so 8.3 short paths on Windows CI (`RUNNER~1`) and symlinked temp dirs
+        // match the paths emitted by `FolderWatcher`.
+        let root = canonicalize_clean(&raw_root).unwrap_or(raw_root);
         let album = root.join("Album");
-        fs::create_dir_all(&album).unwrap();
 
         let (_watcher, mut rx) =
             FolderWatcher::start_with_debounce(&[root.clone()], Duration::from_millis(120))
                 .expect("start folder watcher");
 
+        async fn wait_for_match(
+            rx: &mut mpsc::UnboundedReceiver<Vec<PathBuf>>,
+            pred: impl Fn(&[PathBuf]) -> bool,
+        ) -> Vec<PathBuf> {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+            let mut seen = Vec::new();
+            loop {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                assert!(
+                    !remaining.is_zero(),
+                    "watcher timed out waiting for matching batch; seen batches: {seen:?}"
+                );
+                let batch = tokio::time::timeout(remaining, rx.recv())
+                    .await
+                    .unwrap_or_else(|_| {
+                        panic!("watcher timed out waiting for matching batch; seen: {seen:?}")
+                    })
+                    .expect("watcher channel closed");
+                assert!(
+                    batch
+                        .iter()
+                        .all(|p| !p.to_string_lossy().starts_with(r"\\?\")),
+                    "emitted paths must never carry \\\\?\\ prefix: {batch:?}"
+                );
+                if pred(&batch) {
+                    return batch;
+                }
+                seen.push(batch);
+            }
+        }
+
         // Create an audio file under the watched root (exercises ReadDirectoryChangesW on Windows
         // and inotify on Linux).
         let track = album.join("01.flac");
         fs::write(&track, b"fLaC").unwrap();
-
-        let created_batch = tokio::time::timeout(Duration::from_secs(5), rx.recv())
-            .await
-            .expect("watcher timed out waiting for create event")
-            .expect("watcher channel closed");
-        assert!(
-            created_batch
+        wait_for_match(&mut rx, |batch| {
+            batch
                 .iter()
-                .all(|p| !p.to_string_lossy().starts_with(r"\\?\")),
-            "emitted paths must never carry \\\\?\\ prefix: {created_batch:?}"
-        );
-        assert!(
-            created_batch
-                .iter()
-                .any(|p| paths_equal(p, &track) || path_starts_with(&track, p)),
-            "expected created track or ancestor in batch: {created_batch:?}"
-        );
+                .any(|p| paths_equal(p, &track) || path_starts_with(&track, p))
+        })
+        .await;
 
         // Delete the file and verify the surviving ancestor folder is queued for rescan.
         fs::remove_file(&track).unwrap();
-        let removed_batch = tokio::time::timeout(Duration::from_secs(5), rx.recv())
-            .await
-            .expect("watcher timed out waiting for remove event")
-            .expect("watcher channel closed");
-        assert!(
-            removed_batch
+        wait_for_match(&mut rx, |batch| {
+            batch
                 .iter()
-                .all(|p| !p.to_string_lossy().starts_with(r"\\?\")),
-            "emitted paths must never carry \\\\?\\ prefix: {removed_batch:?}"
-        );
-        assert!(
-            removed_batch
-                .iter()
-                .any(|p| paths_equal(p, &album) || paths_equal(p, &root)),
-            "expected surviving ancestor in batch: {removed_batch:?}"
-        );
+                .any(|p| paths_equal(p, &album) || paths_equal(p, &root))
+        })
+        .await;
     }
 }

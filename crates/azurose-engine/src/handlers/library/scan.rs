@@ -32,7 +32,8 @@ pub(crate) fn resolve_open_uri(raw: &str) -> Option<PathBuf> {
     } else {
         PathBuf::from(raw)
     };
-    path.exists()
+    azurose_core::paths::os_fs_path(&path)
+        .exists()
         .then(|| azurose_core::paths::canonicalize_clean(&path).unwrap_or(path))
 }
 
