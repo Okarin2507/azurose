@@ -304,6 +304,11 @@ void main() {
         isEmpty,
       );
       expect(find.byType(YtmSignInDialog), findsOneWidget);
+      expect(find.text('Not available on this device'), findsOneWidget);
+      expect(
+        find.text("This action isn't supported in YouTube Music here."),
+        findsOneWidget,
+      );
       expect(find.text('Import cookies.txt'), findsOneWidget);
       expect(find.text('Paste Cookie header'), findsOneWidget);
     },

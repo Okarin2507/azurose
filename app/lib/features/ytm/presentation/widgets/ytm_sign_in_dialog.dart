@@ -1,7 +1,8 @@
-/// The YouTube Music sign-in dialog (WP10.2c): embedded Android WebView on
-/// Android, detected Linux/desktop browsers plus the cookies.txt and Cookie
-/// header fallbacks on every platform. Raw cookie values are only forwarded to
-/// the engine; the dialog never logs or displays them after submission.
+/// The YouTube Music sign-in dialog (WP10.2c / WP8.7): embedded WebView/WebView2
+/// sign-in on Android, iOS, and Windows, detected desktop browsers on Linux,
+/// plus the cookies.txt and Cookie header fallbacks on every platform. Raw
+/// cookie values are only forwarded to the engine; the dialog never logs or
+/// displays them after submission.
 library;
 
 import 'dart:async';

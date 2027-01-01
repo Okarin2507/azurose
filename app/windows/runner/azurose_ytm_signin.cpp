@@ -5,13 +5,13 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cmath>
-#include <cwctype>
+#include <cstdint>
+#include <cwchar>
+#include <new>
 #include <string>
 #include <thread>
 #include <utility>
-#include <vector>
 
 #include "utils.h"
 
@@ -25,6 +25,15 @@ void RemoveDirectoryTreeBestEffort(const std::wstring& dir) {
   if (dir.empty()) {
     return;
   }
+  const DWORD root_attrs = ::GetFileAttributesW(dir.c_str());
+  if (root_attrs == INVALID_FILE_ATTRIBUTES) {
+    return;
+  }
+  // Never recurse into a junction or directory symlink.
+  if ((root_attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+    ::RemoveDirectoryW(dir.c_str());
+    return;
+  }
   std::wstring pattern = dir + L"\\*";
   WIN32_FIND_DATAW fd{};
   HANDLE find = ::FindFirstFileW(pattern.c_str(), &fd);
@@ -34,7 +43,13 @@ void RemoveDirectoryTreeBestEffort(const std::wstring& dir) {
         continue;
       }
       std::wstring child = dir + L"\\" + fd.cFileName;
-      if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+      if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+          ::RemoveDirectoryW(child.c_str());
+        } else {
+          ::DeleteFileW(child.c_str());
+        }
+      } else if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
         RemoveDirectoryTreeBestEffort(child);
       } else {
         ::SetFileAttributesW(child.c_str(), FILE_ATTRIBUTE_NORMAL);
@@ -51,10 +66,10 @@ void ScheduleProfileCleanup(std::wstring dir) {
   if (dir.empty()) {
     return;
   }
-  // WebView2 browser sub-processes can hold file handles for a few hundred ms
-  // after `ICoreWebView2Controller::Close()`, so retry briefly off the UI thread.
+  // WebView2 browser sub-processes can hold file handles briefly after
+  // `ICoreWebView2Controller::Close()`, so retry off the UI thread.
   std::thread([path = std::move(dir)]() {
-    for (int attempt = 0; attempt < 10; ++attempt) {
+    for (int attempt = 0; attempt < 20; ++attempt) {
       RemoveDirectoryTreeBestEffort(path);
       if (::GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
         break;
@@ -68,6 +83,7 @@ void ScheduleProfileCleanup(std::wstring dir) {
 
 constexpr wchar_t kSignInWindowClass[] = L"AZUROSE_YTM_SIGNIN_WINDOW";
 constexpr wchar_t kSignInBaseTitle[] = L"Sign in to YouTube Music";
+constexpr wchar_t kTempProfilePrefix[] = L"azurose-ytm-signin-";
 constexpr wchar_t kStartUrl[] =
     L"https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube"
     L"&hl=en&continue=https%3A%2F%2Fmusic.youtube.com%2F";
@@ -75,17 +91,9 @@ constexpr wchar_t kMusicCookieUrl[] = L"https://music.youtube.com";
 
 std::atomic<uint64_t> g_profile_seq{1};
 
-bool EqualsIgnoreCaseAscii(const std::wstring& a, const wchar_t* b) {
-  size_t i = 0;
-  for (; b[i] != L'\0'; ++i) {
-    if (i >= a.size()) {
-      return false;
-    }
-    if (std::towlower(a[i]) != std::towlower(b[i])) {
-      return false;
-    }
-  }
-  return i == a.size();
+wchar_t ToLowerAscii(wchar_t ch) {
+  return (ch >= L'A' && ch <= L'Z') ? static_cast<wchar_t>(ch + (L'a' - L'A'))
+                                    : ch;
 }
 
 bool IsHttpsUrl(const wchar_t* uri) {
@@ -94,7 +102,7 @@ bool IsHttpsUrl(const wchar_t* uri) {
   }
   constexpr wchar_t kPrefix[] = L"https://";
   for (size_t i = 0; i < 8; ++i) {
-    if (uri[i] == L'\0' || std::towlower(uri[i]) != kPrefix[i]) {
+    if (uri[i] == L'\0' || ToLowerAscii(uri[i]) != kPrefix[i]) {
       return false;
     }
   }
@@ -107,13 +115,13 @@ std::wstring ExtractHttpsHost(const wchar_t* uri) {
   }
   const wchar_t* start = uri + 8;
   const wchar_t* end = start;
-  while (*end != L'\0' && *end != L'/' && *end != L'?' && *end != L'#' &&
-         *end != L':') {
+  while (*end != L'\0' && *end != L'/' && *end != L'\\' && *end != L'?' &&
+         *end != L'#' && *end != L':') {
     ++end;
   }
   std::wstring host(start, static_cast<size_t>(end - start));
   for (wchar_t& ch : host) {
-    ch = static_cast<wchar_t>(std::towlower(ch));
+    ch = ToLowerAscii(ch);
   }
   return host;
 }
@@ -121,6 +129,34 @@ std::wstring ExtractHttpsHost(const wchar_t* uri) {
 bool IsCaptureHost(const std::wstring& host) {
   return host == L"music.youtube.com" || host == L"www.youtube.com" ||
          host == L"m.youtube.com";
+}
+
+void SweepStaleTempProfiles(const std::wstring& keep_dir) {
+  wchar_t temp_root[MAX_PATH] = {};
+  DWORD len = ::GetTempPathW(MAX_PATH, temp_root);
+  if (len == 0 || len >= MAX_PATH) {
+    return;
+  }
+  std::wstring base(temp_root, len);
+  if (!base.empty() && base.back() != L'\\' && base.back() != L'/') {
+    base.push_back(L'\\');
+  }
+  std::wstring pattern = base + kTempProfilePrefix + L"*";
+  WIN32_FIND_DATAW fd{};
+  HANDLE find = ::FindFirstFileW(pattern.c_str(), &fd);
+  if (find == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  do {
+    if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+      continue;
+    }
+    std::wstring candidate = base + fd.cFileName;
+    if (candidate != keep_dir) {
+      RemoveDirectoryTreeBestEffort(candidate);
+    }
+  } while (::FindNextFileW(find, &fd));
+  ::FindClose(find);
 }
 
 std::wstring MakeTempProfileDir() {
@@ -134,11 +170,14 @@ std::wstring MakeTempProfileDir() {
   if (!dir.empty() && dir.back() != L'\\' && dir.back() != L'/') {
     dir.push_back(L'\\');
   }
-  dir += L"azurose-ytm-signin-";
+  dir += kTempProfilePrefix;
   dir += std::to_wstring(::GetCurrentProcessId());
   dir += L"-";
   dir += std::to_wstring(seq);
-  ::CreateDirectoryW(dir.c_str(), nullptr);
+  if (::CreateDirectoryW(dir.c_str(), nullptr) == 0 &&
+      ::GetLastError() != ERROR_ALREADY_EXISTS) {
+    return {};
+  }
   return dir;
 }
 
@@ -244,9 +283,13 @@ struct AzuroseYtmSignIn::Session
   ICoreWebView2* webview = nullptr;
   ICoreWebView2_2* webview2 = nullptr;
   EventRegistrationToken nav_starting_token{};
+  EventRegistrationToken frame_nav_starting_token{};
+  EventRegistrationToken new_window_token{};
   EventRegistrationToken nav_completed_token{};
   EventRegistrationToken history_changed_token{};
   bool has_nav_starting = false;
+  bool has_frame_nav_starting = false;
+  bool has_new_window = false;
   bool has_nav_completed = false;
   bool has_history_changed = false;
 
@@ -255,6 +298,14 @@ struct AzuroseYtmSignIn::Session
       if (has_nav_starting) {
         webview->remove_NavigationStarting(nav_starting_token);
         has_nav_starting = false;
+      }
+      if (has_frame_nav_starting) {
+        webview->remove_FrameNavigationStarting(frame_nav_starting_token);
+        has_frame_nav_starting = false;
+      }
+      if (has_new_window) {
+        webview->remove_NewWindowRequested(new_window_token);
+        has_new_window = false;
       }
       if (has_nav_completed) {
         webview->remove_NavigationCompleted(nav_completed_token);
@@ -279,9 +330,12 @@ struct AzuroseYtmSignIn::Session
       webview = nullptr;
     }
     if (controller != nullptr) {
-      controller->Close();
-      controller->Release();
+      // Detach before Close() so any synchronous WM_SIZE dispatched during
+      // teardown cannot call put_Bounds() on a closing controller.
+      ICoreWebView2Controller* ctrl = controller;
       controller = nullptr;
+      ctrl->Close();
+      ctrl->Release();
     }
     if (env != nullptr) {
       env->Release();
@@ -307,7 +361,8 @@ struct AzuroseYtmSignIn::Session
     if (host_name.empty()) {
       ::SetWindowTextW(popup_hwnd, kSignInBaseTitle);
     } else {
-      std::wstring title = std::wstring(kSignInBaseTitle) + L" \u2014 " + host_name;
+      std::wstring title =
+          std::wstring(kSignInBaseTitle) + L" \u2014 " + host_name;
       ::SetWindowTextW(popup_hwnd, title.c_str());
     }
   }
@@ -318,7 +373,11 @@ struct AzuroseYtmSignIn::Session
       return;
     }
     LPWSTR raw_uri = nullptr;
-    if (FAILED(webview->get_Source(&raw_uri)) || raw_uri == nullptr) {
+    const HRESULT uri_hr = webview->get_Source(&raw_uri);
+    if (FAILED(uri_hr) || raw_uri == nullptr) {
+      if (raw_uri != nullptr) {
+        ::CoTaskMemFree(raw_uri);
+      }
       return;
     }
     UpdateTitleForUri(raw_uri);
@@ -360,9 +419,9 @@ struct AzuroseYtmSignIn::Session
             const HRESULT hr_val = cookie->get_Value(&raw_value);
             if (SUCCEEDED(hr_name) && SUCCEEDED(hr_val) &&
                 raw_name != nullptr && raw_value != nullptr) {
-              std::wstring wname(raw_name);
-              if (EqualsIgnoreCaseAscii(wname, L"SAPISID") ||
-                  EqualsIgnoreCaseAscii(wname, L"__Secure-3PAPISID")) {
+              // RFC 6265 cookie names are case-sensitive (matches Android).
+              if (wcscmp(raw_name, L"SAPISID") == 0 ||
+                  wcscmp(raw_name, L"__Secure-3PAPISID") == 0) {
                 has_auth = true;
               }
               std::string name = Utf8FromUtf16(raw_name);
@@ -406,7 +465,9 @@ struct AzuroseYtmSignIn::Session
                                        UINT msg,
                                        WPARAM wp,
                                        LPARAM lp) {
-    auto* self = static_cast<Session*>(ctx);
+    auto* raw = static_cast<Session*>(ctx);
+    // Keep `Session` alive across any re-entrant DestroyWindow / DetachFromHost.
+    auto self = raw->shared_from_this();
     switch (msg) {
       case WM_SIZE:
         self->ResizeController();
@@ -458,6 +519,7 @@ struct AzuroseYtmSignIn::Session
   }
 
   void FinishSuccess(std::string cookie_header) {
+    auto keep_alive = shared_from_this();
     if (finished) {
       return;
     }
@@ -471,6 +533,7 @@ struct AzuroseYtmSignIn::Session
   }
 
   void FinishCancel() {
+    auto keep_alive = shared_from_this();
     if (finished) {
       return;
     }
@@ -484,6 +547,7 @@ struct AzuroseYtmSignIn::Session
   }
 
   void FinishError(const std::string& code, const std::string& message) {
+    auto keep_alive = shared_from_this();
     if (finished) {
       return;
     }
@@ -512,7 +576,9 @@ void AzuroseYtmSignIn::Start(
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
   if (active_session_ && !active_session_->finished) {
     if (active_session_->popup_hwnd != nullptr) {
-      ::ShowWindow(active_session_->popup_hwnd, SW_RESTORE);
+      ::ShowWindow(
+          active_session_->popup_hwnd,
+          ::IsIconic(active_session_->popup_hwnd) ? SW_RESTORE : SW_SHOW);
       ::SetForegroundWindow(active_session_->popup_hwnd);
     }
     result->Success();
@@ -529,6 +595,16 @@ void AzuroseYtmSignIn::Start(
                   "Could not register sign-in window class.");
     return;
   }
+
+  // Fail closed if we cannot create an isolated ephemeral profile directory
+  // (never pass nullptr, which would persist cookies next to azurose.exe).
+  std::wstring profile_dir = MakeTempProfileDir();
+  if (profile_dir.empty()) {
+    result->Error("webview2_unavailable",
+                  "Could not create temporary WebView2 profile directory.");
+    return;
+  }
+  SweepStaleTempProfiles(profile_dir);
 
   // Compute DPI-scaled popup bounds centered over the owner window.
   HMONITOR mon = owner_hwnd_ != nullptr
@@ -566,7 +642,7 @@ void AzuroseYtmSignIn::Start(
   session->host = this;
   session->owner_hwnd = owner_hwnd_;
   session->result = std::move(result);
-  session->user_data_dir = MakeTempProfileDir();
+  session->user_data_dir = std::move(profile_dir);
 
   HWND popup = ::CreateWindowExW(
       WS_EX_DLGMODALFRAME, kSignInWindowClass, kSignInBaseTitle,
@@ -649,32 +725,74 @@ void AzuroseYtmSignIn::Start(
                 settings->Release();
               }
 
-              // Block non-HTTPS schemes (matching Android `isHttpsNavigable`).
-              auto* nav_start_cb = MakeCallback<
-                  ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*,
-                  ICoreWebView2NavigationStartingEventArgs*>(
-                  [](ICoreWebView2* /*sender*/,
-                     ICoreWebView2NavigationStartingEventArgs* args)
-                      -> HRESULT {
-                    if (args == nullptr) {
-                      return S_OK;
-                    }
-                    LPWSTR raw_uri = nullptr;
-                    if (SUCCEEDED(args->get_Uri(&raw_uri)) &&
-                        raw_uri != nullptr) {
-                      if (!IsHttpsUrl(raw_uri)) {
-                        args->put_Cancel(TRUE);
+              // Block non-HTTPS top-level and subframe navigations (matching
+              // Android `isHttpsNavigable`).
+              auto make_https_guard = []() {
+                return MakeCallback<ICoreWebView2NavigationStartingEventHandler,
+                                    ICoreWebView2*,
+                                    ICoreWebView2NavigationStartingEventArgs*>(
+                    [](ICoreWebView2* /*sender*/,
+                       ICoreWebView2NavigationStartingEventArgs* args)
+                        -> HRESULT {
+                      if (args == nullptr) {
+                        return S_OK;
                       }
-                      ::CoTaskMemFree(raw_uri);
-                    }
-                    return S_OK;
-                  });
-              if (nav_start_cb != nullptr) {
+                      LPWSTR raw_uri = nullptr;
+                      if (SUCCEEDED(args->get_Uri(&raw_uri)) &&
+                          raw_uri != nullptr) {
+                        if (!IsHttpsUrl(raw_uri)) {
+                          args->put_Cancel(TRUE);
+                        }
+                        ::CoTaskMemFree(raw_uri);
+                      }
+                      return S_OK;
+                    });
+              };
+
+              if (auto* nav_start_cb = make_https_guard()) {
                 if (SUCCEEDED(wv->add_NavigationStarting(
                         nav_start_cb, &session->nav_starting_token))) {
                   session->has_nav_starting = true;
                 }
                 nav_start_cb->Release();
+              }
+
+              if (auto* frame_nav_cb = make_https_guard()) {
+                if (SUCCEEDED(wv->add_FrameNavigationStarting(
+                        frame_nav_cb, &session->frame_nav_starting_token))) {
+                  session->has_frame_nav_starting = true;
+                }
+                frame_nav_cb->Release();
+              }
+
+              // Keep HTTPS popups (`target="_blank"` / `window.open`) inside
+              // this view and block non-HTTPS popup escapes.
+              auto* new_win_cb = MakeCallback<
+                  ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*,
+                  ICoreWebView2NewWindowRequestedEventArgs*>(
+                  [](ICoreWebView2* sender,
+                     ICoreWebView2NewWindowRequestedEventArgs* args)
+                      -> HRESULT {
+                    if (args == nullptr) {
+                      return S_OK;
+                    }
+                    args->put_Handled(TRUE);
+                    LPWSTR raw_uri = nullptr;
+                    if (SUCCEEDED(args->get_Uri(&raw_uri)) &&
+                        raw_uri != nullptr) {
+                      if (sender != nullptr && IsHttpsUrl(raw_uri)) {
+                        sender->Navigate(raw_uri);
+                      }
+                      ::CoTaskMemFree(raw_uri);
+                    }
+                    return S_OK;
+                  });
+              if (new_win_cb != nullptr) {
+                if (SUCCEEDED(wv->add_NewWindowRequested(
+                        new_win_cb, &session->new_window_token))) {
+                  session->has_new_window = true;
+                }
+                new_win_cb->Release();
               }
 
               auto* nav_done_cb = MakeCallback<
@@ -735,10 +853,8 @@ void AzuroseYtmSignIn::Start(
                          "Out of memory initializing WebView2.");
     return;
   }
-  const wchar_t* data_dir =
-      session->user_data_dir.empty() ? nullptr : session->user_data_dir.c_str();
   const HRESULT hr = ::CreateCoreWebView2EnvironmentWithOptions(
-      nullptr, data_dir, nullptr, env_cb);
+      nullptr, session->user_data_dir.c_str(), nullptr, env_cb);
   env_cb->Release();
   if (FAILED(hr)) {
     session->FinishError(

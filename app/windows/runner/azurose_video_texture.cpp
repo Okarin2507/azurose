@@ -5,7 +5,9 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <utility>
 #include <vector>
@@ -85,6 +87,29 @@ bool ReadDimensionArg(const flutter::EncodableMap& map,
   return false;
 }
 
+// Non-throwing byte buffer safe under `_HAS_EXCEPTIONS=0`: falls back cleanly
+// on OOM instead of aborting.
+struct PixelBuffer {
+  std::unique_ptr<uint8_t[]> data;
+  size_t capacity = 0;
+
+  bool EnsureCapacity(size_t required) {
+    if (required == 0 || required > kMaxFrameBytes) {
+      return false;
+    }
+    if (capacity >= required && data) {
+      return true;
+    }
+    uint8_t* raw = new (std::nothrow) uint8_t[required];
+    if (raw == nullptr) {
+      return false;
+    }
+    data.reset(raw);
+    capacity = required;
+    return true;
+  }
+};
+
 // Process-global dispatch slot for the C frame-ready callback invoked from the
 // Rust mpv worker thread. Protected by `g_dispatch_mutex` so teardown can
 // atomically clear `g_active_hwnd` before `DestroyWindow`.
@@ -127,7 +152,7 @@ const FlutterDesktopPixelBuffer kEmptyBuffer = {
 struct AzuroseVideoSession::TextureState
     : public std::enable_shared_from_this<AzuroseVideoSession::TextureState> {
   std::mutex mutex;
-  std::vector<std::vector<uint8_t>> free_buffers;
+  std::vector<PixelBuffer> free_buffers;
   std::atomic<bool> active{true};
   // Packed `(uint64_t{width} << 32) | height` so raster/UI threads never read a
   // torn dimension pair.
@@ -141,24 +166,24 @@ struct AzuroseVideoSession::TextureState
     free_buffers.shrink_to_fit();
   }
 
-  std::vector<uint8_t> AcquireBuffer() {
+  PixelBuffer AcquireBuffer() {
     std::lock_guard<std::mutex> lock(mutex);
     if (!free_buffers.empty()) {
-      std::vector<uint8_t> buf = std::move(free_buffers.back());
+      PixelBuffer buf = std::move(free_buffers.back());
       free_buffers.pop_back();
       return buf;
     }
     return {};
   }
 
-  void RecycleBuffer(std::vector<uint8_t>&& buf) {
-    if (!active.load(std::memory_order_acquire)) {
+  void RecycleBuffer(PixelBuffer&& buf) {
+    if (!buf.data || !active.load(std::memory_order_acquire)) {
       return;
     }
     std::lock_guard<std::mutex> lock(mutex);
     if (active.load(std::memory_order_acquire) &&
         free_buffers.size() < kMaxPooledBuffers &&
-        buf.capacity() <= kMaxFrameBytes) {
+        buf.capacity <= kMaxFrameBytes) {
       free_buffers.push_back(std::move(buf));
     }
   }
@@ -168,7 +193,7 @@ namespace {
 
 struct FrameLease {
   std::shared_ptr<AzuroseVideoSession::TextureState> state;
-  std::vector<uint8_t> pixels;
+  PixelBuffer pixels;
   FlutterDesktopPixelBuffer descriptor{};
 };
 
@@ -291,16 +316,17 @@ void AzuroseVideoSession::Attach(
               return &kEmptyBuffer;
             }
 
-            std::vector<uint8_t> pixels = state->AcquireBuffer();
+            PixelBuffer pixels = state->AcquireBuffer();
             for (int attempt = 0; attempt < 2; ++attempt) {
               uint32_t frame_width = 0;
               uint32_t frame_height = 0;
               uint64_t generation = 0;
-              uint8_t* dst = pixels.empty() ? nullptr : pixels.data();
-              const int32_t res = api.copy_rgba(
-                  dst, pixels.size(), &frame_width, &frame_height, &generation);
+              uint8_t* dst = pixels.data ? pixels.data.get() : nullptr;
+              const int32_t res = api.copy_rgba(dst, pixels.capacity,
+                                                &frame_width, &frame_height,
+                                                &generation);
               if (res > 0 && frame_width > 0 && frame_height > 0 &&
-                  static_cast<size_t>(res) <= pixels.size()) {
+                  pixels.data && static_cast<size_t>(res) <= pixels.capacity) {
                 const uint64_t packed =
                     (static_cast<uint64_t>(frame_width) << 32) | frame_height;
                 state->last_size.store(packed, std::memory_order_release);
@@ -312,7 +338,7 @@ void AzuroseVideoSession::Attach(
                 }
                 lease->state = state;
                 lease->pixels = std::move(pixels);
-                lease->descriptor.buffer = lease->pixels.data();
+                lease->descriptor.buffer = lease->pixels.data.get();
                 lease->descriptor.width = frame_width;
                 lease->descriptor.height = frame_height;
                 lease->descriptor.release_callback = ReleaseFrameLease;
@@ -322,10 +348,10 @@ void AzuroseVideoSession::Attach(
               if (res < -1) {
                 const int64_t signed_required = -static_cast<int64_t>(res);
                 if (signed_required <= 0 ||
-                    static_cast<uint64_t>(signed_required) > kMaxFrameBytes) {
+                    !pixels.EnsureCapacity(
+                        static_cast<size_t>(signed_required))) {
                   break;
                 }
-                pixels.resize(static_cast<size_t>(signed_required));
                 continue;
               }
               break;
@@ -462,7 +488,9 @@ void AzuroseVideoSession::StopFrameDelivery(bool clear_callback) {
 void AzuroseVideoSession::PumpFramePush() {
   {
     std::lock_guard<std::mutex> lock(g_dispatch_mutex);
-    g_pump_posted = false;
+    if (g_active_hwnd == hwnd_) {
+      g_pump_posted = false;
+    }
   }
   if (texture_id_ < 0 || !texture_state_ || suspended_) {
     return;
