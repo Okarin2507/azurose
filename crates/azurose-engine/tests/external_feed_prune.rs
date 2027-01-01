@@ -37,6 +37,7 @@ impl TempDir {
         ));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("create engine test temp dir");
+        let path = azurose_core::paths::canonicalize_clean(&path).unwrap_or(path);
         Self(path)
     }
 
