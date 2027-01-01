@@ -33,7 +33,7 @@ pub(crate) fn resolve_open_uri(raw: &str) -> Option<PathBuf> {
         PathBuf::from(raw)
     };
     path.exists()
-        .then(|| std::fs::canonicalize(&path).unwrap_or(path))
+        .then(|| azurose_core::paths::canonicalize_clean(&path).unwrap_or(path))
 }
 
 pub(crate) fn library_roots(folders: &[String], albums: &[Album]) -> Vec<PathBuf> {

@@ -7,7 +7,7 @@ use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 #[cfg(target_os = "linux")]
 use std::ffi::OsString;
@@ -428,7 +428,7 @@ fn profile_cookie_dbs(root: &Path, chromium: bool) -> Vec<(PathBuf, SystemTime)>
 
 /// Returns secondary profile directories under `source.profile_root` (newest first, skipping
 /// the newest one that `yt-dlp` already reads from `profile_root`).
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 pub(crate) fn extra_profile_dirs(source: &YtmBrowserSource) -> Vec<PathBuf> {
     let Some(root) = source.profile_root.as_deref() else {
         return Vec::new();
@@ -1435,6 +1435,7 @@ mod tests {
         assert_eq!(choose_keyring(&DesktopEnv::default(), true), Some("gnomekeyring"));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn ytdlp_arg_is_single_validated_element() {
         assert_eq!(
@@ -1478,6 +1479,7 @@ mod tests {
         assert!(cookies_from_browser_arg(&missing, None).is_err());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn detects_new_browsers_and_xdg_firefox() {
         let home = temp_home("new");
@@ -1532,6 +1534,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn newest_candidate_root_wins_and_ties_prefer_legacy() {
         let home = temp_home("pick");
@@ -1660,6 +1663,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn pick_root_prefers_cookie_db_and_extra_profile_dirs_lists_secondary_profiles() {
         let home = temp_home("cookie-db-pick");

@@ -197,8 +197,7 @@ async fn drain_until<T>(
 pub(super) async fn run_signal_shutdown(
     coord: &mut Coordinator,
     cmd_rx: &mut mpsc::UnboundedReceiver<Command>,
-    sigterm: &mut Option<tokio::signal::unix::Signal>,
-    sigint: &mut Option<tokio::signal::unix::Signal>,
+    signals: &mut super::ShutdownSignals,
 ) {
     coord.emit(EventKind::Platform(event::platform::Event::WindowCommand(
         WindowAction::Quit,
@@ -215,23 +214,13 @@ pub(super) async fn run_signal_shutdown(
     }
     tokio::select! {
         _ = coord.shutdown() => {}
-        _ = async {
-            match sigterm.as_mut() {
-                Some(s) => { s.recv().await; }
-                None => std::future::pending::<()>().await,
-            }
-        } => {
-            warn!("Received second SIGTERM during shutdown; exiting immediately");
-            std::process::exit(143);
-        }
-        _ = async {
-            match sigint.as_mut() {
-                Some(s) => { s.recv().await; }
-                None => std::future::pending::<()>().await,
-            }
-        } => {
-            warn!("Received second SIGINT during shutdown; exiting immediately");
-            std::process::exit(130);
+        sig = signals.recv() => {
+            warn!("Received second {} during shutdown; exiting immediately", sig.label());
+            let code = match sig {
+                super::signals::ShutdownSignal::Term => 143,
+                super::signals::ShutdownSignal::Int => 130,
+            };
+            std::process::exit(code);
         }
     }
     coord.emit(EventKind::Engine(event::engine::Event::ShutdownComplete));

@@ -29,6 +29,8 @@ flutter:
       # into; the Swift class is a marker only (the Rust bridge registers itself).
       linux:
         ffiPlugin: true
+      windows:
+        ffiPlugin: true
       android:
         ffiPlugin: true
       ios:

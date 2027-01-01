@@ -174,7 +174,11 @@ fn absolute_paths_of_the_previous_install_become_root_ids() {
         Scanner::scan(std::slice::from_ref(&old), quick(), None, None).unwrap();
         track_ids()
     };
-    assert!(old_ids.iter().all(|id| id.contains("/AAAA/Documents/")));
+    assert!(
+        old_ids
+            .iter()
+            .all(|id| id.replace('\\', "/").contains("/AAAA/Documents/"))
+    );
     let added_at: Vec<i64> = LibraryStore::load().unwrap().iter().map(|a| a.added_at).collect();
 
     // A new build is installed: the same files, in a new container.

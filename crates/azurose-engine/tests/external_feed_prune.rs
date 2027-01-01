@@ -37,6 +37,7 @@ impl TempDir {
         ));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("create engine test temp dir");
+        let path = azurose_core::paths::canonicalize_clean(&path).unwrap_or(path);
         Self(path)
     }
 
@@ -197,9 +198,9 @@ impl TwoVolumes {
         std::fs::create_dir_all(internal.join("Music")).unwrap();
         std::fs::create_dir_all(internal.join("Ringtones")).unwrap();
         std::fs::create_dir_all(card.join("Music")).unwrap();
-        let song = internal.join("Music/a.flac");
-        let ringtone = internal.join("Ringtones/ring.flac");
-        let card_song = card.join("Music/c.flac");
+        let song = internal.join("Music").join("a.flac");
+        let ringtone = internal.join("Ringtones").join("ring.flac");
+        let card_song = card.join("Music").join("c.flac");
         for f in [&song, &ringtone, &card_song] {
             std::fs::write(f, minimal_flac_bytes()).unwrap();
         }

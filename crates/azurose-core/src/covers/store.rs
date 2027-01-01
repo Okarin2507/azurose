@@ -128,7 +128,7 @@ pub fn save_cover_bytes(data: &[u8]) -> Result<PathBuf, CoverError> {
 /// there, so nothing is ever written next to user files.
 pub(super) fn blur_path_for(cover: &Path) -> Option<PathBuf> {
     let cover_dir = CoverPaths::cover_dir();
-    if cover.parent() == Some(cover_dir.as_path()) {
+    if CoverPaths::is_in_cover_dir(cover) {
         let stem = cover.file_stem()?.to_str()?;
         return Some(cover_dir.join(format!("{stem}_blur.jpg")));
     }
@@ -210,7 +210,7 @@ impl PlaylistCovers {
             return;
         };
         if !(name.starts_with(Self::PREFIX) || CoverPaths::is_content_cover_file(&full))
-            || full.parent() != Some(CoverPaths::cover_dir().as_path())
+            || !CoverPaths::is_in_cover_dir(&full)
         {
             return;
         }

@@ -69,34 +69,13 @@ pub(crate) async fn run(
     )
     .await;
 
-    if let Some(signal) = start.signals.early {
-        // Only a signal that landed *between* the pre-registration latch read and the Tokio
-        // install can be queued by both. A latch value that already existed before the streams
-        // is consumed once, and a later second signal must stay queued for the force-exit arm.
-        // Tokio may coalesce same-numbered standard signals, so a burst can still be seen as one;
-        // that is the documented residual limit.
-        if start.signals.early_before_streams.is_none() {
-            let duplicate = match signal {
-                libc::SIGTERM => start.signals.sigterm.as_mut(),
-                libc::SIGINT => start.signals.sigint.as_mut(),
-                _ => None,
-            };
-            if let Some(stream) = duplicate {
-                let _ = tokio::time::timeout(Duration::ZERO, stream.recv()).await;
-            }
-        }
+    if start.signals.take_early_shutdown().await {
         // A shutdown signal arrived before the actor's own handlers existed. Startup still loaded
         // the session, so run the one signal-shutdown path: it emits `WindowCommand(Quit)`,
         // flushes settings from a closing UI, shuts down (saving the session), emits
         // `Engine::ShutdownComplete`, and force-exits on a second signal.
         info!("Early shutdown signal; saving the session and exiting");
-        super::shutdown::run_signal_shutdown(
-            &mut coord,
-            &mut cmd_rx,
-            &mut start.signals.sigterm,
-            &mut start.signals.sigint,
-        )
-        .await;
+        super::shutdown::run_signal_shutdown(&mut coord, &mut cmd_rx, &mut start.signals).await;
         let _ = start.closed.send(true);
         return;
     }

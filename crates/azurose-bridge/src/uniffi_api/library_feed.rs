@@ -291,14 +291,17 @@ mod tests {
     use super::*;
     use crate::uniffi_api::replaygain::RgTrackMeasureU;
     use azurose_core::scanner::TrackSource;
+    #[cfg(unix)]
     use azurose_core::scanner::UriOpener as CoreUriOpener;
 
+    #[cfg(unix)]
     struct FakeOpener {
         fd: Option<i32>,
         panic: bool,
         seen_rw: Arc<Mutex<Vec<(String, bool)>>>,
     }
 
+    #[cfg(unix)]
     impl UriOpener for FakeOpener {
         fn open_fd(&self, uri: String) -> Option<i32> {
             self.record(uri, false)
@@ -308,6 +311,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     impl FakeOpener {
         fn record(&self, uri: String, rw: bool) -> Option<i32> {
             if self.panic {

@@ -383,6 +383,7 @@ fn auth_import_publishes_auth_state_and_report_auth_expired_clears_it() {
     shutdown_engine(&engine);
 }
 
+#[cfg(unix)]
 fn wait_ytm_event(
     stream: &mut azurose_engine::EventStream,
     what: &str,

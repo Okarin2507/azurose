@@ -240,8 +240,12 @@ impl TagWriter {
             .map_err(|e| TagWriteError::Lofty(e.to_string()))
             .and_then(|_| edit_guarded(&tmp, edit, cover))
             // Flush the new bytes before the rename, so a power loss cannot leave an empty file.
+            // Windows `FlushFileBuffers` requires write access (`GENERIC_WRITE`), whereas
+            // `File::open` opens read-only and returns `ERROR_ACCESS_DENIED` (os error 5).
             .and_then(|()| {
-                File::open(&tmp)
+                fs::OpenOptions::new()
+                    .write(true)
+                    .open(&tmp)
                     .and_then(|f| f.sync_all())
                     .map_err(|e| TagWriteError::Lofty(e.to_string()))
             })
