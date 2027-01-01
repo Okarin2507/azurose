@@ -1397,9 +1397,18 @@ mod tests {
     #[test]
     fn ao_selection_matches_device_type() {
         assert_eq!(MpvEngine::ao_for("null"), "null");
-        assert_eq!(MpvEngine::ao_for("alsa/hw:CARD=Pro,DEV=0"), "alsa");
-        assert_eq!(MpvEngine::ao_for("auto"), "pipewire,pulse,alsa");
-        assert_eq!(MpvEngine::ao_for("pipewire/foo"), "pipewire,pulse,alsa");
+        assert_eq!(MpvEngine::ao_for("wasapi/{0.0.0.00000000}.{abc}"), "wasapi");
+        assert_eq!(
+            MpvEngine::ao_for("wasapi-exclusive/{0.0.0.00000000}.{abc}"),
+            "wasapi"
+        );
+        if cfg!(target_os = "windows") {
+            assert_eq!(MpvEngine::ao_for("auto"), "wasapi");
+        } else {
+            assert_eq!(MpvEngine::ao_for("alsa/hw:CARD=Pro,DEV=0"), "alsa");
+            assert_eq!(MpvEngine::ao_for("auto"), "pipewire,pulse,alsa");
+            assert_eq!(MpvEngine::ao_for("pipewire/foo"), "pipewire,pulse,alsa");
+        }
     }
 
     #[test]
