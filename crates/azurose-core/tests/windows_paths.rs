@@ -169,7 +169,7 @@ fn full_linux_backup_zip_for_present_fixtures() -> BackupBundle {
     read_backup_zip(Cursor::new(zip_bytes)).expect("read back full Linux backup zip")
 }
 
-/// Minimal valid 1×1 PNG (67 bytes) for folder-cover and `TagWriter` long-path tests.
+/// Minimal valid 2×2 PNG for folder-cover and `TagWriter` long-path tests.
 fn tiny_png() -> Vec<u8> {
     let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([0x33, 0x66, 0xCC, 0xFF]));
     let mut out = Cursor::new(Vec::new());

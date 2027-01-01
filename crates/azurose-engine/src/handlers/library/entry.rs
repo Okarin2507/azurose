@@ -78,6 +78,7 @@ impl Coordinator {
         let to_scan: Vec<PathBuf> = paths
             .into_iter()
             .filter(|p| azurose_core::paths::os_fs_path(p).is_file() && Scanner::is_audio_file(p))
+            .map(|p| azurose_core::paths::strip_windows_verbatim(&p))
             .collect();
         if to_scan.is_empty() {
             return;

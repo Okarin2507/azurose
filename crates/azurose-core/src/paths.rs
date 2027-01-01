@@ -768,7 +768,7 @@ mod tests {
         // resolved lexically so Win32 APIs accept them even when LongPathsEnabled=0.
         let deep = format!(
             "c:/Music/{}/./sub/../01.flac",
-            vec!["VeryLongFolderSegmentName"; 12].join("/")
+            ["VeryLongFolderSegmentName"; 12].join("/")
         );
         let extended = to_windows_long_path_str(&deep);
         assert!(extended.starts_with(r"\\?\C:\Music\"), "{extended}");
@@ -782,7 +782,7 @@ mod tests {
         // Long UNC path -> `\\?\UNC\server\share\...`.
         let deep_unc = format!(
             r"\\nas\Media\{}\01.flac",
-            vec!["VeryLongFolderSegmentName"; 12].join(r"\")
+            ["VeryLongFolderSegmentName"; 12].join(r"\")
         );
         let extended_unc = to_windows_long_path_str(&deep_unc);
         assert!(
