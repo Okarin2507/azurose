@@ -147,10 +147,11 @@ Windows (`app/windows/`, P8) targets `x86_64-pc-windows-msvc` only (D-34). Prere
 Windows: Visual Studio Build Tools (Desktop development with C++ workload + VC++ Redistributable
 CRT), Flutter 3.50.3, Rust MSVC (`rust-toolchain.toml`), 7-Zip, and Inno Setup 6.3+ for the
 installer. `app/windows/CMakeLists.txt` compiles the Win32 runner with `/W4 /WX` and
-`_HAS_EXCEPTIONS=0`, linking `WebView2Loader.dll.lib` from the SHA-256-verified
-`Microsoft.Web.WebView2` NuGet SDK (`app/windows/.webview2-sdk`, optional for local builds
-without embedded YTM sign-in). Runtime audio uses a pinned GPL-3.0 `libmpv-2.dll` from
-`shinchiro/mpv-winbuild-cmake` (SHA-256 verified in `.github/workflows/windows.yml`, V-09).
+`_HAS_EXCEPTIONS=0`, while `app/windows/runner/CMakeLists.txt` links `WebView2Loader.dll.lib`
+from the SHA-256-verified `Microsoft.Web.WebView2` NuGet SDK (`app/windows/.webview2-sdk`,
+optional for local builds without embedded YTM sign-in). Runtime audio uses a pinned GPL-3.0
+`libmpv-2.dll` from `shinchiro/mpv-winbuild-cmake` (SHA-256 verified in
+`.github/workflows/windows.yml`, V-09).
 
 ```powershell
 # Build Windows x64 release bundle (compiles azurose_bridge.dll via Cargokit release-ffi):

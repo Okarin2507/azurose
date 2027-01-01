@@ -347,17 +347,21 @@ jobs:
             & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-Command','Start-Sleep 1') -Duration 1 -Out '$(Join-Path $scratch 'reject3.csv')'" 2>$null
             if ($LASTEXITCODE -ne 2) { throw "Expected exit 2 when AZUROSE_APPDIR is %USERPROFILE%\.azurose, got $LASTEXITCODE" }
 
+            $env:AZUROSE_APPDIR = '\\?\' + (Join-Path $env:APPDATA 'Azurose')
+            & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-Command','Start-Sleep 1') -Duration 1 -Out '$(Join-Path $scratch 'reject4.csv')'" 2>$null
+            if ($LASTEXITCODE -ne 2) { throw "Expected exit 2 when AZUROSE_APPDIR is \\?\ + %APPDATA%\Azurose, got $LASTEXITCODE" }
+
             # 4. Live 4-second smoke run with a synthetic first_frame emitter + check_budgets.py --platform windows.
             $env:AZUROSE_APPDIR = $scratch
             $csvPath = Join-Path $scratch 'smoke.csv'
             $sumPath = Join-Path $scratch 'smoke.summary'
             $childPath = Join-Path $scratch 'child.ps1'
             @(
-              'Start-Sleep -Milliseconds 500'
+              'Start-Sleep -Milliseconds 1000'
               '$epochTicks = (New-Object System.DateTime(1970, 1, 1, 0, 0, 0, [System.DateTimeKind]::Utc)).Ticks'
               '$ns = ([System.DateTime]::UtcNow.Ticks - $epochTicks) * 100L'
               '[System.IO.File]::AppendAllText($env:AZUROSE_PERF_LOG, "first_frame $ns`n")'
-              'Start-Sleep -Seconds 8'
+              'Start-Sleep -Seconds 10'
             ) | Set-Content -LiteralPath $childPath -Encoding Ascii
             $PSNativeCommandUseErrorActionPreference = $true
             & pwsh -NoProfile -Command "& '$scriptPath' -Command '$pwshExe' -Arguments @('-NoProfile','-File','$childPath') -Label ci-win-smoke -Duration 4 -Out '$csvPath' -Summary '$sumPath'"

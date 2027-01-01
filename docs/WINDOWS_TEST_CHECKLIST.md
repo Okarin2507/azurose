@@ -85,7 +85,8 @@ pwsh -File tools\perf\windows-measure.ps1 `
 pwsh -File tools\perf\windows-measure.ps1 `
   -ProcessId <pid> -Label win-fullscreen -Duration 60 -Out "$scratch\win-fullscreen.csv"
 
-# 6. Clean up scratch dir
+# 6. Close the running Azurose instance (launched with -KeepRunning), then clean up scratch dir
+Stop-Process -Id <pid>
 Remove-Item -Recurse -Force $scratch
 ```
 

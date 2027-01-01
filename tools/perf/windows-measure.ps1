@@ -97,17 +97,40 @@ function Get-UtcEpochNs {
     return ([System.DateTime]::UtcNow.Ticks - $UnixEpochTicks) * 100L
 }
 
+function Strip-WindowsVerbatimPrefix {
+    param([string]$PathValue)
+    if ($PathValue.StartsWith('\\?\UNC\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        return '\\' + $PathValue.Substring(8)
+    }
+    if ($PathValue.StartsWith('\\?\', [System.StringComparison]::Ordinal)) {
+        return $PathValue.Substring(4)
+    }
+    return $PathValue
+}
+
 function Normalize-WindowsPath {
     param([string]$PathValue)
-    $trimmed = $PathValue.Trim()
+    $trimmed = Strip-WindowsVerbatimPrefix ($PathValue.Trim())
     if ([string]::IsNullOrEmpty($trimmed)) {
         return ''
     }
-    if (-not [System.IO.Path]::IsPathRooted($trimmed)) {
-        $cwd = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+    $cwd = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+    if ($trimmed.StartsWith('\\') -or ($trimmed -match '^[A-Za-z]:[\\/]')) {
+        # Already a UNC path or fully qualified drive path (e.g. C:\foo).
+    } elseif ($trimmed.StartsWith('\') -or $trimmed.StartsWith('/')) {
+        # Root-relative path (\foo): anchor to the drive/root of PowerShell's cwd.
+        $cwdRoot = [System.IO.Path]::GetPathRoot($cwd)
+        $trimmed = Join-Path $cwdRoot $trimmed.TrimStart('\', '/')
+    } elseif ($trimmed -match '^([A-Za-z]):(.*)$') {
+        # Drive-relative path (C:foo): anchor to PowerShell's cwd if on the same drive.
+        $drivePrefix = "$($Matches[1]):\"
+        if ($cwd.StartsWith($drivePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $trimmed = Join-Path $cwd $Matches[2]
+        }
+    } else {
         $trimmed = Join-Path $cwd $trimmed
     }
-    $full = [System.IO.Path]::GetFullPath($trimmed)
+    $full = Strip-WindowsVerbatimPrefix ([System.IO.Path]::GetFullPath($trimmed))
     $root = [System.IO.Path]::GetPathRoot($full)
     if ($full.Length -gt $root.Length) {
         $full = $full.TrimEnd('\', '/')
@@ -267,28 +290,35 @@ function Stop-LaunchedProcess {
         return 'exited'
     }
 
-    Write-Info "terminating launched process $($Proc.Id) (CloseMainWindow, up to 5 s, then Kill)"
+    $sentClose = $false
     try {
         if ($Proc.MainWindowHandle -ne [IntPtr]::Zero) {
-            [void]$Proc.CloseMainWindow()
+            Write-Info "terminating launched process $($Proc.Id) (CloseMainWindow, up to 5 s, then Kill)"
+            $sentClose = [bool]$Proc.CloseMainWindow()
         }
     } catch {
         # Best effort before fallback to Kill.
     }
 
-    try {
-        if ($Proc.WaitForExit(5000)) {
-            Write-Info "terminated launched process $($Proc.Id)"
-            return 'terminated'
+    if ($sentClose) {
+        try {
+            if ($Proc.WaitForExit(5000)) {
+                Write-Info "terminated launched process $($Proc.Id)"
+                return 'terminated'
+            }
+        } catch {
+            return 'exited'
         }
-    } catch {
-        return 'exited'
     }
 
     try {
         $Proc.Refresh()
         if (-not $Proc.HasExited) {
-            Write-Info "launched process $($Proc.Id) did not exit within 5 s; killing process"
+            if ($sentClose) {
+                Write-Info "launched process $($Proc.Id) did not exit within 5 s; killing process"
+            } else {
+                Write-Info "killing launched process $($Proc.Id) (no Win32 main window)"
+            }
             $Proc.Kill()
             [void]$Proc.WaitForExit(2000)
         }
@@ -354,11 +384,25 @@ if ($hasCmd) {
     if (Test-Path -LiteralPath $Command -PathType Leaf) {
         $resolvedCommand = Normalize-WindowsPath $Command
     } else {
-        $cmdInfo = Get-Command -Name $Command -ErrorAction SilentlyContinue | Select-Object -First 1
+        $cmdInfo = Get-Command -Name $Command -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($null -eq $cmdInfo -or [string]::IsNullOrWhiteSpace($cmdInfo.Source)) {
             Fail-Usage "command not found: $Command"
         }
         $resolvedCommand = $cmdInfo.Source
+    }
+}
+
+# Validate -ProcessId is alive before creating any output files.
+$initialTargetProc = $null
+if ($hasPid) {
+    try {
+        $initialTargetProc = Get-Process -Id $ProcessId -ErrorAction Stop
+        $initialTargetProc.Refresh()
+        if ($initialTargetProc.HasExited) {
+            Fail-Usage "process $ProcessId has already exited"
+        }
+    } catch {
+        Fail-Usage "process $ProcessId is not running"
     }
 }
 
@@ -458,11 +502,7 @@ try {
         Write-Info "launched pid ${targetPid}: $resolvedCommand"
         Write-Info "app stdout -> $appOutLog (stderr -> $appErrLog)"
     } else {
-        try {
-            $targetProc = Get-Process -Id $ProcessId -ErrorAction Stop
-        } catch {
-            Fail-Usage "process $ProcessId is not running"
-        }
+        $targetProc = $initialTargetProc
         $targetPid = $targetProc.Id
     }
 
