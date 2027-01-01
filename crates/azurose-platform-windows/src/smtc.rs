@@ -13,7 +13,7 @@ use azurose_core::platform::{
     LoopStatus, MediaCommand, MediaSession, PlaybackStatus, PlatformEvent, PlatformEventSender,
 };
 use tracing::warn;
-use windows::Foundation::{TimeSpan, TypedEventHandler};
+use windows::Foundation::{EventRegistrationToken, TimeSpan, TypedEventHandler};
 use windows::Media::{
     AutoRepeatModeChangeRequestedEventArgs, MediaPlaybackAutoRepeatMode, MediaPlaybackStatus,
     MediaPlaybackType, PlaybackPositionChangeRequestedEventArgs,
@@ -23,7 +23,7 @@ use windows::Media::{
 };
 use windows::Storage::StorageFile;
 use windows::Storage::Streams::RandomAccessStreamReference;
-use windows::Win32::Foundation::{HWND, RPC_E_CHANGED_MODE, S_FALSE, S_OK};
+use windows::Win32::Foundation::{HWND, RPC_E_CHANGED_MODE};
 use windows::Win32::System::WinRT::{
     ISystemMediaTransportControlsInterop, RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize,
 };
@@ -81,17 +81,14 @@ struct WinRtGuard {
 
 impl WinRtGuard {
     fn init() -> Result<Self, windows::core::Error> {
-        let hr = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
-        if hr == S_OK || hr == S_FALSE {
-            Ok(Self {
+        match unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
+            Ok(()) => Ok(Self {
                 should_uninit: true,
-            })
-        } else if hr == RPC_E_CHANGED_MODE {
-            Ok(Self {
+            }),
+            Err(err) if err.code() == RPC_E_CHANGED_MODE => Ok(Self {
                 should_uninit: false,
-            })
-        } else {
-            Err(windows::core::Error::from(hr))
+            }),
+            Err(err) => Err(err),
         }
     }
 }
@@ -106,6 +103,10 @@ impl Drop for WinRtGuard {
 
 struct SmtcHandle {
     controls: SystemMediaTransportControls,
+    button_token: Option<EventRegistrationToken>,
+    seek_token: Option<EventRegistrationToken>,
+    shuffle_token: Option<EventRegistrationToken>,
+    repeat_token: Option<EventRegistrationToken>,
     last_art_url: Option<String>,
     last_length_us: i64,
 }
@@ -124,84 +125,93 @@ impl SmtcHandle {
         let _ = controls.SetIsNextEnabled(true);
         let _ = controls.SetIsPreviousEnabled(true);
 
-        // ButtonPressed -> MediaCommand
         let btn_events = events.clone();
-        let _ = controls.ButtonPressed(&TypedEventHandler::<
-            SystemMediaTransportControls,
-            SystemMediaTransportControlsButtonPressedEventArgs,
-        >::new(move |_sender, args| {
-            if let Some(args) = args
-                && let Ok(btn) = args.Button()
-            {
-                let cmd = match btn {
-                    SystemMediaTransportControlsButton::Play => Some(MediaCommand::Play),
-                    SystemMediaTransportControlsButton::Pause => Some(MediaCommand::Pause),
-                    SystemMediaTransportControlsButton::Stop => Some(MediaCommand::Stop),
-                    SystemMediaTransportControlsButton::Next => Some(MediaCommand::Next),
-                    SystemMediaTransportControlsButton::Previous => Some(MediaCommand::Previous),
-                    _ => None,
-                };
-                if let Some(cmd) = cmd {
-                    btn_events.send(PlatformEvent::MediaCommand(cmd));
+        let button_token = controls
+            .ButtonPressed(&TypedEventHandler::<
+                SystemMediaTransportControls,
+                SystemMediaTransportControlsButtonPressedEventArgs,
+            >::new(move |_sender, args| {
+                if let Some(args) = args
+                    && let Ok(btn) = args.Button()
+                {
+                    let cmd = match btn {
+                        SystemMediaTransportControlsButton::Play => Some(MediaCommand::Play),
+                        SystemMediaTransportControlsButton::Pause => Some(MediaCommand::Pause),
+                        SystemMediaTransportControlsButton::Stop => Some(MediaCommand::Stop),
+                        SystemMediaTransportControlsButton::Next => Some(MediaCommand::Next),
+                        SystemMediaTransportControlsButton::Previous => {
+                            Some(MediaCommand::Previous)
+                        }
+                        _ => None,
+                    };
+                    if let Some(cmd) = cmd {
+                        btn_events.send(PlatformEvent::MediaCommand(cmd));
+                    }
                 }
-            }
-            Ok(())
-        }));
+                Ok(())
+            }))
+            .ok();
 
-        // Seek request -> MediaCommand::SeekTo
         let seek_events = events.clone();
-        let _ = controls.PlaybackPositionChangeRequested(&TypedEventHandler::<
-            SystemMediaTransportControls,
-            PlaybackPositionChangeRequestedEventArgs,
-        >::new(move |_sender, args| {
-            if let Some(args) = args
-                && let Ok(ts) = args.RequestedPlaybackPosition()
-            {
-                let us = timespan_100ns_to_us(ts.Duration);
-                seek_events.send(PlatformEvent::MediaCommand(MediaCommand::SeekTo(us)));
-            }
-            Ok(())
-        }));
+        let seek_token = controls
+            .PlaybackPositionChangeRequested(&TypedEventHandler::<
+                SystemMediaTransportControls,
+                PlaybackPositionChangeRequestedEventArgs,
+            >::new(move |_sender, args| {
+                if let Some(args) = args
+                    && let Ok(ts) = args.RequestedPlaybackPosition()
+                {
+                    let us = timespan_100ns_to_us(ts.Duration);
+                    seek_events.send(PlatformEvent::MediaCommand(MediaCommand::SeekTo(us)));
+                }
+                Ok(())
+            }))
+            .ok();
 
-        // Shuffle toggle -> MediaCommand::SetShuffle
         let shuffle_events = events.clone();
-        let _ = controls.ShuffleEnabledChangeRequested(&TypedEventHandler::<
-            SystemMediaTransportControls,
-            ShuffleEnabledChangeRequestedEventArgs,
-        >::new(move |_sender, args| {
-            if let Some(args) = args
-                && let Ok(enabled) = args.RequestedShuffleEnabled()
-            {
-                shuffle_events.send(PlatformEvent::MediaCommand(MediaCommand::SetShuffle(
-                    enabled,
-                )));
-            }
-            Ok(())
-        }));
+        let shuffle_token = controls
+            .ShuffleEnabledChangeRequested(&TypedEventHandler::<
+                SystemMediaTransportControls,
+                ShuffleEnabledChangeRequestedEventArgs,
+            >::new(move |_sender, args| {
+                if let Some(args) = args
+                    && let Ok(enabled) = args.RequestedShuffleEnabled()
+                {
+                    shuffle_events
+                        .send(PlatformEvent::MediaCommand(MediaCommand::SetShuffle(enabled)));
+                }
+                Ok(())
+            }))
+            .ok();
 
-        // Repeat toggle -> MediaCommand::SetLoopStatus
         let repeat_events = events.clone();
-        let _ = controls.AutoRepeatModeChangeRequested(&TypedEventHandler::<
-            SystemMediaTransportControls,
-            AutoRepeatModeChangeRequestedEventArgs,
-        >::new(move |_sender, args| {
-            if let Some(args) = args
-                && let Ok(mode) = args.RequestedAutoRepeatMode()
-            {
-                let status = match mode {
-                    MediaPlaybackAutoRepeatMode::Track => LoopStatus::Track,
-                    MediaPlaybackAutoRepeatMode::List => LoopStatus::Playlist,
-                    _ => LoopStatus::None,
-                };
-                repeat_events.send(PlatformEvent::MediaCommand(MediaCommand::SetLoopStatus(
-                    status,
-                )));
-            }
-            Ok(())
-        }));
+        let repeat_token = controls
+            .AutoRepeatModeChangeRequested(&TypedEventHandler::<
+                SystemMediaTransportControls,
+                AutoRepeatModeChangeRequestedEventArgs,
+            >::new(move |_sender, args| {
+                if let Some(args) = args
+                    && let Ok(mode) = args.RequestedAutoRepeatMode()
+                {
+                    let status = match mode {
+                        MediaPlaybackAutoRepeatMode::Track => LoopStatus::Track,
+                        MediaPlaybackAutoRepeatMode::List => LoopStatus::Playlist,
+                        _ => LoopStatus::None,
+                    };
+                    repeat_events.send(PlatformEvent::MediaCommand(MediaCommand::SetLoopStatus(
+                        status,
+                    )));
+                }
+                Ok(())
+            }))
+            .ok();
 
         Some(Self {
             controls,
+            button_token,
+            seek_token,
+            shuffle_token,
+            repeat_token,
             last_art_url: None,
             last_length_us: 0,
         })
@@ -237,11 +247,21 @@ impl SmtcHandle {
                 let _ = props.SetAlbumTitle(&album);
             }
             if session.art_url != self.last_art_url {
-                self.last_art_url = session.art_url.clone();
-                if let Some(thumb) = session.art_url.as_deref().and_then(load_thumbnail) {
-                    let _ = updater.SetThumbnail(&thumb);
-                } else {
-                    let _ = updater.SetThumbnail(None);
+                match session.art_url.as_deref() {
+                    None => {
+                        self.last_art_url = None;
+                        let _ = updater.SetThumbnail(None);
+                    }
+                    Some(url) => {
+                        if let Some(thumb) = load_thumbnail(url) {
+                            self.last_art_url = Some(url.to_owned());
+                            let _ = updater.SetThumbnail(&thumb);
+                        } else {
+                            // Do not cache failed lookups so a cover written moments later retries.
+                            self.last_art_url = None;
+                            let _ = updater.SetThumbnail(None);
+                        }
+                    }
                 }
             }
             let _ = updater.Update();
@@ -255,12 +275,18 @@ impl SmtcHandle {
         let Ok(timeline) = SystemMediaTransportControlsTimelineProperties::new() else {
             return;
         };
+        let len = length_us.max(0);
+        let clamped_pos = if len > 0 {
+            position_us.clamp(0, len)
+        } else {
+            0
+        };
         let zero = TimeSpan { Duration: 0 };
         let end = TimeSpan {
-            Duration: us_to_timespan_100ns(length_us),
+            Duration: us_to_timespan_100ns(len),
         };
         let pos = TimeSpan {
-            Duration: us_to_timespan_100ns(position_us.min(length_us.max(position_us))),
+            Duration: us_to_timespan_100ns(clamped_pos),
         };
         let _ = timeline.SetStartTime(zero);
         let _ = timeline.SetMinSeekTime(zero);
@@ -270,15 +296,36 @@ impl SmtcHandle {
         let _ = self.controls.UpdateTimelineProperties(&timeline);
     }
 
-    fn disable(&self) {
+    fn detach(&mut self) {
+        if let Some(token) = self.button_token.take() {
+            let _ = self.controls.RemoveButtonPressed(token);
+        }
+        if let Some(token) = self.seek_token.take() {
+            let _ = self.controls.RemovePlaybackPositionChangeRequested(token);
+        }
+        if let Some(token) = self.shuffle_token.take() {
+            let _ = self.controls.RemoveShuffleEnabledChangeRequested(token);
+        }
+        if let Some(token) = self.repeat_token.take() {
+            let _ = self.controls.RemoveAutoRepeatModeChangeRequested(token);
+        }
         let _ = self.controls.SetPlaybackStatus(MediaPlaybackStatus::Closed);
         let _ = self.controls.SetIsEnabled(false);
     }
 }
 
+impl Drop for SmtcHandle {
+    fn drop(&mut self) {
+        self.detach();
+    }
+}
+
 fn load_thumbnail(art_url: &str) -> Option<RandomAccessStreamReference> {
-    let local_path = if art_url.starts_with("file://") {
+    let local_path = if art_url.len() >= 7 && art_url[..7].eq_ignore_ascii_case("file://") {
         decode_file_uri(art_url)?
+    } else if art_url.contains("://") {
+        // Never pass remote http(s) URLs to StorageFile::GetFileFromPathAsync.
+        return None;
     } else {
         art_url.to_owned()
     };
@@ -303,10 +350,14 @@ fn run_smtc_thread(rx: mpsc::Receiver<SmtcMsg>, events: PlatformEventSender) {
 
     let ensure_attached = |handle: &mut Option<SmtcHandle>, attached_hwnd: &mut isize| {
         if let Some(hwnd) = main_hwnd()
-            && *attached_hwnd != hwnd
+            && (*attached_hwnd != hwnd || handle.is_none())
         {
-            *handle = SmtcHandle::attach(hwnd, &events);
-            *attached_hwnd = hwnd;
+            // Drop any previous registration before attaching to the new HWND.
+            *handle = None;
+            if let Some(new_handle) = SmtcHandle::attach(hwnd, &events) {
+                *handle = Some(new_handle);
+                *attached_hwnd = hwnd;
+            }
         }
     };
 
@@ -337,9 +388,5 @@ fn run_smtc_thread(rx: mpsc::Receiver<SmtcMsg>, events: PlatformEventSender) {
                 }
             }
         }
-    }
-
-    if let Some(h) = handle.as_ref() {
-        h.disable();
     }
 }

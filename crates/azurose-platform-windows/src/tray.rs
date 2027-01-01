@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
@@ -69,6 +70,7 @@ thread_local! {
 pub(crate) struct TrayService {
     shared: Arc<Mutex<SharedTrayState>>,
     hwnd_raw: Arc<Mutex<isize>>,
+    shutdown_requested: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -80,13 +82,15 @@ impl TrayService {
             toggles: TrayToggles::default(),
         }));
         let hwnd_raw = Arc::new(Mutex::new(0isize));
+        let shutdown_requested = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
 
         let shared_bg = Arc::clone(&shared);
         let hwnd_bg = Arc::clone(&hwnd_raw);
+        let shutdown_bg = Arc::clone(&shutdown_requested);
         let thread = thread::Builder::new()
             .name("azurose-win-tray".to_owned())
-            .spawn(move || run_tray_thread(shared_bg, hwnd_bg, events, ready_tx))
+            .spawn(move || run_tray_thread(shared_bg, hwnd_bg, shutdown_bg, events, ready_tx))
             .ok();
 
         if thread.is_some() {
@@ -95,6 +99,7 @@ impl TrayService {
         Self {
             shared,
             hwnd_raw,
+            shutdown_requested,
             thread,
         }
     }
@@ -121,6 +126,7 @@ impl TrayService {
     }
 
     pub(crate) fn shutdown(&mut self) {
+        self.shutdown_requested.store(true, Ordering::Release);
         self.post(WM_TRAY_SHUTDOWN);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -147,6 +153,7 @@ impl Drop for TrayService {
 fn run_tray_thread(
     shared: Arc<Mutex<SharedTrayState>>,
     hwnd_out: Arc<Mutex<isize>>,
+    shutdown_requested: Arc<AtomicBool>,
     events: PlatformEventSender,
     ready: std::sync::mpsc::SyncSender<()>,
 ) {
@@ -181,6 +188,9 @@ fn run_tray_thread(
         )
     }) else {
         warn!("Failed to create Windows tray helper window");
+        unsafe {
+            let _ = UnregisterClassW(PCWSTR(class_name.as_ptr()), hinstance);
+        }
         let _ = ready.try_send(());
         return;
     };
@@ -202,11 +212,15 @@ fn run_tray_thread(
         });
     });
 
-    sync_tray_icon();
+    if !shutdown_requested.load(Ordering::Acquire) {
+        sync_tray_icon();
+    }
     let _ = ready.try_send(());
 
     let mut msg = MSG::default();
-    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+    while !shutdown_requested.load(Ordering::Acquire)
+        && unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0
+    {
         unsafe {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);

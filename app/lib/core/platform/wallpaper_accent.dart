@@ -7,6 +7,9 @@
 ///   and feeds it to Rust's [Bridge.imageSeed] extractor, falling back to the
 ///   XDG Desktop Portal `org.freedesktop.appearance.accent-color` setting when no
 ///   image file is readable.
+/// * **Windows:** Queries `SPI_GETDESKWALLPAPER` via the runner's
+///   `azurose/window` channel and feeds the image path to [Bridge.imageSeed],
+///   falling back to `HKCU\Software\Microsoft\Windows\DWM\AccentColor` (D-34 #5).
 /// * **iOS / other hosts:** Returns null (the theme falls back to the default
 ///   Azurose accent).
 library;
@@ -159,9 +162,13 @@ Future<int?> resolveWindowsWallpaperAccent({
     }
     final Object? rawPath = info['path'];
     if (rawPath is String && rawPath.isNotEmpty) {
-      final int? fromImage = await bridge.imageSeed(rawPath);
-      if (fromImage != null) {
-        return fromImage & 0x00FFFFFF;
+      try {
+        final int? fromImage = await bridge.imageSeed(rawPath);
+        if (fromImage != null) {
+          return fromImage & 0x00FFFFFF;
+        }
+      } on Object catch (error) {
+        debugPrint('resolveWindowsWallpaperAccent imageSeed failed: $error');
       }
     }
     final Object? rawAccent = info['accentRgb'];

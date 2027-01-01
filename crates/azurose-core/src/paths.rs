@@ -147,7 +147,7 @@ pub(crate) fn strip_windows_verbatim_str(raw: &str) -> std::borrow::Cow<'_, str>
 
 /// Strips a Windows `\\?\` verbatim disk/UNC prefix from a [`Path`], preserving it unchanged on
 /// non-Windows paths (or non-drive extended paths).
-pub(crate) fn strip_windows_verbatim(path: &Path) -> PathBuf {
+pub fn strip_windows_verbatim(path: &Path) -> PathBuf {
     let raw = path.to_string_lossy();
     match strip_windows_verbatim_str(&raw) {
         std::borrow::Cow::Borrowed(s) if s.len() == raw.len() => path.to_path_buf(),
@@ -168,7 +168,7 @@ fn is_windows_drive_str(s: &str) -> bool {
 
 /// Decodes `file://` / `file://localhost/` URIs (stripping `?query` and `#fragment` and
 /// legacy `/C:/` drive prefixes). Returns `None` if `raw` does not start with `file://`.
-pub(crate) fn decode_file_uri(raw: &str) -> Option<String> {
+pub fn decode_file_uri(raw: &str) -> Option<String> {
     if !raw
         .as_bytes()
         .get(..7)

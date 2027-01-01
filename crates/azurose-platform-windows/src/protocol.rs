@@ -46,7 +46,7 @@ pub fn pipe_name(app_dir: &Path) -> String {
     format!(r"\\.\pipe\azurose-instance-{:016x}", app_dir_hash(app_dir))
 }
 
-/// Encodes launch arguments into the line-delimited wire protocol.
+/// Encodes launch arguments into the line-delimited wire protocol without ever splitting UTF-8.
 pub fn encode_launch_args(args: &[String]) -> Vec<u8> {
     let mut out = String::new();
     let mut any_open = false;
@@ -54,6 +54,10 @@ pub fn encode_launch_args(args: &[String]) -> Vec<u8> {
         let trimmed = arg.trim();
         if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.contains(['\r', '\n', '\0']) {
             continue;
+        }
+        let line_len = "OPEN:".len() + trimmed.len() + 1;
+        if out.len() + line_len > MAX_WIRE_BYTES {
+            break;
         }
         out.push_str("OPEN:");
         out.push_str(trimmed);
@@ -63,11 +67,7 @@ pub fn encode_launch_args(args: &[String]) -> Vec<u8> {
     if !any_open {
         out.push_str("RAISE\n");
     }
-    let mut bytes = out.into_bytes();
-    if bytes.len() > MAX_WIRE_BYTES {
-        bytes.truncate(MAX_WIRE_BYTES);
-    }
-    bytes
+    out.into_bytes()
 }
 
 /// Parses a wire payload received from a secondary launch.

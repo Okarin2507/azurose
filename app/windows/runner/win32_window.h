@@ -53,7 +53,8 @@ class Win32Window {
                                   WPARAM const wparam,
                                   LPARAM const lparam) noexcept;
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
-  static void UpdateTheme(HWND const window);
+  void UpdateTheme(HWND const window);
+  void RefreshBackgroundBrush();
   static void ConfigureDwmFrame(HWND const window);
 
   bool quit_on_close_ = false;
@@ -61,6 +62,7 @@ class Win32Window {
   bool mini_mode_ = false;
   int mini_width_logical_ = 400;
   int mini_height_logical_ = 122;
+  HBRUSH bg_brush_ = nullptr;
   HWND window_handle_ = nullptr;
   HWND child_content_ = nullptr;
 };

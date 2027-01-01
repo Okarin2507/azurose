@@ -127,6 +127,9 @@ fn absolute_forward_args(args: &[String]) -> Vec<String> {
 }
 
 fn run(argc: c_int, argv: *const *const c_char) -> c_int {
+    if STATE.get().is_some() {
+        return PREINIT_PRIMARY;
+    }
     let args = absolute_forward_args(&collect_launch_args(argc, argv));
     let app_dir = CoverPaths::app_dir();
 

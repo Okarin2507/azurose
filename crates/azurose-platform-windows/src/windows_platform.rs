@@ -136,14 +136,14 @@ impl PlatformServices for WindowsPlatform {
     }
 
     fn publish_position(&self, position_us: i64) {
-        self.position.latest_us.store(position_us, Ordering::Relaxed);
+        self.position.latest_us.store(position_us, Ordering::Release);
         if !self.position.queued.swap(true, Ordering::AcqRel) {
             self.send(ServiceMessage::Position);
         }
     }
 
     fn publish_seek(&self, position_us: i64) {
-        self.position.latest_us.store(position_us, Ordering::Relaxed);
+        self.position.latest_us.store(position_us, Ordering::Release);
         self.send(ServiceMessage::Seek(position_us));
     }
 
@@ -199,7 +199,7 @@ async fn run_platform_task(
                     Some(ServiceMessage::MediaSession(session)) => smtc.publish_session(session),
                     Some(ServiceMessage::Position) => {
                         position.queued.store(false, Ordering::Release);
-                        let pos = position.latest_us.load(Ordering::Relaxed);
+                        let pos = position.latest_us.load(Ordering::Acquire);
                         smtc.publish_position(pos);
                     }
                     Some(ServiceMessage::Seek(pos)) => smtc.publish_position(pos),

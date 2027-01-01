@@ -139,25 +139,25 @@ fn watch_loop(stop_raw: isize, mut last_dark: bool, events: PlatformEventSender)
     let handles = [stop_handle, reg_event];
 
     loop {
+        // Arm notification before reading so a change racing with the read still wakes us.
         let notify_status = unsafe {
             RegNotifyChangeKeyValue(key, false, REG_NOTIFY_CHANGE_LAST_SET, reg_event, true)
         };
         if notify_status != ERROR_SUCCESS {
             break;
         }
+        if let Some(dark) = prefers_dark_from_registry()
+            && dark != last_dark
+        {
+            last_dark = dark;
+            events.send(PlatformEvent::SystemColorScheme { dark });
+        }
         let wait = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
         if wait == WAIT_OBJECT_0 {
             // Stop event signaled.
             break;
         }
-        if wait.0 == WAIT_OBJECT_0.0 + 1 {
-            if let Some(dark) = prefers_dark_from_registry()
-                && dark != last_dark
-            {
-                last_dark = dark;
-                events.send(PlatformEvent::SystemColorScheme { dark });
-            }
-        } else {
+        if wait.0 != WAIT_OBJECT_0.0 + 1 {
             break;
         }
     }

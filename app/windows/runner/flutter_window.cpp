@@ -6,6 +6,7 @@
 #include <cmath>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "azurose_preinit.h"
 #include "flutter/generated_plugin_registrant.h"
@@ -35,19 +36,22 @@ bool ReadIntArg(const flutter::EncodableMap& map, const char* key, int* out) {
   return false;
 }
 
-double ScaleFactorForHwnd(HWND hwnd) {
-  UINT dpi = FlutterDesktopGetDpiForHWND(hwnd);
+double ScaleFactorForMonitor(HMONITOR monitor) {
+  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   return (dpi == 0 ? 96.0 : static_cast<double>(dpi)) / 96.0;
 }
 
 flutter::EncodableMap QueryWallpaperInfo() {
   flutter::EncodableMap map;
 
-  // 1. Desktop wallpaper image path via SystemParametersInfoW.
-  wchar_t wallpaper_buf[MAX_PATH] = {};
-  if (SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, wallpaper_buf, 0) &&
+  // 1. Desktop wallpaper image path via SystemParametersInfoW (4096-wchar buffer
+  //    avoids MAX_PATH truncation on long-path-enabled Windows installations).
+  std::vector<wchar_t> wallpaper_buf(4096, L'\0');
+  if (SystemParametersInfoW(SPI_GETDESKWALLPAPER,
+                            static_cast<UINT>(wallpaper_buf.size()),
+                            wallpaper_buf.data(), 0) &&
       wallpaper_buf[0] != L'\0') {
-    std::string utf8 = Utf8FromUtf16(wallpaper_buf);
+    std::string utf8 = Utf8FromUtf16(wallpaper_buf.data());
     if (!utf8.empty()) {
       map[flutter::EncodableValue("path")] = flutter::EncodableValue(utf8);
     }
@@ -179,30 +183,35 @@ bool FlutterWindow::EnterMiniMode(int width,
     saved_maximized_ = IsZoomed(hwnd) != FALSE;
   }
 
-  if (IsZoomed(hwnd)) {
-    ShowWindow(hwnd, SW_RESTORE);
-  }
-
   SetMiniModeBounds(true, target_w, target_h);
 
   LONG_PTR style = GetWindowLongPtr(hwnd, GWL_STYLE);
   style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
   SetWindowLongPtr(hwnd, GWL_STYLE, style);
 
+  if (IsZoomed(hwnd)) {
+    ShowWindow(hwnd, SW_RESTORE);
+  }
+
   SetWindowTextW(hwnd, L"Azurose Mini");
 
-  const double scale = ScaleFactorForHwnd(hwnd);
+  // Resolve target monitor first so width/height scale with that monitor's DPI
+  // on mixed-DPI multi-monitor setups; (x, y) stay in virtual-screen pixels.
+  HMONITOR mon = nullptr;
+  if (has_pos) {
+    POINT pt = {x, y};
+    mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+  } else {
+    mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  }
+  const double scale = ScaleFactorForMonitor(mon);
   const int phys_w = static_cast<int>(std::lround(target_w * scale));
   const int phys_h = static_cast<int>(std::lround(target_h * scale));
 
   UINT flags = SWP_FRAMECHANGED | SWP_SHOWWINDOW;
-  int phys_x = 0;
-  int phys_y = 0;
+  int phys_x = x;
+  int phys_y = y;
   if (has_pos) {
-    phys_x = static_cast<int>(std::lround(x * scale));
-    phys_y = static_cast<int>(std::lround(y * scale));
-    POINT pt = {phys_x, phys_y};
-    HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{};
     mi.cbSize = sizeof(MONITORINFO);
     if (GetMonitorInfoW(mon, &mi)) {
@@ -233,11 +242,11 @@ flutter::EncodableMap FlutterWindow::ExitMiniMode() {
 
   RECT cur{};
   if (GetWindowRect(hwnd, &cur)) {
-    const double scale = ScaleFactorForHwnd(hwnd);
+    // Store raw Win32 virtual-screen coordinates so mixed-DPI monitors never drift.
     pos[flutter::EncodableValue("x")] =
-        flutter::EncodableValue(static_cast<int>(std::lround(cur.left / scale)));
+        flutter::EncodableValue(static_cast<int>(cur.left));
     pos[flutter::EncodableValue("y")] =
-        flutter::EncodableValue(static_cast<int>(std::lround(cur.top / scale)));
+        flutter::EncodableValue(static_cast<int>(cur.top));
   }
 
   in_mini_transition_ = true;

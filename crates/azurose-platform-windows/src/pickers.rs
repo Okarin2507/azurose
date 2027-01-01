@@ -22,8 +22,6 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::hwnd::main_hwnd;
-
 /// Error returned by [`pick_music_folders`], matching `azurose-platform-linux::FolderPickError`.
 #[derive(Debug, Clone)]
 pub struct FolderPickError {
@@ -77,8 +75,10 @@ impl Drop for StaGuard {
     }
 }
 
-fn owner_hwnd() -> Option<HWND> {
-    main_hwnd().map(|raw| HWND(raw as *mut c_void))
+fn owner_hwnd() -> HWND {
+    // Pass a null owner because the dialog runs on its own STA thread; cross-thread modal
+    // ownership of the Flutter UI HWND can deadlock Win32 message dispatch.
+    HWND::default()
 }
 
 fn shell_item_path(item: &IShellItem) -> Option<PathBuf> {
@@ -226,9 +226,17 @@ fn save_dialog_sync(
 async fn run_picker<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| format!("picker task failed: {e}"))?
+    // Always run COM shell dialogs on a fresh STA thread rather than a reused tokio blocking
+    // thread (which may already be initialized MTA for COM/WASAPI).
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("azurose-win-picker".to_owned())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .map_err(|e| format!("failed to spawn picker thread: {e}"))?;
+    rx.await
+        .map_err(|_| "picker thread exited without returning a result".to_owned())?
 }
 
 pub async fn pick_music_folders() -> Result<Vec<PathBuf>, FolderPickError> {

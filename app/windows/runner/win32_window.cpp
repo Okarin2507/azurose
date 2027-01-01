@@ -2,6 +2,9 @@
 
 #include <dwmapi.h>
 #include <flutter_windows.h>
+#include <windowsx.h>
+
+#include <cmath>
 
 #include "resource.h"
 
@@ -47,7 +50,7 @@ int GetSystemMetricsForDpiCompat(int index, UINT dpi) {
 }
 
 int Scale(int source, double scale_factor) {
-  return static_cast<int>(source * scale_factor);
+  return static_cast<int>(std::lround(source * scale_factor));
 }
 
 void EnableFullDpiSupportIfAvailable(HWND hwnd) {
@@ -121,6 +124,10 @@ Win32Window::Win32Window() {
 Win32Window::~Win32Window() {
   --g_active_window_count;
   Destroy();
+  if (bg_brush_ != nullptr) {
+    DeleteObject(bg_brush_);
+    bg_brush_ = nullptr;
+  }
 }
 
 bool Win32Window::Create(const std::wstring& title,
@@ -210,6 +217,15 @@ void Win32Window::SetQuitOnClose(bool quit_on_close) {
 
 void Win32Window::SetInitialDark(bool dark) {
   initial_dark_ = dark;
+  RefreshBackgroundBrush();
+}
+
+void Win32Window::RefreshBackgroundBrush() {
+  if (bg_brush_ != nullptr) {
+    DeleteObject(bg_brush_);
+  }
+  bg_brush_ = CreateSolidBrush(
+      initial_dark_ ? RGB(18, 18, 18) : RGB(250, 250, 250));
 }
 
 void Win32Window::SetMiniModeBounds(bool enabled,
@@ -281,14 +297,43 @@ LRESULT Win32Window::MessageHandler(HWND hwnd,
       break;
     }
 
+    case WM_NCHITTEST: {
+      LRESULT hit = DefWindowProc(hwnd, message, wparam, lparam);
+      if (hit == HTCLIENT && !IsZoomed(hwnd) && !mini_mode_) {
+        POINT pt = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+        RECT win_rect{};
+        if (GetWindowRect(hwnd, &win_rect)) {
+          UINT dpi = FlutterDesktopGetDpiForHWND(hwnd);
+          if (dpi == 0) {
+            dpi = 96;
+          }
+          const int border = GetSystemMetricsForDpiCompat(SM_CYFRAME, dpi) +
+                             GetSystemMetricsForDpiCompat(SM_CXPADDEDBORDER, dpi);
+          const int corner = border * 2;
+          if (pt.y >= win_rect.top && pt.y < win_rect.top + border) {
+            if (pt.x < win_rect.left + corner) {
+              return HTTOPLEFT;
+            }
+            if (pt.x >= win_rect.right - corner) {
+              return HTTOPRIGHT;
+            }
+            return HTTOP;
+          }
+        }
+      }
+      return hit;
+    }
+
     case WM_ERASEBKGND: {
       HDC hdc = reinterpret_cast<HDC>(wparam);
       RECT rect;
       GetClientRect(hwnd, &rect);
-      HBRUSH brush = CreateSolidBrush(
-          initial_dark_ ? RGB(18, 18, 18) : RGB(250, 250, 250));
-      FillRect(hdc, &rect, brush);
-      DeleteObject(brush);
+      if (bg_brush_ == nullptr) {
+        RefreshBackgroundBrush();
+      }
+      if (bg_brush_ != nullptr) {
+        FillRect(hdc, &rect, bg_brush_);
+      }
       return 1;
     }
 
@@ -373,6 +418,8 @@ void Win32Window::UpdateTheme(HWND const window) {
 
   if (result == ERROR_SUCCESS) {
     BOOL enable_dark_mode = light_mode == 0;
+    initial_dark_ = (enable_dark_mode != FALSE);
+    RefreshBackgroundBrush();
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                           &enable_dark_mode, sizeof(enable_dark_mode));
   }

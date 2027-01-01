@@ -40,7 +40,7 @@ class FlutterWindow : public Win32Window {
       window_channel_;
 
   bool last_maximized_ = false;
-  bool last_visible_ = true;
+  bool last_visible_ = false;
   bool in_mini_transition_ = false;
   WINDOWPLACEMENT saved_placement_{};
   bool has_saved_placement_ = false;

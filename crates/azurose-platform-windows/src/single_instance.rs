@@ -1,9 +1,9 @@
-//! Single-instance enforcement on Windows via a per-app-dir named mutex + named pipe.
+//! Single-instance enforcement on Windows via a per-app-dir named mutex + overlapped named pipe.
 //!
-//! The primary instance holds the mutex and runs a lightweight accept thread on
-//! `\\.\pipe\azurose-instance-<hash16>`. A secondary launch detects `ERROR_ALREADY_EXISTS`,
-//! connects to the pipe, writes `OPEN:<uri>\n` lines (or `RAISE\n`), and exits before creating
-//! any window.
+//! The primary instance holds the mutex and runs a cancellable overlapped accept loop on
+//! `\\.\pipe\azurose-instance-<hash16>` with `PIPE_REJECT_REMOTE_CLIENTS`. A secondary launch
+//! detects `ERROR_ALREADY_EXISTS`, connects to the pipe, writes the complete wire payload, and
+//! exits before creating any window.
 
 use std::ffi::c_void;
 use std::path::Path;
@@ -15,18 +15,22 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tracing::warn;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_BROKEN_PIPE, ERROR_PIPE_CONNECTED, GetLastError,
-    HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED,
+    GetLastError, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_NONE, FlushFileBuffers,
-    OPEN_EXISTING, PIPE_ACCESS_INBOUND, ReadFile, WriteFile,
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED, FILE_GENERIC_WRITE, FILE_SHARE_NONE,
+    FlushFileBuffers, OPEN_EXISTING, PIPE_ACCESS_INBOUND, ReadFile, WriteFile,
 };
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE,
-    PIPE_WAIT, WaitNamedPipeW,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT, WaitNamedPipeW,
 };
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
+use windows::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, INFINITE, ReleaseMutex, ResetEvent, SetEvent,
+    WaitForMultipleObjects,
+};
 use windows::core::{HSTRING, PCWSTR};
 
 use crate::protocol::{
@@ -48,7 +52,7 @@ pub enum SingleInstanceOutcome {
 /// Keeps the single-instance mutex and named-pipe listener alive for the primary process.
 pub struct SingleInstanceGuard {
     mutex_raw: isize,
-    pipe_path: String,
+    stop_event_raw: isize,
     stop: Arc<AtomicBool>,
     listener: Option<JoinHandle<()>>,
 }
@@ -56,10 +60,21 @@ pub struct SingleInstanceGuard {
 impl Drop for SingleInstanceGuard {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        // Unblock any blocking ConnectNamedPipe call with a brief empty client connection.
-        let _ = wake_pipe(&self.pipe_path);
+        if self.stop_event_raw != 0 {
+            let ev = HANDLE(self.stop_event_raw as *mut c_void);
+            unsafe {
+                let _ = SetEvent(ev);
+            }
+        }
         if let Some(handle) = self.listener.take() {
             let _ = handle.join();
+        }
+        if self.stop_event_raw != 0 {
+            let ev = HANDLE(self.stop_event_raw as *mut c_void);
+            unsafe {
+                let _ = CloseHandle(ev);
+            }
+            self.stop_event_raw = 0;
         }
         if self.mutex_raw != 0 {
             let h = HANDLE(self.mutex_raw as *mut c_void);
@@ -95,6 +110,15 @@ impl SingleInstance {
             return Ok(SingleInstanceOutcome::SecondaryNotified);
         }
 
+        let stop_event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.map_err(|e| {
+            unsafe {
+                let _ = ReleaseMutex(handle);
+                let _ = CloseHandle(handle);
+            }
+            format!("CreateEventW failed: {e}")
+        })?;
+        let stop_event_raw = stop_event.0 as isize;
+
         let (tx, rx) = mpsc::unbounded_channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_bg = Arc::clone(&stop);
@@ -102,9 +126,10 @@ impl SingleInstance {
 
         let listener = thread::Builder::new()
             .name("azurose-single-instance".to_owned())
-            .spawn(move || serve_pipe(&pipe_bg, &stop_bg, tx))
+            .spawn(move || serve_pipe(&pipe_bg, stop_event_raw, &stop_bg, tx))
             .map_err(|e| {
                 unsafe {
+                    let _ = CloseHandle(stop_event);
                     let _ = ReleaseMutex(handle);
                     let _ = CloseHandle(handle);
                 }
@@ -114,7 +139,7 @@ impl SingleInstance {
         Ok(SingleInstanceOutcome::Primary(
             SingleInstanceGuard {
                 mutex_raw: handle.0 as isize,
-                pipe_path: pipe,
+                stop_event_raw,
                 stop,
                 listener: Some(listener),
             },
@@ -125,16 +150,23 @@ impl SingleInstance {
 
 fn serve_pipe(
     pipe_path: &str,
+    stop_event_raw: isize,
     stop: &AtomicBool,
     tx: mpsc::UnboundedSender<SingleInstanceCommand>,
 ) {
+    let Ok(io_event) = (unsafe { CreateEventW(None, true, false, PCWSTR::null()) }) else {
+        warn!("CreateEventW failed for single-instance overlapped I/O");
+        return;
+    };
+    let stop_event = HANDLE(stop_event_raw as *mut c_void);
     let wide_pipe = HSTRING::from(pipe_path);
+
     while !stop.load(Ordering::Acquire) {
         let pipe = unsafe {
             CreateNamedPipeW(
                 PCWSTR(wide_pipe.as_ptr()),
-                PIPE_ACCESS_INBOUND,
-                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                 4,
                 0,
                 MAX_WIRE_BYTES as u32,
@@ -147,13 +179,9 @@ fn serve_pipe(
             break;
         }
 
-        let connected = match unsafe { ConnectNamedPipe(pipe, None) } {
-            Ok(()) => true,
-            Err(_) => unsafe { GetLastError() } == ERROR_PIPE_CONNECTED,
-        };
-
+        let connected = connect_overlapped(pipe, io_event, stop_event);
         if connected && !stop.load(Ordering::Acquire) {
-            let payload = read_pipe_bounded(pipe);
+            let payload = read_pipe_bounded(pipe, io_event, stop_event);
             if let Some(cmd) = parse_wire_payload(&payload)
                 && tx.send(cmd).is_err()
             {
@@ -170,23 +198,84 @@ fn serve_pipe(
             let _ = CloseHandle(pipe);
         }
     }
+
+    unsafe {
+        let _ = CloseHandle(io_event);
+    }
 }
 
-fn read_pipe_bounded(pipe: HANDLE) -> Vec<u8> {
+fn connect_overlapped(pipe: HANDLE, io_event: HANDLE, stop_event: HANDLE) -> bool {
+    let _ = unsafe { ResetEvent(io_event) };
+    let mut ov = OVERLAPPED {
+        hEvent: io_event,
+        ..Default::default()
+    };
+    match unsafe { ConnectNamedPipe(pipe, Some(&mut ov)) } {
+        Ok(()) => true,
+        Err(_) => {
+            let err = unsafe { GetLastError() };
+            if err == ERROR_PIPE_CONNECTED {
+                return true;
+            }
+            if err != ERROR_IO_PENDING {
+                return false;
+            }
+            let handles = [stop_event, io_event];
+            let wait = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+            if wait == WAIT_OBJECT_0 {
+                unsafe {
+                    let _ = CancelIoEx(pipe, Some(&ov));
+                }
+                return false;
+            }
+            if wait.0 == WAIT_OBJECT_0.0 + 1 {
+                let mut transferred = 0u32;
+                unsafe { GetOverlappedResult(pipe, &ov, &mut transferred, false) }.is_ok()
+            } else {
+                false
+            }
+        }
+    }
+}
+
+fn read_pipe_bounded(pipe: HANDLE, io_event: HANDLE, stop_event: HANDLE) -> Vec<u8> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
+    let handles = [stop_event, io_event];
     while buf.len() < MAX_WIRE_BYTES {
-        let remaining = (MAX_WIRE_BYTES - buf.len()).min(chunk.len()) as u32;
+        let remaining = (MAX_WIRE_BYTES - buf.len()).min(chunk.len());
+        let _ = unsafe { ResetEvent(io_event) };
+        let mut ov = OVERLAPPED {
+            hEvent: io_event,
+            ..Default::default()
+        };
         let mut read = 0u32;
-        let res = unsafe { ReadFile(pipe, Some(&mut chunk[..remaining as usize]), Some(&mut read), None) };
-        match res {
+        match unsafe { ReadFile(pipe, Some(&mut chunk[..remaining]), Some(&mut read), Some(&mut ov)) }
+        {
             Ok(()) if read > 0 => buf.extend_from_slice(&chunk[..read as usize]),
             Ok(()) => break,
             Err(_) => {
-                if unsafe { GetLastError() } == ERROR_BROKEN_PIPE {
+                let err = unsafe { GetLastError() };
+                if err == ERROR_BROKEN_PIPE {
                     break;
                 }
-                break;
+                if err != ERROR_IO_PENDING {
+                    break;
+                }
+                let wait = unsafe { WaitForMultipleObjects(&handles, false, 2_000) };
+                if wait.0 != WAIT_OBJECT_0.0 + 1 {
+                    unsafe {
+                        let _ = CancelIoEx(pipe, Some(&ov));
+                    }
+                    break;
+                }
+                let mut transferred = 0u32;
+                if unsafe { GetOverlappedResult(pipe, &ov, &mut transferred, false) }.is_err()
+                    || transferred == 0
+                {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..transferred as usize]);
             }
         }
     }
@@ -209,13 +298,12 @@ fn send_to_primary(pipe_path: &str, payload: &[u8]) -> Result<(), String> {
             )
         } {
             Ok(handle) => {
-                let mut written = 0u32;
-                let write_res = unsafe { WriteFile(handle, Some(payload), Some(&mut written), None) };
+                let write_res = write_all_pipe(handle, payload);
                 unsafe {
                     let _ = FlushFileBuffers(handle);
                     let _ = CloseHandle(handle);
                 }
-                return write_res.map_err(|e| format!("WriteFile to primary pipe failed: {e}"));
+                return write_res;
             }
             Err(err) => {
                 let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
@@ -231,22 +319,15 @@ fn send_to_primary(pipe_path: &str, payload: &[u8]) -> Result<(), String> {
     }
 }
 
-fn wake_pipe(pipe_path: &str) -> Result<(), ()> {
-    let wide = HSTRING::from(pipe_path);
-    let handle = unsafe {
-        CreateFileW(
-            PCWSTR(wide.as_ptr()),
-            FILE_GENERIC_WRITE.0,
-            FILE_SHARE_NONE,
-            None,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            None,
-        )
-    }
-    .map_err(|_| ())?;
-    unsafe {
-        let _ = CloseHandle(handle);
+fn write_all_pipe(handle: HANDLE, mut remaining: &[u8]) -> Result<(), String> {
+    while !remaining.is_empty() {
+        let mut written = 0u32;
+        unsafe { WriteFile(handle, Some(remaining), Some(&mut written), None) }
+            .map_err(|e| format!("WriteFile to primary pipe failed: {e}"))?;
+        if written == 0 {
+            return Err("WriteFile to primary pipe wrote 0 bytes".to_owned());
+        }
+        remaining = &remaining[written as usize..];
     }
     Ok(())
 }

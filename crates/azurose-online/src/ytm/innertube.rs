@@ -550,7 +550,11 @@ pub fn open_ytm_watch_in_browser(video_id: &str) -> Result<(), YtmError> {
     let mut cmd = {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let mut c = std::process::Command::new("rundll32.exe");
+        let exe = std::env::var_os("SystemRoot")
+            .map(|root| std::path::PathBuf::from(root).join(r"System32\rundll32.exe"))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| std::path::PathBuf::from("rundll32.exe"));
+        let mut c = std::process::Command::new(exe);
         c.args(["url.dll,FileProtocolHandler", &url])
             .creation_flags(CREATE_NO_WINDOW);
         c
