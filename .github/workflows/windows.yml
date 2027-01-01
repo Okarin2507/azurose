@@ -217,14 +217,24 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $sumsFile = "dist\windows\SHA256SUMS.txt"
           if (-not (Test-Path $sumsFile)) { throw "Missing $sumsFile" }
-          $entries = Get-Content $sumsFile | Where-Object { $_.Trim() -ne "" }
-          if ($entries.Count -lt 2) { throw "Expected both portable ZIP and Inno Setup installer in SHA256SUMS.txt" }
+          $rawBytes = [System.IO.File]::ReadAllBytes((Resolve-Path $sumsFile).Path)
+          if ($rawBytes.Length -ge 3 -and $rawBytes[0] -eq 0xEF -and $rawBytes[1] -eq 0xBB -and $rawBytes[2] -eq 0xBF) {
+            throw "SHA256SUMS.txt must not carry a UTF-8 BOM"
+          }
+          if ($rawBytes -contains 0x0D) {
+            throw "SHA256SUMS.txt must use LF line endings (found CR)"
+          }
+          $entries = ([System.Text.Encoding]::UTF8.GetString($rawBytes) -split "`n") | Where-Object { $_ -ne "" }
+          if ($entries.Count -ne 2) { throw "Expected exactly 2 entries (ZIP + installer) in SHA256SUMS.txt, got $($entries.Count)" }
+          $listedNames = @()
           foreach ($line in $entries) {
-            if ($line -notmatch '^([0-9a-f]{64})  (.+)$') {
-              throw "Malformed SHA256SUMS.txt line: $line"
+            if ($line -cnotmatch '^([0-9a-f]{64})  (.+)$') {
+              throw "Malformed or non-lowercase SHA256SUMS.txt line: $line"
             }
             $expected = $Matches[1]
-            $file = Join-Path "dist\windows" $Matches[2]
+            $leaf = $Matches[2]
+            $listedNames += $leaf
+            $file = Join-Path "dist\windows" $leaf
             if (-not (Test-Path $file)) { throw "Missing packaged file listed in SHA256SUMS.txt: $file" }
             if ((Get-Item $file).Length -le 0) { throw "Empty packaged file: $file" }
             $actual = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -236,9 +246,23 @@ jobs:
           $setup = Get-ChildItem "dist\windows\azurose-*-windows-x64-setup.exe" | Select-Object -First 1
           if (-not $zip) { throw "Missing portable ZIP in dist\windows" }
           if (-not $setup) { throw "Missing Inno Setup installer in dist\windows" }
-          # Verify portable ZIP contains VC++ runtime DLLs and V-09 license files.
+          if ($listedNames -notcontains $zip.Name -or $listedNames -notcontains $setup.Name) {
+            throw "SHA256SUMS.txt entries ($($listedNames -join ', ')) do not match ($($zip.Name), $($setup.Name))"
+          }
+          # Verify portable ZIP contains core binaries, VC++ runtime DLLs, and V-09 license files.
           $listing = (& 7z l -slt $zip.FullName) -join "`n"
-          foreach ($needle in @("azurose.exe", "libmpv-2.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "LICENSES.txt")) {
+          foreach ($needle in @(
+            "azurose.exe",
+            "azurose_bridge.dll",
+            "flutter_windows.dll",
+            "libmpv-2.dll",
+            "vcruntime140.dll",
+            "vcruntime140_1.dll",
+            "msvcp140.dll",
+            "LICENSES.txt",
+            "LICENSE-GPL-3.0.txt",
+            "LICENSE-EUPL-1.2.txt"
+          )) {
             if ($listing -notmatch [regex]::Escape($needle)) {
               throw "Portable ZIP missing expected entry: $needle"
             }

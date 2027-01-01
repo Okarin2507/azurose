@@ -26,7 +26,7 @@ Azurose is distributed as a free open-source release without a paid Authenticode
 
 ## Building packages locally (Windows x64)
 
-Prerequisites: Flutter SDK, Rust MSVC toolchain (`rust-toolchain.toml`), Visual Studio Build Tools (C++ workload with VC++ Redistributable CRT), and Inno Setup 6 (`ISCC.exe`).
+Prerequisites: Flutter SDK, Rust MSVC toolchain (`rust-toolchain.toml`), Visual Studio Build Tools (C++ workload with VC++ Redistributable CRT), and Inno Setup 6.3+ (`ISCC.exe`).
 
 ```powershell
 # 1. Build the Flutter Windows release bundle (compiles azurose_bridge.dll via Cargokit)
