@@ -132,8 +132,10 @@ class ArtistDetailHeader extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
                           children: <Widget>[
                             FilledButton.icon(
                               onPressed: playEnabled ? onPlay : null,
@@ -144,7 +146,6 @@ class ArtistDetailHeader extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            const SizedBox(width: 8),
                             FilledButton.tonalIcon(
                               onPressed: playEnabled ? onShuffle : null,
                               icon: const Icon(AzuroseIcons.shuffle),

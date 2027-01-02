@@ -193,7 +193,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Add folders…'), findsOneWidget);
       expect(find.text('Add files…'), findsOneWidget);
-      expect(find.text('Rescan library'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(MenuItemButton),
+          matching: find.text('Rescan library'),
+        ),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Add folders…'));
       await tester.pumpAndSettle();

@@ -349,7 +349,7 @@ void main() {
     await tester.tap(find.text('Sign in').last);
     await tester.pumpAndSettle();
     expect(find.byType(YtmSignInDialog), findsOneWidget);
-    await tester.tap(find.text('Close'));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.byType(YtmSignInDialog), findsNothing);
 
@@ -550,7 +550,7 @@ void main() {
     await tester.tap(find.text('Sign in').last);
     await tester.pumpAndSettle();
     expect(find.byType(YtmSignInDialog), findsOneWidget);
-    await tester.tap(find.text('Close'));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.byType(YtmSignInDialog), findsNothing);
     expect(

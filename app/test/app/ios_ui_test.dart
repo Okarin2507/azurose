@@ -343,13 +343,17 @@ void main() {
         tester.element(find.byType(LibraryPage)),
       );
       expect(theme.platform, TargetPlatform.iOS);
+      final PageTransitionsBuilder? iosBuilder =
+          theme.pageTransitionsTheme.builders[TargetPlatform.iOS];
+      expect(iosBuilder, isA<AnimationsAwarePageTransitionsBuilder>());
+      final PageTransitionsBuilder iosDelegate =
+          (iosBuilder as AnimationsAwarePageTransitionsBuilder).delegate;
       expect(
-        theme.pageTransitionsTheme.builders[TargetPlatform.iOS],
+        iosDelegate,
         same(const PageTransitionsTheme().builders[TargetPlatform.iOS]),
       );
       expect(
-        theme.pageTransitionsTheme.builders[TargetPlatform.iOS]!.runtimeType
-            .toString(),
+        iosDelegate.runtimeType.toString(),
         'CupertinoPageTransitionsBuilder',
       );
       expect(
