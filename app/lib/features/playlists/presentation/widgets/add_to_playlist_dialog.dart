@@ -9,7 +9,9 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
+import 'package:azurose_ui/adaptive/window_size_class.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
 
 import 'dart:async';
@@ -23,24 +25,26 @@ Future<void> showAddToPlaylist(
   WidgetRef ref, {
   required List<String> trackKeys,
 }) async {
-  final bool compact = MediaQuery.sizeOf(context).width < 600;
-  final Widget body = AddToPlaylistPicker(trackKeys: trackKeys);
+  final bool compact =
+      WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
+      WindowSizeClass.compact;
+  final Widget body = AddToPlaylistPicker(
+    trackKeys: trackKeys,
+    autofocusSearch: !compact,
+  );
   if (compact) {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (BuildContext sheetContext) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
-        ),
-        child: body,
-      ),
+    await showAzuroseBottomSheet<void>(
+      context,
+      maxHeightFraction: 0.8,
+      builder: (BuildContext sheetContext) => body,
     );
     return;
   }
   await showDialog<void>(
     context: context,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext dialogContext) => Dialog(
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: body,
@@ -51,9 +55,14 @@ Future<void> showAddToPlaylist(
 
 /// The picker's content.
 class AddToPlaylistPicker extends ConsumerStatefulWidget {
-  const AddToPlaylistPicker({required this.trackKeys, super.key});
+  const AddToPlaylistPicker({
+    required this.trackKeys,
+    this.autofocusSearch = true,
+    super.key,
+  });
 
   final List<String> trackKeys;
+  final bool autofocusSearch;
 
   @override
   ConsumerState<AddToPlaylistPicker> createState() =>
@@ -168,7 +177,7 @@ class _AddToPlaylistPickerState extends ConsumerState<AddToPlaylistPicker> {
             const SizedBox(height: 8),
             TextField(
               controller: _search,
-              autofocus: true,
+              autofocus: widget.autofocusSearch,
               decoration: InputDecoration(
                 prefixIcon: const Icon(AzuroseIcons.search),
                 hintText: l10n.addToPlaylistSearch,
@@ -247,6 +256,7 @@ Future<String?> showPlaylistNameDialog(
 }) {
   return showDialog<String>(
     context: context,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext dialogContext) =>
         _PlaylistNameDialog(title: title, initial: initial),
   );

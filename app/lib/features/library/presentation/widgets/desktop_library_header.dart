@@ -13,10 +13,9 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/library/presentation/widgets/library_header_fields.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/theme/motion.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// M3 Expressive emphasized-decelerate easing for the direction chevron.
-const Curve _panelCurve = Cubic(0.05, 0.7, 0.1, 1.0);
 
 /// The desktop single-row library header (actions left, sort controls right).
 class DesktopLibraryHeader extends StatelessWidget {
@@ -68,26 +67,34 @@ class DesktopLibraryHeader extends StatelessWidget {
   Widget _sortControl(AppLocalizations l10n) {
     final LibrarySortField field = libraryFieldForSort(sort);
     final bool descending = isLibrarySortDescending(sort);
-    return MenuAnchor(
-      menuChildren: <Widget>[
-        for (final LibrarySortField entry in LibrarySortField.values)
-          MenuItemButton(
-            leadingIcon: Icon(
-              entry == field ? AzuroseIcons.check : AzuroseIcons.sort,
-              size: 18,
-            ),
-            onPressed: () => onSortChanged(
-              librarySortForField(entry, descending: descending),
-            ),
-            child: Text(librarySortFieldLabel(l10n, entry)),
-          ),
+    final String label = l10n.librarySortBy(librarySortFieldLabel(l10n, field));
+    return ActionMenuButton(
+      tooltip: label,
+      sectionsBuilder: () => <UiMenuSection>[
+        UiMenuSection(
+          actions: <UiMenuAction>[
+            for (final LibrarySortField entry in LibrarySortField.values)
+              UiMenuAction(
+                label: librarySortFieldLabel(l10n, entry),
+                selected: entry == field,
+                onSelected: () => onSortChanged(
+                  librarySortForField(entry, descending: descending),
+                ),
+              ),
+          ],
+        ),
       ],
-      builder: (BuildContext context, MenuController controller, Widget? _) =>
-          FilledButton.tonalIcon(
-            onPressed: () =>
-                controller.isOpen ? controller.close() : controller.open(),
+      triggerBuilder:
+          (
+            BuildContext context,
+            VoidCallback onToggle,
+            bool isOpen,
+            FocusNode focusNode,
+          ) => FilledButton.tonalIcon(
+            focusNode: focusNode,
+            onPressed: onToggle,
             icon: const Icon(AzuroseIcons.sort, size: 18),
-            label: Text(l10n.librarySortBy(librarySortFieldLabel(l10n, field))),
+            label: Text(label),
             style: FilledButton.styleFrom(
               minimumSize: const Size(0, 40),
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -114,7 +121,7 @@ class DesktopLibraryHeader extends StatelessWidget {
   Widget _directionButton(BuildContext context, AppLocalizations l10n) {
     final LibrarySortField field = libraryFieldForSort(sort);
     final bool descending = isLibrarySortDescending(sort);
-    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final AzuroseMotion motion = AzuroseMotion.of(context);
     final String label = _directionLabel(l10n, field, descending);
     return Tooltip(
       message: descending
@@ -130,10 +137,8 @@ class DesktopLibraryHeader extends StatelessWidget {
         icon: AnimatedRotation(
           // `arrowBack` points left (←); -90° CCW points down (↓), +90° CW up (↑).
           turns: descending ? -0.25 : 0.25,
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 220),
-          curve: _panelCurve,
+          duration: motion.resolveDuration(context, motion.standardDuration),
+          curve: motion.emphasizedDecelerate,
           child: const Icon(AzuroseIcons.arrowBack, size: 16),
         ),
         label: Text(label, maxLines: 1, softWrap: false),

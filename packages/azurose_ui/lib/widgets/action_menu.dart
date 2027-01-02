@@ -4,7 +4,17 @@ library;
 
 import 'package:azurose_ui/adaptive/window_size_class.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Builds a custom trigger widget for [ActionMenuButton] (for example a tonal
+/// button in a desktop header) instead of the default overflow [IconButton].
+typedef ActionMenuTriggerBuilder = Widget Function(
+  BuildContext context,
+  VoidCallback onToggle,
+  bool isOpen,
+  FocusNode focusNode,
+);
 
 /// One catalogue entry, ready to render.
 @immutable
@@ -18,6 +28,7 @@ class UiMenuAction {
     this.shortcutActivator,
     this.enabled = true,
     this.danger = false,
+    this.selected = false,
   });
 
   /// The catalogue id, for tests and analytics; not rendered.
@@ -33,6 +44,9 @@ class UiMenuAction {
   final MenuSerializableShortcut? shortcutActivator;
   final bool enabled;
   final bool danger;
+
+  /// Marks this entry as currently active (sort field, toggle, quality choice).
+  final bool selected;
 }
 
 /// A group of entries; a divider separates it from the previous group.
@@ -73,6 +87,8 @@ class ActionMenuButton extends StatefulWidget {
     this.compact,
     this.controller,
     this.iconColor,
+    this.triggerBuilder,
+    this.alignmentOffset = const Offset(0, 4),
     super.key,
   });
 
@@ -96,6 +112,12 @@ class ActionMenuButton extends StatefulWidget {
 
   /// Lets the owning card/row open this menu from another gesture.
   final ActionMenuController? controller;
+
+  /// Optional custom trigger widget instead of the default overflow icon button.
+  final ActionMenuTriggerBuilder? triggerBuilder;
+
+  /// Offset between the trigger and the anchored menu on wide layouts.
+  final Offset alignmentOffset;
 
   @override
   State<ActionMenuButton> createState() => _ActionMenuButtonState();
@@ -202,25 +224,34 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
     if (widget.sectionsBuilder == null && !_hasActions(widget.sections)) {
       return const SizedBox.shrink();
     }
-    final Widget button = IconButton(
-      key: _buttonKey,
-      focusNode: _triggerFocus,
-      icon: Icon(widget.icon, color: widget.iconColor),
-      tooltip: widget.tooltip,
-      onPressed: () => _controller.isOpen ? _controller.close() : _open(null),
-    );
+    void toggle() => _controller.isOpen ? _controller.close() : _open(null);
+    final Widget trigger = widget.triggerBuilder != null
+        ? widget.triggerBuilder!(
+            context,
+            toggle,
+            _controller.isOpen,
+            _triggerFocus,
+          )
+        : IconButton(
+            key: _buttonKey,
+            focusNode: _triggerFocus,
+            icon: Icon(widget.icon, color: widget.iconColor),
+            tooltip: widget.tooltip,
+            onPressed: toggle,
+          );
     if (!_menuBuilt || _isCompact(context)) {
-      return button;
+      return trigger;
     }
     return MenuAnchor(
       controller: _controller,
       childFocusNode: _triggerFocus,
+      alignmentOffset: widget.alignmentOffset,
       onClose: _onMenuClose,
       menuChildren: _menuChildren(
         context,
         _openSections ?? const <UiMenuSection>[],
       ),
-      child: button,
+      child: trigger,
     );
   }
 
@@ -229,6 +260,10 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
     List<UiMenuSection> sections,
   ) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool anyLeadingIcon = sections.any(
+      (UiMenuSection s) =>
+          s.actions.any((UiMenuAction a) => a.icon != null || a.selected),
+    );
     final List<Widget> children = <Widget>[];
     for (int i = 0; i < sections.length; i++) {
       final UiMenuSection section = sections[i];
@@ -240,18 +275,47 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
       }
       for (final UiMenuAction action in section.actions) {
         final bool danger = section.danger || action.danger;
+        final bool selected = !danger && action.selected;
+        final Widget? leadingIcon = action.icon != null
+            ? Icon(action.icon, size: 18)
+            : anyLeadingIcon
+            ? SizedBox(
+                width: 18,
+                child: selected
+                    ? Icon(AzuroseIcons.check, size: 18, color: scheme.primary)
+                    : null,
+              )
+            : null;
+        final Widget? trailingIcon = action.icon != null && selected
+            ? Icon(AzuroseIcons.check, size: 18, color: scheme.primary)
+            : null;
+        final ButtonStyle? itemStyle = danger
+            ? MenuItemButton.styleFrom(
+                foregroundColor: scheme.error,
+                iconColor: scheme.error,
+              )
+            : selected
+            ? MenuItemButton.styleFrom(
+                foregroundColor: scheme.primary,
+                iconColor: scheme.primary,
+                backgroundColor: scheme.secondaryContainer.withValues(
+                  alpha: 0.45,
+                ),
+              )
+            : null;
         children.add(
           MenuItemButton(
-            leadingIcon: action.icon == null ? null : Icon(action.icon),
+            leadingIcon: leadingIcon,
+            trailingIcon: trailingIcon,
             shortcut: action.shortcutActivator,
-            style: danger
-                ? MenuItemButton.styleFrom(
-                    foregroundColor: scheme.error,
-                    iconColor: scheme.error,
-                  )
-                : null,
+            style: itemStyle,
             onPressed: action.enabled ? action.onSelected : null,
-            child: Text(action.label),
+            child: Text(
+              action.label,
+              style: selected
+                  ? const TextStyle(fontWeight: FontWeight.w600)
+                  : null,
+            ),
           ),
         );
       }
@@ -263,10 +327,9 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
     BuildContext context,
     List<UiMenuSection> sections,
   ) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
+    await showAzuroseBottomSheet<void>(
+      context,
+      maxHeightFraction: 0.78,
       builder: (BuildContext context) {
         final ColorScheme scheme = Theme.of(context).colorScheme;
         final TextTheme text = Theme.of(context).textTheme;
@@ -281,11 +344,25 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
           }
           for (final UiMenuAction action in section.actions) {
             final bool danger = section.danger || action.danger;
+            final bool selected = !danger && action.selected;
             children.add(
               ListTile(
                 enabled: action.enabled,
-                leading: action.icon == null ? null : Icon(action.icon),
-                title: Text(action.label),
+                selected: selected,
+                leading: action.icon == null
+                    ? (selected
+                          ? Icon(AzuroseIcons.check, color: scheme.primary)
+                          : null)
+                    : Icon(action.icon),
+                trailing: action.icon != null && selected
+                    ? Icon(AzuroseIcons.check, color: scheme.primary)
+                    : null,
+                title: Text(
+                  action.label,
+                  style: selected
+                      ? const TextStyle(fontWeight: FontWeight.w600)
+                      : null,
+                ),
                 textColor: danger ? scheme.error : null,
                 iconColor: danger ? scheme.error : null,
                 onTap: action.enabled

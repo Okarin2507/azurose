@@ -54,79 +54,86 @@ class _YtmTrackRowState extends State<YtmTrackRow> {
     final String subtitle = track.album.trim().isEmpty
         ? track.artist
         : l10n.ytmTrackSubtitle(track.artist, track.album);
-    return ListTile(
-      selected: widget.isPlaying,
-      onTap: widget.onPlay,
-      onLongPress: _menu.open,
-      leading: YtmArtwork(
-        url: track.artworkUrl,
-        size: 40,
-        semanticLabel: track.title,
-      ),
-      title: Text(
-        track.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: widget.isPlaying
-            ? text.bodyLarge?.copyWith(color: scheme.primary)
-            : null,
-      ),
-      subtitle: subtitle.trim().isEmpty
-          ? null
-          : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (track.durationS > 0)
-            Text(
-              formatDuration(track.durationS),
-              style: text.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-          ActionMenuButton(
-            controller: _menu,
-            tooltip: l10n.actionMoreOptions,
-            sectionsBuilder: () => <UiMenuSection>[
-              UiMenuSection(
-                actions: <UiMenuAction>[
-                  UiMenuAction(
-                    label: l10n.actionPlayNext,
-                    icon: AzuroseIcons.playlistPlay,
-                    onSelected: widget.onPlayNext,
-                  ),
-                  UiMenuAction(
-                    label: l10n.actionAddToQueue,
-                    icon: AzuroseIcons.playlistAdd,
-                    onSelected: widget.onAddToQueue,
-                  ),
-                  UiMenuAction(
-                    label: l10n.ytmStartRadio,
-                    icon: AzuroseIcons.musicNote,
-                    onSelected: widget.onStartRadio,
-                  ),
-                ],
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onSecondaryTapDown: (TapDownDetails details) =>
+          _menu.open(position: details.globalPosition),
+      child: ListTile(
+        selected: widget.isPlaying,
+        onTap: widget.onPlay,
+        onLongPress: _menu.open,
+        leading: YtmArtwork(
+          url: track.artworkUrl,
+          size: 40,
+          semanticLabel: track.title,
+        ),
+        title: Text(
+          track.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: widget.isPlaying
+              ? text.bodyLarge?.copyWith(color: scheme.primary)
+              : null,
+        ),
+        subtitle: subtitle.trim().isEmpty
+            ? null
+            : Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (track.durationS > 0)
+              Text(
+                formatDuration(track.durationS),
+                style: text.labelMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
-              if (widget.signedIn && widget.onToggleLike != null)
+            ActionMenuButton(
+              controller: _menu,
+              tooltip: l10n.actionMoreOptions,
+              sectionsBuilder: () => <UiMenuSection>[
                 UiMenuSection(
                   actions: <UiMenuAction>[
                     UiMenuAction(
-                      label: widget.isLiked ? l10n.ytmUnlike : l10n.ytmLike,
-                      icon: AzuroseIcons.favorite,
-                      onSelected: widget.onToggleLike!,
+                      label: l10n.actionPlayNext,
+                      icon: AzuroseIcons.skipNext,
+                      onSelected: widget.onPlayNext,
+                    ),
+                    UiMenuAction(
+                      label: l10n.actionAddToQueue,
+                      icon: AzuroseIcons.queueMusic,
+                      onSelected: widget.onAddToQueue,
+                    ),
+                    UiMenuAction(
+                      label: l10n.ytmStartRadio,
+                      icon: AzuroseIcons.musicNote2,
+                      onSelected: widget.onStartRadio,
                     ),
                   ],
                 ),
-              UiMenuSection(
-                actions: <UiMenuAction>[
-                  UiMenuAction(
-                    label: l10n.ytmOpenInYoutubeMusic,
-                    icon: AzuroseIcons.musicNote,
-                    onSelected: widget.onOpenInBrowser,
+                if (widget.signedIn && widget.onToggleLike != null)
+                  UiMenuSection(
+                    actions: <UiMenuAction>[
+                      UiMenuAction(
+                        label: widget.isLiked ? l10n.ytmUnlike : l10n.ytmLike,
+                        icon: AzuroseIcons.favorite,
+                        onSelected: widget.onToggleLike!,
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ],
-          ),
-        ],
+                UiMenuSection(
+                  actions: <UiMenuAction>[
+                    UiMenuAction(
+                      label: l10n.ytmOpenInYoutubeMusic,
+                      icon: AzuroseIcons.openInFull,
+                      onSelected: widget.onOpenInBrowser,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -101,6 +101,10 @@ final class LibraryPlaybackController {
   /// Cancels the running scan (the scan banner's action, UX_SPEC §8.4).
   Future<void> cancelScan() => _guard(() => _bridge.cancelScan(), 'cancelScan');
 
+  /// Cancels the running ReplayGain scan from the shared floating progress card.
+  Future<void> cancelReplayGain() =>
+      _guard(() => _bridge.cancelReplayGain(), 'cancelReplayGain');
+
   bool _pickingMusic = false;
 
   /// "Add music": opens the folder picker and, when folders were chosen,
@@ -122,6 +126,17 @@ final class LibraryPlaybackController {
         ? IosPlatform.pickIosMusicFolders()
         : _bridge.pickMusicFolders(),
     scan: _bridge.scanFolders,
+    failureText: failureText,
+    unavailableText: unavailableText,
+  );
+
+  /// Opens the audio-file picker and sends chosen tracks as `Library::ScanFiles`.
+  Future<AddMusicOutcome> pickAndScanMusicFiles({
+    required String failureText,
+    required String unavailableText,
+  }) => _pickAndScan(
+    pick: _bridge.pickMusicFiles,
+    scan: _bridge.scanFiles,
     failureText: failureText,
     unavailableText: unavailableText,
   );

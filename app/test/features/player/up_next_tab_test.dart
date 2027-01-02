@@ -425,7 +425,7 @@ void main() {
     );
 
     expect(find.text('Save as playlist'), findsNothing);
-    await tester.tap(find.byIcon(AzuroseIcons.settings));
+    await tester.tap(find.byTooltip('Queue menu'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save queue as playlist…'));
     await tester.pumpAndSettle();

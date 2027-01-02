@@ -326,6 +326,26 @@ void main() {
         expect(theme.tabBarTheme.unselectedLabelColor, scheme.onSurfaceVariant);
         expect(theme.scrollbarTheme.radius, const Radius.circular(999));
         expect(theme.scrollbarTheme.minThumbLength, 40);
+
+        expect(
+          theme.menuTheme.style?.backgroundColor?.resolve(<WidgetState>{}),
+          scheme.surfaceContainerHigh,
+        );
+        expect(
+          theme.menuTheme.style?.surfaceTintColor?.resolve(<WidgetState>{}),
+          Colors.transparent,
+        );
+        expect(
+          theme.dropdownMenuTheme.inputDecorationTheme?.fillColor,
+          scheme.surfaceContainerHigh,
+        );
+        expect(theme.popupMenuTheme.color, scheme.surfaceContainerHigh);
+        expect(
+          theme.bottomSheetTheme.backgroundColor,
+          scheme.surfaceContainerLow,
+        );
+        expect(theme.bottomSheetTheme.showDragHandle, isTrue);
+        expect(theme.dialogTheme.backgroundColor, scheme.surfaceContainerHigh);
       }
     });
   });

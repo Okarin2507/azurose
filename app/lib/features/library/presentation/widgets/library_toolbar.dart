@@ -153,9 +153,8 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
       DropdownMenu<LibrarySortField>(
         width: dropdownWidth,
         initialSelection: field,
-        // Use the theme's filled, rounded, borderless field decoration so the
-        // sort control matches the filter field instead of drawing a raw box.
-        inputDecorationTheme: Theme.of(context).inputDecorationTheme,
+        requestFocusOnTap: false,
+        enableSearch: false,
         dropdownMenuEntries: <DropdownMenuEntry<LibrarySortField>>[
           for (final LibrarySortField entry in LibrarySortField.values)
             DropdownMenuEntry<LibrarySortField>(

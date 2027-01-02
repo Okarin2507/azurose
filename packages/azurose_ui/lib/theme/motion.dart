@@ -102,6 +102,28 @@ class AzuroseMotion extends ThemeExtension<AzuroseMotion> {
       ? Easing.emphasizedAccelerate
       : Easing.standardAccelerate;
 
+  /// The official standard symmetric easing curve (colour, opacity, fades).
+  Curve get standardCurve => Easing.standard;
+
+  /// Micro-interactions (hover tint, pill highlight, small badge shifts).
+  Duration get fastDuration => Durations.short3;
+
+  /// Standard control state changes (icons, list tiles, compact transitions).
+  Duration get standardDuration => Durations.short4;
+
+  /// Medium transitions (panes, route switches, snackbars, floating cards).
+  Duration get mediumDuration => Durations.medium1;
+
+  /// Emphasized hero transitions (full-player route, cover swaps, lyric glide).
+  Duration get emphasizedDuration => Durations.medium2;
+
+  /// Long hero transitions (breathing cover scale, slow emphasis).
+  Duration get slowDuration => Durations.medium4;
+
+  /// Resolves [duration] to [Duration.zero] when reduced motion is active.
+  Duration resolveDuration(BuildContext context, Duration duration) =>
+      MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration;
+
   /// The motion tokens of the ambient theme.
   ///
   /// Returns [expressive] when the theme was not built by `buildTheme`, so a

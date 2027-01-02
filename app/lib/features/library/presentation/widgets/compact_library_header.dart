@@ -20,6 +20,7 @@ import 'package:azurose/features/library/application/library_playback_controller
 import 'package:azurose/features/library/application/tracks_controller.dart';
 import 'package:azurose/features/library/presentation/widgets/library_toolbar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,10 +45,7 @@ class CompactLibraryHeader extends ConsumerStatefulWidget {
 }
 
 class _CompactLibraryHeaderState extends ConsumerState<CompactLibraryHeader> {
-  final MenuController _sortMenu = MenuController();
-
   void _setSort(LibrarySort sort) {
-    _sortMenu.close();
     switch (widget.activeTabIndex) {
       case 1:
         ref.read(artistsProvider.notifier).setQuery(sort: sort);
@@ -58,49 +56,39 @@ class _CompactLibraryHeaderState extends ConsumerState<CompactLibraryHeader> {
     }
   }
 
-  List<Widget> _sortMenuChildren(
-    BuildContext context,
+  List<UiMenuSection> _sortMenuSections(
     AppLocalizations l10n,
     LibrarySort sort,
   ) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
     final LibrarySortField field = libraryFieldForSort(sort);
     final bool descending = isLibrarySortDescending(sort);
-    Widget item(String label, bool active, VoidCallback onSelected) =>
-        MenuItemButton(
-          leadingIcon: SizedBox(
-            width: 24,
-            child: active
-                ? Icon(AzuroseIcons.check, size: 18, color: scheme.primary)
-                : null,
-          ),
-          onPressed: onSelected,
-          child: Text(
-            label,
-            style: text.bodyLarge?.copyWith(
-              color: active ? scheme.primary : scheme.onSurface,
-              fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+    return <UiMenuSection>[
+      UiMenuSection(
+        actions: <UiMenuAction>[
+          for (final LibrarySortField entry in LibrarySortField.values)
+            UiMenuAction(
+              label: librarySortFieldLabel(l10n, entry),
+              selected: entry == field,
+              onSelected: () =>
+                  _setSort(librarySortForField(entry, descending: descending)),
             ),
-          ),
-        );
-    return <Widget>[
-      for (final LibrarySortField entry in LibrarySortField.values)
-        item(
-          librarySortFieldLabel(l10n, entry),
-          entry == field,
-          () => _setSort(librarySortForField(entry, descending: descending)),
-        ),
-      const Divider(height: 1),
-      item(
-        l10n.librarySortAscending,
-        !descending,
-        () => _setSort(librarySortForField(field, descending: false)),
+        ],
       ),
-      item(
-        l10n.librarySortDescending,
-        descending,
-        () => _setSort(librarySortForField(field, descending: true)),
+      UiMenuSection(
+        actions: <UiMenuAction>[
+          UiMenuAction(
+            label: l10n.librarySortAscending,
+            selected: !descending,
+            onSelected: () =>
+                _setSort(librarySortForField(field, descending: false)),
+          ),
+          UiMenuAction(
+            label: l10n.librarySortDescending,
+            selected: descending,
+            onSelected: () =>
+                _setSort(librarySortForField(field, descending: true)),
+          ),
+        ],
       ),
     ];
   }
@@ -185,19 +173,12 @@ class _CompactLibraryHeaderState extends ConsumerState<CompactLibraryHeader> {
                       .rescanLibrary()
                       .ignore(),
           ),
-          MenuAnchor(
-            controller: _sortMenu,
-            alignmentOffset: const Offset(0, 4),
-            menuChildren: _sortMenuChildren(context, l10n, sort),
-            builder:
-                (BuildContext context, MenuController controller, Widget? _) =>
-                    IconButton(
-                      icon: const Icon(AzuroseIcons.sort),
-                      tooltip: l10n.librarySortAlbums,
-                      onPressed: () => controller.isOpen
-                          ? controller.close()
-                          : controller.open(),
-                    ),
+          ActionMenuButton(
+            icon: AzuroseIcons.sort,
+            tooltip: l10n.librarySortBy(
+              librarySortFieldLabel(l10n, libraryFieldForSort(sort)),
+            ),
+            sectionsBuilder: () => _sortMenuSections(l10n, sort),
           ),
         ],
       ),

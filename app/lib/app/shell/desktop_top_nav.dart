@@ -13,12 +13,15 @@ import 'package:azurose/app/shell/desktop_top_search.dart';
 import 'package:azurose/app/shell/window_buttons.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/projection.dart';
+import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/features/library/application/library_tab_controller.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/library/presentation/widgets/add_music.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/shortcuts_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/azurose_logo.dart';
 import 'package:azurose_ui/widgets/sliding_pill_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -201,28 +204,72 @@ class DesktopTopNav extends ConsumerWidget {
         ? 5
         : null;
 
-    final Widget addMusic = fullButtons
-        ? Tooltip(
-            message: l10n.libraryAddMusic,
-            child: FilledButton.tonalIcon(
-              onPressed: () => _addMusic(context, ref),
-              icon: const Icon(AzuroseIcons.folderOpen, size: 18),
-              label: Text(l10n.libraryAddMusic),
-              style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.standard,
-                minimumSize: const Size(0, 38),
-                maximumSize: const Size(double.infinity, 38),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
+    final bool scanning = ref.watch(
+      projectionProvider.select((ProjectionState s) => s.scanProgress != null),
+    );
+    final Widget addMusic = ActionMenuButton(
+      tooltip: l10n.libraryAddMusic,
+      sectionsBuilder: () => <UiMenuSection>[
+        UiMenuSection(
+          actions: <UiMenuAction>[
+            UiMenuAction(
+              id: 'library.addFolders',
+              label: l10n.settingsAddFolders,
+              icon: AzuroseIcons.folderOpen,
+              onSelected: () => _addMusic(context, ref),
             ),
-          )
-        : _iconButton(
-            context,
-            icon: AzuroseIcons.folderOpen,
-            tooltip: l10n.libraryAddMusic,
-            onPressed: () => _addMusic(context, ref),
-          );
+            UiMenuAction(
+              id: 'library.addFiles',
+              label: l10n.settingsAddFiles,
+              icon: AzuroseIcons.musicNote,
+              onSelected: () => unawaited(addMusicFiles(context, ref)),
+            ),
+          ],
+        ),
+        UiMenuSection(
+          actions: <UiMenuAction>[
+            UiMenuAction(
+              id: 'library.rescan',
+              label: l10n.libraryRescan,
+              icon: AzuroseIcons.refresh,
+              enabled: !scanning,
+              onSelected: () =>
+                  ref.read(libraryPlaybackProvider).rescanLibrary().ignore(),
+            ),
+          ],
+        ),
+      ],
+      triggerBuilder:
+          (
+            BuildContext context,
+            VoidCallback onToggle,
+            bool isOpen,
+            FocusNode focusNode,
+          ) => fullButtons
+          ? Tooltip(
+              message: l10n.libraryAddMusic,
+              child: FilledButton.tonalIcon(
+                focusNode: focusNode,
+                onPressed: onToggle,
+                icon: const Icon(AzuroseIcons.folderOpen, size: 18),
+                label: Text(l10n.libraryAddMusic),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.standard,
+                  minimumSize: const Size(0, 38),
+                  maximumSize: const Size(double.infinity, 38),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            )
+          : _iconButton(
+              context,
+              icon: AzuroseIcons.folderOpen,
+              tooltip: l10n.libraryAddMusic,
+              selected: isOpen,
+              onPressed: onToggle,
+            ),
+    );
     final Widget settings = fullButtons
         ? Tooltip(
             message: l10n.navSettings,

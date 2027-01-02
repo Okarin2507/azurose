@@ -39,6 +39,55 @@ ThemeData buildTheme({
   );
   const StyleVariant expressive = StyleVariant.material3Expressive;
   final BorderRadius fieldRadius = BorderRadius.circular(12);
+  final BorderRadius sheetRadius = const BorderRadius.vertical(
+    top: Radius.circular(28),
+  );
+  final InputDecorationThemeData inputTheme = InputDecorationThemeData(
+    filled: true,
+    fillColor: colorScheme.surfaceContainerHigh,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    border: OutlineInputBorder(
+      borderRadius: fieldRadius,
+      borderSide: BorderSide.none,
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: fieldRadius,
+      borderSide: BorderSide.none,
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: fieldRadius,
+      borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+    ),
+    errorBorder: OutlineInputBorder(
+      borderRadius: fieldRadius,
+      borderSide: BorderSide(color: colorScheme.error),
+    ),
+    focusedErrorBorder: OutlineInputBorder(
+      borderRadius: fieldRadius,
+      borderSide: BorderSide(color: colorScheme.error, width: 1.5),
+    ),
+  );
+  final MenuStyle surfaceMenuStyle = MenuStyle(
+    backgroundColor: WidgetStatePropertyAll<Color>(
+      colorScheme.surfaceContainerHigh,
+    ),
+    surfaceTintColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+    shadowColor: WidgetStatePropertyAll<Color>(
+      colorScheme.shadow.withValues(alpha: 0.3),
+    ),
+    elevation: const WidgetStatePropertyAll<double>(3),
+    padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+      EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+    ),
+    shape: WidgetStatePropertyAll<OutlinedBorder>(
+      RoundedRectangleBorder(
+        borderRadius: fieldRadius,
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+        ),
+      ),
+    ),
+  );
   return ThemeData(
     colorScheme: colorScheme,
     // The asset-qualified family; non-Latin scripts reach the system fonts through fontconfig.
@@ -87,30 +136,42 @@ ThemeData buildTheme({
         pressedElevation: 0,
       ),
     ),
-    inputDecorationTheme: InputDecorationThemeData(
-      filled: true,
-      fillColor: colorScheme.surfaceContainerHigh,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      border: OutlineInputBorder(
-        borderRadius: fieldRadius,
-        borderSide: BorderSide.none,
+    inputDecorationTheme: inputTheme,
+    menuTheme: MenuThemeData(style: surfaceMenuStyle),
+    menuButtonTheme: MenuButtonThemeData(
+      style: MenuItemButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        minimumSize: const Size(180, 40),
       ),
-      enabledBorder: OutlineInputBorder(
+    ),
+    dropdownMenuTheme: DropdownMenuThemeData(
+      inputDecorationTheme: inputTheme,
+      menuStyle: surfaceMenuStyle,
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: colorScheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      elevation: 3,
+      shadowColor: colorScheme.shadow.withValues(alpha: 0.3),
+      shape: RoundedRectangleBorder(
         borderRadius: fieldRadius,
-        borderSide: BorderSide.none,
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+        ),
       ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: fieldRadius,
-        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: fieldRadius,
-        borderSide: BorderSide(color: colorScheme.error),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: fieldRadius,
-        borderSide: BorderSide(color: colorScheme.error, width: 1.5),
-      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: colorScheme.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+      showDragHandle: true,
+      dragHandleColor: colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+      shape: RoundedRectangleBorder(borderRadius: sheetRadius),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: colorScheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
     ),
     cardTheme: CardThemeData(
       color: colorScheme.surfaceContainerLow,

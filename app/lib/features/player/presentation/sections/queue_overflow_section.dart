@@ -44,19 +44,28 @@ class QueueOverflowSection extends ConsumerWidget {
     // "Clear play next" only while the user section holds upcoming items.
     final bool canClearPlayNext =
         !currentInPlayNext && (pane?.playNextTotal ?? 0) > 0;
-    final List<UiMenuAction> actions = <UiMenuAction>[
+    final List<UiMenuAction> primaryActions = <UiMenuAction>[
       if (canSave)
         UiMenuAction(
           id: 'queue.saveAsPlaylist',
           label: l10n.actionSaveQueueAsPlaylist,
-          icon: AzuroseIcons.playlistPlay,
+          icon: AzuroseIcons.playlistAdd,
           onSelected: onSave,
         ),
+      UiMenuAction(
+        id: 'queue.goToCurrent',
+        label: l10n.queueGoToCurrent,
+        icon: AzuroseIcons.queueMusic,
+        onSelected: onGoToCurrent,
+      ),
+    ];
+    final List<UiMenuAction> clearActions = <UiMenuAction>[
       if (canClearPlayNext)
         UiMenuAction(
           id: 'queue.clearPlayNext',
           label: l10n.queueClearPlayNext,
-          icon: AzuroseIcons.close,
+          icon: AzuroseIcons.delete,
+          danger: true,
           onSelected: () => unawaited(
             commands.clearQueue(
               QueueClearScope.playNext,
@@ -68,7 +77,8 @@ class QueueOverflowSection extends ConsumerWidget {
       UiMenuAction(
         id: 'queue.clear',
         label: l10n.actionClearQueue,
-        icon: AzuroseIcons.close,
+        icon: AzuroseIcons.delete,
+        danger: true,
         onSelected: () => unawaited(
           commands.clearQueue(
             QueueClearScope.upcoming,
@@ -77,17 +87,14 @@ class QueueOverflowSection extends ConsumerWidget {
           ),
         ),
       ),
-      UiMenuAction(
-        id: 'queue.goToCurrent',
-        label: l10n.queueGoToCurrent,
-        icon: AzuroseIcons.queueMusic,
-        onSelected: onGoToCurrent,
-      ),
     ];
     return ActionMenuButton(
       tooltip: l10n.queueOpenMenu,
-      icon: AzuroseIcons.settings,
-      sections: <UiMenuSection>[UiMenuSection(actions: actions)],
+      icon: AzuroseIcons.moreVert,
+      sections: <UiMenuSection>[
+        UiMenuSection(actions: primaryActions),
+        UiMenuSection(actions: clearActions, danger: true),
+      ],
     );
   }
 }

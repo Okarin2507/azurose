@@ -18,7 +18,9 @@ import 'package:azurose/features/player/application/player_controller.dart';
 import 'package:azurose/features/player/presentation/widgets/bar/stream_spec_chip.dart';
 import 'package:azurose/features/player/presentation/widgets/bar/volume_controls.dart';
 import 'package:azurose/features/settings/settings.dart';
+import 'package:azurose_ui/adaptive/window_size_class.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,30 +31,17 @@ const List<int> audioPanelCrossfadeChoices = <int>[0, 2, 4, 6, 8, 10, 12];
 /// Opens the O4 audio panel.
 Future<void> showAudioPanel(BuildContext context) {
   final Widget body = const AudioPanel();
-  final bool disabled = MediaQuery.disableAnimationsOf(context);
-  final AnimationStyle? style = disabled
-      ? const AnimationStyle(
-          duration: Duration.zero,
-          reverseDuration: Duration.zero,
-        )
-      : null;
-  if (MediaQuery.sizeOf(context).width < 600) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      sheetAnimationStyle: style,
-      builder: (BuildContext sheetContext) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
-        ),
-        child: body,
-      ),
+  if (WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
+      WindowSizeClass.compact) {
+    return showAzuroseBottomSheet<void>(
+      context,
+      maxHeightFraction: 0.85,
+      builder: (BuildContext sheetContext) => body,
     );
   }
   return showDialog<void>(
     context: context,
-    animationStyle: style,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext dialogContext) => Dialog(
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -104,8 +93,7 @@ class AudioPanel extends ConsumerWidget {
     final bool direct = platform.directStatus?.directActive ?? audio.isDirect;
     final BitPerfect bitPerfectKind =
         platform.directStatus?.bitPerfectKind ?? audio.bitPerfectKind;
-    final bool highlightOutput =
-        direct || bitPerfectKind == BitPerfect.perfect;
+    final bool highlightOutput = direct || bitPerfectKind == BitPerfect.perfect;
     final String outputLabel = (audio.outputLabel ?? '').trim();
     final String eqSubtitleBase =
         eqProfileName != null && eqProfileName.isNotEmpty
@@ -192,6 +180,8 @@ class AudioPanel extends ConsumerWidget {
                             key: ValueKey<String>(selectedDevice),
                             width: constraints.maxWidth,
                             initialSelection: selectedDevice,
+                            requestFocusOnTap: false,
+                            enableSearch: false,
                             hintText: l10n.settingsOutputSystemDefault,
                             dropdownMenuEntries: <DropdownMenuEntry<String>>[
                               DropdownMenuEntry<String>(
@@ -338,6 +328,8 @@ class AudioPanel extends ConsumerWidget {
                             key: ValueKey<int>(settings?.crossfadeSeconds ?? 0),
                             enabled: !direct,
                             width: constraints.maxWidth,
+                            requestFocusOnTap: false,
+                            enableSearch: false,
                             initialSelection:
                                 audioPanelCrossfadeChoices.contains(
                                   settings?.crossfadeSeconds,

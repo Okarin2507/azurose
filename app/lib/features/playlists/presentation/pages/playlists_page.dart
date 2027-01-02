@@ -107,20 +107,10 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
               : AppBar(
                   title: Text(l10n.navPlaylists),
                   actions: <Widget>[
-                    PopupMenuButton<String>(
-                      tooltip: l10n.actionMoreOptions,
-                      onSelected: (String value) {
-                        if (value == 'link') {
-                          unawaited(_importLink());
-                        }
-                      },
-                      itemBuilder: (BuildContext context) =>
-                          <PopupMenuEntry<String>>[
-                            PopupMenuItem<String>(
-                              value: 'link',
-                              child: Text(l10n.playlistImportLink),
-                            ),
-                          ],
+                    IconButton(
+                      icon: const Icon(AzuroseIcons.smartDisplay),
+                      tooltip: l10n.playlistImportLink,
+                      onPressed: () => unawaited(_importLink()),
                     ),
                   ],
                 ),

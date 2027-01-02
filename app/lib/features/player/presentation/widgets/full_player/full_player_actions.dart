@@ -24,6 +24,7 @@ import 'package:azurose/features/tag_editor/tag_editor.dart';
 import 'package:azurose_ui/adaptive/window_size_class.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -115,10 +116,9 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
     }
 
     if (compact) {
-      await showModalBottomSheet<void>(
-        context: context,
-        useSafeArea: true,
-        showDragHandle: true,
+      await showAzuroseBottomSheet<void>(
+        context,
+        maxHeightFraction: 0.65,
         builder: (BuildContext sheetContext) => ListView(
           shrinkWrap: true,
           children: <Widget>[
@@ -137,6 +137,7 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
     }
     await showDialog<void>(
       context: context,
+      animationStyle: azuroseDialogAnimationStyle(context),
       builder: (BuildContext dialogContext) => SimpleDialog(
         title: Text(title),
         children: options.map(optionTile).toList(growable: false),
@@ -162,7 +163,7 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
           playable: !unsupported,
           includePlaybackActions: false,
           includeFavorite: false,
-          onAddToPlaylist: !widget.track.isLocal
+          onAddToPlaylist: widget.primaryActions || !widget.track.isLocal
               ? null
               : () => unawaited(
                   showAddToPlaylist(
@@ -294,7 +295,7 @@ class _FullPlayerActionsState extends ConsumerState<FullPlayerActions> {
             ),
           if (widget.track.isLocal)
             IconButton(
-              icon: Icon(AzuroseIcons.playlistPlay, color: widget.iconColor),
+              icon: Icon(AzuroseIcons.playlistAdd, color: widget.iconColor),
               tooltip: l10n.actionAddToPlaylist,
               onPressed: () => showAddToPlaylist(
                 context,

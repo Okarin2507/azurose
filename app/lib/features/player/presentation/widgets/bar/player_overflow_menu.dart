@@ -16,6 +16,7 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 /// The shell's mini-player toggle, scoped above the bar when the shell builds
@@ -89,69 +90,72 @@ class PlayerOverflowMenu extends StatelessWidget {
         context
             .dependOnInheritedWidgetOfExactType<_MiniPlayerToggleScope>()
             ?.onToggle;
-    return MenuAnchor(
-      builder:
-          (BuildContext context, MenuController controller, Widget? child) =>
-              IconButton(
-                icon: const Icon(AzuroseIcons.moreVert),
-                tooltip: l10n.actionMoreOptions,
-                onPressed: () =>
-                    controller.isOpen ? controller.close() : controller.open(),
+    return ActionMenuButton(
+      tooltip: l10n.actionMoreOptions,
+      sectionsBuilder: () => <UiMenuSection>[
+        UiMenuSection(
+          actions: <UiMenuAction>[
+            UiMenuAction(
+              id: 'player.shuffle',
+              label: l10n.playerShuffle,
+              icon: AzuroseIcons.shuffle,
+              selected: queue.shuffle,
+              onSelected: onShuffle,
+            ),
+            UiMenuAction(
+              id: 'player.repeat',
+              label: l10n.playerRepeat,
+              icon: queue.repeat == RepeatMode.one
+                  ? AzuroseIcons.repeatOne
+                  : AzuroseIcons.repeat,
+              selected: queue.repeat != RepeatMode.off,
+              onSelected: onRepeat,
+            ),
+          ],
+        ),
+        UiMenuSection(
+          actions: <UiMenuAction>[
+            UiMenuAction(
+              id: 'player.lyrics',
+              label: l10n.paneLyrics,
+              icon: AzuroseIcons.lyrics,
+              enabled: onLyrics != null,
+              onSelected: onLyrics ?? _noop,
+            ),
+            UiMenuAction(
+              id: 'player.addToPlaylist',
+              label: l10n.actionAddToPlaylist,
+              icon: AzuroseIcons.playlistAdd,
+              enabled: onAddToPlaylist != null,
+              onSelected: onAddToPlaylist ?? _noop,
+            ),
+            if (narrow)
+              UiMenuAction(
+                id: 'player.queue',
+                label: l10n.paneUpNext,
+                icon: AzuroseIcons.queueMusic,
+                enabled: onQueue != null,
+                onSelected: onQueue ?? _noop,
               ),
-      menuChildren: <Widget>[
-        MenuItemButton(
-          leadingIcon: const Icon(AzuroseIcons.shuffle),
-          trailingIcon: queue.shuffle ? const Icon(AzuroseIcons.check) : null,
-          onPressed: onShuffle,
-          child: Text(l10n.playerShuffle),
+            UiMenuAction(
+              id: 'player.audio',
+              label: l10n.playerAudio,
+              icon: AzuroseIcons.tune,
+              enabled: onAudio != null,
+              onSelected: onAudio ?? _noop,
+            ),
+            if (miniPlayer != null)
+              UiMenuAction(
+                id: 'player.miniPlayer',
+                label: l10n.playerMiniPlayer,
+                icon: AzuroseIcons.subtitles,
+                onSelected: miniPlayer,
+              ),
+          ],
         ),
-        MenuItemButton(
-          leadingIcon: Icon(
-            queue.repeat == RepeatMode.one
-                ? AzuroseIcons.repeatOne
-                : AzuroseIcons.repeat,
-          ),
-          trailingIcon: queue.repeat != RepeatMode.off
-              ? const Icon(AzuroseIcons.check)
-              : null,
-          onPressed: onRepeat,
-          child: Text(l10n.playerRepeat),
-        ),
-        MenuItemButton(
-          leadingIcon: Icon(
-            muted ? AzuroseIcons.volumeOff : AzuroseIcons.volumeUp,
-          ),
-          onPressed: onMute,
-          child: Text(muted ? l10n.playerUnmute : l10n.playerMute),
-        ),
-        MenuItemButton(
-          leadingIcon: const Icon(AzuroseIcons.lyrics),
-          onPressed: onLyrics,
-          child: Text(l10n.paneLyrics),
-        ),
-        MenuItemButton(
-          leadingIcon: const Icon(AzuroseIcons.playlistAdd),
-          onPressed: onAddToPlaylist,
-          child: Text(l10n.actionAddToPlaylist),
-        ),
-        if (narrow)
-          MenuItemButton(
-            leadingIcon: const Icon(AzuroseIcons.queueMusic),
-            onPressed: onQueue,
-            child: Text(l10n.paneUpNext),
-          ),
-        MenuItemButton(
-          leadingIcon: const Icon(AzuroseIcons.tune),
-          onPressed: onAudio,
-          child: Text(l10n.playerAudio),
-        ),
-        if (miniPlayer != null)
-          MenuItemButton(
-            leadingIcon: const Icon(AzuroseIcons.subtitles),
-            onPressed: miniPlayer,
-            child: Text(l10n.playerMiniPlayer),
-          ),
       ],
     );
   }
 }
+
+void _noop() {}

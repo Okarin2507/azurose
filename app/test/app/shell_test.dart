@@ -180,7 +180,7 @@ void main() {
       }
     });
 
-    testWidgets('the top-bar Add music button scans the picked folders', (
+    testWidgets('the top-bar Add music menu scans picked folders and files', (
       WidgetTester tester,
     ) async {
       final FakeBridge bridge = await pumpApp(
@@ -190,6 +190,12 @@ void main() {
       );
       bridge.pickedFolders = const <String>['/music'];
       await tester.tap(_inTopBar(find.text('Add music')));
+      await tester.pumpAndSettle();
+      expect(find.text('Add folders…'), findsOneWidget);
+      expect(find.text('Add files…'), findsOneWidget);
+      expect(find.text('Rescan library'), findsOneWidget);
+
+      await tester.tap(find.text('Add folders…'));
       await tester.pumpAndSettle();
       expect(
         bridge.calls.any((BridgeCall call) => call.name == 'pickMusicFolders'),
