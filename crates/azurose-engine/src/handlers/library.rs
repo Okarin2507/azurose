@@ -64,14 +64,63 @@ pub(crate) enum ScanMsg {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 type WatchStartOutcome = Result<(FolderWatcher, mpsc::UnboundedReceiver<Vec<PathBuf>>), String>;
 
-/// Library-owned coordinator state (scan job, watcher and pending work).
-pub(crate) struct LibraryState {
+/// Owns the optional desktop folder watcher and its async startup channel as an independent field
+/// so `Coordinator::run`'s `tokio::select!` can borrow it disjointly from `scan_rx` / `online_rx`.
+#[derive(Default)]
+pub(crate) struct FolderWatchSlot {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) watcher: Option<FolderWatcher>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub(crate) watch_rx: Option<mpsc::UnboundedReceiver<Vec<PathBuf>>>,
+    pub(crate) rx: Option<mpsc::UnboundedReceiver<Vec<PathBuf>>>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub(crate) watch_init_rx: Option<tokio::sync::oneshot::Receiver<WatchStartOutcome>>,
+    pub(crate) init_rx: Option<tokio::sync::oneshot::Receiver<WatchStartOutcome>>,
+}
+
+impl FolderWatchSlot {
+    pub(crate) fn clear(&mut self) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            self.init_rx = None;
+            self.watcher = None;
+            self.rx = None;
+        }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(crate) async fn next_paths(&mut self) -> Vec<PathBuf> {
+        std::future::pending().await
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) async fn next_paths(&mut self) -> Vec<PathBuf> {
+        loop {
+            if let Some(init_rx) = self.init_rx.as_mut() {
+                let res = init_rx.await;
+                self.init_rx = None;
+                match res {
+                    Ok(Ok((watcher, rx))) => {
+                        self.watcher = Some(watcher);
+                        self.rx = Some(rx);
+                    }
+                    Ok(Err(err)) => warn!(error = %err, "Failed starting folder watcher"),
+                    Err(_) => {}
+                }
+                continue;
+            }
+            match self.rx.as_mut() {
+                Some(rx) => match rx.recv().await {
+                    Some(paths) => return paths,
+                    None => self.rx = None,
+                },
+                None => std::future::pending::<()>().await,
+            }
+        }
+    }
+}
+
+/// Library-owned coordinator state (scan job, watcher and pending work).
+pub(crate) struct LibraryState {
+    pub(crate) watch: FolderWatchSlot,
     pub(crate) suppress_watch_paths: HashMap<PathBuf, Instant>,
     pub(crate) pending_watch_paths: Vec<PathBuf>,
     pub(crate) pending_manual_paths: Vec<PathBuf>,
@@ -108,12 +157,7 @@ impl LibraryState {
     pub(crate) fn new() -> Self {
         let (online_tx, online_rx) = mpsc::unbounded_channel();
         Self {
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            watcher: None,
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            watch_rx: None,
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            watch_init_rx: None,
+            watch: FolderWatchSlot::default(),
             suppress_watch_paths: HashMap::new(),
             pending_watch_paths: Vec::new(),
             pending_manual_paths: Vec::new(),
@@ -148,37 +192,6 @@ impl LibraryState {
     pub(crate) fn with_external_feed_expected(mut self, expected: bool) -> Self {
         self.external_feed_expected = expected;
         self
-    }
-
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    pub(crate) async fn next_watch_paths(&mut self) -> Vec<PathBuf> {
-        std::future::pending().await
-    }
-
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub(crate) async fn next_watch_paths(&mut self) -> Vec<PathBuf> {
-        loop {
-            if let Some(init_rx) = self.watch_init_rx.as_mut() {
-                let res = init_rx.await;
-                self.watch_init_rx = None;
-                match res {
-                    Ok(Ok((watcher, rx))) => {
-                        self.watcher = Some(watcher);
-                        self.watch_rx = Some(rx);
-                    }
-                    Ok(Err(err)) => warn!(error = %err, "Failed starting folder watcher"),
-                    Err(_) => {}
-                }
-                continue;
-            }
-            match self.watch_rx.as_mut() {
-                Some(rx) => match rx.recv().await {
-                    Some(paths) => return paths,
-                    None => self.watch_rx = None,
-                },
-                None => std::future::pending::<()>().await,
-            }
-        }
     }
 }
 
@@ -472,7 +485,7 @@ impl Coordinator {
             .map(PathBuf::from)
             .collect();
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.library.watch_init_rx = Some(rx);
+        self.library.watch.init_rx = Some(rx);
         tokio::task::spawn_blocking(move || {
             let outcome = FolderWatcher::start(&roots).map_err(|err| err.to_string());
             let _ = tx.send(outcome);
@@ -484,10 +497,9 @@ impl Coordinator {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) async fn sync_folder_watcher(&mut self) {
-        self.library.watch_init_rx = None;
+        self.library.watch.init_rx = None;
         if !self.settings.watch_folders || self.settings.library_folders.is_empty() {
-            self.library.watcher = None;
-            self.library.watch_rx = None;
+            self.library.watch.clear();
             return;
         }
         let roots: Vec<PathBuf> = self
@@ -496,21 +508,21 @@ impl Coordinator {
             .iter()
             .map(PathBuf::from)
             .collect();
-        if let Some(mut watcher) = self.library.watcher.take() {
+        if let Some(mut watcher) = self.library.watch.watcher.take() {
             match tokio::task::spawn_blocking(move || {
                 watcher.update_roots(&roots);
                 watcher
             })
             .await
             {
-                Ok(w) => self.library.watcher = Some(w),
+                Ok(w) => self.library.watch.watcher = Some(w),
                 Err(err) => warn!(error = %err, "Failed updating folder watcher roots"),
             }
         } else {
             match tokio::task::spawn_blocking(move || FolderWatcher::start(&roots)).await {
                 Ok(Ok((watcher, rx))) => {
-                    self.library.watcher = Some(watcher);
-                    self.library.watch_rx = Some(rx);
+                    self.library.watch.watcher = Some(watcher);
+                    self.library.watch.rx = Some(rx);
                 }
                 Ok(Err(err)) => warn!(error = %err, "Failed starting folder watcher"),
                 Err(err) => warn!(error = %err, "Folder watcher init task failed"),

@@ -33,12 +33,7 @@ impl Coordinator {
         if let Some(cancel) = self.lyrics.cancel.take() {
             cancel.store(true, std::sync::atomic::Ordering::Release);
         }
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        {
-            self.library.watch_init_rx = None;
-            self.library.watcher = None;
-            self.library.watch_rx = None;
-        }
+        self.library.watch.clear();
 
         // Undo is invalidated by shutdown; a deleted playlist's cover is collected once the
         // collections file no longer references it (after the flush below).

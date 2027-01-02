@@ -507,7 +507,7 @@ impl Coordinator {
                         None => self.discord_status_rx = None,
                     }
                 }
-                watch_paths = self.library.next_watch_paths() => {
+                watch_paths = self.library.watch.next_paths() => {
                     self.handle_watched_paths(watch_paths);
                 }
                 scan_msg = recv_opt(&mut self.library.scan_rx) => {
