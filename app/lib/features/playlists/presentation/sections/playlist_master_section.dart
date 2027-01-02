@@ -25,6 +25,7 @@ class PlaylistMasterSection extends ConsumerWidget {
     required this.onCreateSmart,
     required this.onRename,
     required this.onEditSmart,
+    this.showCreatePlaylist = true,
     super.key,
   });
 
@@ -37,6 +38,9 @@ class PlaylistMasterSection extends ConsumerWidget {
   final VoidCallback onCreateSmart;
   final ValueChanged<PlaylistData> onRename;
   final ValueChanged<SmartPlaylistData> onEditSmart;
+
+  /// False on compact phones where the page's FAB already owns "New playlist".
+  final bool showCreatePlaylist;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -96,11 +100,12 @@ class PlaylistMasterSection extends ConsumerWidget {
               ),
             ),
           ),
-        _createAction(
-          wide: wide,
-          label: l10n.actionNewPlaylist,
-          onPressed: onCreatePlaylist,
-        ),
+        if (showCreatePlaylist)
+          _createAction(
+            wide: wide,
+            label: l10n.actionNewPlaylist,
+            onPressed: onCreatePlaylist,
+          ),
         _divider(hairline, wide: wide),
         _heading(context, l10n.playlistsSmartSection),
         for (final SmartPlaylistData playlist in smart)

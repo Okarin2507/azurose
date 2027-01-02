@@ -218,7 +218,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
               child: Scaffold(
                 appBar: AppBar(
                   leading: IconButton(
-                    icon: const Icon(AzuroseIcons.close),
+                    icon: const Icon(AzuroseIcons.keyboardArrowDown),
                     tooltip: l10n.playerCloseFull,
                     onPressed: _close,
                   ),
@@ -229,11 +229,7 @@ class _FullPlayerPageState extends ConsumerState<FullPlayerPage> {
                   ),
                   actions: <Widget>[
                     IconButton(
-                      icon: Icon(
-                        selected.audio.muted || selected.audio.volume <= 0
-                            ? AzuroseIcons.volumeOff
-                            : AzuroseIcons.volumeUp,
-                      ),
+                      icon: const Icon(AzuroseIcons.tune),
                       tooltip: l10n.playerAudio,
                       onPressed: _openAudioSettings,
                     ),

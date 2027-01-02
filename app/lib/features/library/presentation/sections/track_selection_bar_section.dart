@@ -80,6 +80,7 @@ class _TrackSelectionBarSectionState
             onAddToPlaylist: addToPlaylist,
             onEditTags: editTags,
           ),
+          includeInlineActions: false,
         ),
       ),
     );

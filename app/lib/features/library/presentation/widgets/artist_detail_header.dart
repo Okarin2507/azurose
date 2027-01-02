@@ -79,22 +79,15 @@ class ArtistDetailHeader extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               FilledButton.icon(
+                onPressed: playEnabled ? onPlay : null,
+                icon: const Icon(AzuroseIcons.playArrow),
+                label: Text(l10n.playerPlay),
+              ),
+              FilledButton.tonalIcon(
                 onPressed: playEnabled ? onShuffle : null,
                 icon: const Icon(AzuroseIcons.shuffle),
                 label: Text(l10n.playerShuffle),
               ),
-              if (!compact && onChangePicture != null)
-                OutlinedButton.icon(
-                  onPressed: onChangePicture,
-                  icon: const Icon(AzuroseIcons.person),
-                  label: Text(l10n.actionChangePicture),
-                ),
-              if (!compact)
-                IconButton(
-                  tooltip: l10n.actionRefreshPicture,
-                  icon: const Icon(AzuroseIcons.person),
-                  onPressed: onRefreshPicture,
-                ),
               ?menu,
             ],
           );
@@ -139,14 +132,29 @@ class ArtistDetailHeader extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        FilledButton.icon(
-                          onPressed: playEnabled ? onShuffle : null,
-                          icon: const Icon(AzuroseIcons.shuffle),
-                          label: Text(
-                            l10n.playerShuffle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            FilledButton.icon(
+                              onPressed: playEnabled ? onPlay : null,
+                              icon: const Icon(AzuroseIcons.playArrow),
+                              label: Text(
+                                l10n.playerPlay,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.tonalIcon(
+                              onPressed: playEnabled ? onShuffle : null,
+                              icon: const Icon(AzuroseIcons.shuffle),
+                              label: Text(
+                                l10n.playerShuffle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

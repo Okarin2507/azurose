@@ -207,7 +207,7 @@ class _MiniHeart extends ConsumerWidget {
     return IconButton(
       icon: ExpressiveHeartIcon(
         liked: liked,
-        color: liked ? scheme.primary : scheme.onSurfaceVariant,
+        color: liked ? scheme.tertiary : scheme.onSurfaceVariant,
       ),
       isSelected: liked,
       tooltip: liked

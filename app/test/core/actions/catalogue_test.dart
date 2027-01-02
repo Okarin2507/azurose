@@ -80,7 +80,7 @@ void main() {
       'track.playNext': ('actionPlayNext', AzuroseIcons.skipNext),
       'track.addToQueue': ('actionAddToQueue', AzuroseIcons.queueMusic),
       'track.addToFavorites': ('actionAddToFavorites', AzuroseIcons.favorite),
-      'track.addToPlaylist': ('actionAddToPlaylist', AzuroseIcons.playlistPlay),
+      'track.addToPlaylist': ('actionAddToPlaylist', AzuroseIcons.playlistAdd),
       'track.removeFromPlaylist': (
         'actionRemoveFromPlaylist',
         AzuroseIcons.close,
@@ -101,7 +101,7 @@ void main() {
         'actionAddToFavorites',
         AzuroseIcons.favorite,
       ),
-      'album.addToPlaylist': ('actionAddToPlaylist', AzuroseIcons.playlistPlay),
+      'album.addToPlaylist': ('actionAddToPlaylist', AzuroseIcons.playlistAdd),
       'album.goToArtist': ('actionGoToArtist', AzuroseIcons.person),
       'album.editTags': ('actionEditAlbumTags', AzuroseIcons.tune),
       'album.changeCover': ('actionChangeCover', AzuroseIcons.album),
@@ -120,7 +120,7 @@ void main() {
       'artist.addToQueue': ('actionAddToQueue', AzuroseIcons.queueMusic),
       'artist.changePicture': ('actionChangePicture', AzuroseIcons.person),
       'artist.resetPicture': ('actionResetPicture', AzuroseIcons.close),
-      'artist.refreshPicture': ('actionRefreshPicture', AzuroseIcons.person),
+      'artist.refreshPicture': ('actionRefreshPicture', AzuroseIcons.refresh),
     });
     _expectEntries(PlaylistActions.definitions, <String, (String, IconData)>{
       'playlist.new': ('actionNewPlaylist', AzuroseIcons.add),
@@ -145,7 +145,7 @@ void main() {
       'queue.goToArtist': ('actionGoToArtist', AzuroseIcons.person),
       'queue.clear': ('actionClearQueue', AzuroseIcons.close),
       'queue.favorite': ('actionAddToFavorites', AzuroseIcons.favorite),
-      'queue.addToPlaylist': ('actionAddToPlaylist', AzuroseIcons.playlistPlay),
+      'queue.addToPlaylist': ('actionAddToPlaylist', AzuroseIcons.playlistAdd),
       'queue.editTags': ('actionEditTags', AzuroseIcons.tune),
     });
     _expectEntries(SelectionActions.definitions, <String, (String, IconData)>{
@@ -158,7 +158,7 @@ void main() {
       ),
       'selection.addToPlaylist': (
         'actionAddToPlaylist',
-        AzuroseIcons.playlistPlay,
+        AzuroseIcons.playlistAdd,
       ),
       'selection.editTags': ('actionEditTags', AzuroseIcons.tune),
       'selection.removeFromLibrary': (

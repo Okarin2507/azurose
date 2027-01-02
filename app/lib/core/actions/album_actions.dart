@@ -66,7 +66,7 @@ abstract final class AlbumActions {
   static const CatalogueAction addToPlaylist = CatalogueAction(
     id: 'album.addToPlaylist',
     labelKey: 'actionAddToPlaylist',
-    icon: AzuroseIcons.playlistPlay,
+    icon: AzuroseIcons.playlistAdd,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+P',
     gap: 'GAP-B1: Collections::AddTracksToPlaylist bridge call',

@@ -76,7 +76,7 @@ abstract final class QueueActions {
   static const CatalogueAction addToPlaylist = CatalogueAction(
     id: 'queue.addToPlaylist',
     labelKey: 'actionAddToPlaylist',
-    icon: AzuroseIcons.playlistPlay,
+    icon: AzuroseIcons.playlistAdd,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+P',
   );

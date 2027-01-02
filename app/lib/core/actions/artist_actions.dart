@@ -69,7 +69,7 @@ abstract final class ArtistActions {
   static const CatalogueAction refreshPicture = CatalogueAction(
     id: 'artist.refreshPicture',
     labelKey: 'actionRefreshPicture',
-    icon: AzuroseIcons.person,
+    icon: AzuroseIcons.refresh,
     group: CatalogueGroup.library,
   );
 
@@ -90,8 +90,9 @@ abstract final class ArtistActions {
   static List<UiMenuSection> menu(
     CatalogueCommands commands,
     AppLocalizations l10n,
-    ArtistTarget target,
-  ) {
+    ArtistTarget target, {
+    bool includePlayback = true,
+  }) {
     final String? key = target.artistKey;
     final TrackScope scope = TrackScope.artist(key ?? '');
     return catalogueSections(
@@ -99,8 +100,11 @@ abstract final class ArtistActions {
       l10n: l10n,
       callbacks: <String, VoidCallback>{
         if (key != null) ...<String, VoidCallback>{
-          play.id: () => unawaited(commands.playScope(scope)),
-          shuffle.id: () => unawaited(commands.playScope(scope, shuffle: true)),
+          if (includePlayback) ...<String, VoidCallback>{
+            play.id: () => unawaited(commands.playScope(scope)),
+            shuffle.id: () =>
+                unawaited(commands.playScope(scope, shuffle: true)),
+          },
           playNext.id: () => unawaited(
             commands.playNextScope(
               scope,

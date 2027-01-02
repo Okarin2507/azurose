@@ -101,10 +101,30 @@ class PlaylistDetailHeaderSection extends ConsumerWidget {
             ],
           ],
         );
+        final bool showInlineEditRules =
+            !compact && smart && target.onEditRules != null;
+        final PlaylistTarget menuTarget = showInlineEditRules
+            ? PlaylistTarget(
+                playlistId: target.playlistId,
+                name: target.name,
+                kind: target.kind,
+                onOpen: target.onOpen,
+                onPlay: target.onPlay,
+                onShuffle: target.onShuffle,
+                onPlayNext: target.onPlayNext,
+                onAddToQueue: target.onAddToQueue,
+                onRename: target.onRename,
+                onChangeCover: target.onChangeCover,
+                onRemoveCover: target.onRemoveCover,
+                onEditRules: null,
+                onExportM3u8: target.onExportM3u8,
+                onExportZip: target.onExportZip,
+              )
+            : target;
         final Widget? overflowButton = showMenu
             ? ActionMenuButton(
                 tooltip: l10n.actionMoreOptions,
-                sections: PlaylistActions.menu(commands, l10n, target),
+                sections: PlaylistActions.menu(commands, l10n, menuTarget),
               )
             : null;
         final Widget compactActions = Row(

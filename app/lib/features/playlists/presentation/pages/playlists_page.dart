@@ -146,6 +146,7 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                 final Widget master = PlaylistMasterSection(
                   data: data,
                   selected: wide ? _selected : null,
+                  showCreatePlaylist: page.maxWidth >= 600,
                   onSelect: select,
                   onCreatePlaylist: _newPlaylist,
                   onCreateSmart: () =>

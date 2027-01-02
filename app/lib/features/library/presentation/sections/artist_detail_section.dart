@@ -333,6 +333,7 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
                                   onChangePicture: () =>
                                       _changePicture(name).ignore(),
                                 ),
+                                includePlayback: false,
                               ),
                             ),
                           ),

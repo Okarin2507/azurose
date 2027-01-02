@@ -17,6 +17,7 @@ import 'package:azurose/features/ytm/presentation/widgets/ytm_cookie_header_dial
 import 'package:azurose/features/ytm/presentation/widgets/ytm_cookie_path_dialog.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_error_view.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +25,7 @@ import 'package:material_ui/material_ui.dart';
 /// Shows the YouTube Music sign-in dialog and resolves when it closes.
 Future<void> showYtmSignInDialog(BuildContext context) => showDialog<void>(
   context: context,
+  animationStyle: azuroseDialogAnimationStyle(context),
   builder: (BuildContext context) => const YtmSignInDialog(),
 );
 
@@ -61,6 +63,7 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String? path = await showDialog<String>(
       context: context,
+      animationStyle: azuroseDialogAnimationStyle(context),
       builder: (BuildContext context) => YtmCookiePathDialog(
         title: l10n.ytmCookiesFileTitle,
         label: l10n.ytmCookiesFileLabel,
@@ -80,6 +83,7 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String? raw = await showDialog<String>(
       context: context,
+      animationStyle: azuroseDialogAnimationStyle(context),
       builder: (BuildContext context) => YtmCookieHeaderDialog(
         title: l10n.ytmPasteCookiesTitle,
         body: l10n.ytmPasteCookiesBody,
@@ -278,14 +282,6 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
               Text(
                 l10n.ytmSignInPrivacyNote,
                 style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(l10n.ytmClose),
-                ),
               ),
             ],
           ),

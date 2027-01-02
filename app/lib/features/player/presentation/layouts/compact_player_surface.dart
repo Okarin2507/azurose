@@ -97,9 +97,7 @@ class _CompactPlayerSurfaceState extends State<CompactPlayerSurface>
     _settleController.stop();
     _settleController.value = _dragOffset;
     _settleController
-        .animateWith(
-          SpringSimulation(motion.spatialDefault, _dragOffset, 0, 0),
-        )
+        .animateWith(SpringSimulation(motion.spatialDefault, _dragOffset, 0, 0))
         .whenCompleteOrCancel(() {
           if (mounted && gen == _settleGen && _dragOffset != 0) {
             setState(() => _dragOffset = 0);
@@ -204,16 +202,15 @@ class _CompactPlayerSurfaceState extends State<CompactPlayerSurface>
                       ),
                       actions: <Widget>[
                         IconButton(
-                          icon: Icon(
-                            widget.audio.muted || widget.audio.volume <= 0
-                                ? AzuroseIcons.volumeOff
-                                : AzuroseIcons.volumeUp,
-                          ),
+                          icon: const Icon(AzuroseIcons.tune),
                           tooltip: l10n.playerAudio,
                           onPressed: widget.onAudioPressed,
                         ),
                         if (track != null)
-                          FullPlayerActions(track: track, primaryActions: false),
+                          FullPlayerActions(
+                            track: track,
+                            primaryActions: false,
+                          ),
                       ],
                     ),
                     Expanded(

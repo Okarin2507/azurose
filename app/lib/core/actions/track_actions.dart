@@ -51,7 +51,7 @@ abstract final class TrackActions {
   static const CatalogueAction addToPlaylist = CatalogueAction(
     id: 'track.addToPlaylist',
     labelKey: 'actionAddToPlaylist',
-    icon: AzuroseIcons.playlistPlay,
+    icon: AzuroseIcons.playlistAdd,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+P',
   );

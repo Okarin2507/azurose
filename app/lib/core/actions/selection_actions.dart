@@ -52,7 +52,7 @@ abstract final class SelectionActions {
   static const CatalogueAction addToPlaylist = CatalogueAction(
     id: 'selection.addToPlaylist',
     labelKey: 'actionAddToPlaylist',
-    icon: AzuroseIcons.playlistPlay,
+    icon: AzuroseIcons.playlistAdd,
     group: CatalogueGroup.library,
     shortcut: 'Ctrl+P',
   );
@@ -82,33 +82,38 @@ abstract final class SelectionActions {
     removeFromLibrary,
   ];
 
-  /// The menu for a track selection.
+  /// The menu for a track selection. Set [includeInlineActions] to false when
+  /// the surrounding selection bar already exposes Play / Play next / Add to
+  /// queue / Add to playlist inline.
   static List<UiMenuSection> menu(
     CatalogueCommands commands,
     AppLocalizations l10n,
-    SelectionTarget target,
-  ) => catalogueSections(
+    SelectionTarget target, {
+    bool includeInlineActions = true,
+  }) => catalogueSections(
     definitions: definitions,
     l10n: l10n,
     callbacks: <String, VoidCallback>{
-      play.id: () =>
-          unawaited(commands.playTracks(trackKeys: target.trackKeys)),
-      playNext.id: () => unawaited(
-        commands.playNext(
-          target.trackKeys,
-          confirmation: l10n.snackPlaysNext(target.trackKeys.length),
+      if (includeInlineActions) ...<String, VoidCallback>{
+        play.id: () =>
+            unawaited(commands.playTracks(trackKeys: target.trackKeys)),
+        playNext.id: () => unawaited(
+          commands.playNext(
+            target.trackKeys,
+            confirmation: l10n.snackPlaysNext(target.trackKeys.length),
+          ),
         ),
-      ),
-      addToQueue.id: () => unawaited(
-        commands.addToQueue(
-          target.trackKeys,
-          confirmation: l10n.snackAddedToQueue(target.trackKeys.length),
+        addToQueue.id: () => unawaited(
+          commands.addToQueue(
+            target.trackKeys,
+            confirmation: l10n.snackAddedToQueue(target.trackKeys.length),
+          ),
         ),
-      ),
+        if (target.onAddToPlaylist != null)
+          addToPlaylist.id: target.onAddToPlaylist!,
+      },
       if (target.onAddToFavorites != null)
         addToFavorites.id: target.onAddToFavorites!,
-      if (target.onAddToPlaylist != null)
-        addToPlaylist.id: target.onAddToPlaylist!,
       if (target.onEditTags != null) editTags.id: target.onEditTags!,
     },
   );
