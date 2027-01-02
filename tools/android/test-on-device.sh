@@ -234,7 +234,9 @@ is_keyguard_showing() {
 
 wake_and_unlock() {
   ORIG_STAY_ON=$("${ADB[@]}" shell settings get global stay_on_while_plugged_in 2>/dev/null | tr -d '\r' || true)
-  "${ADB[@]}" shell settings put global stay_on_while_plugged_in 2 >/dev/null 2>&1 || true
+  # 7 = AC | USB | wireless. A device connected through a powered hub or
+  # charger can report AC (1) rather than USB (2) while still providing adb.
+  "${ADB[@]}" shell settings put global stay_on_while_plugged_in 7 >/dev/null 2>&1 || true
   STAY_ON_CHANGED=1
 
   local state

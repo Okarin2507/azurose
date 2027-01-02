@@ -171,14 +171,23 @@ tools/perf/android-measure.sh --pkg dev.okarin.azurose --runs 1 --playing \
   resolved via `cmd package resolve-activity`.
 - Memory: 10 s after the last start, TOTAL PSS from
   `dumpsys meminfo <pkg>`. When dumpsys meminfo returns nothing (observed
-  on Android 16), fallbacks in order: the avg PSS of the main process's
-  TOTAL line from `dumpsys procstats --current <pkg>`
+  on Android 16), fallbacks in order: the main process's instantaneous
+  PSS from `dumpsys meminfo --oom` (`Total PSS by OOM adjustment`,
+  ignoring the RSS table and secondary `pkg:process` entries); then the
+  avg PSS of the main process's TOTAL line from
+  `dumpsys procstats --current <pkg>`
   (`PSS min-avg-max/USS min-avg-max/RSS min-avg-max`; also tried:
   `--hours 1 <pkg>`, then unfiltered `--current`), labelled
   "procstats avg PSS (sampled by Android, not instantaneous)"; then
-  `run-as`/`smaps_rollup` for debuggable builds. Keep the device awake
-  and unlocked while measuring. `--playing` only labels the sample; you
-  start playback on the device and press Enter when ready.
+  `run-as`/`smaps_rollup` for debuggable builds.
+- Screen state: the script wakes the device if it is dozing (non-secure
+  keyguard), temporarily holds the screen on (`stay_on_while_plugged_in=7`
+  and a 600 s timeout) for the whole measurement, then restores the
+  original settings and puts the device back to sleep if it woke it.
+  `--playing` only labels the sample; you start playback on the device
+  and press Enter when ready.
+- `--self-test` runs the offline parser checks (`parse_meminfo_oom`,
+  `parse_procstats`) without touching a device.
 - `--apk` also prints the APK size and per-ABI native library sizes
   (`unzip -l` on `lib/<abi>/*.so`).
 - The last lines of output are a Markdown table ready to paste into

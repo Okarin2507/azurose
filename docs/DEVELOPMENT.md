@@ -169,10 +169,11 @@ Manual hardware & WinBoat verification checklist lives in [`WINDOWS_TEST_CHECKLI
   secret / CI dispatch-only signing hygiene. The manual 1.0.1 → 2.0.0 upgrade runbook is below.
 - **Automated real-device smoke test (`tools/android/test-on-device.sh`):** downloads the
   matching-ABI APK from `android.yml` CI (or installs a local `--apk`), mutes `STREAM_MUSIC`
-  to `0` before waking, wakes/dismisses a non-secure lockscreen, installs via `adb install -r -t`,
+  to `0` before waking, wakes/dismisses a non-secure lockscreen, holds the screen on across all
+  power sources (`stay_on_while_plugged_in=7`), installs via `adb install -r -t`,
   runs a cold-start + logcat crash check + screenshot (or a custom command after `--`, or `--perf`
-  for `tools/perf/android-measure.sh`), and always force-stops the app, keeps media muted, and puts
-  the screen back to sleep (`KEYCODE_SLEEP`) in an `EXIT` trap:
+  for `tools/perf/android-measure.sh`), and always force-stops the app, keeps media muted, restores
+  the stay-on setting, and puts the screen back to sleep (`KEYCODE_SLEEP`) in an `EXIT` trap:
   ```bash
   tools/android/test-on-device.sh --self-test               # offline helper check
   tools/android/test-on-device.sh                           # CI APK -> mute -> wake -> smoke -> sleep

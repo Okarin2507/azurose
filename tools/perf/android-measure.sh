@@ -10,18 +10,22 @@
 #     (handles both the "TOTAL PSS:" summary line and the "TOTAL" table
 #     row), reported in kB and MiB. If dumpsys returns no TOTAL PSS at all
 #     (observed on Android 16: header only, for every process), fall back
-#     in order to: (1) the avg PSS of the TOTAL line for the package's
-#     main process in `dumpsys procstats --current <pkg>` (trying
-#     `--hours 1 <pkg>`, then unfiltered `--current`, if that yields
-#     nothing usable), whose parenthesis is
-#     PSS min-avg-max/USS min-avg-max/RSS min-avg-max, e.g.
-#     `TOTAL: 100% (38MB-38MB-38MB/...)`; the Markdown table then labels
-#     it "procstats avg PSS (sampled by Android, not instantaneous)"
-#     because procstats averages samples Android collected over time.
-#     Then (2) the Pss line of /proc/<pid>/smaps_rollup read via
-#     `run-as`, which only works for debuggable builds. The Markdown
-#     table labels the value by source instead of claiming it came
-#     from dumpsys meminfo.
+#     in order to: (1) the main process's instantaneous PSS from
+#     `dumpsys meminfo --oom` ("Total PSS by OOM adjustment"); then
+#     (2) the avg PSS of the TOTAL line for the package's main process in
+#     `dumpsys procstats --current <pkg>` (trying `--hours 1 <pkg>`, then
+#     unfiltered `--current`, if that yields nothing usable), whose
+#     parenthesis is PSS min-avg-max/USS min-avg-max/RSS min-avg-max,
+#     e.g. `TOTAL: 100% (38MB-38MB-38MB/...)`; the Markdown table then
+#     labels it "procstats avg PSS (sampled by Android, not
+#     instantaneous)" because procstats averages samples Android
+#     collected over time. Then (3) the Pss line of /proc/<pid>/smaps_rollup
+#     read via `run-as`, which only works for debuggable builds. The
+#     Markdown table labels the value by source instead of claiming it
+#     came from `dumpsys meminfo <pkg>`.
+#   - Screen state: wakes the device if it is dozing, temporarily holds
+#     the screen on (stay_on_while_plugged_in=7 and a 600 s timeout) and
+#     restores the original settings and sleep state on exit.
 #   - APK size (optional, --apk): total size plus per-ABI native library
 #     sizes from `unzip -l` (lib/<abi>/*.so).
 #
@@ -36,7 +40,7 @@
 # Usage:
 #   android-measure.sh --pkg PACKAGE [--activity ACTIVITY]
 #                      [--runs N] [--apk path.apk] [--serial SERIAL]
-#                      [--playing]
+#                      [--playing] [--self-test]
 #
 set -euo pipefail
 
@@ -48,6 +52,7 @@ RUNS=5
 APK=""
 SERIAL=""
 PLAYING=0
+SELF_TEST=0
 SAMPLE_LABEL="idle"
 TIMES=()
 TIMES_FIELD=()
@@ -58,12 +63,17 @@ declare -A ABI_BYTES=()
 declare -A ABI_COUNTS=()
 ABI_ORDER=()
 APK_LIB_NOTE=""
+ORIG_STAY_ON=""
+ORIG_SCREEN_OFF_TIMEOUT=""
+STAY_ON_CHANGED=0
+SCREEN_TIMEOUT_CHANGED=0
+WOKE_DEVICE=0
 
 usage() {
   cat <<'EOF'
 Usage: android-measure.sh --pkg PACKAGE [--activity ACTIVITY]
                             [--runs N (default 5)] [--apk path.apk]
-                            [--serial SERIAL] [--playing] [--help]
+                            [--serial SERIAL] [--playing] [--self-test] [--help]
 
   --pkg PACKAGE      Android package name (required).
   --activity ACT     Activity to start. Either ".MainActivity" (relative
@@ -83,6 +93,7 @@ Usage: android-measure.sh --pkg PACKAGE [--activity ACTIVITY]
   --playing          Label the memory sample "playing": prompts, waits
                      for Enter (start playback manually first), then
                      waits 10 s before sampling.
+  --self-test        Run offline parser self-tests without touching any device.
   --help             Show this help.
 
 Output: per-run cold-start times on stdout as they happen, then a
@@ -203,6 +214,122 @@ parse_procstats() {
   '
 }
 
+# Parse the instantaneous PSS (kB) of the main process for $PKG from
+# `dumpsys meminfo --oom` output on stdin ("Total PSS by OOM adjustment").
+# The RSS table that precedes it and secondary processes ($PKG:name) are
+# ignored.
+parse_meminfo_oom() {
+  local pkg=$1
+  awk -v pkg="$pkg" '
+    /^Total PSS by OOM adjustment:/ { in_pss = 1; next }
+    in_pss {
+      line = $0
+      if (line ~ /^[[:space:]]*$/) next
+      if (line !~ /^[[:space:]]/) { in_pss = 0; next }
+      if (line !~ /^[[:space:]]*[0-9,]+K:[[:space:]]+/) next
+      kb = line
+      sub(/^[[:space:]]*/, "", kb)
+      sub(/K:.*/, "", kb)
+      gsub(/,/, "", kb)
+      name = line
+      sub(/^[[:space:]]*[0-9,]+K:[[:space:]]+/, "", name)
+      sub(/[[:space:]].*/, "", name)
+      if (name == pkg) { print kb; exit }
+    }
+  '
+}
+
+get_wakefulness() {
+  "${ADB[@]}" shell dumpsys power 2>/dev/null | tr -d '\r' \
+    | awk '/mWakefulness=/ { v = $0; sub(/.*mWakefulness=/, "", v); sub(/[[:space:]].*/, "", v); print v; exit }' || true
+}
+
+restore_measurement_state() {
+  local rc=$?
+  set +e
+  if (( STAY_ON_CHANGED == 1 )); then
+    if [[ $ORIG_STAY_ON =~ ^-?[0-9]+$ ]]; then
+      "${ADB[@]}" shell settings put global stay_on_while_plugged_in "$ORIG_STAY_ON" >/dev/null 2>&1 || true
+    else
+      "${ADB[@]}" shell settings delete global stay_on_while_plugged_in >/dev/null 2>&1 || true
+    fi
+  fi
+  if (( SCREEN_TIMEOUT_CHANGED == 1 )); then
+    if [[ $ORIG_SCREEN_OFF_TIMEOUT =~ ^-?[0-9]+$ ]]; then
+      "${ADB[@]}" shell settings put system screen_off_timeout "$ORIG_SCREEN_OFF_TIMEOUT" >/dev/null 2>&1 || true
+    else
+      "${ADB[@]}" shell settings delete system screen_off_timeout >/dev/null 2>&1 || true
+    fi
+  fi
+  if (( WOKE_DEVICE == 1 )); then
+    "${ADB[@]}" shell input keyevent KEYCODE_SLEEP >/dev/null 2>&1 || true
+  fi
+  exit "$rc"
+}
+
+ensure_device_ready_for_measurement() {
+  local state
+  state=$(get_wakefulness)
+  if [[ -n $state && $state != Awake ]]; then
+    warn "device wakefulness is '$state' (not Awake); waking and holding screen on for measurement"
+    "${ADB[@]}" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+    WOKE_DEVICE=1
+    "${ADB[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+    sleep 1
+    state=$(get_wakefulness)
+    if [[ -n $state && $state != Awake ]]; then
+      die "device is still '$state' after wakeup; unlock it (or disable secure lock) and retry"
+    fi
+  else
+    warn "keeping screen awake for measurement (temporary stay_on/screen timeout; restored on exit)"
+  fi
+
+  ORIG_STAY_ON=$("${ADB[@]}" shell settings get global stay_on_while_plugged_in 2>/dev/null | tr -d '\r' || true)
+  STAY_ON_CHANGED=1
+  # 7 = AC | USB | wireless; devices behind a powered hub or charger can
+  # report AC rather than USB while still providing adb.
+  "${ADB[@]}" shell settings put global stay_on_while_plugged_in 7 >/dev/null 2>&1 || true
+
+  ORIG_SCREEN_OFF_TIMEOUT=$("${ADB[@]}" shell settings get system screen_off_timeout 2>/dev/null | tr -d '\r' || true)
+  if [[ $ORIG_SCREEN_OFF_TIMEOUT =~ ^[0-9]+$ ]] && (( ORIG_SCREEN_OFF_TIMEOUT < 600000 )); then
+    SCREEN_TIMEOUT_CHANGED=1
+    "${ADB[@]}" shell settings put system screen_off_timeout 600000 >/dev/null 2>&1 || true
+  fi
+  trap restore_measurement_state EXIT
+}
+
+run_self_test() {
+  local v
+  v=$(parse_meminfo_oom "dev.okarin.azurose" <<'EOF'
+Applications Memory Usage (in Kilobytes):
+Uptime: 1
+
+Total RSS by OOM adjustment:
+    439,160K: Native
+        213,508K: dev.okarin.azurose (pid 31388 / activities)
+
+Total PSS by OOM adjustment:
+    210,556K: Foreground
+        142,245K: other.pkg (pid 1 / activities)
+        150,000K: dev.okarin.azurose:remote (pid 2 / service)
+        131,365K: dev.okarin.azurose (pid 31388 / activities)
+Total Other:
+EOF
+)
+  [[ $v == "131365" ]] || die "self-test failed: parse_meminfo_oom returned '$v' (expected 131365)"
+
+  PKG="dev.okarin.azurose"
+  v=$(parse_procstats <<'EOF'
+  * dev.okarin.azurose / u0a293 / v202:
+         TOTAL: 0.83% (0.00-42MB-127MB/0.00-40MB-120MB/209MB-209MB-211MB over 3)
+EOF
+)
+  [[ $v == "43008" ]] || die "self-test failed: parse_procstats returned '$v' (expected 43008)"
+
+  printf '%s: self-test passed\n' "$PROG" >&2
+  exit 0
+}
+
 while (( $# > 0 )); do
   case $1 in
     --pkg)
@@ -234,6 +361,10 @@ while (( $# > 0 )); do
       PLAYING=1
       shift
       ;;
+    --self-test)
+      SELF_TEST=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -243,6 +374,10 @@ while (( $# > 0 )); do
       ;;
   esac
 done
+
+if (( SELF_TEST == 1 )); then
+  run_self_test
+fi
 
 if [[ -z $PKG ]]; then
   die "--pkg PACKAGE is required (try --help)"
@@ -290,10 +425,7 @@ if [[ -z $CHECK_OUT || $CHECK_OUT == *"No activity found"* ]]; then
   die "component $COMPONENT does not resolve to an activity on the device; pass a valid --activity"
 fi
 
-WAKE_STATE=$("${ADB[@]}" shell dumpsys power 2>/dev/null | tr -d '\r' | awk '/mWakefulness=/ { v = $0; sub(/.*mWakefulness=/, "", v); sub(/[[:space:]].*/, "", v); print v; exit }' || true)
-if [[ -n $WAKE_STATE && $WAKE_STATE != Awake ]]; then
-  warn "device wakefulness is '$WAKE_STATE' (not Awake); wake and unlock the device for meaningful measurements"
-fi
+ensure_device_ready_for_measurement
 
 printf '%s: package %s, component %s, %s cold-start run(s)\n' "$PROG" "$PKG" "$COMPONENT" "$RUNS" >&2
 
@@ -353,7 +485,18 @@ if [[ -z $PSS_KB ]]; then
   PSS_KB=$(printf '%s\n' "$MEMINFO" | awk '$1 == "TOTAL" && $2 ~ /^[0-9]+$/ { print $2; exit }')
 fi
 if [[ -z $PSS_KB ]]; then
-  warn "dumpsys meminfo returned no TOTAL PSS for $PKG (empty output is observed on some Android versions/devices); trying procstats fallback"
+  warn "dumpsys meminfo returned no TOTAL PSS for $PKG (empty output is observed on some Android versions/devices); trying dumpsys meminfo --oom fallback"
+  OOM_OUT=$("${ADB[@]}" shell dumpsys meminfo --oom 2>/dev/null | tr -d '\r' || true)
+  PSS_KB=$(printf '%s\n' "$OOM_OUT" | parse_meminfo_oom "$PKG")
+  if [[ $PSS_KB =~ ^[0-9]+$ ]] && (( PSS_KB > 0 )); then
+    PSS_SOURCE="dumpsys meminfo --oom PSS by OOM adjustment"
+    warn "using dumpsys meminfo --oom fallback PSS for $PKG (instantaneous)"
+  else
+    PSS_KB=""
+  fi
+fi
+if [[ -z $PSS_KB ]]; then
+  warn "dumpsys meminfo and --oom returned no usable PSS for $PKG; trying procstats fallback"
   PROCSTATS_OUT=$("${ADB[@]}" shell dumpsys procstats --current "$PKG" 2>/dev/null | tr -d '\r' || true)
   PSS_KB=$(printf '%s\n' "$PROCSTATS_OUT" | parse_procstats)
   if [[ -z $PSS_KB ]]; then
@@ -375,7 +518,7 @@ if [[ -z $PSS_KB ]]; then
   fi
 fi
 if [[ -z $PSS_KB ]]; then
-  warn "dumpsys meminfo and procstats returned no usable PSS for $PKG; trying run-as smaps_rollup fallback"
+  warn "dumpsys meminfo, --oom and procstats returned no usable PSS for $PKG; trying run-as smaps_rollup fallback"
   APP_PID=$("${ADB[@]}" shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true)
   APP_PID=${APP_PID%%[[:space:]]*}
   if [[ $APP_PID =~ ^[0-9]+$ ]]; then
@@ -390,7 +533,7 @@ fi
 if [[ -z $PSS_KB ]]; then
   warn "could not parse TOTAL PSS from dumpsys meminfo for $PKG; first lines were:"
   printf '%s\n' "$MEMINFO" | head -n 5 >&2
-  die "memory sample not measured (wake/unlock the device and retry; the procstats fallback found no usable avg PSS and the run-as fallback needs a debuggable build)"
+  die "memory sample not measured (wake/unlock the device and retry; the --oom, procstats and run-as fallbacks found no usable PSS)"
 fi
 PSS_MIB=$(mib_of "$PSS_KB" 1024)
 
