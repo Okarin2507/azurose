@@ -146,11 +146,11 @@ pub fn render_size(video: (u32, u32), surface: (u32, u32), max_height: u32) -> (
 /// A pixel brighter than this (max of R, G, B) counts as picture, not as a black bar.
 const BAR_LEVEL: u8 = 28;
 /// Frames that must be seen before baked-in bars are cropped (every frame is sampled until
-/// then, so this is about 0.4 s of video).
-const CROP_MIN_FRAMES: u32 = 10;
+/// then; 4 lit frames settles in ~130–160 ms at 24–30 fps instead of ~400 ms).
+const CROP_MIN_FRAMES: u32 = 4;
 /// The first picture is held back at most this long for the bar detection to settle (dark
 /// intros may never count toward it).
-const CROP_SETTLE_MAX: Duration = Duration::from_millis(900);
+const CROP_SETTLE_MAX: Duration = Duration::from_millis(350);
 /// Bars thinner than this fraction of the picture are left alone.
 const CROP_MIN_BAR: f32 = 0.02;
 /// A frame counts toward the crop only when its picture covers at least this much of it

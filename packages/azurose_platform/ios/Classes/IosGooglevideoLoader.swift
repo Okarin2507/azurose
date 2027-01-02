@@ -87,6 +87,7 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unch
     }
 
     // Confined to `queue`.
+    private var resolvedURL: URL
     private var pending: [ObjectIdentifier: PendingRequest] = [:]
     private var fill: RangeFetch?
     private var fillDisabled = false
@@ -125,6 +126,7 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unch
 
     init(originalURL: URL, isVideo: Bool) {
         self.originalURL = originalURL
+        self.resolvedURL = originalURL
         self.isVideo = isVideo
         self.tempBuffer = isVideo ? nil : IosStreamTempBuffer()
         super.init()
@@ -435,7 +437,7 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unch
         onBytes: @escaping (_ offset: Int64, _ bytes: Data) -> Void,
         onComplete: @escaping (Error?) -> Void
     ) {
-        var request = URLRequest(url: originalURL)
+        var request = URLRequest(url: resolvedURL)
         request.httpMethod = "GET"
         request.setValue("bytes=\(fetch.start)-\(fetch.endInclusive)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -489,6 +491,13 @@ final class IosGooglevideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unch
                 userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"]
             )
             return false
+        }
+        if let finalURL = http.url,
+           finalURL.scheme?.lowercased() == "https",
+           let host = finalURL.host?.lowercased(),
+           host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
+        {
+            resolvedURL = finalURL
         }
         if let total = Self.parseTotalLength(http: http), total > 0 {
             contentLength = total

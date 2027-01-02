@@ -151,7 +151,9 @@ final class IosStreamPlayer: @unchecked Sendable {
             aLoader.startPreload()
             let aAsset = aLoader.makeAsset()
             aItem = AVPlayerItem(asset: aAsset)
-            aItem.preferredForwardBufferDuration = 12
+            // Keep initial forward buffer small for fast time-to-first-audio; expanded to 12 s
+            // once `readyToPlay` fires.
+            aItem.preferredForwardBufferDuration = 2
             self.currentFullyLoaded = false
         }
         aLoader.onFullyLoaded = { [weak self] in
@@ -420,24 +422,26 @@ final class IosStreamPlayer: @unchecked Sendable {
                 case .readyToPlay:
                     guard !self.readySent else { return }
                     self.readySent = true
+                    observed.preferredForwardBufferDuration = 12
                     self.attachPeqMixIfReady(observed)
-                    if self.pendingSeekS > 0.05 {
-                        let cm = CMTime(seconds: self.pendingSeekS, preferredTimescale: 1000)
-                        player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
-                        self.videoPlayer?.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
-                    }
                     let durationS = self.currentDurationSeconds() ?? 0
                     let format = AudioFormatInfoU(format: "AAC", rate: 44_100, channels: 2)
                     self.callbacks.onLoaded(epoch, durationS, format)
-                    if self.wantPlaying {
-                        if self.pendingSeekS > 0.05 {
-                            player.play()
-                        } else {
-                            // Start on the first buffered audio instead of waiting until AVPlayer
-                            // expects to reach the end without a stall. A later stall still
-                            // rebuffers and resumes by itself.
-                            player.playImmediately(atRate: 1.0)
+                    if self.pendingSeekS > 0.05 {
+                        let cm = CMTime(seconds: self.pendingSeekS, preferredTimescale: 1000)
+                        self.videoPlayer?.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+                        player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                            guard let self = self else { return }
+                            self.audioQueue.async {
+                                guard self.activeEpoch == epoch, self.wantPlaying else { return }
+                                player.playImmediately(atRate: 1.0)
+                                self.videoPlayer?.play()
+                            }
                         }
+                    } else if self.wantPlaying {
+                        // Start on the first buffered audio instead of waiting until AVPlayer
+                        // expects to reach the end without a stall.
+                        player.playImmediately(atRate: 1.0)
                         self.videoPlayer?.play()
                     }
                 case .failed:

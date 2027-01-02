@@ -234,7 +234,7 @@ pub(crate) fn ytm_plain_lyrics_doc(plain: &str) -> Option<LyricsDoc> {
 pub(crate) fn should_preresolve(pos_s: f64, duration_s: f64) -> bool {
     duration_s > 0.0
         && pos_s.is_finite()
-        && (pos_s >= 5.0 || pos_s >= duration_s * 0.25 || duration_s - pos_s <= 60.0)
+        && (pos_s >= 1.5 || pos_s >= duration_s * 0.25 || duration_s - pos_s <= 60.0)
 }
 
 pub(crate) fn prepare_ytm_playback_failure_retry(

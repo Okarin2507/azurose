@@ -29,6 +29,35 @@ class YtmArtwork extends StatefulWidget {
   final String? semanticLabel;
   final IconData placeholderIcon;
 
+  static final RegExp _googleThumbSizePattern = RegExp(
+    r'=(?:w\d+-h\d+|s\d+)(?:-[a-zA-Z0-9_-]+)*$',
+  );
+
+  /// Requests Google-hosted YTM thumbnails at the computed decode bucket instead of
+  /// downloading 544–1200 px full-res originals for small rows and cards (5–15× less traffic).
+  static String? _sizedHttpsSource(String? raw, int bucket) {
+    final String? validated = _httpsSource(raw);
+    if (validated == null) {
+      return null;
+    }
+    final Uri? uri = Uri.tryParse(validated);
+    if (uri == null) {
+      return validated;
+    }
+    final String host = uri.host.toLowerCase();
+    if (host == 'lh3.googleusercontent.com' ||
+        host.endsWith('.googleusercontent.com') ||
+        host == 'yt3.ggpht.com' ||
+        host.endsWith('.ggpht.com')) {
+      final String rewritten = validated.replaceFirst(
+        _googleThumbSizePattern,
+        '=w$bucket-h$bucket-l90-rj',
+      );
+      return rewritten;
+    }
+    return validated;
+  }
+
   static String? _httpsSource(String? raw) {
     if (raw == null || raw.isEmpty) {
       return null;
@@ -44,13 +73,7 @@ class YtmArtwork extends StatefulWidget {
 
   /// Decode buckets for the long edge; a resize within one bucket reuses the image.
   /// Capped at 512 so 16:9 thumbnails stay lean on high-DPR displays.
-  static const List<int> _decodeBuckets = <int>[
-    64,
-    128,
-    256,
-    384,
-    512,
-  ];
+  static const List<int> _decodeBuckets = <int>[64, 128, 256, 384, 512];
 
   @override
   State<YtmArtwork> createState() => _YtmArtworkState();
@@ -131,7 +154,7 @@ class _YtmArtworkState extends State<YtmArtwork> {
       (int bucket) => bucket >= target,
       orElse: () => YtmArtwork._decodeBuckets.last,
     );
-    final String? source = YtmArtwork._httpsSource(widget.url);
+    final String? source = YtmArtwork._sizedHttpsSource(widget.url, cache);
     final Widget placeholder = _Placeholder(
       size: widget.size,
       round: widget.round,

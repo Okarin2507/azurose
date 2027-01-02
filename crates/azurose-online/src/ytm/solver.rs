@@ -113,14 +113,25 @@ fn worker_loop(rx: Receiver<Command>) {
 
     let mut state = SolverState::default();
     let mut fast_solves_since_gc: u32 = 0;
+    let mut deferred_gc = false;
+    let mut pending_cmd: Option<Command> = None;
 
     // Keep `context.with` scoped to each command so `runtime.run_gc()` runs after the
     // `RefCell` borrow on `runtime` is released (calling `run_gc` inside `with` panics).
-    // Always deliver `reply` *before* `runtime.run_gc()` so GC pauses never delay playback.
+    // Always deliver `reply` *before* `runtime.run_gc()` and defer heavy post-Warm GC when an
+    // interactive `Solve` is already queued so playback never stalls on a 150 MiB GC sweep.
     loop {
-        let cmd = match rx.recv_timeout(SOLVER_IDLE_TIMEOUT) {
-            Ok(cmd) => cmd,
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
+        let cmd = if let Some(queued) = pending_cmd.take() {
+            queued
+        } else {
+            if deferred_gc {
+                deferred_gc = false;
+                runtime.run_gc();
+            }
+            match rx.recv_timeout(SOLVER_IDLE_TIMEOUT) {
+                Ok(cmd) => cmd,
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
+            }
         };
         match cmd {
             Command::Warm {
@@ -163,7 +174,12 @@ fn worker_loop(rx: Receiver<Command>) {
                 }
                 let _ = reply.send(result);
                 fast_solves_since_gc = 0;
-                runtime.run_gc();
+                if let Ok(next) = rx.try_recv() {
+                    pending_cmd = Some(next);
+                    deferred_gc = true;
+                } else {
+                    runtime.run_gc();
+                }
             }
             Command::Solve {
                 player_id,

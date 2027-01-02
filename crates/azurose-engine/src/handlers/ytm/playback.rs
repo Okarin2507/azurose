@@ -305,24 +305,15 @@ impl Coordinator {
                 );
                 let dur_override = stream.duration_s;
                 let url = stream.url.clone();
-                // `resolve_now` skipped the Premium probe: a signed-in High stream below
-                // Premium bitrate is not cached, so a replay or pre-resolve can still
-                // pick the 256 kbps format.
-                let maybe_below_premium = self
-                    .ytm
-                    .auth_context
-                    .as_ref()
-                    .is_some_and(|a| a.cookies_file.is_some())
-                    && stream.quality == azurose_core::YtmQuality::High
-                    && stream.abr_kbps < 200;
-                if !maybe_below_premium {
-                    super::state::cache_resolved_stream_for_epoch(
-                        &mut self.ytm.cache,
-                        self.ytm.auth_epoch,
-                        pending.auth_epoch,
-                        stream,
-                    );
-                }
+                // Always cache resolved streams for the active auth epoch: `resolve_now` already
+                // tries `WEB_REMIX` first for signed-in `High` quality, so signed-in free accounts
+                // (~128–160 kbps) should still get 0 ms cache hits on replay/revisit.
+                super::state::cache_resolved_stream_for_epoch(
+                    &mut self.ytm.cache,
+                    self.ytm.auth_epoch,
+                    pending.auth_epoch,
+                    stream,
+                );
 
                 if !self.ensure_mpv_running() {
                     self.pending_restore_seek =

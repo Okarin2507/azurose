@@ -102,14 +102,19 @@ pub(crate) fn prewarm_tls_connections(signed_in: bool) -> bool {
             .spawn(move || {
                 let agent = player_api_agent();
                 std::thread::scope(|scope| {
-                    if signed_in {
-                        scope.spawn(|| {
-                            let _ = agent
-                                .head("https://music.youtube.com/generate_204")
-                                .header("User-Agent", WEB_USER_AGENT)
-                                .call();
-                        });
-                    }
+                    // Always warm `music.youtube.com` for both signed-in and guest users
+                    // (Home/Search/Lyrics/visitor_id all hit it), and warm guest `visitor_id`
+                    // asynchronously so the first `VISIONOS /player` call skips a blocking RTT.
+                    scope.spawn(|| {
+                        let _ = agent
+                            .head("https://music.youtube.com/generate_204")
+                            .header("User-Agent", WEB_USER_AGENT)
+                            .call();
+                        if super::visitor::get_guest().is_none() {
+                            let cancel = AtomicBool::new(false);
+                            let _ = fetch_visitor_id(agent, None, &cancel);
+                        }
+                    });
                     scope.spawn(|| {
                         let _ = agent
                             .head("https://www.youtube.com/generate_204")
@@ -118,6 +123,7 @@ pub(crate) fn prewarm_tls_connections(signed_in: bool) -> bool {
                     });
                 });
             });
+        let _ = signed_in;
         true
     }
 }
@@ -932,9 +938,16 @@ impl PlayerSession {
             }
         };
         if !already_stored
-            && let Some(path) = self.disk_cache_path.as_deref()
+            && let Some(path) = self.disk_cache_path.clone()
         {
-            save_disk_player_cache(path, player, &preprocessed_js);
+            // Persist the ~4.7 MB preprocessed player JSON off the interactive resolve critical
+            // path so flash I/O never delays time-to-first-audio (especially on mobile).
+            let player = player.clone();
+            let _ = std::thread::Builder::new()
+                .name("ytm-player-cache-save".to_owned())
+                .spawn(move || {
+                    save_disk_player_cache(&path, &player, &preprocessed_js);
+                });
         }
     }
 

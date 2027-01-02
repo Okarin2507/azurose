@@ -375,20 +375,33 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
     }
     final int? epoch = _authEpoch;
     final Bridge bridge = ref.read(bridgeProvider);
-    final List<_SearchPage> pages = await Future.wait(
-      filters.map((YtmSearchFilter filter) async {
-        try {
-          final YtmSearchResults page = await bridge.ytmSearch(
-            query: query,
-            filter: filter,
-            continuation: continuations[filter],
-          );
-          return _SearchPage(filter: filter, page: page);
-        } on Object catch (error) {
-          return _SearchPage(filter: filter, error: error);
-        }
-      }),
-    );
+    final List<_SearchPage?> settled = List<_SearchPage?>.filled(filters.length, null);
+    await Future.wait(<Future<void>>[
+      for (int i = 0; i < filters.length; i++)
+        bridge
+            .ytmSearch(query: query, filter: filters[i], continuation: continuations[filters[i]])
+            .then(
+              (YtmSearchResults p) => _SearchPage(filter: filters[i], page: p),
+              onError: (Object e) => _SearchPage(filter: filters[i], error: e),
+            )
+            .then((_SearchPage result) {
+              settled[i] = result;
+              if (_disposed || generation != _searchGeneration || epoch != _authEpoch ||
+                  more || filters.length <= 1 || result.page == null) {
+                return;
+              }
+              final List<YtmSearchResults> partial = <YtmSearchResults>[
+                for (final _SearchPage? item in settled)
+                  if (item?.page != null) item!.page!,
+              ];
+              if (partial.isNotEmpty) {
+                state = state.copyWith(
+                  search: state.search.copyWith(results: combineSearchResults(partial), loading: false),
+                );
+              }
+            }),
+    ]);
+    final List<_SearchPage> pages = settled.whereType<_SearchPage>().toList(growable: false);
     if (_disposed || generation != _searchGeneration || epoch != _authEpoch) {
       return;
     }

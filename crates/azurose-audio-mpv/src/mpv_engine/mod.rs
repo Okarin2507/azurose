@@ -87,16 +87,22 @@ impl PlayTarget {
     fn loadfile_options(&self, start_seconds: f64) -> Option<String> {
         match self {
             Self::LocalFile(_) => None,
-            Self::HttpStream { url } => Some(format!(
-                "demuxer-readahead-secs=1800,demuxer-max-bytes=24MiB,demuxer-max-back-bytes=8MiB,{}",
-                http_header_options(url)
-            )),
+            Self::HttpStream { url } => {
+                let mut options = format!(
+                    "demuxer-readahead-secs=1800,demuxer-max-bytes=24MiB,demuxer-max-back-bytes=8MiB,demuxer-lavf-probesize=131072,demuxer-lavf-analyzeduration=0.5,cache-pause-wait=0.25,{}",
+                    http_header_options(url)
+                );
+                if start_seconds.is_finite() && start_seconds > 0.0 {
+                    options.push_str(&format!(",start={start_seconds:.3}"));
+                }
+                Some(options)
+            }
             Self::HttpStreamWithVideo {
                 video_url,
                 audio_url,
             } => {
                 let mut options = format!(
-                    "audio-files-append={},demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB,{}",
+                    "audio-files-append={},demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB,demuxer-lavf-probesize=262144,demuxer-lavf-analyzeduration=1.0,cache-pause-wait=0.35,{}",
                     quote_option_value(audio_url),
                     http_header_options(video_url)
                 );
@@ -110,7 +116,7 @@ impl PlayTarget {
 
     /// Whether `loadfile_options` already carries the start position.
     fn starts_in_options(&self) -> bool {
-        matches!(self, Self::HttpStreamWithVideo { .. })
+        matches!(self, Self::HttpStream { .. } | Self::HttpStreamWithVideo { .. })
     }
 }
 
@@ -603,7 +609,7 @@ impl MpvEngine {
             ("curl-max-request-size", "10MiB"),
             (
                 "stream-lavf-o",
-                "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,request_size=10485760",
+                "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,multiple_requests=1,request_size=10485760",
             ),
             ("user-agent", FIXED_YTM_USER_AGENT),
             ("replaygain", &self.replay_gain),
@@ -852,6 +858,16 @@ impl MpvEngine {
 
 
     pub fn set_next_target(&self, next: Option<(&str, &PlayTarget)>) {
+        // Keep mpv's already-prefetched next-track demuxer buffer intact when unrelated queue
+        // updates (e.g. autoplay radio appends down-queue) re-announce the exact same next item.
+        if let Some((runtime_key, target)) = next
+            && let Ok(pn) = self.shared.prefetched_next.lock()
+            && let Some(existing) = pn.as_ref()
+            && existing.runtime_key == runtime_key
+            && existing.target == *target
+        {
+            return;
+        }
         if let Ok(mut ar) = self.shared.append_requests.lock() {
             ar.clear();
         }
@@ -1216,7 +1232,7 @@ mod tests {
         assert_eq!(target.validate(), Ok(video));
         let expected_ua = format!("user-agent=%{}%{VISIONOS_USER_AGENT}", VISIONOS_USER_AGENT.len());
         let expected_cache =
-            "demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB";
+            "demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB,demuxer-lavf-probesize=262144,demuxer-lavf-analyzeduration=1.0,cache-pause-wait=0.35";
         assert_eq!(
             target.loadfile_options(0.0).as_deref(),
             Some(

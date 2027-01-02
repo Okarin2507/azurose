@@ -278,10 +278,10 @@ fn preresolve_failed_set_tracks_epoch_and_clears_with_ytm_state() {
 }
 
 #[test]
-fn should_preresolve_triggers_early_after_five_seconds() {
+fn should_preresolve_triggers_early_after_one_point_five_seconds() {
     assert!(!should_preresolve(0.0, 240.0));
-    assert!(!should_preresolve(4.9, 240.0));
-    assert!(should_preresolve(5.0, 240.0));
+    assert!(!should_preresolve(1.4, 240.0));
+    assert!(should_preresolve(1.5, 240.0));
     // Short track (< 60s remaining) is eligible immediately.
     assert!(should_preresolve(0.0, 16.0));
     assert!(!should_preresolve(0.0, 0.0));

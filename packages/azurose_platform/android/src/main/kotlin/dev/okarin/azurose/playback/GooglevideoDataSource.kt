@@ -195,10 +195,12 @@ class GooglevideoDataSource private constructor(
                 .setFlags(flags)
                 .build()
             val openedLength = http.open(spec)
+            val resolved = http.uri?.toString()?.takeIf(::isGooglevideoHttpsUrl)
             return OpenedRange(
                 responseCode = http.responseCode,
                 contentLength = openedLength,
                 responseHeaders = http.responseHeaders,
+                resolvedUrl = resolved,
             )
         }
 
@@ -294,6 +296,7 @@ internal data class OpenedRange(
     val responseCode: Int,
     val contentLength: Long,
     val responseHeaders: Map<String, List<String>>,
+    val resolvedUrl: String? = null,
 )
 
 /**
@@ -501,6 +504,11 @@ internal class GooglevideoChunkStream(
         )
         chunkOpen = true
         responseHeaders = opened.responseHeaders
+        opened.resolvedUrl?.let { resolved ->
+            if (isGooglevideoHttpsUrl(resolved)) {
+                url = resolved
+            }
+        }
 
         // `DefaultHttpDataSource` caps `bytesToRead` to `dataSpec.length` whenever a finite length
         // is passed, even on a `200 OK` full-body response. If the server ignored `Range` and more
