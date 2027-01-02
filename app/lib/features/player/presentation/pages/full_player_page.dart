@@ -26,8 +26,8 @@ import 'package:azurose/features/player/application/video_texture_controller.dar
 import 'package:azurose/features/player/presentation/layouts/compact_player_surface.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_compact_layout.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_wide_layout.dart';
-import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
-import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/audio_panel.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/full_player_actions.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter/scheduler.dart';

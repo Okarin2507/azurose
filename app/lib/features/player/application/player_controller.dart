@@ -5,7 +5,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
 import 'package:flutter/foundation.dart';

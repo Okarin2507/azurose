@@ -19,7 +19,7 @@ crates/azurose-online/src/ytm/stream.rs
 # Oversized after phase/p6 merged dev (WP6.2 foreign-backend wiring, WP6.4 ReplayGain
 # queue/gates); split when a WP next touches them.
 crates/azurose-bridge/src/api/engine.rs
-# Carried over unchanged from legacy/android/rust/azurose-usb when the crate moved in WP6.1.
+# Carried over from the 1.0.1 Android USB driver (tag legacy-android-1.0.1).
 crates/azurose-usb/src/descriptors.rs
 crates/azurose-usb/src/lib.rs
 crates/azurose-usb/src/stream.rs

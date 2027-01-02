@@ -1,5 +1,5 @@
-import 'package:azurose/core/bridge/bridge_error_format.dart';
-import 'package:azurose/core/bridge/frb_bridge.dart';
+import 'package:azurose/core/bridge/api/bridge_error_format.dart';
+import 'package:azurose/core/bridge/frb/frb_bridge.dart';
 import 'package:azurose/core/platform/android_platform.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';

@@ -21,7 +21,7 @@ import 'package:azurose/app/close_to_tray.dart';
 import 'package:azurose/app/shell/mini_player_mode_controller.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/services.dart';

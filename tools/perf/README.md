@@ -78,6 +78,7 @@ AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
 
 ```sh
 tools/perf/check_budgets.py --summary idle.summary
+tools/perf/check_budgets.py --platform windows --summary win-idle.summary
 tools/perf/check_budgets.py --summary idle.summary --github-summary "$GITHUB_STEP_SUMMARY"
 tools/perf/check_budgets.py --self-test
 ```
@@ -114,6 +115,46 @@ The CI job generates a fixed 200-album / 3-track synthetic seed library with
 `azurose-linux-perf` artifact (7 days). CI numbers on a shared runner are for regressions, not a
 replacement for the owner's baseline runs.
 
+## Windows: `windows-measure.ps1`
+
+```powershell
+# Launch-and-measure (needs a scratch AZUROSE_APPDIR; never touches %APPDATA%\Azurose or %USERPROFILE%\.azurose):
+$env:AZUROSE_APPDIR = "$env:TEMP\azurose-perf-scratch"
+pwsh -File tools\perf\windows-measure.ps1 `
+  -Command app\build\windows\x64\runner\Release\azurose.exe `
+  -Label win-idle -Duration 60 `
+  -Out win-idle.csv -Summary win-idle.summary
+
+# Compare the summary with the §7.2 Windows budgets:
+python tools\perf\check_budgets.py --platform windows --summary win-idle.summary
+
+# Measure an already-running process (e.g. while playing FLAC / fullscreen):
+pwsh -File tools\perf\windows-measure.ps1 `
+  -ProcessId <pid> -Label win-playing -Duration 60 -Out win-playing.csv
+```
+
+- Works on Windows PowerShell 5.1 and PowerShell 7+ (`pwsh`), using invariant-culture formatting
+  and UTF-8 without BOM + LF line endings so summaries work directly with `check_budgets.py`.
+- Samples every 1 s: Private Bytes (`PrivateMemorySize64`, kB), Working Set (`WorkingSet64`, kB),
+  CPU % of one core (`TotalProcessorTime` deltas over monotonic wall time; first sample `0.00`
+  excluded from median/p95), and thread count (`Threads.Count`). Child processes (e.g. WebView2)
+  are not summed; a one-time warning is printed if child processes exist.
+- Writes per-sample CSV (`t_s,private_kb,working_set_kb,cpu_pct,threads`) and prints median
+  Private Bytes / Working Set, median and p95 CPU %, and max threads.
+- `-Command` refuses to launch without a scratch `AZUROSE_APPDIR` or when it overlaps
+  `%APPDATA%\Azurose` or `%USERPROFILE%\.azurose`. App stdout/stderr go to `<Out>.app.log` and
+  `<Out>.app.err.log`, and the launched app is closed cleanly (`CloseMainWindow`, 5 s wait, then
+  `Kill`) at the end of sampling (or on Ctrl-C) unless `-KeepRunning` is passed.
+- Startup: in `-Command` mode, `AZUROSE_PERF_LOG` defaults to `<Out>.first-frame.log` (when unset
+  and `-WaitFirstWindow` is not passed) and waits up to `-StartupTimeout` (default 30 s) for
+  `first_frame <epoch_ns>` written by `core/util/perf_log.dart` (`cold_start_source=app-log`).
+  `-WaitFirstWindow` polls `MainWindowHandle != 0` (`cold_start_source=win32-window`) when
+  `AZUROSE_PERF_LOG` is unset.
+- Windows budgets in [`budgets.json`](budgets.json) (`"windows"` section) mirror the §7.2 / D-23
+  Linux ceilings (`< 270 / 327 / 441 MB` Private Bytes idle / playing / fullscreen, `639 ms` cold
+  start, `< 1 %` idle CPU, `<= 2 %` playing CPU) until refined from the owner's first WinBoat /
+  Windows hardware measurement; Working Set is reported as informational.
+
 ## Android: `android-measure.sh`
 
 ```sh
@@ -130,14 +171,23 @@ tools/perf/android-measure.sh --pkg dev.okarin.azurose --runs 1 --playing \
   resolved via `cmd package resolve-activity`.
 - Memory: 10 s after the last start, TOTAL PSS from
   `dumpsys meminfo <pkg>`. When dumpsys meminfo returns nothing (observed
-  on Android 16), fallbacks in order: the avg PSS of the main process's
-  TOTAL line from `dumpsys procstats --current <pkg>`
+  on Android 16), fallbacks in order: the main process's instantaneous
+  PSS from `dumpsys meminfo --oom` (`Total PSS by OOM adjustment`,
+  ignoring the RSS table and secondary `pkg:process` entries); then the
+  avg PSS of the main process's TOTAL line from
+  `dumpsys procstats --current <pkg>`
   (`PSS min-avg-max/USS min-avg-max/RSS min-avg-max`; also tried:
   `--hours 1 <pkg>`, then unfiltered `--current`), labelled
   "procstats avg PSS (sampled by Android, not instantaneous)"; then
-  `run-as`/`smaps_rollup` for debuggable builds. Keep the device awake
-  and unlocked while measuring. `--playing` only labels the sample; you
-  start playback on the device and press Enter when ready.
+  `run-as`/`smaps_rollup` for debuggable builds.
+- Screen state: the script wakes the device if it is dozing (non-secure
+  keyguard), temporarily holds the screen on (`stay_on_while_plugged_in=7`
+  and a 600 s timeout) for the whole measurement, then restores the
+  original settings and puts the device back to sleep if it woke it.
+  `--playing` only labels the sample; you start playback on the device
+  and press Enter when ready.
+- `--self-test` runs the offline parser checks (`parse_meminfo_oom`,
+  `parse_procstats`) without touching a device.
 - `--apk` also prints the APK size and per-ABI native library sizes
   (`unzip -l` on `lib/<abi>/*.so`).
 - The last lines of output are a Markdown table ready to paste into

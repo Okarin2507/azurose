@@ -372,12 +372,15 @@ impl InnertubeClient {
         Ok(detail)
     }
 
-    pub fn fetch_radio_next(
+    /// Fetches `POST /youtubei/v1/next` with `isAudioOnly: false` through the singleflight
+    /// cache so concurrent Lyrics, Music Video counterpart, and Autoplay Radio callers share one
+    /// network round-trip and response payload per `(video_id, playlist_id, auth)`.
+    pub(crate) fn fetch_next_shared(
         &self,
         video_id: &str,
         playlist_id: Option<&str>,
         auth: Option<&YtmAuthContext>,
-    ) -> Result<YtmRadioPage, YtmError> {
+    ) -> Result<std::sync::Arc<Value>, YtmError> {
         if !is_valid_video_id(video_id) {
             return Err(YtmError::InvalidVideoId);
         }
@@ -385,15 +388,26 @@ impl InnertubeClient {
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| format!("RDAMVM{video_id}"));
-        let body = self.post_remix(
-            "next",
-            json!({
-                "videoId": video_id,
-                "playlistId": pid,
-                "isAudioOnly": true,
-            }),
-            auth,
-        )?;
+        super::next_cache::NextCache::shared().get_or_fetch(video_id, &pid, auth, || {
+            self.post_remix(
+                "next",
+                json!({
+                    "videoId": video_id,
+                    "playlistId": pid,
+                    "isAudioOnly": false,
+                }),
+                auth,
+            )
+        })
+    }
+
+    pub fn fetch_radio_next(
+        &self,
+        video_id: &str,
+        playlist_id: Option<&str>,
+        auth: Option<&YtmAuthContext>,
+    ) -> Result<YtmRadioPage, YtmError> {
+        let body = self.fetch_next_shared(video_id, playlist_id, auth)?;
         Ok(parse_next_response(&body))
     }
 
@@ -543,18 +557,36 @@ pub fn ytm_watch_url(video_id: &str) -> Result<String, YtmError> {
     Ok(format!("https://music.youtube.com/watch?v={video_id}"))
 }
 
-/// Launches the validated YouTube Music watch URL in the user's desktop browser via `xdg-open`.
+/// Launches the validated YouTube Music watch URL in the user's desktop browser.
 pub fn open_ytm_watch_in_browser(video_id: &str) -> Result<(), YtmError> {
     let url = ytm_watch_url(video_id)?;
-    let mut child = std::process::Command::new("xdg-open")
-        .arg(&url)
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let exe = std::env::var_os("SystemRoot")
+            .map(|root| std::path::PathBuf::from(root).join(r"System32\rundll32.exe"))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| std::path::PathBuf::from("rundll32.exe"));
+        let mut c = std::process::Command::new(exe);
+        c.args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(CREATE_NO_WINDOW);
+        c
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&url);
+        c
+    };
+    let mut child = cmd
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| YtmError::Permanent(format!("Failed to launch browser: {e}")))?;
     let _ = std::thread::Builder::new()
-        .name("xdg-open-reap".to_owned())
+        .name("browser-open-reap".to_owned())
         .spawn(move || {
             let _ = child.wait();
         });

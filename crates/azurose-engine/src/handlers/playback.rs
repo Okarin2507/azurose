@@ -487,12 +487,22 @@ impl Coordinator {
 
     pub(crate) async fn start_current_track(&mut self, start_seconds: f64) {
         self.cancel_ytm_resolve();
-        self.cancel_ytm_preresolve();
-        self.reset_ytm_track_flags();
-        self.cancel_lyrics_load();
         let Some(track) = self.queue.current().cloned() else {
+            self.cancel_ytm_preresolve();
+            self.reset_ytm_track_flags();
+            self.cancel_lyrics_load();
             return;
         };
+        match &track {
+            PlayableTrack::YouTubeMusic(ytm) => {
+                self.cancel_ytm_preresolve_unless_matches(&ytm.video_id);
+            }
+            PlayableTrack::Local(_) => {
+                self.cancel_ytm_preresolve();
+            }
+        }
+        self.reset_ytm_track_flags();
+        self.cancel_lyrics_load();
         if !self.ensure_mpv_running() {
             self.mpv_loaded_track_id = None;
             self.pending_restore_seek = (start_seconds > 0.0).then_some(start_seconds);

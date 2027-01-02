@@ -6,12 +6,12 @@ library;
 
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
-import 'package:azurose/features/player/presentation/widgets/lyrics_tab.dart';
-import 'package:azurose/features/player/presentation/widgets/lyric_picker_dialog.dart';
-import 'package:azurose/features/player/presentation/widgets/synced_lyrics_view.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/lyrics_tab.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/lyric_picker_dialog.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/synced_lyrics_view.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 
 import 'dart:async';

@@ -8,7 +8,10 @@
 
 mod bootstrap;
 mod shutdown;
+mod signals;
 mod snapshot;
+
+pub(crate) use signals::ShutdownSignals;
 
 /// Builds a coordinator without running its loop, for handler unit tests.
 #[cfg(test)]
@@ -89,6 +92,8 @@ pub(crate) struct Coordinator {
     /// in [`Coordinator::run`] fired.
     pub(crate) power_tier_announced: bool,
     pub(crate) albums: Arc<[Album]>,
+    /// O(1) lookup from `Track.id` to its parent album index in `self.albums`.
+    pub(crate) track_album_index: std::collections::HashMap<String, usize>,
     /// The collections, shared with the query feed. Mutations go through `Arc::make_mut`.
     pub(crate) collections: Arc<CollectionsData>,
     /// The play stats, shared with the query feed. Mutations go through `Arc::make_mut`.
@@ -178,17 +183,6 @@ pub(crate) async fn recv_opt<T>(rx: &mut Option<mpsc::UnboundedReceiver<T>>) -> 
     }
 }
 
-/// The signal streams the host prepared before the actor started, plus a signal that arrived
-/// before Tokio's handlers existed ([`crate::early_signal`]).
-pub(crate) struct ShutdownSignals {
-    pub(crate) sigterm: Option<tokio::signal::unix::Signal>,
-    pub(crate) sigint: Option<tokio::signal::unix::Signal>,
-    pub(crate) early: Option<i32>,
-    /// The early latch value read *before* Tokio's streams existed. `None` means a signal seen in
-    /// `early` landed in the install window and may also be queued by Tokio.
-    pub(crate) early_before_streams: Option<i32>,
-}
-
 impl Coordinator {
     /// The protocol reference for one track, with the album key resolved against the album's
     /// own artist (WP5.6): a track's `artist` can differ from its album artist on compilations,
@@ -198,9 +192,9 @@ impl Coordinator {
         track: &azurose_core::PlayableTrack,
     ) -> crate::protocol::types::TrackRef {
         let album_artist = track.local_track().and_then(|local| {
-            self.albums
-                .iter()
-                .find(|album| album.tracks.iter().any(|t| t.id == local.id))
+            self.track_album_index
+                .get(&local.id)
+                .and_then(|&idx| self.albums.get(idx))
                 .map(|album| album.artist.as_str())
         });
         crate::protocol::types::TrackRef::from_playable(track, album_artist)
@@ -425,30 +419,15 @@ impl Coordinator {
         hw_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut fade_interval = tokio::time::interval(Duration::from_millis(40));
         fade_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut sigterm = signals.sigterm.take();
-        let mut sigint = signals.sigint.take();
         let mut snapshot_rx = Some(snapshot_rx);
         let mut query_rx = Some(query_rx);
         let power_tier_deadline = tokio::time::Instant::now() + POWER_TIER_DEADLINE;
 
         loop {
             tokio::select! {
-                _ = async { match sigterm.as_mut() {
-                    Some(s) => { s.recv().await; }
-                    None => pending::<()>().await,
-                }} => {
-                    info!("Received SIGTERM; shutting down cleanly");
-                    shutdown::run_signal_shutdown(&mut self, &mut cmd_rx, &mut sigterm, &mut sigint)
-                        .await;
-                    break;
-                }
-                _ = async { match sigint.as_mut() {
-                    Some(s) => { s.recv().await; }
-                    None => pending::<()>().await,
-                }} => {
-                    info!("Received SIGINT; shutting down cleanly");
-                    shutdown::run_signal_shutdown(&mut self, &mut cmd_rx, &mut sigterm, &mut sigint)
-                        .await;
+                sig = signals.recv() => {
+                    info!("Received {}; shutting down cleanly", sig.label());
+                    shutdown::run_signal_shutdown(&mut self, &mut cmd_rx, &mut signals).await;
                     break;
                 }
                 cmd = cmd_rx.recv() => {
@@ -528,11 +507,8 @@ impl Coordinator {
                         None => self.discord_status_rx = None,
                     }
                 }
-                watch_paths = recv_opt(&mut self.library.watch_rx) => {
-                    match watch_paths {
-                        Some(paths) => self.handle_watched_paths(paths),
-                        None => self.library.watch_rx = None,
-                    }
+                watch_paths = self.library.watch.next_paths() => {
+                    self.handle_watched_paths(watch_paths);
                 }
                 scan_msg = recv_opt(&mut self.library.scan_rx) => {
                     self.handle_scan_msg(scan_msg).await;
@@ -588,10 +564,4 @@ impl Coordinator {
         // attach that fails with `Closed` can rely on `Engine::is_closed()` being true.
         let _ = closed.send(true);
     }
-}
-
-pub(crate) fn unix_signal(
-    kind: tokio::signal::unix::SignalKind,
-) -> Option<tokio::signal::unix::Signal> {
-    tokio::signal::unix::signal(kind).ok()
 }

@@ -232,7 +232,8 @@ impl TagWriter {
         if is_dsd_path(path) {
             return Err(TagWriteError::ReadOnly);
         }
-        let dest = fs::canonicalize(path).map_err(|e| TagWriteError::Lofty(e.to_string()))?;
+        let dest = fs::canonicalize(crate::paths::os_fs_path(path).as_ref())
+            .map_err(|e| TagWriteError::Lofty(e.to_string()))?;
         // Same directory (so the rename never crosses a filesystem) and same extension (lofty
         // recognises the format by it).
         let tmp = unique_sibling(&dest);
@@ -240,8 +241,12 @@ impl TagWriter {
             .map_err(|e| TagWriteError::Lofty(e.to_string()))
             .and_then(|_| edit_guarded(&tmp, edit, cover))
             // Flush the new bytes before the rename, so a power loss cannot leave an empty file.
+            // Windows `FlushFileBuffers` requires write access (`GENERIC_WRITE`), whereas
+            // `File::open` opens read-only and returns `ERROR_ACCESS_DENIED` (os error 5).
             .and_then(|()| {
-                File::open(&tmp)
+                fs::OpenOptions::new()
+                    .write(true)
+                    .open(&tmp)
                     .and_then(|f| f.sync_all())
                     .map_err(|e| TagWriteError::Lofty(e.to_string()))
             })
@@ -507,7 +512,8 @@ fn sanitize_ext(ext: &str) -> String {
 /// Reads a cover image for embedding, refusing anything that is not a sane, reasonably small
 /// image (owner decision: the same limits on every platform).
 fn load_cover(image_path: &Path) -> Result<Picture, TagWriteError> {
-    let meta = fs::metadata(image_path)?;
+    let image_fs = crate::paths::os_fs_path(image_path);
+    let meta = fs::metadata(image_fs.as_ref())?;
     if !meta.is_file() {
         return Err(TagWriteError::BadCover("not a file".to_owned()));
     }
@@ -517,14 +523,14 @@ fn load_cover(image_path: &Path) -> Result<Picture, TagWriteError> {
             MAX_TAG_COVER_BYTES / (1024 * 1024)
         )));
     }
-    if !crate::covers::ImageLimits::is_sane_path(image_path) {
+    if !crate::covers::ImageLimits::is_sane_path(image_fs.as_ref()) {
         return Err(TagWriteError::BadCover(
             "unreadable, unsupported or too many pixels".to_owned(),
         ));
     }
     // Read at most the cap (+1 to notice growth since the size check), never an unbounded stream.
     let mut bytes = Vec::new();
-    File::open(image_path)?
+    File::open(image_fs.as_ref())?
         .take(MAX_TAG_COVER_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_TAG_COVER_BYTES {

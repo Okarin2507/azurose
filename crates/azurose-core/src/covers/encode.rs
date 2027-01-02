@@ -44,13 +44,15 @@ impl ImageLimits {
     }
 
     pub fn is_sane_path(path: &Path) -> bool {
-        let Ok(meta) = fs::metadata(path) else {
+        let fs_path = crate::paths::os_fs_path(path);
+        let Ok(meta) = fs::metadata(fs_path.as_ref()) else {
             return false;
         };
         if meta.len() > MAX_COVER_FILE_BYTES {
             return false;
         }
-        let Ok(reader) = ImageReader::open(path).and_then(|r| r.with_guessed_format()) else {
+        let Ok(reader) = ImageReader::open(fs_path.as_ref()).and_then(|r| r.with_guessed_format())
+        else {
             return false;
         };
         Self::fits(reader.into_dimensions().ok())

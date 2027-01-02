@@ -17,13 +17,13 @@ use azurose_engine::Engine;
 
 use crate::api::stream::{StartedAttach, start_attach};
 
+mod backup_ui_state;
 mod end_to_end;
 mod end_to_end_scopes;
 mod end_to_end_ytm;
 mod online;
 mod projection;
 mod stream;
-mod wp516d;
 mod ytm;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -38,6 +38,7 @@ impl TempDir {
             std::env::temp_dir().join(format!("azurose-bridge-{label}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("create bridge test dir");
+        let path = azurose_core::paths::canonicalize_clean(&path).unwrap_or(path);
         Self(path)
     }
 

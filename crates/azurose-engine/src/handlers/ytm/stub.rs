@@ -65,6 +65,7 @@ impl Coordinator {
     pub(crate) fn clear_ytm_current_file_loaded(&mut self) {}
     pub(crate) fn cancel_ytm_resolve(&mut self) {}
     pub(crate) fn cancel_ytm_preresolve(&mut self) {}
+    pub(crate) fn cancel_ytm_preresolve_unless_matches(&mut self, _video_id: &str) {}
     pub(crate) fn cancel_ytm_radio(&mut self) {}
     pub(crate) fn shutdown_ytm(&mut self) {}
     pub(crate) fn clear_ytm_runtime_state(&mut self) {}
@@ -122,7 +123,7 @@ impl Coordinator {
 
     pub(crate) fn maybe_preresolve_next_ytm(&mut self, _pos_s: f64) {}
 
-    pub(crate) fn handle_ytm_preresolve_done(&mut self, _done: Option<()>) {}
+    pub(crate) async fn handle_ytm_preresolve_done(&mut self, _done: Option<()>) {}
 
     pub(crate) async fn try_ytm_premature_eof_retry(&mut self) -> bool {
         false

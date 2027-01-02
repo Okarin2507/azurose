@@ -1,9 +1,9 @@
-/// The app's typed facade over the Android platform plugin (WP6.5).
+/// The app's typed facade over the shared platform channel (`dev.okarin.azurose/platform`).
 ///
-/// Delegates to `package:azurose_platform` (the plugin package wired into the app in
-/// `pubspec.yaml`) instead of duplicating the raw method channel calls. Every call is
-/// soft: a desktop host or a test without the channel gets `null`, exactly like a
-/// missing plugin, so Linux behavior never changes.
+/// Delegates to `package:azurose_platform` instead of duplicating raw method channel
+/// calls. Most calls are soft (`null` when the plugin is absent); pickers and
+/// `signInYtm` propagate `PlatformException` so the UI can surface actionable errors
+/// while keeping Linux behavior unchanged.
 library;
 
 import 'package:azurose_platform/azurose_platform.dart';

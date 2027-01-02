@@ -1,10 +1,10 @@
+#[cfg(unix)]
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 use tokio::time::{Instant, timeout};
 use tracing::{debug, warn};
 
@@ -12,6 +12,11 @@ use crate::artwork_lookup::now_unix_u64;
 
 use super::DiscordPresence;
 use super::payload::build_set_activity_payload;
+
+#[cfg(unix)]
+pub(super) type IpcStream = tokio::net::UnixStream;
+#[cfg(windows)]
+pub(super) type IpcStream = tokio::net::windows::named_pipe::NamedPipeClient;
 
 pub(super) const OP_HANDSHAKE: u32 = 0;
 pub(super) const OP_FRAME: u32 = 1;
@@ -30,12 +35,14 @@ enum FrameReadError {
 }
 
 pub(super) enum HandshakeOutcome {
-    Connected(UnixStream, Vec<u8>),
+    Connected(IpcStream, Vec<u8>),
     Rejected,
     Unavailable,
 }
 
-/// Lists candidate Discord IPC Unix socket paths across standard, Flatpak, Vesktop, and Snap dirs.
+/// Lists candidate Discord IPC endpoints: Unix socket paths across standard, Flatpak, Vesktop,
+/// and Snap dirs on Unix, or `\\.\pipe\discord-ipc-0..9` on Windows.
+#[cfg(unix)]
 pub fn candidate_socket_paths() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let mut seen = HashSet::new();
@@ -78,6 +85,25 @@ pub fn candidate_socket_paths() -> Vec<PathBuf> {
     out
 }
 
+#[cfg(windows)]
+pub fn candidate_socket_paths() -> Vec<PathBuf> {
+    (0..10)
+        .map(|idx| PathBuf::from(format!(r"\\.\pipe\discord-ipc-{idx}")))
+        .collect()
+}
+
+#[cfg(unix)]
+async fn connect_ipc(path: &Path) -> std::io::Result<IpcStream> {
+    tokio::net::UnixStream::connect(path).await
+}
+
+#[cfg(windows)]
+async fn connect_ipc(path: &Path) -> std::io::Result<IpcStream> {
+    // `open` returns `ERROR_PIPE_BUSY` immediately when a slot is busy; `try_connect_once`
+    // advances to the next `discord-ipc-0..9` slot and backs off before retrying.
+    tokio::net::windows::named_pipe::ClientOptions::new().open(path)
+}
+
 fn is_client_id_rejection(code: Option<i64>, msg: &str) -> bool {
     if matches!(code, Some(4000..=4005)) {
         return true;
@@ -87,7 +113,7 @@ fn is_client_id_rejection(code: Option<i64>, msg: &str) -> bool {
 }
 
 pub(super) async fn connect_and_handshake(path: &Path, client_id: &str) -> HandshakeOutcome {
-    let mut conn = match UnixStream::connect(path).await {
+    let mut conn = match connect_ipc(path).await {
         Ok(s) => s,
         Err(err) => {
             debug!(socket = %path.display(), error = %err, "Failed connecting Discord IPC socket");
@@ -178,7 +204,7 @@ pub(super) async fn connect_and_handshake(path: &Path, client_id: &str) -> Hands
 }
 
 pub(super) async fn send_activity(
-    conn: &mut UnixStream,
+    conn: &mut IpcStream,
     pid: u32,
     nonce: &mut u64,
     presence: &DiscordPresence,
@@ -195,7 +221,7 @@ pub(super) async fn send_activity(
     }
 }
 
-pub(super) async fn clear_and_close(conn: &mut UnixStream, pid: u32, nonce: &mut u64) {
+pub(super) async fn clear_and_close(conn: &mut IpcStream, pid: u32, nonce: &mut u64) {
     let payload = json!({
         "cmd": "SET_ACTIVITY",
         "args": { "pid": pid, "activity": Value::Null },
@@ -206,7 +232,7 @@ pub(super) async fn clear_and_close(conn: &mut UnixStream, pid: u32, nonce: &mut
     let _ = write_raw_frame(conn, OP_CLOSE, b"{}").await;
 }
 
-pub(super) async fn drain_incoming_frames(conn: &mut UnixStream, buf: &mut Vec<u8>) -> bool {
+pub(super) async fn drain_incoming_frames(conn: &mut IpcStream, buf: &mut Vec<u8>) -> bool {
     loop {
         match try_pop_frame(buf) {
             Ok(Some((OP_PING, payload))) => {
@@ -259,14 +285,14 @@ pub(super) fn try_pop_frame(buf: &mut Vec<u8>) -> Result<Option<(u32, Vec<u8>)>,
     Ok(Some((op, payload)))
 }
 
-pub(super) async fn write_json_frame(conn: &mut UnixStream, op: u32, payload: &Value) -> bool {
+pub(super) async fn write_json_frame(conn: &mut IpcStream, op: u32, payload: &Value) -> bool {
     let Ok(bytes) = serde_json::to_vec(payload) else {
         return false;
     };
     write_raw_frame(conn, op, &bytes).await
 }
 
-pub(super) async fn write_raw_frame(conn: &mut UnixStream, op: u32, payload: &[u8]) -> bool {
+pub(super) async fn write_raw_frame(conn: &mut IpcStream, op: u32, payload: &[u8]) -> bool {
     if payload.len() > MAX_FRAME_LEN {
         return false;
     }

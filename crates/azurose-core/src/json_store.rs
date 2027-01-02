@@ -213,12 +213,14 @@ pub(crate) fn unique_sibling(dest: &Path) -> PathBuf {
 /// No backup is kept. (From the Android core's `fsutil.rs`.)
 pub(crate) fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = unique_sibling(dest);
-    if let Err(e) = fs::write(&tmp, bytes) {
-        let _ = fs::remove_file(&tmp);
+    let tmp_fs = crate::paths::os_fs_path(&tmp);
+    let dest_fs = crate::paths::os_fs_path(dest);
+    if let Err(e) = fs::write(tmp_fs.as_ref(), bytes) {
+        let _ = fs::remove_file(tmp_fs.as_ref());
         return Err(e);
     }
-    if let Err(e) = fs::rename(&tmp, dest) {
-        let _ = fs::remove_file(&tmp);
+    if let Err(e) = fs::rename(tmp_fs.as_ref(), dest_fs.as_ref()) {
+        let _ = fs::remove_file(tmp_fs.as_ref());
         return Err(e);
     }
     Ok(())

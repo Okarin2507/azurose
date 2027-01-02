@@ -76,11 +76,11 @@ static PLAYER_PREWARM_AT: Mutex<Option<Instant>> = Mutex::new(None);
 #[cfg(not(test))]
 const PLAYER_PREWARM_COOLDOWN: Duration = Duration::from_secs(45);
 
-/// Best-effort background DNS + TCP + TLS pre-warm of `music.youtube.com` and `www.youtube.com`
-/// on the shared Innertube/player API pool so the first `/youtubei/v1/player` tap starts
-/// immediately without a cold TLS handshake. Returns `true` when the cooldown elapsed and a
-/// pre-warm was scheduled.
-pub(crate) fn prewarm_tls_connections(signed_in: bool) -> bool {
+/// Pre-warms pooled TLS sockets for `music.youtube.com` (2 concurrent keep-alive sockets for
+/// Search/Library bursts) and `www.youtube.com` (both `player_api_agent` and `player_page_agent`),
+/// plus guest `visitor_id`, on a detached background thread. Safe to call repeatedly (cooldown-gated).
+/// Returns `true` when the cooldown elapsed and a pre-warm was scheduled.
+pub fn prewarm_tls_connections(signed_in: bool) -> bool {
     #[cfg(test)]
     {
         let _ = signed_in;
@@ -99,28 +99,65 @@ pub(crate) fn prewarm_tls_connections(signed_in: bool) -> bool {
         drop(guard);
         let _ = std::thread::Builder::new()
             .name("ytm-tls-prewarm".to_owned())
+            .stack_size(YTM_BG_THREAD_STACK_BYTES)
             .spawn(move || {
-                let agent = player_api_agent();
+                let api_agent = player_api_agent();
+                let page_agent = player_page_agent();
                 std::thread::scope(|scope| {
-                    if signed_in {
-                        scope.spawn(|| {
-                            let _ = agent
+                    // Two parallel `music.youtube.com` sockets pre-populate the idle pool so
+                    // Search/Library bursts reuse warm TLS 1.3 sessions immediately, while also
+                    // fetching guest `visitor_id` off the interactive playback critical path.
+                    let _ = std::thread::Builder::new()
+                        .name("ytm-tls-music-1".to_owned())
+                        .stack_size(YTM_BG_THREAD_STACK_BYTES)
+                        .spawn_scoped(scope, || {
+                            let _ = api_agent
+                                .head("https://music.youtube.com/generate_204")
+                                .header("User-Agent", WEB_USER_AGENT)
+                                .call();
+                            if super::visitor::get_guest().is_none() {
+                                let cancel = AtomicBool::new(false);
+                                let _ = fetch_visitor_id(api_agent, None, &cancel);
+                            }
+                        });
+                    let _ = std::thread::Builder::new()
+                        .name("ytm-tls-music-2".to_owned())
+                        .stack_size(YTM_BG_THREAD_STACK_BYTES)
+                        .spawn_scoped(scope, || {
+                            let _ = api_agent
                                 .head("https://music.youtube.com/generate_204")
                                 .header("User-Agent", WEB_USER_AGENT)
                                 .call();
                         });
-                    }
-                    scope.spawn(|| {
-                        let _ = agent
-                            .head("https://www.youtube.com/generate_204")
-                            .header("User-Agent", VISIONOS_UA)
-                            .call();
-                    });
+                    let _ = std::thread::Builder::new()
+                        .name("ytm-tls-www-api".to_owned())
+                        .stack_size(YTM_BG_THREAD_STACK_BYTES)
+                        .spawn_scoped(scope, || {
+                            let _ = api_agent
+                                .head("https://www.youtube.com/generate_204")
+                                .header("User-Agent", VISIONOS_UA)
+                                .call();
+                        });
+                    let _ = std::thread::Builder::new()
+                        .name("ytm-tls-www-page".to_owned())
+                        .stack_size(YTM_BG_THREAD_STACK_BYTES)
+                        .spawn_scoped(scope, || {
+                            let _ = page_agent
+                                .head("https://www.youtube.com/generate_204")
+                                .header("User-Agent", WEB_USER_AGENT)
+                                .call();
+                        });
                 });
             });
+        let _ = signed_in;
         true
     }
 }
+
+/// Explicit OS stack size for background YTM pre-warm threads (`ureq`/`rustls` + JSON cache
+/// deserialization exceed Windows' default 1 MiB thread stack headroom).
+#[cfg(not(test))]
+const YTM_BG_THREAD_STACK_BYTES: usize = 4 * 1024 * 1024;
 
 /// Pre-warms the shared TLS pool and (when signed in) the embedded JS solver in the background.
 pub(crate) fn prewarm_player_connection(signed_in: bool) {
@@ -131,6 +168,7 @@ pub(crate) fn prewarm_player_connection(signed_in: bool) {
     if triggered && signed_in {
         let _ = std::thread::Builder::new()
             .name("ytm-solver-prewarm".to_owned())
+            .stack_size(YTM_BG_THREAD_STACK_BYTES)
             .spawn(move || {
                 let cancel = AtomicBool::new(false);
                 shared_resolver().warm_player(&cancel);
@@ -752,6 +790,8 @@ pub(crate) struct PlayerSession {
     failed_solver: Mutex<Option<(String, Instant)>>,
     disk_cache_path: Option<PathBuf>,
     disk_probed: AtomicBool,
+    disk_io_lock: Arc<Mutex<()>>,
+    disk_epoch: Arc<AtomicU64>,
 }
 
 impl PlayerSession {
@@ -762,6 +802,8 @@ impl PlayerSession {
             failed_solver: Mutex::new(None),
             disk_cache_path: default_disk_cache_path(),
             disk_probed: AtomicBool::new(false),
+            disk_io_lock: Arc::new(Mutex::new(())),
+            disk_epoch: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -773,6 +815,8 @@ impl PlayerSession {
             failed_solver: Mutex::new(None),
             disk_cache_path: Some(path),
             disk_probed: AtomicBool::new(false),
+            disk_io_lock: Arc::new(Mutex::new(())),
+            disk_epoch: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -896,7 +940,12 @@ impl PlayerSession {
         *guard = None;
         drop(guard);
         self.clear_solver_failure();
+        self.disk_epoch.fetch_add(1, Ordering::AcqRel);
         if let Some(path) = self.disk_cache_path.as_deref() {
+            let _io = self
+                .disk_io_lock
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let _ = std::fs::remove_file(path);
         }
     }
@@ -915,6 +964,7 @@ impl PlayerSession {
     }
 
     fn record_preprocessed(&self, player: &CachedPlayer, preprocessed_js: String) {
+        let epoch = self.disk_epoch.load(Ordering::Acquire);
         let pre_arc: Arc<str> = Arc::from(preprocessed_js.as_str());
         let already_stored = {
             let mut guard = self
@@ -932,9 +982,37 @@ impl PlayerSession {
             }
         };
         if !already_stored
-            && let Some(path) = self.disk_cache_path.as_deref()
+            && let Some(path) = self.disk_cache_path.clone()
         {
-            save_disk_player_cache(path, player, &preprocessed_js);
+            #[cfg(test)]
+            {
+                let _io = self
+                    .disk_io_lock
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if self.disk_epoch.load(Ordering::Acquire) == epoch {
+                    save_disk_player_cache(&path, player, &preprocessed_js);
+                }
+            }
+            #[cfg(not(test))]
+            {
+                // Persist the ~4.7 MB preprocessed player JSON off the interactive resolve critical
+                // path so flash I/O never delays time-to-first-audio (especially on mobile).
+                let player = player.clone();
+                let disk_io_lock = Arc::clone(&self.disk_io_lock);
+                let disk_epoch = Arc::clone(&self.disk_epoch);
+                let _ = std::thread::Builder::new()
+                    .name("ytm-player-cache-save".to_owned())
+                    .stack_size(YTM_BG_THREAD_STACK_BYTES)
+                    .spawn(move || {
+                        let _io = disk_io_lock
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        if disk_epoch.load(Ordering::Acquire) == epoch {
+                            save_disk_player_cache(&path, &player, &preprocessed_js);
+                        }
+                    });
+            }
         }
     }
 

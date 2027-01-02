@@ -743,7 +743,59 @@ impl<'de> Deserialize<'de> for LenientF64 {
 }
 
 // Custom Visitors avoid serde's `#[serde(flatten)]` intermediate Content buffer,
+// and match known field keys directly without heap-allocating a `String` per key,
 // cutting peak RAM and parse time substantially on large `library.json` files.
+enum AlbumField {
+    Name,
+    Artist,
+    CoverArt,
+    CoverArtFull,
+    Year,
+    AddedAt,
+    AlbumArtist,
+    Tracks,
+    Extra(String),
+}
+
+impl<'de> Deserialize<'de> for AlbumField {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct FieldVisitor;
+        impl<'de> serde::de::Visitor<'de> for FieldVisitor {
+            type Value = AlbumField;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an album field name")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(match v {
+                    "name" => AlbumField::Name,
+                    "artist" => AlbumField::Artist,
+                    "coverArt" => AlbumField::CoverArt,
+                    "coverArtFull" => AlbumField::CoverArtFull,
+                    "year" => AlbumField::Year,
+                    "addedAt" => AlbumField::AddedAt,
+                    "albumArtist" => AlbumField::AlbumArtist,
+                    "tracks" => AlbumField::Tracks,
+                    other => AlbumField::Extra(other.to_owned()),
+                })
+            }
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(match v.as_str() {
+                    "name" => AlbumField::Name,
+                    "artist" => AlbumField::Artist,
+                    "coverArt" => AlbumField::CoverArt,
+                    "coverArtFull" => AlbumField::CoverArtFull,
+                    "year" => AlbumField::Year,
+                    "addedAt" => AlbumField::AddedAt,
+                    "albumArtist" => AlbumField::AlbumArtist,
+                    "tracks" => AlbumField::Tracks,
+                    _ => AlbumField::Extra(v),
+                })
+            }
+        }
+        deserializer.deserialize_identifier(FieldVisitor)
+    }
+}
+
 impl<'de> Deserialize<'de> for AlbumDto {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct AlbumDtoVisitor;
@@ -760,17 +812,17 @@ impl<'de> Deserialize<'de> for AlbumDto {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut dto = AlbumDto::default();
-                while let Some(key) = map.next_key::<String>()? {
-                    match key.as_str() {
-                        "name" => dto.name = map.next_value()?,
-                        "artist" => dto.artist = map.next_value()?,
-                        "coverArt" => dto.cover_art = map.next_value()?,
-                        "coverArtFull" => dto.cover_art_full = map.next_value()?,
-                        "year" => dto.year = map.next_value::<LenientI32>()?.0,
-                        "addedAt" => dto.added_at = map.next_value::<LenientI64>()?.0,
-                        "albumArtist" => dto.album_artist = map.next_value()?,
-                        "tracks" => dto.tracks = map.next_value()?,
-                        _ => {
+                while let Some(field) = map.next_key::<AlbumField>()? {
+                    match field {
+                        AlbumField::Name => dto.name = map.next_value()?,
+                        AlbumField::Artist => dto.artist = map.next_value()?,
+                        AlbumField::CoverArt => dto.cover_art = map.next_value()?,
+                        AlbumField::CoverArtFull => dto.cover_art_full = map.next_value()?,
+                        AlbumField::Year => dto.year = map.next_value::<LenientI32>()?.0,
+                        AlbumField::AddedAt => dto.added_at = map.next_value::<LenientI64>()?.0,
+                        AlbumField::AlbumArtist => dto.album_artist = map.next_value()?,
+                        AlbumField::Tracks => dto.tracks = map.next_value()?,
+                        AlbumField::Extra(key) => {
                             let val = map.next_value::<Value>()?;
                             dto.extra.insert(key, val);
                         }
@@ -781,6 +833,78 @@ impl<'de> Deserialize<'de> for AlbumDto {
         }
 
         deserializer.deserialize_map(AlbumDtoVisitor)
+    }
+}
+
+enum TrackField {
+    Id,
+    Title,
+    Artist,
+    Album,
+    Duration,
+    FilePath,
+    Src,
+    TrackNumber,
+    DiscNumber,
+    Codec,
+    SampleRate,
+    BitsPerSample,
+    Channels,
+    Mtime,
+    Size,
+    Extra(String),
+}
+
+impl<'de> Deserialize<'de> for TrackField {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct FieldVisitor;
+        impl<'de> serde::de::Visitor<'de> for FieldVisitor {
+            type Value = TrackField;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a track field name")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(match v {
+                    "id" => TrackField::Id,
+                    "title" => TrackField::Title,
+                    "artist" => TrackField::Artist,
+                    "album" => TrackField::Album,
+                    "duration" => TrackField::Duration,
+                    "filePath" => TrackField::FilePath,
+                    "src" => TrackField::Src,
+                    "trackNumber" => TrackField::TrackNumber,
+                    "discNumber" => TrackField::DiscNumber,
+                    "codec" => TrackField::Codec,
+                    "sampleRate" => TrackField::SampleRate,
+                    "bitsPerSample" => TrackField::BitsPerSample,
+                    "channels" => TrackField::Channels,
+                    "mtime" => TrackField::Mtime,
+                    "size" => TrackField::Size,
+                    other => TrackField::Extra(other.to_owned()),
+                })
+            }
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(match v.as_str() {
+                    "id" => TrackField::Id,
+                    "title" => TrackField::Title,
+                    "artist" => TrackField::Artist,
+                    "album" => TrackField::Album,
+                    "duration" => TrackField::Duration,
+                    "filePath" => TrackField::FilePath,
+                    "src" => TrackField::Src,
+                    "trackNumber" => TrackField::TrackNumber,
+                    "discNumber" => TrackField::DiscNumber,
+                    "codec" => TrackField::Codec,
+                    "sampleRate" => TrackField::SampleRate,
+                    "bitsPerSample" => TrackField::BitsPerSample,
+                    "channels" => TrackField::Channels,
+                    "mtime" => TrackField::Mtime,
+                    "size" => TrackField::Size,
+                    _ => TrackField::Extra(v),
+                })
+            }
+        }
+        deserializer.deserialize_identifier(FieldVisitor)
     }
 }
 
@@ -800,24 +924,32 @@ impl<'de> Deserialize<'de> for TrackDto {
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut dto = TrackDto::default();
-                while let Some(key) = map.next_key::<String>()? {
-                    match key.as_str() {
-                        "id" => dto.id = map.next_value()?,
-                        "title" => dto.title = map.next_value()?,
-                        "artist" => dto.artist = map.next_value()?,
-                        "album" => dto.album = map.next_value()?,
-                        "duration" => dto.duration = map.next_value::<LenientF64>()?.0,
-                        "filePath" => dto.file_path = map.next_value()?,
-                        "src" => dto.src = map.next_value()?,
-                        "trackNumber" => dto.track_number = map.next_value::<LenientOptI32>()?.0,
-                        "discNumber" => dto.disc_number = map.next_value::<LenientI32>()?.0,
-                        "codec" => dto.codec = map.next_value()?,
-                        "sampleRate" => dto.sample_rate = map.next_value::<LenientI32>()?.0,
-                        "bitsPerSample" => dto.bits_per_sample = map.next_value::<LenientI32>()?.0,
-                        "channels" => dto.channels = map.next_value::<LenientI32>()?.0,
-                        "mtime" => dto.mtime = map.next_value::<LenientOptI64>()?.0,
-                        "size" => dto.size = map.next_value::<LenientOptI64>()?.0,
-                        _ => {
+                while let Some(field) = map.next_key::<TrackField>()? {
+                    match field {
+                        TrackField::Id => dto.id = map.next_value()?,
+                        TrackField::Title => dto.title = map.next_value()?,
+                        TrackField::Artist => dto.artist = map.next_value()?,
+                        TrackField::Album => dto.album = map.next_value()?,
+                        TrackField::Duration => dto.duration = map.next_value::<LenientF64>()?.0,
+                        TrackField::FilePath => dto.file_path = map.next_value()?,
+                        TrackField::Src => dto.src = map.next_value()?,
+                        TrackField::TrackNumber => {
+                            dto.track_number = map.next_value::<LenientOptI32>()?.0
+                        }
+                        TrackField::DiscNumber => {
+                            dto.disc_number = map.next_value::<LenientI32>()?.0
+                        }
+                        TrackField::Codec => dto.codec = map.next_value()?,
+                        TrackField::SampleRate => {
+                            dto.sample_rate = map.next_value::<LenientI32>()?.0
+                        }
+                        TrackField::BitsPerSample => {
+                            dto.bits_per_sample = map.next_value::<LenientI32>()?.0
+                        }
+                        TrackField::Channels => dto.channels = map.next_value::<LenientI32>()?.0,
+                        TrackField::Mtime => dto.mtime = map.next_value::<LenientOptI64>()?.0,
+                        TrackField::Size => dto.size = map.next_value::<LenientOptI64>()?.0,
+                        TrackField::Extra(key) => {
                             let val = map.next_value::<Value>()?;
                             dto.extra.insert(key, val);
                         }
@@ -832,33 +964,141 @@ impl<'de> Deserialize<'de> for TrackDto {
 }
 
 fn de_opt_i32_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i32>, D::Error> {
-    let v = Option::<Value>::deserialize(d)?;
-    Ok(match v {
-        Some(Value::Number(n)) => n
-            .as_i64()
-            .map(|x| x as i32)
-            .or_else(|| n.as_f64().map(|x| x as i32)),
-        Some(Value::String(s)) => s.trim().parse::<i32>().ok(),
-        _ => None,
-    })
+    struct V;
+    impl<'de> serde::de::Visitor<'de> for V {
+        type Value = Option<i32>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an optional integer or numeric string")
+        }
+        fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(Some(v as i32))
+        }
+        fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(Some(v as i32))
+        }
+        fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(Some(v as i32))
+        }
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(v.trim().parse::<i32>().ok())
+        }
+        fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
+            d.deserialize_any(self)
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            while map
+                .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                .is_some()
+            {}
+            Ok(None)
+        }
+    }
+    d.deserialize_any(V)
 }
 
 fn de_opt_i64_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
-    let v = Option::<Value>::deserialize(d)?;
-    Ok(match v {
-        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|x| x as i64)),
-        Some(Value::String(s)) => s.trim().parse::<i64>().ok(),
-        _ => None,
-    })
+    struct V;
+    impl<'de> serde::de::Visitor<'de> for V {
+        type Value = Option<i64>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an optional i64 or numeric string")
+        }
+        fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(Some(v))
+        }
+        fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(i64::try_from(v).ok().or(Some(v as i64)))
+        }
+        fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(Some(v as i64))
+        }
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(v.trim().parse::<i64>().ok())
+        }
+        fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
+            d.deserialize_any(self)
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            while map
+                .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                .is_some()
+            {}
+            Ok(None)
+        }
+    }
+    d.deserialize_any(V)
 }
 
 fn de_f64_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
-    let v = Option::<Value>::deserialize(d)?;
-    Ok(match v {
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-        Some(Value::String(s)) => s.trim().parse::<f64>().unwrap_or(0.0),
-        _ => 0.0,
-    })
+    struct V;
+    impl<'de> serde::de::Visitor<'de> for V {
+        type Value = f64;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a float or numeric string")
+        }
+        fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(v as f64)
+        }
+        fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(v as f64)
+        }
+        fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(v)
+        }
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(v.trim().parse::<f64>().unwrap_or(0.0))
+        }
+        fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+            Ok(0.0)
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(0.0)
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(0.0)
+        }
+        fn visit_some<D2: Deserializer<'de>>(self, d: D2) -> Result<Self::Value, D2::Error> {
+            d.deserialize_any(self)
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(0.0)
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            while map
+                .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                .is_some()
+            {}
+            Ok(0.0)
+        }
+    }
+    d.deserialize_any(V)
 }
 
 #[cfg(test)]

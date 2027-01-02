@@ -99,8 +99,9 @@ class AlbumTrackListSection extends ConsumerWidget {
       entries.add(_TrackEntry(i));
     }
     final TrackRow first = state.tracks.first;
-    final bool mixedQuality =
-        state.tracks.map((TrackRow t) => t.quality).toSet().length > 1;
+    final bool mixedQuality = state.tracks.any(
+      (TrackRow t) => t.quality != first.quality,
+    );
     return NotificationListener<ScrollNotification>(
       onNotification: (ScrollNotification notification) {
         if (notification.metrics.extentAfter < _loadMoreThreshold) {

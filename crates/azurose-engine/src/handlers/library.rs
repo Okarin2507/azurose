@@ -9,9 +9,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use azurose_core::FolderWatcher;
 use azurose_core::scanner::PrunePolicy;
 use azurose_core::{
-    Album, FolderWatcher, LibraryStore, PlayableTrack, ScanResult, Scanner, Track, TrackLocator,
+    Album, LibraryStore, PlayableTrack, ScanResult, Scanner, Track, TrackLocator,
     build_track_map, nearest_watched_ancestor,
 };
 use tokio::sync::mpsc;
@@ -59,10 +61,66 @@ pub(crate) enum ScanMsg {
     Done(Option<Result<ScanOutcome, String>>),
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+type WatchStartOutcome = Result<(FolderWatcher, mpsc::UnboundedReceiver<Vec<PathBuf>>), String>;
+
+/// Owns the optional desktop folder watcher and its async startup channel as an independent field
+/// so `Coordinator::run`'s `tokio::select!` can borrow it disjointly from `scan_rx` / `online_rx`.
+#[derive(Default)]
+pub(crate) struct FolderWatchSlot {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) watcher: Option<FolderWatcher>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) rx: Option<mpsc::UnboundedReceiver<Vec<PathBuf>>>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) init_rx: Option<tokio::sync::oneshot::Receiver<WatchStartOutcome>>,
+}
+
+impl FolderWatchSlot {
+    pub(crate) fn clear(&mut self) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            self.init_rx = None;
+            self.watcher = None;
+            self.rx = None;
+        }
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(crate) async fn next_paths(&mut self) -> Vec<PathBuf> {
+        std::future::pending().await
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) async fn next_paths(&mut self) -> Vec<PathBuf> {
+        loop {
+            if let Some(init_rx) = self.init_rx.as_mut() {
+                let res = init_rx.await;
+                self.init_rx = None;
+                match res {
+                    Ok(Ok((watcher, rx))) => {
+                        self.watcher = Some(watcher);
+                        self.rx = Some(rx);
+                    }
+                    Ok(Err(err)) => warn!(error = %err, "Failed starting folder watcher"),
+                    Err(_) => {}
+                }
+                continue;
+            }
+            match self.rx.as_mut() {
+                Some(rx) => match rx.recv().await {
+                    Some(paths) => return paths,
+                    None => self.rx = None,
+                },
+                None => std::future::pending::<()>().await,
+            }
+        }
+    }
+}
+
 /// Library-owned coordinator state (scan job, watcher and pending work).
 pub(crate) struct LibraryState {
-    pub(crate) watcher: Option<FolderWatcher>,
-    pub(crate) watch_rx: Option<mpsc::UnboundedReceiver<Vec<PathBuf>>>,
+    pub(crate) watch: FolderWatchSlot,
     pub(crate) suppress_watch_paths: HashMap<PathBuf, Instant>,
     pub(crate) pending_watch_paths: Vec<PathBuf>,
     pub(crate) pending_manual_paths: Vec<PathBuf>,
@@ -99,8 +157,7 @@ impl LibraryState {
     pub(crate) fn new() -> Self {
         let (online_tx, online_rx) = mpsc::unbounded_channel();
         Self {
-            watcher: None,
-            watch_rx: None,
+            watch: FolderWatchSlot::default(),
             suppress_watch_paths: HashMap::new(),
             pending_watch_paths: Vec::new(),
             pending_manual_paths: Vec::new(),
@@ -180,7 +237,7 @@ pub(crate) fn failed_track_rescan_target(
     let mut roots: Vec<PathBuf> = Vec::with_capacity(library_folders.len() * 2);
     for folder in library_folders {
         let p = TrackLocator::path(folder);
-        if let Ok(canon) = std::fs::canonicalize(&p)
+        if let Ok(canon) = azurose_core::paths::canonicalize_clean(&p)
             && !roots.contains(&canon)
         {
             roots.push(canon);
@@ -196,6 +253,19 @@ pub(crate) fn failed_track_rescan_target(
 const WATCH_SUPPRESS_TTL: Duration = Duration::from_secs(5);
 
 impl Coordinator {
+    /// Updates `self.albums` and rebuilds the O(1) `track_id -> album_idx` lookup map.
+    pub(crate) fn set_albums(&mut self, albums: Arc<[Album]>) {
+        let total: usize = albums.iter().map(|a| a.tracks.len()).sum();
+        let mut index = HashMap::with_capacity(total);
+        for (album_idx, album) in albums.iter().enumerate() {
+            for track in &album.tracks {
+                index.insert(track.id.clone(), album_idx);
+            }
+        }
+        self.albums = albums;
+        self.track_album_index = index;
+    }
+
     pub(crate) async fn handle_library_command(&mut self, cmd: LibraryCommand) {
         match cmd {
             LibraryCommand::DeleteAlbums(targets) => self.delete_albums(targets).await,
@@ -203,7 +273,9 @@ impl Coordinator {
             LibraryCommand::ScanFiles(files) => self.scan_files(files),
             LibraryCommand::ImportPaths(paths) => self.import_paths(paths).await,
             LibraryCommand::RemoveFolder(folder) => {
-                self.settings.library_folders.retain(|f| f != &folder);
+                self.settings
+                    .library_folders
+                    .retain(|f| !azurose_core::paths::paths_equal(Path::new(f), Path::new(&folder)));
                 self.save_settings_async();
                 self.emit(EventKind::Settings(event::settings::Event::Saved(
                     Box::new(self.settings.clone()),
@@ -290,7 +362,7 @@ impl Coordinator {
             }
         };
         info!(albums = albums.len(), "Loaded library");
-        self.albums = Arc::clone(&albums);
+        self.set_albums(Arc::clone(&albums));
         self.emit_library_changed();
         self.drop_undo_for_library_reload(old_ids);
         if reconcile_queue && !self.queue.is_empty() {
@@ -331,7 +403,7 @@ impl Coordinator {
         }
         let audio: Vec<PathBuf> = paths
             .iter()
-            .filter(|p| p.is_file() && Scanner::is_audio_file(p))
+            .filter(|p| azurose_core::paths::os_fs_path(p).is_file() && Scanner::is_audio_file(p))
             .cloned()
             .collect();
         if !audio.is_empty() {
@@ -377,35 +449,33 @@ impl Coordinator {
         paths
             .iter()
             .filter_map(|p| {
-                let canon = std::fs::canonicalize(p).ok();
+                let canon = azurose_core::paths::canonicalize_clean(p).ok();
                 let file_name = p.file_name();
                 self.albums
                     .iter()
                     .flat_map(|a| a.tracks.iter())
                     .find(|t| {
                         let tp = Path::new(&t.file_path);
-                        if tp == p.as_path() {
+                        if azurose_core::paths::paths_equal(tp, p) {
                             return true;
                         }
                         tp.file_name() == file_name
                             && canon.is_some()
-                            && std::fs::canonicalize(t.local_path()).ok() == canon
+                            && azurose_core::paths::canonicalize_clean(&t.local_path()).ok()
+                                == canon
                     })
                     .cloned()
             })
             .collect()
     }
 
-    pub(crate) async fn sync_folder_watcher(&mut self) {
-        // iOS never watches folders: `notify` uses kqueue there, which holds one descriptor per
-        // file and directory, so a normal library exhausts the app's descriptor limit, and the
-        // blocking registration walk would delay the scan that follows. Rescans cover changes.
-        if cfg!(target_os = "ios") {
-            return;
-        }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(crate) fn start_folder_watcher_async(&mut self) {}
+
+    /// Starts the desktop folder watcher on the blocking pool without delaying `Coordinator::run`.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) fn start_folder_watcher_async(&mut self) {
         if !self.settings.watch_folders || self.settings.library_folders.is_empty() {
-            self.library.watcher = None;
-            self.library.watch_rx = None;
             return;
         }
         let roots: Vec<PathBuf> = self
@@ -414,21 +484,45 @@ impl Coordinator {
             .iter()
             .map(PathBuf::from)
             .collect();
-        if let Some(mut watcher) = self.library.watcher.take() {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.library.watch.init_rx = Some(rx);
+        tokio::task::spawn_blocking(move || {
+            let outcome = FolderWatcher::start(&roots).map_err(|err| err.to_string());
+            let _ = tx.send(outcome);
+        });
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(crate) async fn sync_folder_watcher(&mut self) {}
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) async fn sync_folder_watcher(&mut self) {
+        self.library.watch.init_rx = None;
+        if !self.settings.watch_folders || self.settings.library_folders.is_empty() {
+            self.library.watch.clear();
+            return;
+        }
+        let roots: Vec<PathBuf> = self
+            .settings
+            .library_folders
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+        if let Some(mut watcher) = self.library.watch.watcher.take() {
             match tokio::task::spawn_blocking(move || {
                 watcher.update_roots(&roots);
                 watcher
             })
             .await
             {
-                Ok(w) => self.library.watcher = Some(w),
+                Ok(w) => self.library.watch.watcher = Some(w),
                 Err(err) => warn!(error = %err, "Failed updating folder watcher roots"),
             }
         } else {
             match tokio::task::spawn_blocking(move || FolderWatcher::start(&roots)).await {
                 Ok(Ok((watcher, rx))) => {
-                    self.library.watcher = Some(watcher);
-                    self.library.watch_rx = Some(rx);
+                    self.library.watch.watcher = Some(watcher);
+                    self.library.watch.rx = Some(rx);
                 }
                 Ok(Err(err)) => warn!(error = %err, "Failed starting folder watcher"),
                 Err(err) => warn!(error = %err, "Folder watcher init task failed"),
@@ -444,8 +538,16 @@ impl Coordinator {
         let paths: Vec<PathBuf> = paths
             .into_iter()
             .filter(|p| {
-                !self.library.suppress_watch_paths.contains_key(p)
-                    && !self.replaygain.active_paths.contains(p)
+                !self
+                    .library
+                    .suppress_watch_paths
+                    .keys()
+                    .any(|s| azurose_core::paths::paths_equal(s, p))
+                    && !self
+                        .replaygain
+                        .active_paths
+                        .iter()
+                        .any(|a| azurose_core::paths::paths_equal(a, p))
             })
             .collect();
         if paths.is_empty() {
@@ -453,8 +555,16 @@ impl Coordinator {
         }
         if self.is_scan_or_rg_busy() {
             for p in paths {
-                if !self.library.pending_watch_paths.contains(&p)
-                    && !self.library.pending_manual_paths.contains(&p)
+                if !self
+                    .library
+                    .pending_watch_paths
+                    .iter()
+                    .any(|q| azurose_core::paths::paths_equal(q, &p))
+                    && !self
+                        .library
+                        .pending_manual_paths
+                        .iter()
+                        .any(|q| azurose_core::paths::paths_equal(q, &p))
                 {
                     self.library.pending_watch_paths.push(p);
                 }

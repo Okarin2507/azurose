@@ -315,13 +315,13 @@ mod analysis;
 mod video;
 
 pub use analysis::{
-    analyze_player_response, average_bitrate, choose_format, classify_playability, is_live,
-    is_premium_itag, itag_of, loudness_db, offers_premium, pick_plain_format,
-    playability_reason,
+    analyze_player_response, analyze_player_value, average_bitrate, choose_format,
+    classify_playability, is_live, is_premium_itag, itag_of, loudness_db, offers_premium,
+    pick_plain_format, playability_reason,
 };
 pub use video::{
-    codec_rank, parse_direct_video_json, pick_direct_video, pick_video_format,
-    pick_video_stream,
+    codec_rank, parse_direct_video_json, parse_direct_video_value, pick_direct_video,
+    pick_video_format, pick_video_stream,
 };
 
 #[cfg(test)]

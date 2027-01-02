@@ -13,8 +13,8 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_head_section.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
-import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
-import 'package:azurose/features/player/presentation/widgets/full_player_glass_tabs.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/full_player_cover.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/full_player_glass_tabs.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Cover row, flexible glass tabs, pinned transport.

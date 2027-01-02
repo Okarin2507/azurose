@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex_lite::Regex;
 
 use crate::library::{AlbumDto, LibraryMap};
 use crate::models::{VARIOUS_ARTISTS, split_artists};

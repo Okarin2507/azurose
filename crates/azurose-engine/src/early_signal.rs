@@ -18,6 +18,7 @@
 //! `run_signal_shutdown` path, which force-exits with 143/130.
 //!
 //! Install it **before** the engine starts: it only ever installs once.
+#[cfg(unix)]
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
@@ -25,6 +26,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 static LATCHED: AtomicI32 = AtomicI32::new(0);
 /// Whether the latch still owns SIGTERM/SIGINT. Cleared when the engine takes over.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(unix)]
 static INSTALLED: Once = Once::new();
 
 /// Records the first shutdown signal. Async-signal-safe: two atomic operations. A second signal

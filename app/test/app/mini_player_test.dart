@@ -13,7 +13,7 @@ import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/projection.dart';
-import 'package:azurose/features/player/presentation/widgets/seek_bar.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/seek_bar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

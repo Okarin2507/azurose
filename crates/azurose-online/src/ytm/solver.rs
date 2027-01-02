@@ -26,6 +26,13 @@ const CANCEL_POLL_STEP: Duration = Duration::from_millis(25);
 /// well as desktop so signed-in `WEB_REMIX` extraction never OOMs and falls back to 128 kbps.
 const JS_MEMORY_LIMIT_BYTES: usize = 384 * 1024 * 1024;
 const _: () = assert!(JS_MEMORY_LIMIT_BYTES >= 384 * 1024 * 1024);
+/// QuickJS recursion ceiling inside the solver worker.
+const JS_MAX_STACK_BYTES: usize = 2 * 1024 * 1024;
+/// OS thread stack size for `azurose-ytm-solver`. Windows defaults to a 1 MiB PE stack when
+/// omitted, which overflows (`STATUS_STACK_OVERFLOW`) as soon as Meriyah walks a real 3–4 MB
+/// `base.js` AST while QuickJS assumes `JS_MAX_STACK_BYTES` is available.
+const SOLVER_THREAD_STACK_BYTES: usize = 8 * 1024 * 1024;
+const _: () = assert!(SOLVER_THREAD_STACK_BYTES >= JS_MAX_STACK_BYTES * 2);
 /// Tear down the QuickJS worker thread and heap after 10 minutes without YTM cipher work.
 const SOLVER_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -59,6 +66,7 @@ fn spawn_worker() -> Result<Sender<Command>, String> {
     let (tx, rx) = mpsc::channel::<Command>();
     std::thread::Builder::new()
         .name("azurose-ytm-solver".to_owned())
+        .stack_size(SOLVER_THREAD_STACK_BYTES)
         .spawn(move || worker_loop(rx))
         .map_err(|e| format!("failed to start signature solver: {e}"))?;
     Ok(tx)
@@ -81,8 +89,9 @@ fn worker_loop(rx: Receiver<Command>) {
         }
     };
     runtime.set_memory_limit(JS_MEMORY_LIMIT_BYTES);
-    // 2 MiB matches the Android sandbox headroom for the recursive AST walker.
-    runtime.set_max_stack_size(2 * 1024 * 1024);
+    // 2 MiB matches the Android sandbox headroom for the recursive AST walker,
+    // strictly below the 8 MiB OS stack reserved in `spawn_worker`.
+    runtime.set_max_stack_size(JS_MAX_STACK_BYTES);
     let origin = Instant::now();
     let deadline = Arc::new(AtomicU64::new(0));
     let active_cancel: Arc<Mutex<Option<Arc<AtomicBool>>>> = Arc::new(Mutex::new(None));
@@ -113,14 +122,25 @@ fn worker_loop(rx: Receiver<Command>) {
 
     let mut state = SolverState::default();
     let mut fast_solves_since_gc: u32 = 0;
+    let mut deferred_gc = false;
+    let mut pending_cmd: Option<Command> = None;
 
     // Keep `context.with` scoped to each command so `runtime.run_gc()` runs after the
     // `RefCell` borrow on `runtime` is released (calling `run_gc` inside `with` panics).
-    // Always deliver `reply` *before* `runtime.run_gc()` so GC pauses never delay playback.
+    // Always deliver `reply` *before* `runtime.run_gc()` and defer heavy post-Warm GC when an
+    // interactive `Solve` is already queued so playback never stalls on a 150 MiB GC sweep.
     loop {
-        let cmd = match rx.recv_timeout(SOLVER_IDLE_TIMEOUT) {
-            Ok(cmd) => cmd,
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
+        let cmd = if let Some(queued) = pending_cmd.take() {
+            queued
+        } else {
+            if deferred_gc {
+                deferred_gc = false;
+                runtime.run_gc();
+            }
+            match rx.recv_timeout(SOLVER_IDLE_TIMEOUT) {
+                Ok(cmd) => cmd,
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
+            }
         };
         match cmd {
             Command::Warm {
@@ -163,7 +183,12 @@ fn worker_loop(rx: Receiver<Command>) {
                 }
                 let _ = reply.send(result);
                 fast_solves_since_gc = 0;
-                runtime.run_gc();
+                if let Ok(next) = rx.try_recv() {
+                    pending_cmd = Some(next);
+                    deferred_gc = true;
+                } else {
+                    runtime.run_gc();
+                }
             }
             Command::Solve {
                 player_id,

@@ -103,8 +103,9 @@ pub use tag_writer::{MAX_TAG_COVER_BYTES, TagEdit, TagWriteError, TagWriter};
 #[cfg(feature = "fd-io")]
 pub use tag_writer::{RewriteTarget, sweep_scratch};
 pub use ui_scheme::{MaterialScheme, material_scheme, scheme_seed};
+pub use paths::nearest_watched_ancestor;
 #[cfg(feature = "fs-watch")]
-pub use watcher::{FolderWatcher, nearest_watched_ancestor};
+pub use watcher::FolderWatcher;
 pub use ytm_contract::{
     BrowserDetection, BrowserInstall, YtmBrowser, YtmBrowserSource, YtmQuality, YtmVideoMaxHeight,
     is_valid_video_id,

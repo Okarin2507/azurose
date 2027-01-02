@@ -117,17 +117,22 @@ impl Coordinator {
         }
 
         let video_id = next_ytm.video_id.clone();
+        let quality = self.settings.ytm_quality;
         let cancel = Arc::new(AtomicBool::new(false));
         let tx = self.ytm.sender();
+        self.ytm.preresolve_gen = self.ytm.preresolve_gen.wrapping_add(1);
+        let preresolve_gen = self.ytm.preresolve_gen;
         self.ytm.preresolve_vid = Some(video_id.clone());
+        self.ytm.preresolve_quality = Some(quality);
+        self.ytm.preresolve_auth_epoch = auth_epoch;
         self.ytm.preresolve_cancel = Some(Arc::clone(&cancel));
 
         let resolver = Arc::clone(&self.ytm.resolver);
-        let quality = self.settings.ytm_quality;
         let auth = self.ytm.auth_context.clone();
         tokio::task::spawn_blocking(move || {
             let result = resolver.resolve(&video_id, quality, auth.as_ref(), &cancel);
             let _ = tx.send(super::state::YtmMsg::Preresolve(YtmPreresolveDone {
+                preresolve_gen,
                 video_id,
                 auth_epoch,
                 result,
@@ -135,12 +140,29 @@ impl Coordinator {
         });
     }
 
-    pub(crate) fn handle_ytm_preresolve_done(&mut self, done: Option<YtmPreresolveDone>) {
-        self.ytm.preresolve_cancel = None;
-        let expected_vid = self.ytm.preresolve_vid.take();
+    pub(crate) async fn handle_ytm_preresolve_done(&mut self, done: Option<YtmPreresolveDone>) {
         let Some(done) = done else {
+            self.ytm.preresolve_cancel = None;
+            self.ytm.preresolve_vid = None;
+            self.ytm.preresolve_quality = None;
             return;
         };
+        if self.ytm.promoted_preresolve_gen == Some(done.preresolve_gen) {
+            self.ytm.promoted_preresolve_gen = None;
+            let generation = self.ytm.resolve_gen;
+            self.handle_ytm_resolve_done(Some(super::state::YtmResolveDone {
+                generation,
+                result: done.result,
+            }))
+            .await;
+            return;
+        }
+        if done.preresolve_gen != self.ytm.preresolve_gen {
+            return;
+        }
+        self.ytm.preresolve_cancel = None;
+        let expected_vid = self.ytm.preresolve_vid.take();
+        self.ytm.preresolve_quality = None;
         if expected_vid.as_deref() != Some(done.video_id.as_str())
             || done.auth_epoch != self.ytm.auth_epoch
         {

@@ -11,7 +11,7 @@ import 'package:azurose/core/actions/playlist_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_controller.dart';

@@ -19,7 +19,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/platform/wallpaper_accent.dart';
 import 'package:azurose/core/state/accent_source.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -211,7 +211,19 @@ final class AppThemeController extends Notifier<AppThemeState> {
   @override
   AppThemeState build() {
     ref.onDispose(() => _disposed = true);
-    ref.listen<ProjectionState>(projectionProvider, _onProjection);
+    // Select only the theme-relevant snapshot fields so queue edits, scans,
+    // play/pause and notices never wake the theme controller.
+    ref.listen<(AccentState?, String?, bool?, int?)>(
+      projectionProvider.select(
+        (ProjectionState s) => (
+          s.snapshot?.platform.accent,
+          s.snapshot?.playback.current?.key,
+          s.snapshot?.platform.systemDark,
+          s.snapshot?.settingsGeneration,
+        ),
+      ),
+      (_, _) => _onProjection(ref.read(projectionProvider).snapshot),
+    );
     ref.listen<AccentSource?>(accentSourceProvider, _onAccentSource);
     ref.listen<WallpaperAccentState>(
       wallpaperAccentProvider,
@@ -223,7 +235,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
     scheduleMicrotask(() {
       if (!_disposed) {
         _onAccentSource(null, ref.read(accentSourceProvider));
-        _onProjection(null, ref.read(projectionProvider));
+        _onProjection(ref.read(projectionProvider).snapshot);
       }
     });
     return AppThemeState.fromSetup(_initial);
@@ -236,7 +248,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
   }
 
   void _onAccentSource(AccentSource? previous, AccentSource? next) {
-    final AppSnapshot? snapshot = ref.read(snapshotProvider);
+    final AppSnapshot? snapshot = ref.read(projectionProvider).snapshot;
     final AccentSource effective = AccentSource.resolve(
       override: next,
       accentFromCover: state.accentFromCover,
@@ -275,8 +287,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
     }
   }
 
-  void _onProjection(ProjectionState? previous, ProjectionState next) {
-    final AppSnapshot? snapshot = next.snapshot;
+  void _onProjection(AppSnapshot? snapshot) {
     if (snapshot == null) {
       return;
     }
@@ -317,7 +328,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
       if (_disposed) {
         return;
       }
-      final AppSnapshot? snapshot = ref.read(snapshotProvider);
+      final AppSnapshot? snapshot = ref.read(projectionProvider).snapshot;
       final AccentSource? override = ref.read(accentSourceProvider);
       final AccentSource effective = AccentSource.resolve(
         override: override,
@@ -367,17 +378,21 @@ final class EnableAnimationsController extends Notifier<bool> {
   @override
   bool build() {
     ref.onDispose(() => _disposed = true);
-    ref.listen<ProjectionState>(projectionProvider, _onProjection);
+    ref.listen<int?>(
+      projectionProvider.select(
+        (ProjectionState s) => s.snapshot?.settingsGeneration,
+      ),
+      (_, int? generation) => _onSettingsGeneration(generation),
+    );
     scheduleMicrotask(() {
       if (!_disposed) {
-        _onProjection(null, ref.read(projectionProvider));
+        _onSettingsGeneration(ref.read(projectionProvider).snapshot?.settingsGeneration);
       }
     });
     return true;
   }
 
-  void _onProjection(ProjectionState? previous, ProjectionState next) {
-    final int? generation = next.snapshot?.settingsGeneration;
+  void _onSettingsGeneration(int? generation) {
     if (generation == null || generation == _handledSettingsGeneration) {
       return;
     }

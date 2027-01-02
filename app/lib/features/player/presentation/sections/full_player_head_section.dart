@@ -15,9 +15,9 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
-import 'package:azurose/features/player/presentation/widgets/expressive_icon_morph.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
-import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/expressive_icon_morph.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/output_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/stream_spec_chip.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Title/artist/like + chips (+ transport when [includeTransport]).

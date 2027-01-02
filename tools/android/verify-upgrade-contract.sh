@@ -33,14 +33,10 @@ SELF_TEST_TMP=""
 # Paths relative to a repository root.
 APP_BUILD="app/android/app/build.gradle.kts"
 APP_PUBSPEC="app/pubspec.yaml"
-LEGACY_BUILD="legacy/android/android/app/build.gradle.kts"
 WORKFLOW=".github/workflows/android.yml"
-LEGACY_WORKFLOW=".github/workflows/legacy-android-release.yml"
 PLUGIN="packages/azurose_platform/android/src/main/kotlin/dev/okarin/azurose/platform/AzurosePlatformPlugin.kt"
 SERVICE="packages/azurose_platform/android/src/main/kotlin/dev/okarin/azurose/playback/AzuroseMediaService.kt"
 CURRENT_COVER="packages/azurose_platform/android/src/main/kotlin/dev/okarin/azurose/playback/CoverProvider.kt"
-LEGACY_APP="legacy/android/android/app/src/main/kotlin/dev/okarin/azurose/app/AzuroseApp.kt"
-LEGACY_COVER="legacy/android/android/app/src/main/kotlin/dev/okarin/azurose/playback/CoverProvider.kt"
 CORE_LIBRARY="crates/azurose-core/src/library.rs"
 CORE_COLLECTIONS="crates/azurose-core/src/collections.rs"
 CORE_STATS="crates/azurose-core/src/stats.rs"
@@ -221,8 +217,8 @@ scan_contract() {
   local root=$1
   CURRENT_ROOT="$root"
   local required_files=(
-    "$APP_BUILD" "$APP_PUBSPEC" "$LEGACY_BUILD" "$WORKFLOW" "$LEGACY_WORKFLOW"
-    "$PLUGIN" "$SERVICE" "$CURRENT_COVER" "$LEGACY_APP" "$LEGACY_COVER"
+    "$APP_BUILD" "$APP_PUBSPEC" "$WORKFLOW"
+    "$PLUGIN" "$SERVICE" "$CURRENT_COVER"
     "$CORE_LIBRARY" "$CORE_COLLECTIONS" "$CORE_STATS" "$CORE_SETTINGS"
     "$CORE_SESSION" "$CORE_LISTENS" "$CORE_PATHS"
   )
@@ -236,17 +232,12 @@ scan_contract() {
   (( missing == 0 )) || return 0
 
   local cur_build="$root/$APP_BUILD"
-  local legacy_build="$root/$LEGACY_BUILD"
   local workflow="$root/$WORKFLOW"
-  local legacy_workflow="$root/$LEGACY_WORKFLOW"
   local plugin="$root/$PLUGIN"
   local service="$root/$SERVICE"
   local cur_cover="$root/$CURRENT_COVER"
-  local legacy_app="$root/$LEGACY_APP"
-  local legacy_cover="$root/$LEGACY_COVER"
 
   check_build_file "$cur_build" "Flutter app build"
-  check_build_file "$legacy_build" "legacy app build"
 
   # --- versionCode scheme (§10.2) and V-13 override --------------------------------
   local cur_flat
@@ -336,13 +327,8 @@ scan_contract() {
     fi
   fi
 
-  # --- Data dir wiring (§10.3) -----------------------------------------------------
-  local legacy_app_flat plugin_flat service_flat
-  legacy_app_flat=$(flat_file "$legacy_app")
-  require_re "$legacy_app" "app-dir" 'AzuroseEngine' \
-    'AzuroseEngine\(filesDir\.absolutePath\)' \
-    "legacy Application must construct the engine with filesDir.absolutePath" "$legacy_app_flat"
-
+  # --- Data dir wiring (§10.3; frozen 1.0.1 contract used filesDir & covers/) ------
+  local plugin_flat service_flat
   plugin_flat=$(flat_file "$plugin")
   require_re "$plugin" "app-dir" 'engineInit' \
     'engineInit\((appContext|context)\.filesDir\.absolutePath, backend\)' \
@@ -366,17 +352,9 @@ scan_contract() {
   fi
 
   local cover_flat
-  cover_flat=$(flat_file "$legacy_cover")
-  require_re "$legacy_cover" "app-dir" 'COVERS_DIR' \
-    'File\(ctx\.filesDir, COVERS_DIR\)' \
-    "legacy CoverProvider must serve covers from ctx.filesDir/covers" "$cover_flat"
-  require_re "$legacy_cover" "app-dir" 'COVERS_DIR =' \
-    'const val COVERS_DIR = "covers"' \
-    "legacy COVERS_DIR must be \"covers\"" "$cover_flat"
-
   cover_flat=$(flat_file "$cur_cover")
   require_re "$cur_cover" "app-dir" 'COVERS_DIR' \
-    'File\(ctx\.filesDir, COVERS_DIR\)' \
+    'File\(ctx\.filesDir, (COVERS_DIR|dirName)\)' \
     "Flutter CoverProvider must serve covers from ctx.filesDir/covers" "$cover_flat"
   require_re "$cur_cover" "app-dir" 'COVERS_DIR =' \
     'const val COVERS_DIR = "covers"' \
@@ -414,7 +392,7 @@ scan_contract() {
     local relpath=${secret_artifact#"$root"/}
     emit "$relpath" 1 "signing-secret" \
       "keystore / key.properties files must never be committed to the repository"
-  done < <(find "$root/app/android" "$root/legacy/android/android" "$root/tools/android" \
+  done < <(find "$root/app/android" "$root/tools/android" \
     -type f \( -name '*.p12' -o -name '*.jks' -o -name '*.keystore' -o -name 'key.properties' \) \
     -print0 2>/dev/null)
 
@@ -510,11 +488,11 @@ scan_contract() {
     done
   fi
 
-  # No literal values in the signing-secret env slots of either workflow.
+  # No literal values in the signing-secret env slots of the workflow.
   local literal_secret
   literal_secret=$(grep -nE -- \
     '^[[:space:]]*(KEYSTORE_B64|KEYSTORE_PASS|KEYSTORE_ALIAS|KEY_PASS|AZUROSE_KEYSTORE_PASSWORD|AZUROSE_KEY_ALIAS|AZUROSE_KEY_PASSWORD)[[:space:]]*:[[:space:]]*[^$[:space:]]' \
-    "$workflow" "$legacy_workflow" || true)
+    "$workflow" || true)
   if [[ -n $literal_secret ]]; then
     while IFS=: read -r file line _rest; do
       [[ -z $file ]] && continue
@@ -523,24 +501,14 @@ scan_contract() {
     done <<<"$literal_secret"
   fi
 
-  # The frozen legacy release workflow uses the same four secret names (same keystore).
-  local legacy_secret_var
-  for legacy_secret_var in \
-    ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-    if ! grep -Fq "secrets.$legacy_secret_var" "$legacy_workflow"; then
-      emit "$LEGACY_WORKFLOW" "$(line_for_key "$legacy_workflow" 'secrets\.')" "ci-signing" \
-        "legacy release workflow must keep the shared secret name $legacy_secret_var"
-    fi
-  done
-
   return 0
 }
 
 make_fixture() {
   local dest=$1
   local files=(
-    "$APP_BUILD" "$APP_PUBSPEC" "$LEGACY_BUILD" "$WORKFLOW" "$LEGACY_WORKFLOW"
-    "$PLUGIN" "$SERVICE" "$CURRENT_COVER" "$LEGACY_APP" "$LEGACY_COVER"
+    "$APP_BUILD" "$APP_PUBSPEC" "$WORKFLOW"
+    "$PLUGIN" "$SERVICE" "$CURRENT_COVER"
     "$CORE_LIBRARY" "$CORE_COLLECTIONS" "$CORE_STATS" "$CORE_SETTINGS"
     "$CORE_SESSION" "$CORE_LISTENS" "$CORE_PATHS"
   )
@@ -600,8 +568,8 @@ self_test() {
   expect_rule "a raised Flutter minSdk" "sdk" "$(scan_contract "$dir")"
 
   dir=$(new_case wrong-targetsdk)
-  sed -i 's/targetSdk = 35/targetSdk = 36/' "$dir/$LEGACY_BUILD"
-  expect_rule "a changed legacy targetSdk" "sdk" "$(scan_contract "$dir")"
+  sed -i 's/targetSdk = 35/targetSdk = 36/' "$dir/$APP_BUILD"
+  expect_rule "a changed Flutter targetSdk" "sdk" "$(scan_contract "$dir")"
 
   dir=$(new_case missing-debug-suffix)
   sed -i '/applicationIdSuffix = "\.dev"/d' "$dir/$APP_BUILD"
@@ -622,10 +590,6 @@ self_test() {
   dir=$(new_case service-wrong-dir)
   sed -i 's/engineInit(filesDir\.absolutePath, backend)/engineInit(cacheDir.absolutePath, backend)/' "$dir/$SERVICE"
   expect_rule "service engineInit using cacheDir" "app-dir" "$(scan_contract "$dir")"
-
-  dir=$(new_case legacy-wrong-dir)
-  sed -i 's/AzuroseEngine(filesDir\.absolutePath)/AzuroseEngine(cacheDir.absolutePath)/' "$dir/$LEGACY_APP"
-  expect_rule "legacy engine constructor using cacheDir" "app-dir" "$(scan_contract "$dir")"
 
   dir=$(new_case renamed-store)
   sed -i 's/join("library\.json")/join("library2.json")/' "$dir/$CORE_LIBRARY"

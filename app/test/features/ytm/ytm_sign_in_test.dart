@@ -215,4 +215,102 @@ void main() {
     expect(find.text("Can't reach YouTube Music"), findsOneWidget);
     expect(find.textContaining('SECRETFAIL'), findsNothing);
   });
+
+  testWidgets(
+    'Windows uses embedded WebView2 sign-in and forwards its cookie header',
+    (WidgetTester tester) async {
+      const String cookie =
+          'SAPISID=WINSECRET; __Secure-3PAPISID=WINSECRET2';
+      final List<MethodCall> platformCalls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        AndroidPlatform.channel,
+        (MethodCall call) async {
+          platformCalls.add(call);
+          if (call.method == 'signInYtm') {
+            return cookie;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          AndroidPlatform.channel,
+          null,
+        ),
+      );
+
+      final FakeBridge bridge = await pumpYtm(
+        tester,
+        capabilities: const PlatformCapabilities(HostOs.windows),
+        configure: (FakeBridge b) => b.ytmFeedResult = ytmHomeFeed,
+      );
+      await _openSignIn(tester);
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'ytmDetectBrowsers'),
+        isEmpty,
+      );
+      expect(find.text('Sign in with YouTube Music'), findsOneWidget);
+      expect(find.text('Import cookies.txt'), findsOneWidget);
+      expect(find.text('Paste Cookie header'), findsOneWidget);
+
+      await tester.tap(find.text('Sign in with YouTube Music'));
+      await tester.pumpAndSettle();
+      expect(
+        platformCalls.map((MethodCall c) => c.method),
+        contains('signInYtm'),
+      );
+      expect(
+        bridge.calls
+            .singleWhere((BridgeCall c) => c.name == 'ytmImportCookiesHeader')
+            .argument,
+        cookie,
+      );
+      expect(find.textContaining('WINSECRET'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Windows WebView2 unavailable shows an error while keeping cookie fallbacks',
+    (WidgetTester tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        AndroidPlatform.channel,
+        (MethodCall call) async {
+          if (call.method == 'signInYtm') {
+            throw PlatformException(
+              code: 'webview2_unavailable',
+              message: 'Microsoft Edge WebView2 Runtime is not installed.',
+            );
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          AndroidPlatform.channel,
+          null,
+        ),
+      );
+
+      final FakeBridge bridge = await pumpYtm(
+        tester,
+        capabilities: const PlatformCapabilities(HostOs.windows),
+        configure: (FakeBridge b) => b.ytmFeedResult = ytmHomeFeed,
+      );
+      await _openSignIn(tester);
+      await tester.tap(find.text('Sign in with YouTube Music'));
+      await tester.pumpAndSettle();
+      expect(
+        bridge.calls.where((BridgeCall c) => c.name == 'ytmImportCookiesHeader'),
+        isEmpty,
+      );
+      expect(find.byType(YtmSignInDialog), findsOneWidget);
+      expect(find.text('Not available on this device'), findsOneWidget);
+      expect(
+        find.text("This action isn't supported in YouTube Music here."),
+        findsOneWidget,
+      );
+      expect(find.text('Import cookies.txt'), findsOneWidget);
+      expect(find.text('Paste Cookie header'), findsOneWidget);
+    },
+  );
 }

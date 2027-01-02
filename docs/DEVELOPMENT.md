@@ -1,16 +1,9 @@
 # Azurose — Development guide
 
-> **Migration status (G1, 2026-12-12; WP4.1 bridge; WP6.1 USB crate):** the iced app (`azurose-app`) moved to
-> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has nine crates
-> (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
-> `azurose-online`, `azurose-platform-linux`, `azurose-usb`). Everything below about the iced app,
-> `cargo build -p azurose-app` and the iced `AZUROSE_SHOT` harness applies to a checkout of the tag
-> `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app` (paths below use its new location,
-> `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`), and
-> `packaging/linux/*` now packages the Flutter bundle (§4).
-
 > Tracked in git (public repository): no secrets or personal paths. Covers building, testing, CI, packaging, the
-> `AZUROSE_SHOT` screenshot harness and debugging. Architecture lives in `docs/Architect.md`; agent rules in `AGENTS.md`.
+> `AZUROSE_SHOT` screenshot harness, and debugging for Azurose 2.0 (Flutter + Rust across Linux, Windows, Android, and iOS).
+> Architecture lives in [`docs/Architect.md`](Architect.md); contributor & agent rules in [`Guideline.md`](../Guideline.md) and [`AGENTS.md`](../AGENTS.md).
+> Frozen 1.0 releases are preserved in git history under tags `legacy-desktop-1.0.0` (iced) and `legacy-android-1.0.1` (Compose).
 
 ---
 
@@ -18,32 +11,23 @@
 
 | Need | Why |
 |---|---|
-| Rust ≥ 1.89 (edition 2024) | MSRV in `Cargo.toml` (`material-colors` stays on 0.4 because 0.5 needs 1.97) |
-| `pkg-config`, `clang` / `libclang` | `pipewire-sys` / `libspa-sys` run bindgen |
-| PipeWire headers (`libpipewire-0.3-dev`, `libspa-0.2-dev`; Arch: `pipewire`) | `pipewire-bridge` feature |
-| `libmpv`, `libasound` | loaded at **runtime** (`libloading`); install the `-dev` packages too if tests should find them |
-| Wayland / X11 / xkbcommon / D-Bus dev files | winit, iced, zbus (CI installs `libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libdbus-1-dev`) |
-| Flutter 3.50.3 / Dart 3.14.3 | the app in `app/` and the Dart half of the bridge (`flutter_rust_bridge_codegen` shells out to `dart`) |
-| `flutter_rust_bridge_codegen` 2.13.0 | regenerates the bridge bindings; must match the Rust and Dart `flutter_rust_bridge` pins exactly |
+| Rust ≥ 1.89 (edition 2024; workspace pins `1.99.1`) | MSRV in `Cargo.toml` (`material-colors` stays on 0.4 because 0.5 needs 1.97) |
+| `cmake`, `ninja`, `pkg-config`, `clang` / `libclang` | Flutter Linux build, Cargokit, `pipewire-sys` / `libspa-sys` / `rquickjs-sys` bindgen |
+| GTK 3, PipeWire, D-Bus dev headers (`libgtk-3-dev`, `libpipewire-0.3-dev`, `libspa-0.2-dev`, `libdbus-1-dev`) | Flutter Linux runner, `pipewire-bridge`, MPRIS2/portals |
+| `libmpv`, `libasound` (`libmpv-dev`, `libasound2-dev`) | Loaded at **runtime** (`libloading`); `-dev` packages ensure runtime/test linking finds the `.so` |
+| Flutter 3.50.3 / Dart 3.14.3 | The Flutter app in `app/` and the Dart half of the bridge (`flutter_rust_bridge_codegen` shells out to `dart`) |
+| `flutter_rust_bridge_codegen` 2.13.0 | Regenerates the bridge bindings; must match the Rust and Dart `flutter_rust_bridge` pins exactly |
 
 ---
 
 ## 2. Build, test, lint
 
 ```bash
-cargo build -p azurose-app                     # debug binary: target/debug/azurose
-cargo run -p azurose-app                       # run it
-cargo test --workspace                         # unit tests (never touch ~/.azurose)
-cargo clippy --workspace --all-targets         # repeat with --all-features and --no-default-features
-cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, panic=unwind
-```
-
-The iced binary is legacy (§8); for the new engine use `azurose-cli`:
-
-```bash
-cargo run -p azurose-cli -- --help
-cargo test -p azurose-cli                      # silent backend, generated WAV fixtures, no audio
-cargo clippy -p azurose-cli --all-targets -- -D warnings
+cargo test --workspace --locked                # Rust unit & integration tests (never touch ~/.azurose)
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
+cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
+cargo run -p azurose-cli -- --help             # headless engine host
 ```
 
 ### Flutter bridge (`azurose-bridge`)
@@ -143,6 +127,28 @@ cargo clippy --target aarch64-apple-ios -p azurose-bridge --locked -- -D warning
 cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
 ```
 
+Windows (`app/windows/`, P8) targets `x86_64-pc-windows-msvc` only (D-34). Prerequisites on
+Windows: Visual Studio Build Tools (Desktop development with C++ workload + VC++ Redistributable
+CRT), Flutter 3.50.3, Rust MSVC (`rust-toolchain.toml`), 7-Zip, and Inno Setup 6.3+ for the
+installer. `app/windows/CMakeLists.txt` compiles the Win32 runner with `/W4 /WX` and
+`_HAS_EXCEPTIONS=0`, while `app/windows/runner/CMakeLists.txt` links `WebView2Loader.dll.lib`
+from the SHA-256-verified `Microsoft.Web.WebView2` NuGet SDK (`app/windows/.webview2-sdk`,
+optional for local builds without embedded YTM sign-in). Runtime audio uses a pinned GPL-3.0
+`libmpv-2.dll` from `shinchiro/mpv-winbuild-cmake` (SHA-256 verified in
+`.github/workflows/windows.yml`, V-09).
+
+```powershell
+# Build Windows x64 release bundle (compiles azurose_bridge.dll via Cargokit release-ffi):
+cd app
+flutter build windows --release --split-debug-info=build/debug-info
+cd ..
+
+# Package portable ZIP + unsigned Inno Setup installer + SHA256SUMS.txt (bundles app-local VC++ DLLs):
+pwsh -File packaging\windows\package.ps1 -DistDir dist\windows
+```
+
+Manual hardware & WinBoat verification checklist lives in [`WINDOWS_TEST_CHECKLIST.md`](WINDOWS_TEST_CHECKLIST.md).
+
 - **Version codes.** With `--split-per-abi` the app build script overrides Flutter's per-ABI
   versionCode scheme with the legacy multi-APK formula `base * 10 + offset` (universal 0,
   x86_64 1, arm64-v8a 2; base from `-PversionCode` or pubspec). Non-split builds keep the
@@ -163,10 +169,11 @@ cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
   secret / CI dispatch-only signing hygiene. The manual 1.0.1 → 2.0.0 upgrade runbook is below.
 - **Automated real-device smoke test (`tools/android/test-on-device.sh`):** downloads the
   matching-ABI APK from `android.yml` CI (or installs a local `--apk`), mutes `STREAM_MUSIC`
-  to `0` before waking, wakes/dismisses a non-secure lockscreen, installs via `adb install -r -t`,
+  to `0` before waking, wakes/dismisses a non-secure lockscreen, holds the screen on across all
+  power sources (`stay_on_while_plugged_in=7`), installs via `adb install -r -t`,
   runs a cold-start + logcat crash check + screenshot (or a custom command after `--`, or `--perf`
-  for `tools/perf/android-measure.sh`), and always force-stops the app, keeps media muted, and puts
-  the screen back to sleep (`KEYCODE_SLEEP`) in an `EXIT` trap:
+  for `tools/perf/android-measure.sh`), and always force-stops the app, keeps media muted, restores
+  the stay-on setting, and puts the screen back to sleep (`KEYCODE_SLEEP`) in an `EXIT` trap:
   ```bash
   tools/android/test-on-device.sh --self-test               # offline helper check
   tools/android/test-on-device.sh                           # CI APK -> mute -> wake -> smoke -> sleep
@@ -203,17 +210,18 @@ cargo check --target aarch64-apple-ios-sim -p azurose-bridge --locked
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
   build (**no features**) and each platform crate enables what it uses. `azurose-audio-mpv` and
   `azurose-audio-linux` default to `pipewire-bridge`, `azurose-platform-linux` to `tray` and
-  `portal`, `azurose-engine` to `rg-scan` (it enables core's `fs-watch` and
-  `rg-scan`; it depends only on core and `azurose-online`, never on an audio or platform crate), and `azurose-online` to no features (`ytm` is
-  opt-in until P10).
+  `portal`, `azurose-engine` to `rg-scan` (it enables core's `fs-watch` on desktop targets only
+  and `rg-scan`; it depends only on core and `azurose-online`, never on an audio or platform crate),
+  and `azurose-online` to no features (`ytm` is off by default in the crate and enabled by
+  `azurose-bridge`, with runtime `ytm_enabled` defaulting to `false`).
 
   | Feature | Crate | Enables |
   |---|---|---|
-  | `fs-watch` | `azurose-core` | Folder watcher (`notify` + `tokio`), `watcher.rs` |
+  | `fs-watch` | `azurose-core` | Folder watcher (`notify` + `tokio`), `watcher.rs` (desktop targets only in `azurose-engine`) |
   | `dsd` | `azurose-core` | DSF/DFF probing and DSD→PCM conversion |
   | `rg-scan` | `azurose-core` | In-process Symphonia decoding for ReplayGain (`replaygain::decode`) |
   | `fd-io` | `azurose-core` | tag_writer fd backend (Android SAF / iOS security scope) and the ReplayGain apply fd path; scratch files are `.tag-work.*`, `.tag-backup.*` (both swept after one hour) and `.tag-keep.*` (a failed restore's kept original, never swept) |
-  | `ytm` | `azurose-online` | YouTube Music code bubble (off until P10; the settings contract types stay in every core build) |
+  | `ytm` | `azurose-online` | YouTube Music code bubble (off by default in crate; enabled by `azurose-bridge`, runtime `ytm_enabled` defaults to `false`; settings contract types stay in every core build) |
   | `pipewire-bridge` | `azurose-audio-mpv`, `azurose-audio-linux` | PipeWire virtual volume bridge sink for Direct ALSA mode |
   | `tray`, `portal` | `azurose-platform-linux` | StatusNotifierItem tray (`ksni`) and XDG Desktop Portals (`ashpd`) |
 
@@ -517,6 +525,20 @@ python3 tools/perf/check_budgets.py --summary /tmp/azurose-perf/idle.summary
   measurement. `python3 tools/perf/check_budgets.py --self-test` checks the checker itself.
 - `tools/perf/README.md` documents the scripts in full; `baselines.md` holds the P1 baselines.
 
+On **Windows (WP8.6)**, `tools/perf/windows-measure.ps1` mirrors `linux-measure.sh` (Private
+Bytes, Working Set, CPU % of one core, max threads, and `AZUROSE_PERF_LOG` / `-WaitFirstWindow`
+startup) and `tools/perf/check_budgets.py --platform windows` checks the `"windows"` section of
+`tools/perf/budgets.json`:
+
+```powershell
+$env:AZUROSE_APPDIR = "$env:TEMP\azurose-perf-scratch"
+pwsh -File tools\perf\windows-measure.ps1 `
+  -Command app\build\windows\x64\runner\Release\azurose.exe `
+  -Label win-idle -Duration 60 `
+  -Out "$env:TEMP\win-idle.csv" -Summary "$env:TEMP\win-idle.summary"
+python tools\perf\check_budgets.py --platform windows --summary "$env:TEMP\win-idle.summary"
+```
+
 ### `azurose-cli` (headless engine harness)
 
 `crates/azurose-cli` is a small host for `azurose-engine`: it builds the backend
@@ -666,6 +688,7 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 | `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `changes` (computes the frb-relevant diff), `structure` (§3.8 checks plus every checker self-test), `frb-codegen` (the stale-bindings check; only when `changes` says the mirrored crates, generated Dart, codegen config or `tools/ci/**` changed), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
 | `android.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/android/**` or the workflow itself; `workflow_dispatch` | `rust-android` (cargo-ndk clippy/check of `azurose-bridge` for both ABIs), `plugin-tests` (`testDebugUnitTest` in `packages/azurose_platform/android`), `apk` (`flutter test`, then split-per-ABI APKs built unsigned and signed afterwards with `apksigner` — `workflow_dispatch` only, from the `ANDROID_*` secrets, which never enter the build; push/PR runs are debug-signed; the verify step asserts the `base*10+{0,1,2}` versionCodes with `aapt2` and, on signed builds, `base*10 > 22` plus the signer certificate SHA-256; artifact `azurose-release-apks`/`azurose-debug-apk` kept 14 days). No emulator job yet (documented TODO in the workflow; needs the WP6.5 integration tests) |
 | `ios.yml` | push to `dev`, `phase/p9`, `p9/**` or `v*` tags, PR to `dev`/`phase/p9`, or `workflow_dispatch` (paths `app/**`, `packages/**`, `crates/**`, Cargo/rust-toolchain/frb config, `tools/ios/**`, the workflow) | `rust-ios` (pinned Rust toolchain + iOS device/simulator targets; clippy `aarch64-apple-ios`, check `aarch64-apple-ios-sim`, and asserts YTM stays default-off on iOS per D-24/WP10.3), `ipa` (Flutter 3.50.3 + CocoaPods, `flutter build ios --release --no-codesign`, packages and verifies `Payload/Runner.app` into `Azurose-<version>-ios-unsigned.ipa`, uploads it for 14 days; see `docs/IOS_SIDELOAD.md`) |
+| `windows.yml` | push to `main`, `dev`, `phase/**`, `p8/**` or `v*` tags, PR to `main`/`dev`/`phase/**` (Windows-relevant `app/**`, `packages/**`, `crates/**`, `packaging/windows/**`, Windows perf files), or `workflow_dispatch` | single `windows-latest` job: MSVC `cargo clippy -- -D warnings` & `cargo test` across all 6 Windows crates (`azurose-core`, `azurose-audio-mpv`, `azurose-platform-windows`, `azurose-online`, `azurose-engine`, `azurose-bridge`), SHA-256-verified WebView2 SDK + `flutter build windows --release --split-debug-info=build/debug-info` (Cargokit `release-ffi`), SHA-256-verified GPL-3.0 `libmpv-2.dll` + V-09 licenses, `packaging/windows/package.ps1` (portable ZIP + unsigned Inno Setup installer + byte-verified LF/no-BOM `SHA256SUMS.txt`), `windows-measure.ps1` AST/safety/smoke check + `check_budgets.py --self-test`, uploads `azurose-windows-x64` & `azurose-windows-x64-dist` (14 days) |
 
 `frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7 because regenerating the bindings
 needs the Flutter/Dart SDK, so it belongs with the Flutter jobs. `rust.yml` no longer runs it and
@@ -695,7 +718,18 @@ had them:
 
 ---
 
-## 4. Packaging (`packaging/linux/`)
+## 4. Packaging (`packaging/linux/` & `packaging/windows/`)
+
+### Windows (`packaging/windows/`, WP8.5)
+
+| File | Does |
+|---|---|
+| `package.ps1` | stages the Flutter Windows release bundle, copies app-local Visual C++ Runtime DLLs (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`, …) from VS Build Tools, builds `dist/windows/azurose-<version>-windows-x64.zip`, invokes Inno Setup 6.3+ (`ISCC.exe`) for `azurose-<version>-windows-x64-setup.exe`, and emits LF no-BOM `SHA256SUMS.txt`. |
+| `azurose.iss` | Inno Setup 6.3+ script (`x64compatible`, fixed `AppId`, `PrivilegesRequired=lowest` with optional admin override, `[InstallDelete]` pruning stale `data\flutter_assets` on upgrades, never deleting `%APPDATA%\Azurose`). |
+| `LICENSES.txt` / `LICENSE-GPL-3.0.txt` | third-party redistribution notices covering Azurose (EUPL-1.2), pinned `shinchiro/mpv-winbuild-cmake` `libmpv-2.dll` (GPL-3.0, V-09), app-local VC++ Runtime DLLs, and `WebView2Loader.dll`. |
+| `README.md` | SmartScreen ("More info → Run anyway") instructions for unsigned releases, SHA-256 verification, and local build steps. |
+
+### Linux (`packaging/linux/`)
 
 | Script | Does |
 |---|---|

@@ -17,6 +17,7 @@ impl TempDir {
             std::env::temp_dir().join(format!("retro-test-{label}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).expect("create test temp dir");
+        let path = crate::paths::canonicalize_clean(&path).unwrap_or(path);
         Self(path)
     }
 
@@ -105,7 +106,7 @@ impl TestEnv {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("app")).expect("mkdir app");
         fs::create_dir_all(root.join("music")).expect("mkdir music");
-        let root = fs::canonicalize(&root).expect("canonicalize");
+        let root = crate::paths::canonicalize_clean(&root).expect("canonicalize");
         let app_dir = root.join("app");
         let music = root.join("music");
         Self {

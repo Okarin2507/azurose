@@ -25,6 +25,7 @@ class CoverImage extends StatelessWidget {
     this.placeholderIcon = AzuroseIcons.album,
     this.fit = BoxFit.cover,
     this.decodeExtent,
+    this.maxCacheWidth,
     super.key,
   });
 
@@ -46,6 +47,10 @@ class CoverImage extends StatelessWidget {
   /// A known square-ish display extent; when set (> 0), decoding skips the
   /// [LayoutBuilder] and derives `cacheWidth` directly from this extent × DPR.
   final double? decodeExtent;
+
+  /// Exact upper bound for decoded image width in physical pixels (ignoring DPR).
+  /// Useful for heavily blurred backdrops that never benefit from high-DPR decoding.
+  final int? maxCacheWidth;
 
   /// Decode buckets for the long edge; a resize within one bucket reuses the
   /// same image, and the bucket list caps the decoded size.
@@ -86,9 +91,12 @@ class CoverImage extends StatelessWidget {
   Widget build(BuildContext context) {
     final String? file = path;
     final double? extent = decodeExtent;
+    final int? cappedWidth = maxCacheWidth;
     final Widget image;
     if (file == null || file.isEmpty) {
       image = _Placeholder(letter: letter, icon: placeholderIcon);
+    } else if (cappedWidth != null && cappedWidth > 0) {
+      image = _decoded(context, file, cappedWidth.toDouble());
     } else if (extent != null && extent > 0) {
       final double dpr = MediaQuery.devicePixelRatioOf(context);
       image = _decoded(context, file, extent * dpr);

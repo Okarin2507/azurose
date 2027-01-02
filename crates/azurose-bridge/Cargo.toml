@@ -66,6 +66,12 @@ symphonia.workspace = true
 azurose-audio-mpv = { workspace = true, features = ["pipewire-bridge"] }
 azurose-platform-linux = { workspace = true, features = ["tray", "portal"] }
 
+# Windows desktop host: libmpv with WASAPI shared + exclusive (WP8.2) and Windows OS integration
+# (SMTC, tray, single instance, COM pickers, theme watcher; WP8.3).
+[target.'cfg(target_os = "windows")'.dependencies]
+azurose-audio-mpv = { workspace = true, default-features = false }
+azurose-platform-windows.workspace = true
+
 # The frb macro emits `cfg(frb_expand)` for the codegen pass; without the check-cfg entry every
 # build warns.
 [lints.rust]

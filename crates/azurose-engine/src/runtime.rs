@@ -236,10 +236,16 @@ impl Engine {
         // host must point it here before the coordinator loads anything.
         azurose_core::CoverPaths::set_app_dir(app_dir.clone());
 
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let mut rt_builder = tokio::runtime::Builder::new_multi_thread();
+        rt_builder
             .worker_threads(3)
             .thread_name("azurose-rt")
-            .enable_all()
+            .enable_all();
+        // Windows defaults OS thread stacks to 1 MiB (vs 8 MiB on Linux); give
+        // blocking tasks (TLS, deep Innertube JSON, scans) headroom.
+        #[cfg(windows)]
+        rt_builder.thread_stack_size(4 * 1024 * 1024);
+        let runtime = rt_builder
             .build()
             .expect("building the azurose-rt runtime");
 
@@ -250,25 +256,10 @@ impl Engine {
         let feed = FeedCell::new();
         let (closed_tx, closed) = watch::channel(false);
         let handle = runtime.handle().clone();
-        // Read (without consuming) the latch before Tokio's handlers exist. A signal that lands
-        // between this read and the registration is the only one Tokio and the latch can both
-        // see; the coordinator drains that duplicate. A signal already latched here is *not*
-        // drained, so a genuine second SIGTERM during startup still force-exits.
-        let early_before_streams = crate::early_signal::early_shutdown_signal();
-        let mut signals = {
+        let signals = {
             let _guard = handle.enter();
-            crate::coordinator::ShutdownSignals {
-                sigterm: crate::coordinator::unix_signal(
-                    tokio::signal::unix::SignalKind::terminate(),
-                ),
-                sigint: crate::coordinator::unix_signal(
-                    tokio::signal::unix::SignalKind::interrupt(),
-                ),
-                early: None,
-                early_before_streams,
-            }
+            crate::coordinator::ShutdownSignals::install_in_runtime()
         };
-        signals.early = crate::early_signal::take_early_shutdown_signal();
         let (platform_tx, platform_rx) = mpsc::unbounded_channel::<PlatformEvent>();
         let platform_events = PlatformEventSender::new(move |event| {
             let _ = platform_tx.send(event);

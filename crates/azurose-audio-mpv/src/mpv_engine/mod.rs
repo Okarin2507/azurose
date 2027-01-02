@@ -19,10 +19,30 @@ use events::handle_raw_message;
 /// The input and output formats of the active path (shared with the engine's backend contract).
 pub type AudioPath = azurose_core::backend::AudioPathInfo;
 
-/// Direct ALSA ids are the only ones libmpv opens exclusively; the prefix is shared with
+/// Direct ALSA ids are opened exclusively on Linux; the prefix is shared with
 /// `azurose-audio-linux` and `azurose-core`.
 pub(crate) fn is_direct_device(device: &str) -> bool {
     device.starts_with(azurose_core::backend::DIRECT_OUTPUT_PREFIX)
+}
+
+/// Windows WASAPI Exclusive ids (`wasapi-exclusive/{endpoint-guid}`).
+pub(crate) fn is_wasapi_exclusive(device: &str) -> bool {
+    device.starts_with(azurose_core::backend::WASAPI_EXCLUSIVE_OUTPUT_PREFIX)
+}
+
+/// Maps an Azurose output setting to `(mpv_audio_device, audio_exclusive)`.
+pub(crate) fn mpv_device_and_exclusive(device: &str) -> (String, bool) {
+    if let Some(endpoint_id) =
+        device.strip_prefix(azurose_core::backend::WASAPI_EXCLUSIVE_OUTPUT_PREFIX)
+    {
+        if endpoint_id.is_empty() || endpoint_id == "auto" {
+            ("auto".to_owned(), true)
+        } else {
+            (format!("wasapi/{endpoint_id}"), true)
+        }
+    } else {
+        (device.to_owned(), false)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,16 +107,22 @@ impl PlayTarget {
     fn loadfile_options(&self, start_seconds: f64) -> Option<String> {
         match self {
             Self::LocalFile(_) => None,
-            Self::HttpStream { url } => Some(format!(
-                "demuxer-readahead-secs=1800,demuxer-max-bytes=24MiB,demuxer-max-back-bytes=8MiB,{}",
-                http_header_options(url)
-            )),
+            Self::HttpStream { url } => {
+                let mut options = format!(
+                    "demuxer-readahead-secs=1800,demuxer-max-bytes=24MiB,demuxer-max-back-bytes=8MiB,demuxer-lavf-probesize=131072,demuxer-lavf-analyzeduration=0.5,cache-pause-wait=0.25,{}",
+                    http_header_options(url)
+                );
+                if start_seconds.is_finite() && start_seconds > 0.0 {
+                    options.push_str(&format!(",start={start_seconds:.3}"));
+                }
+                Some(options)
+            }
             Self::HttpStreamWithVideo {
                 video_url,
                 audio_url,
             } => {
                 let mut options = format!(
-                    "audio-files-append={},demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB,{}",
+                    "audio-files-append={},demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB,demuxer-lavf-probesize=262144,demuxer-lavf-analyzeduration=1.0,cache-pause-wait=0.35,{}",
                     quote_option_value(audio_url),
                     http_header_options(video_url)
                 );
@@ -110,7 +136,7 @@ impl PlayTarget {
 
     /// Whether `loadfile_options` already carries the start position.
     fn starts_in_options(&self) -> bool {
-        matches!(self, Self::HttpStreamWithVideo { .. })
+        matches!(self, Self::HttpStream { .. } | Self::HttpStreamWithVideo { .. })
     }
 }
 
@@ -507,6 +533,11 @@ impl MpvEngine {
     pub fn ao_for(device: &str) -> &'static str {
         if device == "null" {
             "null"
+        } else if cfg!(target_os = "windows")
+            || is_wasapi_exclusive(device)
+            || device.starts_with("wasapi/")
+        {
+            "wasapi"
         } else if is_direct_device(device) {
             "alsa"
         } else {
@@ -548,6 +579,15 @@ impl MpvEngine {
         self.replay_gain = Self::normalize_replay_gain(replay_gain.unwrap_or("no")).to_owned();
 
         let ao = Self::ao_for(&self.audio_device);
+        let (mpv_device, exclusive) = mpv_device_and_exclusive(&self.audio_device);
+        let exclusive_opt = if exclusive { "yes" } else { "no" };
+        let hwdec = if cfg!(target_os = "windows") {
+            "d3d11va-copy,auto-copy-safe"
+        } else {
+            // VA-API first: on hybrid laptops `auto-copy-safe` skips it and wakes the
+            // discrete GPU for nvdec-copy (slower to start, and costs power).
+            "vaapi-copy,auto-copy-safe"
+        };
         // AZUROSE_MPV_LOG=<file>: mpv's own verbose log, for output problems.
         let log_file = std::env::var("AZUROSE_MPV_LOG")
             .ok()
@@ -571,7 +611,8 @@ impl MpvEngine {
             ("load-context-menu", "no"),
             ("idle", "yes"),
             ("ao", ao),
-            ("audio-device", &self.audio_device),
+            ("audio-exclusive", exclusive_opt),
+            ("audio-device", &mpv_device),
             ("audio-client-name", "Azurose"),
             ("input-media-keys", "no"),
             ("media-controls", "no"),
@@ -580,9 +621,7 @@ impl MpvEngine {
             // Video, when turned on, is drawn by the app through the render API; no window
             // of mpv's own. Hardware decoding copies frames back for the software renderer.
             ("vo", "libmpv"),
-            // VA-API first: on hybrid laptops `auto-copy-safe` skips it and wakes the
-            // discrete GPU for nvdec-copy (slower to start, and costs power).
-            ("hwdec", "vaapi-copy,auto-copy-safe"),
+            ("hwdec", hwdec),
             ("audio-display", "no"),
             ("force-window", "no"),
             ("keep-open", "yes"),
@@ -603,7 +642,7 @@ impl MpvEngine {
             ("curl-max-request-size", "10MiB"),
             (
                 "stream-lavf-o",
-                "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,request_size=10485760",
+                "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5,multiple_requests=1,request_size=10485760",
             ),
             ("user-agent", FIXED_YTM_USER_AGENT),
             ("replaygain", &self.replay_gain),
@@ -852,6 +891,16 @@ impl MpvEngine {
 
 
     pub fn set_next_target(&self, next: Option<(&str, &PlayTarget)>) {
+        // Keep mpv's already-prefetched next-track demuxer buffer intact when unrelated queue
+        // updates (e.g. autoplay radio appends down-queue) re-announce the exact same next item.
+        if let Some((runtime_key, target)) = next
+            && let Ok(pn) = self.shared.prefetched_next.lock()
+            && let Some(existing) = pn.as_ref()
+            && existing.runtime_key == runtime_key
+            && existing.target == *target
+        {
+            return;
+        }
         if let Ok(mut ar) = self.shared.append_requests.lock() {
             ar.clear();
         }
@@ -956,12 +1005,14 @@ impl MpvEngine {
 
     /// The last mute written (unit tests only; without libmpv nothing else records it).
     #[cfg(test)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) fn recorded_mute(&self) -> Option<bool> {
         *self.last_mute.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Ordered test-only record of shutdown-relevant calls.
     #[cfg(test)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) fn recorded_ops(&self) -> Vec<&'static str> {
         self.test_ops
             .lock()
@@ -1003,8 +1054,10 @@ impl MpvEngine {
             *out = None;
         }
         if let Some(lib) = &self.lib {
+            let (mpv_device, exclusive) = mpv_device_and_exclusive(name);
             lib.set_property("ao", Self::ao_for(name));
-            lib.set_property("audio-device", name);
+            lib.set_property("audio-exclusive", if exclusive { "yes" } else { "no" });
+            lib.set_property("audio-device", &mpv_device);
             lib.command(0, &["ao-reload"]);
         }
     }
@@ -1055,7 +1108,12 @@ impl MpvEngine {
             let Some(name) = map.get("name").and_then(MpvValue::as_str) else {
                 continue;
             };
-            if name != "auto" && !name.starts_with("pipewire/") && !name.starts_with("pulse/") {
+            #[cfg(target_os = "windows")]
+            let accepted = name == "auto" || name.starts_with("wasapi/");
+            #[cfg(not(target_os = "windows"))]
+            let accepted =
+                name == "auto" || name.starts_with("pipewire/") || name.starts_with("pulse/");
+            if !accepted {
                 continue;
             }
             let desc = map
@@ -1216,7 +1274,7 @@ mod tests {
         assert_eq!(target.validate(), Ok(video));
         let expected_ua = format!("user-agent=%{}%{VISIONOS_USER_AGENT}", VISIONOS_USER_AGENT.len());
         let expected_cache =
-            "demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB";
+            "demuxer-readahead-secs=30,demuxer-max-bytes=20MiB,demuxer-max-back-bytes=4MiB,demuxer-lavf-probesize=262144,demuxer-lavf-analyzeduration=1.0,cache-pause-wait=0.35";
         assert_eq!(
             target.loadfile_options(0.0).as_deref(),
             Some(
@@ -1355,16 +1413,30 @@ mod tests {
     #[test]
     fn ao_selection_matches_device_type() {
         assert_eq!(MpvEngine::ao_for("null"), "null");
-        assert_eq!(MpvEngine::ao_for("alsa/hw:CARD=Pro,DEV=0"), "alsa");
-        assert_eq!(MpvEngine::ao_for("auto"), "pipewire,pulse,alsa");
-        assert_eq!(MpvEngine::ao_for("pipewire/foo"), "pipewire,pulse,alsa");
+        assert_eq!(MpvEngine::ao_for("wasapi/{0.0.0.00000000}.{abc}"), "wasapi");
+        assert_eq!(
+            MpvEngine::ao_for("wasapi-exclusive/{0.0.0.00000000}.{abc}"),
+            "wasapi"
+        );
+        if cfg!(target_os = "windows") {
+            assert_eq!(MpvEngine::ao_for("auto"), "wasapi");
+        } else {
+            assert_eq!(MpvEngine::ao_for("alsa/hw:CARD=Pro,DEV=0"), "alsa");
+            assert_eq!(MpvEngine::ao_for("auto"), "pipewire,pulse,alsa");
+            assert_eq!(MpvEngine::ao_for("pipewire/foo"), "pipewire,pulse,alsa");
+        }
     }
 
     #[test]
     fn play_target_validates_local_and_googlevideo_https_urls() {
+        let local = if cfg!(windows) {
+            r"C:\music\song.flac"
+        } else {
+            "/music/song.flac"
+        };
         assert_eq!(
-            PlayTarget::LocalFile(PathBuf::from("/music/song.flac")).validate(),
-            Ok("/music/song.flac")
+            PlayTarget::LocalFile(PathBuf::from(local)).validate(),
+            Ok(local)
         );
         assert!(PlayTarget::LocalFile(PathBuf::from("relative/song.flac"))
             .validate()

@@ -325,76 +325,75 @@ impl BackendWorker {
         // while the engine has already forgotten the fade. Cancel it for both branches here,
         // before any device changes, so the engine and the backend always agree.
         self.crossfade.cancel(&self.engine, self.volume, self.muted);
-        match &request.id {
-            azurose_core::backend::OutputId::DirectAlsa(device) => {
-                self.crossfade.shutdown_async().await;
-                self.spare_rx = None;
-                let old_bridge_rx = self.bridge_rx.take();
-                let gain = self.current.as_ref().and_then(|item| item.gain);
-                let entered = self
+        if let Some(device) = direct::accepts_output_id(&request.id).map(str::to_owned) {
+            self.crossfade.shutdown_async().await;
+            self.spare_rx = None;
+            let old_bridge_rx = self.bridge_rx.take();
+            let gain = self.current.as_ref().and_then(|item| item.gain);
+            let entered = self
+                .direct
+                .enter(
+                    &mut self.engine,
+                    &device,
+                    &request,
+                    self.dsp.replay_gain,
+                    gain,
+                )
+                .await;
+            let bridge_alive = self.direct.has_bridge();
+            let (next_bridge_rx, entered) =
+                bridge_rx_after_enter(old_bridge_rx, entered, bridge_alive);
+            self.bridge_rx = next_bridge_rx;
+            entered?;
+            self.device = device;
+            self.mode = OutputMode::Direct;
+            if !self.engine.is_running() {
+                self.start_engine().map_err(OutputError::Backend)?;
+            }
+        } else if request.id.is_direct() {
+            // A direct id declared by another platform's backend (e.g. Android `usb-direct` or
+            // Linux `alsa/hw:` via a restored backup): this backend cannot open it. The engine's
+            // startup/switch handling falls back to the system output for a refused direct request.
+            return Err(OutputError::Unsupported(
+                "this direct output belongs to another platform's backend",
+            ));
+        } else {
+            let device = request.id.as_setting().to_owned();
+            let left_direct = self.direct.is_active() || self.mode == OutputMode::Direct;
+            if left_direct {
+                let restored = self
                     .direct
-                    .enter(
-                        &mut self.engine,
-                        device,
-                        &request,
-                        self.dsp.replay_gain,
-                        gain,
-                    )
+                    .leave(&mut self.engine, &device, request.live, request.playing)
                     .await;
-                let bridge_alive = self.direct.has_bridge();
-                let (next_bridge_rx, entered) =
-                    bridge_rx_after_enter(old_bridge_rx, entered, bridge_alive);
-                self.bridge_rx = next_bridge_rx;
-                entered?;
-                self.device = device.clone();
-                self.mode = OutputMode::Direct;
-                if !self.engine.is_running() {
-                    self.start_engine().map_err(OutputError::Backend)?;
+                self.bridge_rx = None;
+                if let Some(volume) = restored.volume
+                    && (volume - self.volume).abs() > f64::EPSILON
+                {
+                    self.volume = volume;
+                    new_volume = Some(volume);
+                }
+                if let Some(muted) = restored.muted
+                    && muted != self.muted
+                {
+                    self.muted = muted;
+                    new_muted = Some(muted);
                 }
             }
-            // A direct id declared by another platform's backend (Android `usb-direct`, e.g. via
-            // a restored backup): this backend cannot open it. The engine's startup/switch
-            // handling falls back to the system output for a refused direct request.
-            azurose_core::backend::OutputId::Direct(_) => {
-                return Err(OutputError::Unsupported(
-                    "this direct output belongs to another platform's backend",
-                ));
-            }
-            azurose_core::backend::OutputId::SystemDefault
-            | azurose_core::backend::OutputId::Named(_) => {
-                let device = request.id.as_setting().to_owned();
-                if self.direct.is_active() || self.mode == OutputMode::Direct {
-                    let restored = self
-                        .direct
-                        .leave(&mut self.engine, &device, request.live, request.playing)
-                        .await;
-                    self.bridge_rx = None;
-                    if let Some(volume) = restored.volume
-                        && (volume - self.volume).abs() > f64::EPSILON
-                    {
-                        self.volume = volume;
-                        new_volume = Some(volume);
-                    }
-                    if let Some(muted) = restored.muted
-                        && muted != self.muted
-                    {
-                        self.muted = muted;
-                        new_muted = Some(muted);
-                    }
+            self.device = device;
+            self.mode = OutputMode::Shared;
+            if !self.engine.is_running() {
+                self.start_engine().map_err(OutputError::Backend)?;
+            } else {
+                self.engine.set_audio_device(&self.device);
+                self.apply_dsp_now();
+                self.apply_volume_now();
+                if left_direct && request.live && request.playing {
+                    self.engine.set_paused(false);
                 }
-                self.device = device;
-                self.mode = OutputMode::Shared;
-                if !self.engine.is_running() {
-                    self.start_engine().map_err(OutputError::Backend)?;
-                } else {
-                    self.engine.set_audio_device(&self.device);
-                    self.apply_dsp_now();
-                    self.apply_volume_now();
-                }
-                // A kept spare follows the new output instead of staying on the old device.
-                let target = self.engine_device();
-                self.crossfade.sync_device(&target);
             }
+            // A kept spare follows the new output instead of staying on the old device.
+            let target = self.engine_device();
+            self.crossfade.sync_device(&target);
         }
         Ok(OutputChange {
             status: self.status_sync(),

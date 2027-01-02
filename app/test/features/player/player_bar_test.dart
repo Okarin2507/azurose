@@ -4,12 +4,12 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/features/player/presentation/widgets/desktop_player_bar.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
-import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
-import 'package:azurose/features/player/presentation/widgets/player_overflow_menu.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/desktop_player_bar.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/output_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/player_bar.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/player_overflow_menu.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';
@@ -19,7 +19,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../../support/fake_bridge.dart';
-import '../../support/golden_harness.dart';
 import '../../support/pump_app.dart';
 
 /// A queue where next and previous are both available.
@@ -88,7 +87,7 @@ Future<void> _openLayer(WidgetTester tester) async {
 void main() {
   // The bar is a text-driven layout (labels and the output chip); Ahem inflates
   // every glyph and would measure a different row than the real fonts (§7.3).
-  setUpAll(loadGoldenFonts);
+  setUpAll(loadAppFonts);
 
   testWidgets('a position past the duration is clamped to the slider end', (
     WidgetTester tester,

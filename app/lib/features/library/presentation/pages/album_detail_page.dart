@@ -12,13 +12,13 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/platform/ios_track_support.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/state/transient_back_controller.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/application/album_tracks_controller.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';

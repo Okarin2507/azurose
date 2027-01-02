@@ -166,7 +166,7 @@ impl Coordinator {
         match library_task.await {
             Ok(Ok(albums)) => {
                 info!(albums = albums.len(), "Loaded library");
-                self.albums = albums;
+                self.set_albums(albums);
             }
             Ok(Err(err)) => {
                 warn!(error = %err, "Failed loading library");
@@ -176,11 +176,11 @@ impl Coordinator {
                     Some(NoticeCode::LibraryError),
                     vec![NoticeParam::new("error", err.to_string())],
                 );
-                self.albums = Arc::from(Vec::new());
+                self.set_albums(Arc::from(Vec::new()));
             }
             Err(err) => {
                 warn!(error = %err, "Library load task panicked");
-                self.albums = Arc::from(Vec::new());
+                self.set_albums(Arc::from(Vec::new()));
             }
         }
         self.library_generation += 1;

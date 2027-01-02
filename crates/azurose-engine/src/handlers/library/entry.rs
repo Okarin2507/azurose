@@ -24,8 +24,14 @@ impl Coordinator {
         // the running work as a full rescan over the updated folder list.
         self.adopt_library_folders();
         for f in &folders {
-            let s = f.to_string_lossy().into_owned();
-            if !self.settings.library_folders.contains(&s) {
+            let clean = azurose_core::paths::strip_windows_verbatim(f);
+            let s = clean.to_string_lossy().into_owned();
+            if !self
+                .settings
+                .library_folders
+                .iter()
+                .any(|existing| azurose_core::paths::paths_equal(Path::new(existing), &clean))
+            {
                 self.settings.library_folders.push(s);
             }
         }
@@ -71,14 +77,20 @@ impl Coordinator {
     pub(crate) fn scan_files(&mut self, paths: Vec<PathBuf>) {
         let to_scan: Vec<PathBuf> = paths
             .into_iter()
-            .filter(|p| p.is_file() && Scanner::is_audio_file(p))
+            .filter(|p| azurose_core::paths::os_fs_path(p).is_file() && Scanner::is_audio_file(p))
+            .map(|p| azurose_core::paths::strip_windows_verbatim(&p))
             .collect();
         if to_scan.is_empty() {
             return;
         }
         if self.is_scan_or_rg_busy() {
             for p in to_scan {
-                if !self.library.pending_manual_paths.contains(&p) {
+                if !self
+                    .library
+                    .pending_manual_paths
+                    .iter()
+                    .any(|q| azurose_core::paths::paths_equal(q, &p))
+                {
                     self.library.pending_manual_paths.push(p);
                 }
             }
@@ -100,12 +112,16 @@ impl Coordinator {
         let mut dirs_added = false;
         let mut to_scan = Vec::new();
         for p in paths {
-            if p.is_dir() {
-                let p = std::fs::canonicalize(&p).unwrap_or(p);
+            let fs_p = azurose_core::paths::os_fs_path(&p);
+            if fs_p.is_dir() {
+                let p = azurose_core::paths::canonicalize_clean(&p)
+                    .unwrap_or_else(|_| azurose_core::paths::strip_windows_verbatim(&p));
                 let already_covered = self.settings.library_folders.iter().any(|f| {
                     let root = Path::new(f);
-                    let root_canon = std::fs::canonicalize(root).ok();
-                    p.starts_with(root) || root_canon.is_some_and(|rc| p.starts_with(rc))
+                    let root_canon = azurose_core::paths::canonicalize_clean(root).ok();
+                    azurose_core::paths::path_starts_with(&p, root)
+                        || root_canon
+                            .is_some_and(|rc| azurose_core::paths::path_starts_with(&p, &rc))
                 });
                 if !already_covered {
                     self.settings
@@ -114,8 +130,8 @@ impl Coordinator {
                     dirs_added = true;
                 }
                 to_scan.push(p);
-            } else if p.is_file() && Scanner::is_audio_file(&p) {
-                to_scan.push(p);
+            } else if fs_p.is_file() && Scanner::is_audio_file(&p) {
+                to_scan.push(azurose_core::paths::strip_windows_verbatim(&p));
             }
         }
         if dirs_added {
@@ -128,7 +144,12 @@ impl Coordinator {
         if !to_scan.is_empty() {
             if self.is_scan_or_rg_busy() {
                 for p in to_scan {
-                    if !self.library.pending_manual_paths.contains(&p) {
+                    if !self
+                        .library
+                        .pending_manual_paths
+                        .iter()
+                        .any(|q| azurose_core::paths::paths_equal(q, &p))
+                    {
                         self.library.pending_manual_paths.push(p);
                     }
                 }

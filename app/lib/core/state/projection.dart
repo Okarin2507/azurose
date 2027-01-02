@@ -13,7 +13,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/state/projection_providers.dart';
 import 'package:azurose/core/state/projection_state.dart';
 import 'package:flutter/foundation.dart';

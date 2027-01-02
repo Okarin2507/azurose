@@ -14,7 +14,7 @@ import 'package:azurose/core/actions/action_targets.dart';
 import 'package:azurose/core/actions/catalogue_action.dart';
 import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/catalogue_menu.dart';
-import 'package:azurose/core/bridge/track_scope.dart';
+import 'package:azurose/core/bridge/models/track_scope.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';

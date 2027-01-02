@@ -28,7 +28,7 @@ import 'package:azurose/app/app.dart';
 import 'package:azurose/app/shot/shot_driver.dart';
 import 'package:azurose/app/shot/shot_plan.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';

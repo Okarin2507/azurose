@@ -68,7 +68,8 @@ impl TrackLocator {
         if root_id.is_empty() || root_id.contains(['/', '\\']) {
             return false;
         }
-        let folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+        let folder = crate::paths::canonicalize_clean(folder)
+            .unwrap_or_else(|_| folder.to_path_buf());
         open_roots_mut().insert(root_id.to_owned(), folder);
         true
     }
@@ -192,7 +193,7 @@ impl TrackSource for RootWalker {
                     }
                 }
                 Some(path) => {
-                    let path = fs::canonicalize(&path).unwrap_or(path);
+                    let path = crate::paths::canonicalize_clean(&path).unwrap_or(path);
                     if folders.iter().all(|(known, _)| *known != path) {
                         folders.push((path, input.clone()));
                     }

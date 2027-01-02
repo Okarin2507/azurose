@@ -77,8 +77,15 @@ uniffi::setup_scaffolding!();
 #[cfg(target_os = "linux")]
 pub mod preinit;
 
-/// The C-ABI video frame bridge for the Linux Flutter `FlPixelBufferTexture` (WP10.4).
-/// The runner resolves these symbols dynamically (`dlsym`), never by link-time dependency.
+/// The Windows runner's pre-window startup (WP8.3): single instance, first-frame theme, and
+/// top-level HWND registration for SMTC / COM dialogs.
+#[cfg(target_os = "windows")]
+#[path = "preinit_windows.rs"]
+pub mod preinit;
+
+/// The C-ABI video frame bridge for desktop Flutter pixel-buffer textures (Linux
+/// `FlPixelBufferTexture` via `dlsym` and Windows `FlutterDesktopPixelBufferTexture` via
+/// `GetProcAddress`; WP10.4/WP8.7). Resolved dynamically at runtime, never by link-time dependency.
 pub mod video_ffi;
 
 #[cfg(test)]

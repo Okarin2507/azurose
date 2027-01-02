@@ -14,7 +14,7 @@ import 'dart:convert';
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
 import 'package:azurose/features/player/player.dart';

@@ -249,26 +249,23 @@ pub fn init(
     open_uris: Vec<String>,
 ) -> Result<BridgeInfo, BridgeError> {
     init_bridge(app_dir, move |dir| {
-        // The host wiring, exactly as `azurose-cli` builds it on Linux. Everywhere else the
-        // silent backend unless a foreign (uniffi) backend was registered first (WP6.2): the
-        // Android plugin registers its Media3 backend from `onAttachedToEngine`, which runs
-        // before Dart's first `init`, and the media service registers the same singleton when
-        // it starts the engine itself. A registered backend also wins over the silent fallback
-        // on Linux, so a headless test can drive the foreign path; the non-silent desktop
-        // branch keeps mpv and never looks at the registry.
+        // Desktop hosts (Linux and Windows) use `MpvBackend` when `silent_backend` is false;
+        // mobile hosts and `silent_backend` runs adopt a registered foreign (uniffi) backend
+        // (WP6.2: Android Media3, iOS AVAudioEngine) or fall back to `SilentBackend`.
+        let fallback_pair = || match crate::uniffi_api::engine::take_registered_backend() {
+            Some(backend) => (
+                EngineOptions::new(backend).with_external_feed_expected(true),
+                BridgeBackend::Foreign,
+            ),
+            None => (
+                EngineOptions::new(Box::new(SilentBackend::new()))
+                    .with_platform(Box::new(NullPlatform)),
+                BridgeBackend::Silent,
+            ),
+        };
         #[cfg(target_os = "linux")]
         let pair = if silent_backend {
-            match crate::uniffi_api::engine::take_registered_backend() {
-                Some(backend) => (
-                    EngineOptions::new(backend).with_external_feed_expected(true),
-                    BridgeBackend::Foreign,
-                ),
-                None => (
-                    EngineOptions::new(Box::new(SilentBackend::new()))
-                        .with_platform(Box::new(NullPlatform)),
-                    BridgeBackend::Silent,
-                ),
-            }
+            fallback_pair()
         } else {
             (
                 EngineOptions::new(Box::new(azurose_audio_mpv::backend::MpvBackend::new()))
@@ -281,21 +278,26 @@ pub fn init(
                 BridgeBackend::Mpv,
             )
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        let pair = if silent_backend {
+            fallback_pair()
+        } else {
+            (
+                EngineOptions::new(Box::new(azurose_audio_mpv::backend::MpvBackend::new()))
+                    .with_platform(Box::new(
+                        azurose_platform_windows::WindowsPlatform::without_single_instance(
+                            dir.clone(),
+                            &[],
+                        ),
+                    )),
+                BridgeBackend::Mpv,
+            )
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let pair = {
             let _ = silent_backend;
-            let _ = &dir; // only the Linux branch builds a platform from the data dir
-            match crate::uniffi_api::engine::take_registered_backend() {
-                Some(backend) => (
-                    EngineOptions::new(backend).with_external_feed_expected(true),
-                    BridgeBackend::Foreign,
-                ),
-                None => (
-                    EngineOptions::new(Box::new(SilentBackend::new()))
-                        .with_platform(Box::new(NullPlatform)),
-                    BridgeBackend::Silent,
-                ),
-            }
+            let _ = &dir; // only desktop branches build a platform from the data dir
+            fallback_pair()
         };
         let (options, backend) = pair;
         // A second launch can land between pre-init and here; its paths join the cold open.
@@ -305,6 +307,16 @@ pub fn init(
             let mut open_uris = open_uris;
             for command in crate::preinit::take_forwarded_commands() {
                 if let azurose_platform_linux::SingleInstanceCommand::OpenUris(uris) = command {
+                    open_uris.extend(uris);
+                }
+            }
+            open_uris
+        };
+        #[cfg(target_os = "windows")]
+        let open_uris = {
+            let mut open_uris = open_uris;
+            for command in crate::preinit::take_forwarded_commands() {
+                if let azurose_platform_windows::SingleInstanceCommand::OpenUris(uris) = command {
                     open_uris.extend(uris);
                 }
             }
@@ -350,7 +362,7 @@ pub(crate) fn init_bridge(
 
     let (options, backend) = make_options(dir.clone());
     let engine = engine_init_with(dir, options);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     crate::preinit::spawn_forwarded_launch_forwarder(&engine);
     if ENGINE.set(Arc::clone(&engine)).is_err() {
         // Unreachable while every writer holds `INIT_LOCK`; keep the result correct anyway.

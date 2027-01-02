@@ -13,9 +13,9 @@ import 'dart:async';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
-import 'package:azurose/features/player/presentation/widgets/stream_spec_chip.dart';
-import 'package:azurose/features/player/presentation/widgets/volume_controls.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/output_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/stream_spec_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/volume_controls.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 

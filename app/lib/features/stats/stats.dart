@@ -1,7 +1,7 @@
 /// Stats' public surface: its routes and entry widgets only.
 library;
 
-import 'package:azurose/core/bridge/stats_models.dart';
+import 'package:azurose/core/bridge/models/stats_models.dart';
 
 export 'package:azurose/features/stats/presentation/pages/stats_page.dart';
 export 'package:azurose/features/stats/presentation/pages/recap_not_found_page.dart';

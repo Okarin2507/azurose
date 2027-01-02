@@ -14,6 +14,7 @@ private let streamLog = Logger(subsystem: "dev.okarin.azurose", category: "ios-s
 final class IosStreamPlayer: @unchecked Sendable {
     struct Callbacks {
         let onLoaded: (_ epoch: UInt64, _ durationS: Double, _ format: AudioFormatInfoU) -> Void
+        let onAdvanced: (_ epoch: UInt64, _ key: String, _ durationS: Double, _ format: AudioFormatInfoU) -> Void
         let onBuffering: (_ epoch: UInt64, _ buffering: Bool) -> Void
         let onEnded: (_ epoch: UInt64) -> Void
         let onError: (_ epoch: UInt64, _ reason: String) -> Void
@@ -28,10 +29,11 @@ final class IosStreamPlayer: @unchecked Sendable {
     private var videoURL: URL?
     private var audioLoader: IosGooglevideoLoader?
     private var videoLoader: IosGooglevideoLoader?
-    private var audioPlayer: AVPlayer?
+    private var audioPlayer: AVQueuePlayer?
     private var videoPlayer: AVPlayer?
     private var audioItem: AVPlayerItem?
     private var videoItem: AVPlayerItem?
+    private var queuedNextInPlayer = false
 
     private var statusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
@@ -115,15 +117,90 @@ final class IosStreamPlayer: @unchecked Sendable {
         videoEnabled: Bool,
         linearVolume: Float
     ) {
-        let reused: PreloadedStream?
+        // Fast path: if the requested track is already queued as the next item on the live
+        // `AVQueuePlayer` (start == 0, audio-only), advance in place without tearing down the
+        // player or re-opening the stream.
+        if startMs == 0,
+           videoURL == nil,
+           queuedNextInPlayer,
+           let player = audioPlayer,
+           let pre = preloadedNext,
+           pre.url == audioURL,
+           pre.item.status != .failed
+        {
+            clearItemObservers()
+            teardownVideoPlayer()
+            let oldLoader = audioLoader
+            preloadedNext = nil
+            queuedNextInPlayer = false
+            if nextStreamSpec?.url == audioURL {
+                nextStreamSpec = nil
+            }
+            self.activeEpoch = epoch
+            self.audioURL = audioURL
+            self.videoURL = nil
+            self.wantPlaying = autoplay
+            self.readySent = false
+            self.pendingSeekS = 0
+            self.linearVolume = linearVolume
+            self.videoEnabled = videoEnabled
+            self.audioMixAttached = false
+            self.audioLoader = pre.loader
+            self.audioItem = pre.item
+            self.currentFullyLoaded = pre.loader.isFullyLoaded
+            player.volume = linearVolume
+            player.advanceToNextItem()
+            oldLoader?.cancelAll()
+            pre.loader.onFullyLoaded = { [weak self] in
+                guard let self = self else { return }
+                self.audioQueue.async {
+                    guard self.activeEpoch == epoch else { return }
+                    self.currentFullyLoaded = true
+                    self.startPreloadingNextIfEligible()
+                }
+            }
+            let alreadyReady = (pre.item.status == .readyToPlay && self.currentFullyLoaded)
+            self.lastBuffering = !alreadyReady
+            if !alreadyReady {
+                callbacks.onBuffering(epoch, true)
+            }
+            observeAudioItem(pre.item, player: player, epoch: epoch)
+            callbacks.onVideoItemChanged(nil)
+            if autoplay {
+                player.playImmediately(atRate: 1.0)
+            } else {
+                player.pause()
+            }
+            if self.currentFullyLoaded {
+                startPreloadingNextIfEligible()
+            }
+            streamLog.info("promoted queued stream \(pre.key, privacy: .public) in place")
+            return
+        }
+
+        let reusedLoader: IosGooglevideoLoader?
+        let reusedItem: AVPlayerItem?
+        let reusedKey: String?
         if let pre = preloadedNext, pre.url == audioURL, pre.item.status != .failed {
-            reused = pre
+            let wasQueued = queuedNextInPlayer
+            if wasQueued {
+                audioPlayer?.remove(pre.item)
+                queuedNextInPlayer = false
+            }
+            reusedLoader = pre.loader
+            // Never attach an `AVPlayerItem` that was previously associated with another
+            // `AVPlayer` to a new `AVQueuePlayer`; create a fresh item backed by the same
+            // pre-buffered `IosGooglevideoLoader` instead.
+            reusedItem = wasQueued ? nil : pre.item
+            reusedKey = pre.key
             preloadedNext = nil
             if nextStreamSpec?.url == audioURL {
                 nextStreamSpec = nil
             }
         } else {
-            reused = nil
+            reusedLoader = nil
+            reusedItem = nil
+            reusedKey = nil
             clearPreloadedNext()
         }
 
@@ -140,18 +217,26 @@ final class IosStreamPlayer: @unchecked Sendable {
 
         let aLoader: IosGooglevideoLoader
         let aItem: AVPlayerItem
-        if let reused = reused {
-            aLoader = reused.loader
-            aItem = reused.item
+        if let loader = reusedLoader {
+            aLoader = loader
+            if let existing = reusedItem {
+                aItem = existing
+            } else {
+                let asset = aLoader.makeAsset()
+                aItem = AVPlayerItem(asset: asset)
+                aItem.preferredForwardBufferDuration = 12
+            }
             self.currentFullyLoaded = aLoader.isFullyLoaded
-            streamLog.info("reused preloaded stream \(reused.key, privacy: .public) fullyLoaded=\(self.currentFullyLoaded)")
+            streamLog.info("reused preloaded stream \(reusedKey ?? "-", privacy: .public) fullyLoaded=\(self.currentFullyLoaded)")
         } else {
             aLoader = IosGooglevideoLoader(originalURL: audioURL, isVideo: false)
             // Before `AVPlayer` asks: its size probe and its first read join this one download.
             aLoader.startPreload()
             let aAsset = aLoader.makeAsset()
             aItem = AVPlayerItem(asset: aAsset)
-            aItem.preferredForwardBufferDuration = 12
+            // Keep initial forward buffer small for fast time-to-first-audio; expanded to 12 s
+            // once `readyToPlay` fires.
+            aItem.preferredForwardBufferDuration = 2
             self.currentFullyLoaded = false
         }
         aLoader.onFullyLoaded = { [weak self] in
@@ -163,7 +248,8 @@ final class IosStreamPlayer: @unchecked Sendable {
             }
         }
 
-        let aPlayer = AVPlayer(playerItem: aItem)
+        let aPlayer = AVQueuePlayer(items: [aItem])
+        aPlayer.actionAtItemEnd = .advance
         aPlayer.automaticallyWaitsToMinimizeStalling = true
         aPlayer.volume = linearVolume
 
@@ -275,7 +361,7 @@ final class IosStreamPlayer: @unchecked Sendable {
         clearNextStream()
     }
 
-    private func stopActiveOnly() {
+    private func clearItemObservers() {
         statusObservation?.invalidate()
         statusObservation = nil
         timeControlObservation?.invalidate()
@@ -288,10 +374,15 @@ final class IosStreamPlayer: @unchecked Sendable {
             NotificationCenter.default.removeObserver(obs)
             failObserver = nil
         }
+    }
+
+    private func stopActiveOnly() {
+        clearItemObservers()
 
         audioPlayer?.pause()
-        audioPlayer?.replaceCurrentItem(with: nil)
+        audioPlayer?.removeAllItems()
         audioPlayer = nil
+        queuedNextInPlayer = false
         audioItem = nil
         audioLoader?.cancelAll()
         audioLoader = nil
@@ -309,15 +400,21 @@ final class IosStreamPlayer: @unchecked Sendable {
 
     private func clearPreloadedNext() {
         if let pre = preloadedNext {
+            if queuedNextInPlayer {
+                audioPlayer?.remove(pre.item)
+                queuedNextInPlayer = false
+            }
             pre.loader.cancelAll()
             preloadedNext = nil
         }
     }
 
-    /// Starts preloading the next queued audio stream only after the current track has completely
-    /// finished buffering so background traffic never competes with active playback.
+    /// Starts preloading the next queued audio stream after the current track has finished
+    /// buffering and inserts it into `AVQueuePlayer` for zero-gap automatic handoff.
     private func startPreloadingNextIfEligible() {
-        guard audioPlayer != nil,
+        guard let player = audioPlayer,
+              let currentItem = audioItem,
+              videoPlayer == nil,
               currentFullyLoaded,
               preloadedNext == nil,
               let spec = nextStreamSpec,
@@ -331,8 +428,12 @@ final class IosStreamPlayer: @unchecked Sendable {
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 12
         asset.loadValuesAsynchronously(forKeys: ["playable", "duration", "tracks"]) {}
+        if player.canInsert(item, after: currentItem) {
+            player.insert(item, after: currentItem)
+            queuedNextInPlayer = true
+        }
         preloadedNext = PreloadedStream(key: spec.key, url: spec.url, loader: loader, item: item)
-        streamLog.info("preloading next stream \(spec.key, privacy: .public) after current track buffered")
+        streamLog.info("preloading next stream \(spec.key, privacy: .public) queued=\(self.queuedNextInPlayer)")
     }
 
     // MARK: - Internals
@@ -383,6 +484,7 @@ final class IosStreamPlayer: @unchecked Sendable {
     }
 
     private func attachVideoPlayer(url: URL, startS: Double) {
+        clearPreloadedNext()
         teardownVideoPlayer()
         let vLoader = IosGooglevideoLoader(originalURL: url, isVideo: true)
         let vAsset = vLoader.makeAsset()
@@ -418,26 +520,28 @@ final class IosStreamPlayer: @unchecked Sendable {
                 guard self.activeEpoch == epoch else { return }
                 switch observed.status {
                 case .readyToPlay:
+                    observed.preferredForwardBufferDuration = 12
+                    self.attachPeqMixIfReady(observed)
                     guard !self.readySent else { return }
                     self.readySent = true
-                    self.attachPeqMixIfReady(observed)
-                    if self.pendingSeekS > 0.05 {
-                        let cm = CMTime(seconds: self.pendingSeekS, preferredTimescale: 1000)
-                        player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
-                        self.videoPlayer?.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
-                    }
                     let durationS = self.currentDurationSeconds() ?? 0
                     let format = AudioFormatInfoU(format: "AAC", rate: 44_100, channels: 2)
                     self.callbacks.onLoaded(epoch, durationS, format)
-                    if self.wantPlaying {
-                        if self.pendingSeekS > 0.05 {
-                            player.play()
-                        } else {
-                            // Start on the first buffered audio instead of waiting until AVPlayer
-                            // expects to reach the end without a stall. A later stall still
-                            // rebuffers and resumes by itself.
-                            player.playImmediately(atRate: 1.0)
+                    if self.pendingSeekS > 0.05 {
+                        let cm = CMTime(seconds: self.pendingSeekS, preferredTimescale: 1000)
+                        self.videoPlayer?.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
+                        player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                            guard let self = self else { return }
+                            self.audioQueue.async {
+                                guard self.activeEpoch == epoch, self.wantPlaying else { return }
+                                player.playImmediately(atRate: 1.0)
+                                self.videoPlayer?.play()
+                            }
                         }
+                    } else if self.wantPlaying {
+                        // Start on the first buffered audio instead of waiting until AVPlayer
+                        // expects to reach the end without a stall.
+                        player.playImmediately(atRate: 1.0)
                         self.videoPlayer?.play()
                     }
                 case .failed:
@@ -478,6 +582,51 @@ final class IosStreamPlayer: @unchecked Sendable {
             guard let self = self else { return }
             self.audioQueue.async {
                 guard self.activeEpoch == epoch else { return }
+                if self.queuedNextInPlayer,
+                   let pre = self.preloadedNext,
+                   let player = self.audioPlayer,
+                   (player.currentItem === pre.item || player.items().contains { $0 === pre.item })
+                {
+                    // `AVQueuePlayer` already advanced (or is advancing) onto `pre.item` with zero gap.
+                    if player.currentItem !== pre.item {
+                        player.advanceToNextItem()
+                    }
+                    self.clearItemObservers()
+                    self.teardownVideoPlayer()
+                    self.videoURL = nil
+                    let oldLoader = self.audioLoader
+                    self.audioLoader = pre.loader
+                    self.audioItem = pre.item
+                    self.audioURL = pre.url
+                    self.preloadedNext = nil
+                    self.queuedNextInPlayer = false
+                    if self.nextStreamSpec?.url == pre.url {
+                        self.nextStreamSpec = nil
+                    }
+                    self.audioMixAttached = false
+                    self.pendingSeekS = 0
+                    self.readySent = true
+                    self.currentFullyLoaded = pre.loader.isFullyLoaded
+                    oldLoader?.cancelAll()
+                    pre.loader.onFullyLoaded = { [weak self] in
+                        guard let self = self else { return }
+                        self.audioQueue.async {
+                            guard self.activeEpoch == epoch else { return }
+                            self.currentFullyLoaded = true
+                            self.startPreloadingNextIfEligible()
+                        }
+                    }
+                    self.attachPeqMixIfReady(pre.item)
+                    self.observeAudioItem(pre.item, player: player, epoch: epoch)
+                    let durationS = self.currentDurationSeconds() ?? 0
+                    let format = AudioFormatInfoU(format: "AAC", rate: 44_100, channels: 2)
+                    streamLog.info("gapless AVQueuePlayer advanced to \(pre.key, privacy: .public)")
+                    self.callbacks.onAdvanced(epoch, pre.key, durationS, format)
+                    if self.currentFullyLoaded {
+                        self.startPreloadingNextIfEligible()
+                    }
+                    return
+                }
                 self.wantPlaying = false
                 self.videoPlayer?.pause()
                 self.callbacks.onEnded(epoch)

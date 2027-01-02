@@ -20,12 +20,17 @@ class DsdExtractorsFactory(
     override fun createExtractors(): Array<Extractor> =
         arrayOf(DsfExtractor(), DffExtractor(), *base.createExtractors())
 
-    override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-        when (uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()) {
+    override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
+        val scheme = uri.scheme?.lowercase()
+        if (scheme == "http" || scheme == "https") {
+            return base.createExtractors(uri, responseHeaders)
+        }
+        return when (uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()) {
             "dsf" -> arrayOf(DsfExtractor(), DffExtractor())
             "dff" -> arrayOf(DffExtractor(), DsfExtractor())
             else -> arrayOf(DsfExtractor(), DffExtractor(), *base.createExtractors(uri, responseHeaders))
         }
+    }
 
     override fun setSubtitleParserFactory(subtitleParserFactory: SubtitleParser.Factory): ExtractorsFactory {
         base.setSubtitleParserFactory(subtitleParserFactory)

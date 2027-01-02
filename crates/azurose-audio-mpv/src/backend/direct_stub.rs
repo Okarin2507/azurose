@@ -154,6 +154,10 @@ impl DirectOutput {
     }
 }
 
+pub(super) fn accepts_output_id(_id: &azurose_core::backend::OutputId) -> Option<&str> {
+    None
+}
+
 pub(super) async fn list_direct_devices() -> Vec<(String, String)> {
     Vec::new()
 }

@@ -348,6 +348,12 @@ The available caps must show the sample-rate-matched wording, not a bit-perfect 
       responsive (folders are never watched on iOS).
 - [ ] Remove access/revoke a folder (or delete a file) and confirm the UI reports missing
       tracks gracefully instead of showing stale entries as playable.
+- [ ] Verify DSD (`.dsf`/`.dff`), Ogg Vorbis (`.ogg`), and Opus (`.opus`) gapless playback,
+      exact seeking, PEQ, crossfade, and headphone-disconnect recovery.
+- [ ] Verify opt-in YouTube Music (starts off by default; enabling in Settings → Online shows the
+      responsibility notice; in-app Google `WKWebView` sign-in captures cookies; AAC audio and
+      Cover/Video toggle via `FlutterTexture` play and sync cleanly).
+- [ ] Verify LaunchScreen renders cleanly in light and dark mode with left-aligned subpage titles.
 
 ### 5.9 Memory recording (P9 exit budget)
 

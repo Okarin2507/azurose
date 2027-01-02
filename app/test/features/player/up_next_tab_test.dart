@@ -6,10 +6,10 @@ library;
 
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/application/queue_controller.dart';
-import 'package:azurose/features/player/presentation/widgets/up_next_tab.dart';
+import 'package:azurose/features/player/presentation/widgets/queue/up_next_tab.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;

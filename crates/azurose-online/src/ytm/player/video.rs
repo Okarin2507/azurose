@@ -7,7 +7,7 @@ use azurose_core::YtmQuality;
 use crate::ytm::decipher::{query_param, split_signature_cipher};
 use super::analysis::{base_mime, itag_of};
 use super::{
-    MusicVideoChoice, VideoChoice, analyze_player_response, average_bitrate, classify_playability,
+    MusicVideoChoice, VideoChoice, analyze_player_value, average_bitrate, classify_playability,
     num_u64, parse_codec_from_mime, parse_expire_unix, parse_num_i32,
     validate_googlevideo_https_url, MAX_VIDEO_HEIGHT,
 };
@@ -141,11 +141,38 @@ pub fn pick_video_stream(
     allow_cipher: bool,
 ) -> Option<VideoChoice> {
     let root: Value = serde_json::from_str(raw_json).ok()?;
-    if !classify_playability(&root).is_ok() {
+    pick_video_stream_value(&root, max_height, allow_cipher)
+}
+
+pub fn pick_video_stream_value(
+    root: &Value,
+    max_height: u32,
+    allow_cipher: bool,
+) -> Option<VideoChoice> {
+    if !classify_playability(root).is_ok() {
         return None;
     }
     let formats = root.pointer("/streamingData/adaptiveFormats")?.as_array()?;
     pick_direct_video(formats, max_height, allow_cipher)
+}
+
+/// Pair the music-video picture with the best audio from an already-parsed `/player` JSON
+/// [`Value`] (single JSON parse across playability, audio, and video selection).
+pub fn parse_direct_video_value(
+    root: &Value,
+    video_id: &str,
+    max_height: u32,
+    allow_cipher: bool,
+) -> Option<MusicVideoChoice> {
+    let analysis = analyze_player_value(root, video_id, YtmQuality::High, allow_cipher);
+    let audio = analysis.audio?;
+    let video = pick_video_stream_value(root, max_height, allow_cipher)?;
+    Some(MusicVideoChoice {
+        video_id: video_id.to_owned(),
+        duration_s: analysis.duration_s.or(audio.duration_s),
+        video,
+        audio,
+    })
 }
 
 /// Pair the music-video picture with the best audio from the same response
@@ -157,13 +184,6 @@ pub fn parse_direct_video_json(
     max_height: u32,
     allow_cipher: bool,
 ) -> Option<MusicVideoChoice> {
-    let analysis = analyze_player_response(raw_json, video_id, YtmQuality::High, allow_cipher);
-    let audio = analysis.audio?;
-    let video = pick_video_stream(raw_json, max_height, allow_cipher)?;
-    Some(MusicVideoChoice {
-        video_id: video_id.to_owned(),
-        duration_s: analysis.duration_s.or(audio.duration_s),
-        video,
-        audio,
-    })
+    let root: Value = serde_json::from_str(raw_json).ok()?;
+    parse_direct_video_value(&root, video_id, max_height, allow_cipher)
 }

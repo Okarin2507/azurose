@@ -1,11 +1,13 @@
-//! C-ABI frame bridge for the Linux Flutter `FlPixelBufferTexture` (WP10.4).
+//! C-ABI frame bridge for desktop Flutter pixel-buffer textures: Linux `FlPixelBufferTexture`
+//! (`dlsym` on `libazurose_bridge.so`, WP10.4) and Windows `FlutterDesktopPixelBufferTexture`
+//! (`GetProcAddress` on `azurose_bridge.dll`, WP8.7).
 //!
 //! mpv renders into the active backend's [`VideoSurface`] (`azurose_audio_mpv::VideoFrameSlot`);
-//! the Linux runner registers a push callback through [`azurose_video_set_frame_callback`],
+//! the desktop runner registers a push callback through [`azurose_video_set_frame_callback`],
 //! copies each new frame into its reusable pixel buffer through [`azurose_video_copy_rgba`],
 //! and marks the texture available (falling back to a timer only on older bridges). The symbols
-//! are resolved dynamically by the runner (`dlsym`), so no hard link to `libazurose_bridge.so`
-//! is needed at CMake link time.
+//! are resolved dynamically by the runner, so no hard link to the bridge library is needed at
+//! CMake link time.
 //!
 //! The runner supplies its own RGBA pixel buffer and [`azurose_video_copy_rgba`] converts the
 //! current `rgb0` frame directly into it, with no thread-local staging allocation: nothing is

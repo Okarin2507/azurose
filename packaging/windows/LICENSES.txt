@@ -1,0 +1,57 @@
+Azurose for Windows — Third-Party Licenses & Distribution Notice
+=================================================================
+
+1. Azurose
+   License: European Union Public Licence v1.2 (EUPL-1.2)
+            Full text bundled in LICENSE-EUPL-1.2.txt.
+   Source:  https://github.com/Okarin2507/azurose
+
+2. libmpv (libmpv-2.dll) and bundled FFmpeg / codecs
+   Combined binary license:
+     GNU General Public License v3.0 or later (GPL-3.0-or-later).
+     Full text bundled in LICENSE-GPL-3.0.txt.
+     (Individual libraries compiled into libmpv-2.dll carry their own
+     compatible licenses such as LGPL-2.1-or-later, BSD, MIT, ISC, and zlib;
+     the combined binary is conveyed under GPL-3.0-or-later.)
+
+   Upstream build:
+     shinchiro/mpv-winbuild-cmake (x86_64 standard GPL-3.0 build, non-nonfree)
+   Pinned release:
+     https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261210
+   Asset:
+     mpv-dev-x86_64-20261210-git-afd386480c.7z
+   SHA-256:
+     9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5
+   mpv commit:
+     afd386480c (https://github.com/mpv-player/mpv/commit/afd386480c)
+
+   Corresponding Source & compatibility (GPL-3.0 §6 / V-09):
+     EUPL-1.2 explicitly lists GPL-3.0 in its Appendix of compatible licences.
+     Azurose loads `libmpv-2.dll` dynamically at runtime (`libloading`) and
+     ships only the standard GPL-3.0 (non-`nonfree`) build. The exact build
+     scripts and pinned source revisions used to produce this binary are
+     available at:
+       - https://github.com/shinchiro/mpv-winbuild-cmake
+       - https://github.com/mpv-player/mpv
+       - https://ffmpeg.org/
+     In accordance with GPL-3.0 Section 6, corresponding source code for the
+     bundled `libmpv-2.dll` binary is available from the upstream release and
+     repositories above, or on request via an issue on
+     https://github.com/Okarin2507/azurose for at least three years following
+     distribution of this release.
+
+3. Flutter Engine & Dart SDK
+   License: BSD-3-Clause
+   Source:  https://github.com/flutter/flutter
+
+4. Microsoft Visual C++ Runtime (app-local redistributable DLLs)
+   Files:   vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll,
+            msvcp140_1.dll, msvcp140_2.dll, concrt140.dll
+   License: Microsoft Visual Studio Redistributable License Terms
+   Info:    https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+
+5. Microsoft Edge WebView2 Loader (WebView2Loader.dll)
+   Package: Microsoft.Web.WebView2 1.0.4443.33 (NuGet)
+   SHA-256: a570cb0767db31c525040c4f889aa32cedbd71ff92d5fc2e0e98b85f9530d44b
+   License: Microsoft Edge WebView2 SDK License Terms (Microsoft redistributable)
+   Info:    https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4443.33

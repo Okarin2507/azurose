@@ -195,10 +195,12 @@ class GooglevideoDataSource private constructor(
                 .setFlags(flags)
                 .build()
             val openedLength = http.open(spec)
+            val resolved = http.uri?.toString()?.takeIf(::isGooglevideoHttpsUrl)
             return OpenedRange(
                 responseCode = http.responseCode,
                 contentLength = openedLength,
                 responseHeaders = http.responseHeaders,
+                resolvedUrl = resolved,
             )
         }
 
@@ -239,6 +241,19 @@ class GooglevideoDataSource private constructor(
                 .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
                 .followRedirects(true)
                 .followSslRedirects(false)
+                .addNetworkInterceptor { chain ->
+                    val request = chain.request()
+                    val response = chain.proceed(request)
+                    if (response.isRedirect && isGooglevideoHttpsUrl(request.url.toString())) {
+                        val location = response.header("Location")
+                        val target = location?.let { request.url.resolve(it)?.toString() }
+                        if (target == null || !isGooglevideoHttpsUrl(target)) {
+                            response.close()
+                            throw IOException("Blocked redirect from googlevideo.com to disallowed host")
+                        }
+                    }
+                    response
+                }
                 .connectionPool(ConnectionPool(MAX_IDLE_CONNECTIONS, KEEP_ALIVE_MINUTES, TimeUnit.MINUTES))
                 .build()
         }
@@ -294,6 +309,7 @@ internal data class OpenedRange(
     val responseCode: Int,
     val contentLength: Long,
     val responseHeaders: Map<String, List<String>>,
+    val resolvedUrl: String? = null,
 )
 
 /**
@@ -501,6 +517,11 @@ internal class GooglevideoChunkStream(
         )
         chunkOpen = true
         responseHeaders = opened.responseHeaders
+        opened.resolvedUrl?.let { resolved ->
+            if (isGooglevideoHttpsUrl(resolved)) {
+                url = resolved
+            }
+        }
 
         // `DefaultHttpDataSource` caps `bytesToRead` to `dataSpec.length` whenever a finite length
         // is passed, even on a `200 OK` full-body response. If the server ignored `Range` and more

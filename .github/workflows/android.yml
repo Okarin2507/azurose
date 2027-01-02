@@ -4,7 +4,7 @@ name: Android
 # universal APK) with the Rust bridge built by Cargokit, runs the Rust Android-target
 # clippy, the azurose_platform Kotlin unit tests and `flutter test`.
 #
-# Signing follows the frozen legacy app (legacy-android-release.yml) in secret names
+# Signing follows the 1.0.x release contract (tag legacy-android-1.0.1) in secret names
 # and caution, with one hardening: the release APKs are first built UNSIGNED (no
 # AZUROSE_KEY* variable ever reaches `flutter build apk`, i.e. Gradle, Cargokit or
 # any Rust build script), and a separate step then signs them with `apksigner`.
@@ -29,7 +29,7 @@ name: Android
 # is nothing reliable to assert. Revisit when WP6.5 adds app/integration_test.
 #
 # Every third-party action is pinned to a full commit SHA (tag in the trailing
-# comment), matching legacy-android-release.yml.
+# comment).
 
 on:
   push:
@@ -37,6 +37,7 @@ on:
     paths:
       - "app/**"
       - "!app/linux/**"
+      - "!app/windows/**"
       - "!app/ios/**"
       - "packages/**"
       - "!packages/azurose_platform/ios/**"
@@ -44,6 +45,7 @@ on:
       - "!crates/azurose-audio-mpv/**"
       - "!crates/azurose-audio-linux/**"
       - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-platform-windows/**"
       - "!crates/azurose-cli/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -56,6 +58,7 @@ on:
     paths:
       - "app/**"
       - "!app/linux/**"
+      - "!app/windows/**"
       - "!app/ios/**"
       - "packages/**"
       - "!packages/azurose_platform/ios/**"
@@ -63,6 +66,7 @@ on:
       - "!crates/azurose-audio-mpv/**"
       - "!crates/azurose-audio-linux/**"
       - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-platform-windows/**"
       - "!crates/azurose-cli/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -173,13 +177,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      - name: Clippy and check azurose-bridge (both shipped ABIs)
+      - name: Clippy azurose-bridge (both shipped ABIs)
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
         run: |
           for abi in arm64-v8a x86_64; do
             cargo ndk -t "$abi" clippy -p azurose-bridge --locked --all-targets -- -D warnings
-            cargo ndk -t "$abi" check -p azurose-bridge --locked
           done
 
   # packages/azurose_platform/android is a standalone Gradle project for its JVM
@@ -282,7 +285,7 @@ jobs:
       - name: Pub get
         run: (cd app && flutter pub get)
 
-      # Flutter unit/widget/golden tests already run in flutter.yml; skip duplicating them here.
+      # Flutter unit/widget tests already run in flutter.yml; skip duplicating them here.
 
       # Signing is workflow_dispatch only. On a dispatch, the secret set is
       # all-or-nothing (a partial set is a typo, not a fallback): no secrets at
@@ -352,10 +355,10 @@ jobs:
         if: steps.meta.outputs.sign == 'true'
         working-directory: app
         env:
-          # Build-time key for azurose-online's fanart.tv lookup, as in the legacy
-          # Android build; builds without it simply have no fanart key baked in.
+          # Build-time key for azurose-online's fanart.tv lookup;
+          # builds without it simply have no fanart key baked in.
           AZUROSE_FANART_KEY: ${{ secrets.FANART_KEY }}
-        run: flutter build apk --release --split-per-abi --target-platform android-arm64 --target-platform android-x64
+        run: flutter build apk --release --split-per-abi --split-debug-info=build/debug-info --target-platform android-arm64 --target-platform android-x64
 
       - name: Build debug APKs (split per ABI, debug-signed)
         if: steps.meta.outputs.sign != 'true'
@@ -456,6 +459,15 @@ jobs:
             done
           fi
           ls -lh *.apk
+          {
+            echo "### Android APKs (${BUILD_MODE}, signed=${SIGN})"
+            echo ""
+            echo "| APK | Size |"
+            echo "|---|---:|"
+            for apk in *.apk; do
+              ls -lh "$apk" | awk -v name="$apk" '{printf "| `%s` | %s |\n", name, $5}'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup keystore
         if: always()

@@ -494,6 +494,14 @@ pub(super) async fn wait_for_card_free(device: &str) -> Result<(), Vec<String>> 
     if still.is_empty() { Ok(()) } else { Err(still) }
 }
 
+/// Returns the device string if this `OutputId` is a Linux Direct ALSA output.
+pub(super) fn accepts_output_id(id: &azurose_core::backend::OutputId) -> Option<&str> {
+    match id {
+        azurose_core::backend::OutputId::DirectAlsa(device) => Some(device.as_str()),
+        _ => None,
+    }
+}
+
 /// The programs holding the playback PCM behind `device` (empty off Linux or when readable).
 pub(super) fn pcm_holders(device: &str) -> Vec<String> {
     AlsaDirect::pcm_holders(device)
@@ -511,8 +519,16 @@ pub(super) async fn list_direct_devices() -> Vec<(String, String)> {
     .unwrap_or_default()
 }
 
-/// A saved device that is no longer offered (the bridge sink, a removed non-USB card).
+/// A saved device that is no longer offered (the bridge sink, a removed non-USB card, or an
+/// output id carried over from a Windows/Android backup).
 pub(super) fn saved_device_replacement(saved: &str) -> Option<String> {
+    if saved.starts_with("wasapi/")
+        || saved.starts_with(azurose_core::backend::WASAPI_EXCLUSIVE_OUTPUT_PREFIX)
+        || saved.starts_with("coreaudio/")
+        || saved == azurose_core::backend::USB_DIRECT_OUTPUT_ID
+    {
+        return Some("auto".to_owned());
+    }
     let bridge = saved.split_once('/').is_some_and(|(backend, node)| {
         matches!(backend, "pipewire" | "pulse") && is_bridge_node_name(node)
     });

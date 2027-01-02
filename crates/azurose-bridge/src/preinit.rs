@@ -34,7 +34,6 @@ use std::ffi::{CStr, c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::thread;
 use std::time::Duration;
 
 use azurose_core::settings::ColorSchemePref;
@@ -43,6 +42,7 @@ use azurose_platform_linux::{
     SingleInstance, SingleInstanceCommand, SingleInstanceGuard, SingleInstanceOutcome,
     apply_startup_graphics_policy, limit_malloc_arenas, portal::prefers_dark_blocking,
 };
+use tokio::sync::mpsc;
 
 /// The runner should exit without starting GTK: the primary instance was notified.
 pub const PREINIT_SECONDARY: c_int = 1;
@@ -54,63 +54,47 @@ const COLOUR_SCHEME_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// Launches a second window found on the single-instance socket, oldest first.
 ///
-/// The bridge's `init` (WP5.8) drains these into the engine: URIs merge into the cold-open
-/// list when they arrive before startup, and everything after startup is injected as a
-/// `PlatformEvent` (`OpenUris` / `WindowAction::Raise`) by the forwarder `init` spawns,
-/// which blocks on the condvar instead of polling (review r1).
+/// Holds the unbounded `mpsc` receiver directly (buffered by the single-instance listener
+/// thread with no extra relay thread) plus a small queue for unit-test injection. The bridge's
+/// `init` drains any early launches and then spawns an async forwarder task on `azurose-rt`,
+/// eliminating dedicated OS forwarder threads.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ForwardedArgs(Arc<ForwardedQueue>);
+pub(crate) struct ForwardedArgs(Arc<Mutex<ForwardedInner>>);
 
 #[derive(Debug, Default)]
-struct ForwardedQueue {
-    queue: Mutex<VecDeque<SingleInstanceCommand>>,
-    available: std::sync::Condvar,
-    closed: std::sync::atomic::AtomicBool,
+struct ForwardedInner {
+    queue: VecDeque<SingleInstanceCommand>,
+    receiver: Option<mpsc::UnboundedReceiver<SingleInstanceCommand>>,
 }
 
 impl ForwardedArgs {
+    fn from_receiver(receiver: mpsc::UnboundedReceiver<SingleInstanceCommand>) -> Self {
+        Self(Arc::new(Mutex::new(ForwardedInner {
+            queue: VecDeque::new(),
+            receiver: Some(receiver),
+        })))
+    }
+
+    #[cfg(test)]
     pub(crate) fn push(&self, command: SingleInstanceCommand) {
-        {
-            let mut queue = self.0.queue.lock().unwrap_or_else(|p| p.into_inner());
-            queue.push_back(command);
-        }
-        self.0.available.notify_one();
+        let mut inner = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        inner.queue.push_back(command);
     }
 
     pub(crate) fn drain_commands(&self) -> Vec<SingleInstanceCommand> {
-        let mut queue = self.0.queue.lock().unwrap_or_else(|p| p.into_inner());
+        let mut inner = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let ForwardedInner { queue, receiver } = &mut *inner;
+        if let Some(rx) = receiver.as_mut() {
+            while let Ok(cmd) = rx.try_recv() {
+                queue.push_back(cmd);
+            }
+        }
         queue.drain(..).collect()
     }
 
-    /// Blocks until a launch is queued or the queue is closed (without draining).
-    fn wait_until_nonempty(&self) {
-        let mut queue = self.0.queue.lock().unwrap_or_else(|p| p.into_inner());
-        while queue.is_empty()
-            && !self
-                .0
-                .closed
-                .load(std::sync::atomic::Ordering::SeqCst)
-        {
-            queue = self
-                .0
-                .available
-                .wait(queue)
-                .unwrap_or_else(|p| p.into_inner());
-        }
-    }
-
-    /// Whether a blocking wait would return with work (queued or closed).
-    fn has_commands(&self) -> bool {
-        !self.0.queue.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
-    }
-
-    fn close(&self) {
-        self.0.closed.store(true, std::sync::atomic::Ordering::SeqCst);
-        self.0.available.notify_all();
-    }
-
-    fn is_closed(&self) -> bool {
-        self.0.closed.load(std::sync::atomic::Ordering::SeqCst)
+    fn take_receiver(&self) -> Option<mpsc::UnboundedReceiver<SingleInstanceCommand>> {
+        let mut inner = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        inner.receiver.take()
     }
 }
 
@@ -130,6 +114,8 @@ pub(crate) enum Claim {
 /// One process's pre-init result. Set once, by [`azurose_preinit`].
 struct PreinitState {
     dark: bool,
+    accent_from_cover: bool,
+    color_scheme: ColorSchemePref,
     forwarded: ForwardedArgs,
     _single_instance: Option<SingleInstanceGuard>,
 }
@@ -166,23 +152,10 @@ pub(crate) fn claim(app_dir: &Path, args: &[String]) -> Claim {
     // against *this* process's working directory before they cross the socket (iced did the same).
     let args = absolute_forward_args(args);
     match SingleInstance::acquire(app_dir, &args) {
-        Ok(SingleInstanceOutcome::Primary(guard, mut receiver)) => {
-            let forwarded = ForwardedArgs::default();
-            let queue = forwarded.clone();
-            let spawned = thread::Builder::new()
-                .name("azurose-preinit-forwarder".to_owned())
-                .spawn(move || {
-                    while let Some(command) = receiver.blocking_recv() {
-                        queue.push(command);
-                    }
-                });
-            match spawned {
-                Ok(_) => Claim::Primary { guard, forwarded },
-                Err(error) => Claim::Unavailable(format!(
-                    "single-instance listener could not start: {error}"
-                )),
-            }
-        }
+        Ok(SingleInstanceOutcome::Primary(guard, receiver)) => Claim::Primary {
+            guard,
+            forwarded: ForwardedArgs::from_receiver(receiver),
+        },
         Ok(SingleInstanceOutcome::SecondaryNotified) => Claim::Secondary,
         Err(error) => Claim::Unavailable(error),
     }
@@ -264,6 +237,8 @@ fn run(argc: c_int, argv: *const *const c_char) -> c_int {
 
     let _ = STATE.set(PreinitState {
         dark,
+        accent_from_cover: settings.accent_from_cover,
+        color_scheme: settings.color_scheme,
         forwarded,
         _single_instance: guard,
     });
@@ -320,11 +295,15 @@ pub(crate) fn forward_queued_commands(engine: &azurose_engine::Engine, queue: &F
     }
 }
 
-/// Forwards live second launches into the engine (WP5.8) for the rest of the process.
-///
-/// Only the runner's pre-init ever queues a launch, so without it (tests, other hosts) no
-/// thread is spawned. The thread blocks on the queue's condvar (no polling); it exits when
-/// the engine closes or the queue is closed at process teardown.
+/// Returns the colour preferences already loaded during [`azurose_preinit`], avoiding a
+/// redundant `native-settings.json` disk read on Linux startup.
+pub(crate) fn cached_color_preferences() -> Option<(bool, ColorSchemePref)> {
+    STATE
+        .get()
+        .map(|state| (state.accent_from_cover, state.color_scheme))
+}
+
+/// Forwards live second launches into the engine on `azurose-rt` (no extra OS threads).
 pub(crate) fn spawn_forwarded_launch_forwarder(engine: &Arc<azurose_engine::Engine>) {
     let Some(state) = STATE.get() else {
         return;
@@ -332,25 +311,17 @@ pub(crate) fn spawn_forwarded_launch_forwarder(engine: &Arc<azurose_engine::Engi
     if FORWARDER_SPAWNED.set(()).is_err() {
         return;
     }
-    let queue = state.forwarded.clone();
-    let engine = Arc::clone(engine);
-    let spawned = thread::Builder::new()
-        .name("azurose-forwarded-launches".to_owned())
-        .spawn(move || loop {
-            if engine.is_closed() {
-                queue.close();
-                return;
+    forward_queued_commands(engine, &state.forwarded);
+    let Some(mut rx) = state.forwarded.take_receiver() else {
+        return;
+    };
+    let engine_task = Arc::clone(engine);
+    engine.spawn(async move {
+        while let Some(command) = rx.recv().await {
+            if engine_task.is_closed() {
+                break;
             }
-            queue.wait_until_nonempty();
-            if queue.is_closed() && !queue.has_commands() {
-                return;
-            }
-            forward_queued_commands(&engine, &queue);
-        });
-    if let Err(error) = spawned {
-        azurose_core::error_log::write(
-            "preinit",
-            &format!("forwarded-launch forwarder could not start: {error}"),
-        );
-    }
+            inject_forwarded(&engine_task, command);
+        }
+    });
 }

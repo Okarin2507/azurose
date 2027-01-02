@@ -90,7 +90,7 @@ azurose_build_bundle() {
     exit 1
   }
   echo "Building the Flutter Linux release bundle ..." >&2
-  (cd "$ROOT/app" && "$FLUTTER_BIN" build linux --release) >&2
+  (cd "$ROOT/app" && "$FLUTTER_BIN" build linux --release --split-debug-info=build/debug-info) >&2
   azurose_find_bundle
 }
 

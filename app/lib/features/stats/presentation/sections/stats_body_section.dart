@@ -6,8 +6,8 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/skeleton_box.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/skeleton_box.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/presentation/sections/history_section.dart';
 import 'package:azurose/features/stats/presentation/sections/overview_section.dart';

@@ -102,12 +102,11 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install the Rust toolchain pinned by rust-toolchain.toml
-        run: |
-          rustup toolchain install
-          rustup show active-toolchain
-
+      # `check_crate_deps.sh` only parses manifests via `cargo metadata --locked --no-deps`;
+      # reuse the runner's preinstalled stable toolchain instead of downloading 400 MB of rustc.
       - name: Structure check self-tests
+        env:
+          RUSTUP_TOOLCHAIN: stable
         run: |
           dart tools/lint/check_dart_imports.dart --self-test
           tools/lint/check_crate_deps.sh --self-test
@@ -115,6 +114,8 @@ jobs:
           python3 tools/perf/check_budgets.py --self-test
 
       - name: Structure checks
+        env:
+          RUSTUP_TOOLCHAIN: stable
         run: |
           dart tools/lint/check_dart_imports.dart
           tools/lint/check_crate_deps.sh
@@ -194,23 +195,10 @@ jobs:
           (cd app && flutter analyze)
           (cd packages/azurose_ui && flutter analyze)
 
-      - name: Test (widget, unit and golden tests)
-        # WP4.5 goldens are tagged `golden` and tagged @TestOn('linux'); the whole suite runs here,
-        # which is the Linux reference rendering. Regenerate with --update-goldens --tags golden.
+      - name: Test (unit and widget tests)
         run: |
           (cd app && flutter test)
           (cd packages/azurose_ui && flutter test)
-
-      - name: Upload golden failure artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: golden-failures
-          path: |
-            app/test/goldens/failures/**
-            packages/azurose_ui/test/goldens/failures/**
-          if-no-files-found: ignore
-          retention-days: 3
 
   linux-build:
     name: Linux release bundle
@@ -265,7 +253,26 @@ jobs:
         run: (cd app && flutter pub get)
 
       - name: Build the Linux release bundle
-        run: (cd app && flutter build linux --release)
+        run: (cd app && flutter build linux --release --split-debug-info=build/debug-info)
+
+      - name: Report bundle size
+        run: |
+          {
+            echo "### Linux x64 release bundle"
+            echo ""
+            echo "| Entry | Size |"
+            echo "|---|---:|"
+            du -sh app/build/linux/x64/release/bundle | awk '{printf "| Total bundle (uncompressed) | %s |\n", $1}'
+            for f in \
+              app/build/linux/x64/release/bundle/azurose \
+              app/build/linux/x64/release/bundle/lib/libazurose_bridge.so \
+              app/build/linux/x64/release/bundle/lib/libapp.so \
+              app/build/linux/x64/release/bundle/lib/libflutter_linux_gtk.so; do
+              if [[ -f "$f" ]]; then
+                ls -lh "$f" | awk -v name="$(basename "$f")" '{printf "| `%s` | %s |\n", name, $5}'
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the bundle
         uses: actions/upload-artifact@v4

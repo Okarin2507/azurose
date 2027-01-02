@@ -34,6 +34,7 @@ pub(crate) struct YtmResolveDone {
 }
 
 pub(crate) struct YtmPreresolveDone {
+    pub preresolve_gen: u64,
     pub video_id: String,
     pub auth_epoch: u64,
     pub result: Result<ResolvedStream, YtmError>,
@@ -95,7 +96,11 @@ pub(crate) struct YtmState {
     pub resolve_gen: u64,
     pub pending: Option<YtmPendingResolve>,
     pub resolve_cancel: Option<Arc<AtomicBool>>,
+    pub preresolve_gen: u64,
     pub preresolve_vid: Option<String>,
+    pub preresolve_quality: Option<azurose_core::YtmQuality>,
+    pub preresolve_auth_epoch: u64,
+    pub promoted_preresolve_gen: Option<u64>,
     pub preresolve_failed: HashSet<(String, u64)>,
     pub preresolve_cancel: Option<Arc<AtomicBool>>,
     pub player_warm_cancel: Option<Arc<AtomicBool>>,
@@ -146,7 +151,11 @@ impl YtmState {
             resolve_gen: 0,
             pending: None,
             resolve_cancel: None,
+            preresolve_gen: 0,
             preresolve_vid: None,
+            preresolve_quality: None,
+            preresolve_auth_epoch: 0,
+            promoted_preresolve_gen: None,
             preresolve_failed: HashSet::new(),
             preresolve_cancel: None,
             player_warm_cancel: None,
@@ -234,7 +243,7 @@ pub(crate) fn ytm_plain_lyrics_doc(plain: &str) -> Option<LyricsDoc> {
 pub(crate) fn should_preresolve(pos_s: f64, duration_s: f64) -> bool {
     duration_s > 0.0
         && pos_s.is_finite()
-        && (pos_s >= 5.0 || pos_s >= duration_s * 0.25 || duration_s - pos_s <= 60.0)
+        && (pos_s >= 1.5 || pos_s >= duration_s * 0.25 || duration_s - pos_s <= 60.0)
 }
 
 pub(crate) fn prepare_ytm_playback_failure_retry(

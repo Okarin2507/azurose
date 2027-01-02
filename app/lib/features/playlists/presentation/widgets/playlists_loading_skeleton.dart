@@ -2,7 +2,7 @@
 /// place of a blank flash while the collections snapshot arrives.
 library;
 
-import 'package:azurose/core/util/skeleton_box.dart';
+import 'package:azurose_ui/widgets/skeleton_box.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Five skeleton playlist rows.
