@@ -240,6 +240,11 @@ void main() {
         container.read(actionSnackBarProvider).current.value?.text,
         'Backup exported',
       );
+      final ActionSnackBarService snackService = container.read(
+        actionSnackBarProvider,
+      );
+      snackService.completed(snackService.current.value!);
+      await tester.pump();
 
       // A busy import warning keeps the active listenImport job visible.
       container
@@ -265,9 +270,11 @@ void main() {
         isTrue,
       );
       expect(
-        container.read(actionSnackBarProvider).current.value?.text,
+        snackService.current.value?.text,
         'Another import is already running',
       );
+      snackService.completed(snackService.current.value!);
+      await tester.pump();
 
       bridge.emit(
         const ProjectionEvent(
@@ -287,10 +294,7 @@ void main() {
             .isActive(BackgroundJobIds.listenImport),
         isFalse,
       );
-      expect(
-        container.read(actionSnackBarProvider).current.value?.text,
-        'Imported 12 listens',
-      );
+      expect(snackService.current.value?.text, 'Imported 12 listens');
     },
   );
 }
