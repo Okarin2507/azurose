@@ -217,3 +217,68 @@ pub(crate) fn spawn_forwarded_launch_forwarder(engine: &Arc<azurose_engine::Engi
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CString;
+
+    #[test]
+    fn collect_launch_args_skips_program_nulls_and_empties() {
+        let prog = CString::new("azurose.exe").unwrap();
+        let path = CString::new(r"C:\Music\01.flac").unwrap();
+        let empty = CString::new("").unwrap();
+        let argv = [
+            prog.as_ptr(),
+            std::ptr::null(),
+            path.as_ptr(),
+            empty.as_ptr(),
+        ];
+        assert_eq!(
+            collect_launch_args(argv.len() as c_int, argv.as_ptr()),
+            vec![r"C:\Music\01.flac".to_owned()]
+        );
+        assert!(collect_launch_args(0, std::ptr::null()).is_empty());
+    }
+
+    #[test]
+    fn absolute_forward_args_preserves_flags_uris_and_absolute_paths() {
+        let args = vec![
+            "--flag".to_owned(),
+            "file:///C:/Music/01.flac".to_owned(),
+            r"C:\Music\02.flac".to_owned(),
+            "relative.flac".to_owned(),
+        ];
+        let resolved = absolute_forward_args(&args);
+        assert_eq!(resolved[0], "--flag");
+        assert_eq!(resolved[1], "file:///C:/Music/01.flac");
+        assert_eq!(resolved[2], r"C:\Music\02.flac");
+        assert!(Path::new(&resolved[3]).is_absolute());
+        assert!(resolved[3].ends_with("relative.flac"));
+    }
+
+    #[test]
+    fn forwarded_args_drains_buffered_commands_in_order_before_receiver_handoff() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let forwarded = ForwardedArgs::from_receiver(rx);
+        tx.send(SingleInstanceCommand::Raise).unwrap();
+        tx.send(SingleInstanceCommand::OpenUris(vec![
+            r"C:\Music\a.flac".to_owned(),
+        ]))
+        .unwrap();
+
+        let drained = forwarded.drain_commands();
+        assert_eq!(
+            drained,
+            vec![
+                SingleInstanceCommand::Raise,
+                SingleInstanceCommand::OpenUris(vec![r"C:\Music\a.flac".to_owned()]),
+            ]
+        );
+
+        let mut taken = forwarded.take_receiver().expect("receiver present once");
+        assert!(forwarded.take_receiver().is_none());
+        tx.send(SingleInstanceCommand::Raise).unwrap();
+        assert_eq!(taken.try_recv().ok(), Some(SingleInstanceCommand::Raise));
+    }
+}

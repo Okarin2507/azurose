@@ -140,7 +140,7 @@ optional for local builds without embedded YTM sign-in). Runtime audio uses a pi
 ```powershell
 # Build Windows x64 release bundle (compiles azurose_bridge.dll via Cargokit release-ffi):
 cd app
-flutter build windows --release
+flutter build windows --release --split-debug-info=build/debug-info
 cd ..
 
 # Package portable ZIP + unsigned Inno Setup installer + SHA256SUMS.txt (bundles app-local VC++ DLLs):
@@ -209,17 +209,18 @@ Manual hardware & WinBoat verification checklist lives in [`WINDOWS_TEST_CHECKLI
 - **Features:** the workspace is feature-gated so `azurose-core` defaults to the lean, portable
   build (**no features**) and each platform crate enables what it uses. `azurose-audio-mpv` and
   `azurose-audio-linux` default to `pipewire-bridge`, `azurose-platform-linux` to `tray` and
-  `portal`, `azurose-engine` to `rg-scan` (it enables core's `fs-watch` and
-  `rg-scan`; it depends only on core and `azurose-online`, never on an audio or platform crate), and `azurose-online` to no features (`ytm` is
-  opt-in until P10).
+  `portal`, `azurose-engine` to `rg-scan` (it enables core's `fs-watch` on desktop targets only
+  and `rg-scan`; it depends only on core and `azurose-online`, never on an audio or platform crate),
+  and `azurose-online` to no features (`ytm` is off by default in the crate and enabled by
+  `azurose-bridge`, with runtime `ytm_enabled` defaulting to `false`).
 
   | Feature | Crate | Enables |
   |---|---|---|
-  | `fs-watch` | `azurose-core` | Folder watcher (`notify` + `tokio`), `watcher.rs` |
+  | `fs-watch` | `azurose-core` | Folder watcher (`notify` + `tokio`), `watcher.rs` (desktop targets only in `azurose-engine`) |
   | `dsd` | `azurose-core` | DSF/DFF probing and DSD→PCM conversion |
   | `rg-scan` | `azurose-core` | In-process Symphonia decoding for ReplayGain (`replaygain::decode`) |
   | `fd-io` | `azurose-core` | tag_writer fd backend (Android SAF / iOS security scope) and the ReplayGain apply fd path; scratch files are `.tag-work.*`, `.tag-backup.*` (both swept after one hour) and `.tag-keep.*` (a failed restore's kept original, never swept) |
-  | `ytm` | `azurose-online` | YouTube Music code bubble (off until P10; the settings contract types stay in every core build) |
+  | `ytm` | `azurose-online` | YouTube Music code bubble (off by default in crate; enabled by `azurose-bridge`, runtime `ytm_enabled` defaults to `false`; settings contract types stay in every core build) |
   | `pipewire-bridge` | `azurose-audio-mpv`, `azurose-audio-linux` | PipeWire virtual volume bridge sink for Direct ALSA mode |
   | `tray`, `portal` | `azurose-platform-linux` | StatusNotifierItem tray (`ksni`) and XDG Desktop Portals (`ashpd`) |
 
@@ -686,7 +687,7 @@ The owner runs this on the USB DAC; it is not part of CI (CI has no audio device
 | `flutter.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/**` or the workflow itself; `workflow_dispatch` | `changes` (computes the frb-relevant diff), `structure` (§3.8 checks plus every checker self-test), `frb-codegen` (the stale-bindings check; only when `changes` says the mirrored crates, generated Dart, codegen config or `tools/ci/**` changed), `flutter` (`flutter analyze` + `flutter test` in `app/` and `packages/azurose_ui`), `linux-build` (`flutter build linux --release`, bundle artifact kept 7 days), `perf` (Xvfb PSS/CPU/startup against `tools/perf/budgets.json`, posted to the job summary) |
 | `android.yml` | push or PR to `main`, `dev` or `phase/**` touching `app/**`, `packages/**`, `crates/**`, `Cargo.*`, `rust-toolchain.toml`, `flutter_rust_bridge.yaml`, `tools/android/**` or the workflow itself; `workflow_dispatch` | `rust-android` (cargo-ndk clippy/check of `azurose-bridge` for both ABIs), `plugin-tests` (`testDebugUnitTest` in `packages/azurose_platform/android`), `apk` (`flutter test`, then split-per-ABI APKs built unsigned and signed afterwards with `apksigner` — `workflow_dispatch` only, from the `ANDROID_*` secrets, which never enter the build; push/PR runs are debug-signed; the verify step asserts the `base*10+{0,1,2}` versionCodes with `aapt2` and, on signed builds, `base*10 > 22` plus the signer certificate SHA-256; artifact `azurose-release-apks`/`azurose-debug-apk` kept 14 days). No emulator job yet (documented TODO in the workflow; needs the WP6.5 integration tests) |
 | `ios.yml` | push to `dev`, `phase/p9`, `p9/**` or `v*` tags, PR to `dev`/`phase/p9`, or `workflow_dispatch` (paths `app/**`, `packages/**`, `crates/**`, Cargo/rust-toolchain/frb config, `tools/ios/**`, the workflow) | `rust-ios` (pinned Rust toolchain + iOS device/simulator targets; clippy `aarch64-apple-ios`, check `aarch64-apple-ios-sim`, and asserts YTM stays default-off on iOS per D-24/WP10.3), `ipa` (Flutter 3.50.3 + CocoaPods, `flutter build ios --release --no-codesign`, packages and verifies `Payload/Runner.app` into `Azurose-<version>-ios-unsigned.ipa`, uploads it for 14 days; see `docs/IOS_SIDELOAD.md`) |
-| `windows.yml` | push to `main`, `dev`, `phase/**`, `p8/**` or `v*` tags, PR to `main`/`dev`/`phase/**` (Windows-relevant `app/**`, `packages/**`, `crates/**`, `packaging/windows/**`, Windows perf files), or `workflow_dispatch` | single `windows-latest` job: MSVC `cargo clippy -- -D warnings` & `cargo test` across all 6 Windows crates (`azurose-core`, `azurose-audio-mpv`, `azurose-platform-windows`, `azurose-online`, `azurose-engine`, `azurose-bridge`), SHA-256-verified WebView2 SDK + `flutter build windows --release` (Cargokit `release-ffi`), SHA-256-verified GPL-3.0 `libmpv-2.dll` + V-09 licenses, `packaging/windows/package.ps1` (portable ZIP + unsigned Inno Setup installer + byte-verified LF/no-BOM `SHA256SUMS.txt`), `windows-measure.ps1` AST/safety/smoke check + `check_budgets.py --self-test`, uploads `azurose-windows-x64` & `azurose-windows-x64-dist` (14 days) |
+| `windows.yml` | push to `main`, `dev`, `phase/**`, `p8/**` or `v*` tags, PR to `main`/`dev`/`phase/**` (Windows-relevant `app/**`, `packages/**`, `crates/**`, `packaging/windows/**`, Windows perf files), or `workflow_dispatch` | single `windows-latest` job: MSVC `cargo clippy -- -D warnings` & `cargo test` across all 6 Windows crates (`azurose-core`, `azurose-audio-mpv`, `azurose-platform-windows`, `azurose-online`, `azurose-engine`, `azurose-bridge`), SHA-256-verified WebView2 SDK + `flutter build windows --release --split-debug-info=build/debug-info` (Cargokit `release-ffi`), SHA-256-verified GPL-3.0 `libmpv-2.dll` + V-09 licenses, `packaging/windows/package.ps1` (portable ZIP + unsigned Inno Setup installer + byte-verified LF/no-BOM `SHA256SUMS.txt`), `windows-measure.ps1` AST/safety/smoke check + `check_budgets.py --self-test`, uploads `azurose-windows-x64` & `azurose-windows-x64-dist` (14 days) |
 
 `frb-codegen` moved from `rust.yml` to `flutter.yml` in WP4.7 because regenerating the bindings
 needs the Flutter/Dart SDK, so it belongs with the Flutter jobs. `rust.yml` no longer runs it and

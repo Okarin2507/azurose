@@ -125,7 +125,7 @@ impl EndpointHwWriter {
         let lw_bg = Arc::clone(&self.last_write);
         let vf_bg = Arc::clone(&self.vol_failed);
         let mf_bg = Arc::clone(&self.mute_failed);
-        *slot = std::thread::Builder::new()
+        match std::thread::Builder::new()
             .name("azurose-wasapi-vol".to_owned())
             .spawn(move || {
                 let _com = match ComGuard::init() {
@@ -241,8 +241,14 @@ impl EndpointHwWriter {
                         cv.notify_all();
                     }
                 }
-            })
-            .ok();
+            }) {
+            Ok(handle) => *slot = Some(handle),
+            Err(err) => {
+                warn!(error = %err, "Failed to spawn WASAPI hardware volume thread");
+                self.vol_failed.store(true, Ordering::Release);
+                self.mute_failed.store(true, Ordering::Release);
+            }
+        }
     }
 
     pub(super) fn set_endpoint(&self, endpoint_id: Option<String>) {

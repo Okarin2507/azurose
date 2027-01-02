@@ -83,8 +83,9 @@ pub mod preinit;
 #[path = "preinit_windows.rs"]
 pub mod preinit;
 
-/// The C-ABI video frame bridge for the Linux Flutter `FlPixelBufferTexture` (WP10.4).
-/// The runner resolves these symbols dynamically (`dlsym`), never by link-time dependency.
+/// The C-ABI video frame bridge for desktop Flutter pixel-buffer textures (Linux
+/// `FlPixelBufferTexture` via `dlsym` and Windows `FlutterDesktopPixelBufferTexture` via
+/// `GetProcAddress`; WP10.4/WP8.7). Resolved dynamically at runtime, never by link-time dependency.
 pub mod video_ffi;
 
 #[cfg(test)]
