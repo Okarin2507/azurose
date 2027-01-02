@@ -27,7 +27,7 @@ Import `package:azurose_ui/azurose_ui.dart`; `material_ui` is imported separatel
 |---|---|
 | `buildTheme(seed: Color, brightness: Brightness, {variant})` | The `ThemeData` the app runs with; `variant` defaults to Tonal Spot and exists for the O-14 evidence goldens. |
 | `buildColorScheme(seed: Color, brightness: Brightness, {variant})` | `ColorScheme.fromSeed` with `DynamicSchemeVariant.tonalSpot` by default, the variant Azurose 1.0 uses. |
-| `AzuroseMotion` (`AzuroseMotionScheme`) | The official `Springs` tokens as a `ThemeExtension`; `AzuroseMotion.of(context)`, sets `standard` / `expressive`. |
+| `AzuroseMotion` (`AzuroseMotionScheme`) | Official `Springs`, easing curves (`emphasizedDecelerate`, `emphasizedAccelerate`, `standardCurve`), and duration tokens (`fastDuration`..`slowDuration`, `resolveDuration`) as a `ThemeExtension`; `AzuroseMotion.of(context)`, sets `standard` / `expressive`. |
 | `AzuroseTypography` | The bundled Roboto family name, asset-qualified family, package and weights. |
 | `MaterialShapes` (re-exported) | The official shape catalogue, for the custom widgets §3.6 allows. Nothing is shaped yet. |
 
@@ -40,8 +40,9 @@ Import `package:azurose_ui/azurose_ui.dart`; `material_ui` is imported separatel
   through fontconfig, with the app's bundle rejecting bitmap fonts (see [Fonts](#fonts));
 - `AzuroseMotion.expressive` in `extensions`;
 - tonal component themes built purely from the scheme roles: borderless pill `SearchBar`,
-  clean `Slider` thumb without the dark shadow, filled rounded `InputDecoration`, `Card`,
-  `Chip`, `NavigationRail`/`NavigationBar`, `TabBar` and pill `Scrollbar` themes.
+  clean `Slider` thumb without the dark shadow, filled rounded `InputDecoration`, unified
+  `MenuTheme`/`MenuButtonTheme`/`DropdownMenuTheme`/`PopupMenuTheme`, `BottomSheetTheme`,
+  `DialogTheme`, `Card`, `Chip`, `NavigationRail`/`NavigationBar`, `TabBar` and pill `Scrollbar` themes.
 
 Custom widgets use `MaterialShapes` and the scheme roles directly; standard Material components follow the
 official component themes configured in `buildTheme`.
@@ -88,7 +89,11 @@ logic. They compose official components and scheme roles only.
 | `AlbumCard` | A filled `Card` on `surfaceContainerLow`: square cover, bold title, muted subtitle/quality data label, official selection checkbox, hover/focus play button mounted only while actions show, and the menu; `Enter` plays, `Alt+Enter` opens, `Space` selects. Hover is suppressed while an ancestor is scrolling. |
 | `TrackRow` | A `ListTile` row: number or 40 dp cover, title, muted subtitle/duration, equalizer for the playing row, `ListTile.selected`, hover-suppressed action slots and the catalogue's menu; Enter / Ctrl+Enter / Shift+Enter / Space. |
 | `NowPlayingSurface` | The cover + title/artist block for the bar, mini player and full player; a position tick rebuilds only its `LinearProgressIndicator`. |
-| `ActionMenuButton` | The one lazy action-menu presenter: a light trigger `IconButton` until opened, then `MenuAnchor` on wide windows or a modal bottom sheet on compact, from `UiMenuSection`/`UiMenuAction` (or a deferred `sectionsBuilder`). |
+| `ActionMenuButton` | The one lazy action-menu presenter: a light trigger `IconButton` (or custom `triggerBuilder`) until opened, then `MenuAnchor` on wide windows or `showAzuroseBottomSheet` on compact, from `UiMenuSection`/`UiMenuAction` (with optional `selected` checkmark and `danger` styling) or a deferred `sectionsBuilder`. |
+| `AzuroseAnimatedPresence` | Spring-driven 0..1 presence transition on `AzuroseMotion` (`spatialDefault` / `spatialFast`) that unmounts hidden children and snaps when `MediaQuery.disableAnimations` is active. |
+| `PaneSwitcher` | Non-overlapping M3 Expressive fade-through / shared-axis transition for tab, pane, search, and recap swaps (`AzuroseMotion.mediumDuration`, instant snap when reduced motion is active). |
+| `StatusBanner` | Spring-animated floating status card with smooth height resizing (`AnimatedSize`) for bottom-right background progress and notices. |
+| `showAzuroseAdaptiveDialog` / `showAzuroseBottomSheet` | Responsive dialog and modal bottom-sheet helpers with unified M3 styling and `azuroseDialogAnimationStyle` reduced-motion snapping. |
 | `SlidingPillBar` | A horizontal pill navigation bar with an expressive `SpringSimulation` sliding indicator (`AzuroseMotion.spatialDefault`), scale/fade-out on null active index, and zero-ticker snap when animations are disabled. |
 
 ### Smooth scrolling

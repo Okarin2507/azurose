@@ -1084,18 +1084,32 @@ All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolv
 ## 7. Rendering, Theme & Motion (Flutter + `azurose_ui`)
 
 - **Material 3 Expressive (`packages/azurose_ui/`):** `buildTheme` configures official `material_ui`
-  component themes with the Expressive `StyleVariant`, Tonal Spot `ColorScheme.fromSeed` derived from the
-  playing cover's Rust accent seed (or desktop wallpaper), bundled Roboto and Material Symbols Rounded subsets,
-  and `AzuroseMotion` spring tokens. `AzuroseApp` caches light and dark `ThemeData` lazily per active
-  brightness with `themeAnimationDuration: Duration.zero` to avoid full-tree rebuild storms on track change.
+  component themes with the Expressive `StyleVariant` (including `menuTheme`, `menuButtonTheme`,
+  `dropdownMenuTheme`, `popupMenuTheme`, `bottomSheetTheme`, and `dialogTheme`), Tonal Spot
+  `ColorScheme.fromSeed` derived from the playing cover's Rust accent seed (or desktop wallpaper), bundled
+  Roboto and Material Symbols Rounded subsets, and `AzuroseMotion` spring, duration, and curve tokens.
+  `AzuroseApp` caches light and dark `ThemeData` lazily per active brightness with
+  `themeAnimationDuration: Duration.zero` to avoid full-tree rebuild storms on track change. Small action
+  menus converge on `ActionMenuButton` (`MenuAnchor` on wide windows, `showAzuroseBottomSheet` on compact),
+  and dialogs share `showAzuroseAdaptiveDialog` / `azuroseDialogAnimationStyle`.
+- **Non-Blocking Floating Progress & Notices (`app/lib/app/shell/app_snackbar_host.dart`):** Long-running
+  operations run off the UI thread in Rust and surface in a unified bottom-right floating card stack
+  (`SnackBarHost` with `AnimatedPositioned` tracking the supporting pane): `ScanBanner` (library scan,
+  cover resync, and ReplayGain with dedicated cancel), `LyricsBatchBanner`, `BackgroundJobsBanner`
+  (`backgroundJobsProvider` tracking listen history import/export, backup/playlist import/export, and
+  artist-picture refreshes), and single-slot Undo/notice snackbars (including unhandled engine `Notice`
+  events via `ProjectionState.noticeSeq`).
 - **Bounded GPU & Image Memory:** `ImageCache` is capped at 48 MB on desktop and 32 MB on mobile and cleared
   when the window hides or backgrounds. `CoverImage` decodes into fixed width buckets (64–1024 px), with a
   fixed 64 px cap (`maxCacheWidth: 64`) for `FullPlayerBackdrop`. Each blurred cover lives inside its own
   `RepaintBoundary` child of `AnimatedSwitcher` so Gaussian blur runs once per cover instead of every frame.
-- **Tick Isolation & Smooth Scrolling:** Playback position ticks route through `playbackPositionProvider`
-  (`ValueNotifier<double>`) directly into `RepaintBoundary`-isolated seek/progress bars. Desktop mouse-wheel
+- **Tick Isolation, Shared Motion & Smooth Scrolling:** Playback position ticks route through
+  `playbackPositionProvider` (`ValueNotifier<double>`) directly into `RepaintBoundary`-isolated seek/progress
+  bars. Shell panes, floating banners, and hover controls share spring-driven `AzuroseAnimatedPresence`,
+  while page/tab/search/recap switches share `PaneSwitcher` and `AzuroseMotion` tokens. Desktop mouse-wheel
   and trackpad scrolling uses Lenis-style continuous `ScrollActivity` physics (`packages/azurose_ui/lib/scroll/`).
-  Animations honor both `EnableAnimations`, system reduce-motion, and `power-profiles-daemon` Power Saver tier.
+  All route transitions (including iOS via `AnimationsAwarePageTransitionsBuilder`), dialogs, sheets, and
+  micro-animations honor `EnableAnimations`, system reduce-motion, and `power-profiles-daemon` Power Saver tier.
 
 ---
 
