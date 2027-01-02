@@ -195,28 +195,47 @@ impl Engine {
             let Some(auth) = auth else {
                 return Err(YtmError::AuthExpired);
             };
+            const YTM_LIBRARY_THREAD_STACK_BYTES: usize = 4 * 1024 * 1024;
             let client = InnertubeClient::shared();
             let (liked_result, playlists_result, albums_result, artists_result) =
                 std::thread::scope(|scope| {
-                    let playlists = scope.spawn(|| client.fetch_library_playlists(auth));
-                    let albums = scope.spawn(|| client.fetch_library_albums(auth));
-                    let artists = scope.spawn(|| client.fetch_library_artists(auth));
+                    let playlists = std::thread::Builder::new()
+                        .name("ytm-lib-playlists".to_owned())
+                        .stack_size(YTM_LIBRARY_THREAD_STACK_BYTES)
+                        .spawn_scoped(scope, || client.fetch_library_playlists(auth));
+                    let albums = std::thread::Builder::new()
+                        .name("ytm-lib-albums".to_owned())
+                        .stack_size(YTM_LIBRARY_THREAD_STACK_BYTES)
+                        .spawn_scoped(scope, || client.fetch_library_albums(auth));
+                    let artists = std::thread::Builder::new()
+                        .name("ytm-lib-artists".to_owned())
+                        .stack_size(YTM_LIBRARY_THREAD_STACK_BYTES)
+                        .spawn_scoped(scope, || client.fetch_library_artists(auth));
                     let liked = client.fetch_liked_songs_page(None, auth);
-                    let playlists = playlists.join().unwrap_or_else(|_| {
-                        Err(YtmError::Transient(
-                            "library playlists task failed".to_owned(),
-                        ))
-                    });
-                    let albums = albums.join().unwrap_or_else(|_| {
-                        Err(YtmError::Transient(
-                            "library albums task failed".to_owned(),
-                        ))
-                    });
-                    let artists = artists.join().unwrap_or_else(|_| {
-                        Err(YtmError::Transient(
-                            "library artists task failed".to_owned(),
-                        ))
-                    });
+                    let playlists = match playlists {
+                        Ok(handle) => handle.join().unwrap_or_else(|_| {
+                            Err(YtmError::Transient(
+                                "library playlists task failed".to_owned(),
+                            ))
+                        }),
+                        Err(_) => client.fetch_library_playlists(auth),
+                    };
+                    let albums = match albums {
+                        Ok(handle) => handle.join().unwrap_or_else(|_| {
+                            Err(YtmError::Transient(
+                                "library albums task failed".to_owned(),
+                            ))
+                        }),
+                        Err(_) => client.fetch_library_albums(auth),
+                    };
+                    let artists = match artists {
+                        Ok(handle) => handle.join().unwrap_or_else(|_| {
+                            Err(YtmError::Transient(
+                                "library artists task failed".to_owned(),
+                            ))
+                        }),
+                        Err(_) => client.fetch_library_artists(auth),
+                    };
                     (liked, playlists, albums, artists)
                 });
             merge_ytm_library_results(

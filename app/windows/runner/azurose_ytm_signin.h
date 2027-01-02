@@ -18,9 +18,10 @@
 // - Restricts navigation to `https://` URLs so SSO/2FA stays in-app and
 //   custom schemes (`file:`, `ms-edge:`, `javascript:`) are blocked.
 // - Auto-captures cookies once navigation reaches `music.youtube.com` /
-//   `www.youtube.com` / `m.youtube.com` and `SAPISID` or `__Secure-3PAPISID`
-//   is present, deletes all cookies from the session, closes the window, and
-//   returns the raw Cookie header via `MethodResult` (never logged or shown).
+//   `www.youtube.com` / `m.youtube.com` and `SAPISID`, `__Secure-3PAPISID`, or
+//   `__Secure-1PAPISID` is present, deletes all cookies from the session,
+//   closes the window, and returns the raw Cookie header via `MethodResult`
+//   (never logged or shown).
 class AzuroseYtmSignIn {
  public:
   explicit AzuroseYtmSignIn(HWND owner_hwnd);
