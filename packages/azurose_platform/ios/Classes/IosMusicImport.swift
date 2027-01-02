@@ -2,10 +2,11 @@ import Foundation
 
 /// Copies music files into the app's `Documents/` folder, where the library scans them.
 enum IosMusicImport {
-    /// The files the library scans (`AUDIO_EXTENSIONS` in `azurose-core`). A copy of anything
-    /// else would sit in `Documents/` without ever showing up in the app.
+    /// The files the library scans and the iOS backend can play (`AUDIO_EXTENSIONS` in
+    /// `azurose-core`, minus `wma` which neither CoreAudio nor the Rust PCM decoder plays). A copy
+    /// of anything else would sit in `Documents/` without ever playing in the app.
     static let scannedExtensions: Set<String> = [
-        "flac", "mp3", "wav", "aac", "ogg", "m4a", "wma", "aiff", "alac", "opus", "dsf", "dff",
+        "flac", "mp3", "wav", "aac", "ogg", "m4a", "aiff", "alac", "opus", "dsf", "dff",
     ]
 
     /// Stores `urls` in `documents` and returns their new paths. A file that is already there with

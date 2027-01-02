@@ -33,8 +33,10 @@ class _IosSharedFilesState extends ConsumerState<IosSharedFiles> {
     super.initState();
     if (_isIos) {
       IosPlatform.onSharedFiles(_scan);
-      // The files the app was started with.
+      IosPlatform.onDocumentsChanged(_onDocumentsChanged);
+      // The files the app was started with, plus any files copied via Files while not running.
       unawaited(_scan());
+      unawaited(_syncColdStartDocuments());
     }
   }
 
@@ -42,8 +44,32 @@ class _IosSharedFilesState extends ConsumerState<IosSharedFiles> {
   void dispose() {
     if (_isIos) {
       IosPlatform.onSharedFiles(null);
+      IosPlatform.onDocumentsChanged(null);
     }
     super.dispose();
+  }
+
+  Future<void> _syncColdStartDocuments() async {
+    try {
+      await syncIosDocumentsOnColdStart(ref.read(bridgeProvider));
+    } on Object catch (error) {
+      debugPrint('IosSharedFiles cold-start Documents sync failed: $error');
+    }
+  }
+
+  void _onDocumentsChanged(bool hasFiles) {
+    unawaited(_syncDocumentsChange(hasFiles));
+  }
+
+  Future<void> _syncDocumentsChange(bool hasFiles) async {
+    try {
+      await syncIosDocumentsOnChange(
+        ref.read(bridgeProvider),
+        hasFiles: hasFiles,
+      );
+    } on Object catch (error) {
+      debugPrint('IosSharedFiles Documents change rescan failed: $error');
+    }
   }
 
   Future<void> _scan() async {
