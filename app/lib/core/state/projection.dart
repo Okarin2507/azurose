@@ -113,6 +113,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
     state = ProjectionState.ready(
       snapshot,
       notice: state.notice,
+      noticeSeq: state.noticeSeq,
       lyrics: lyrics,
       undo: state.undo,
       // A failure recorded for another track is stale after a resync.
@@ -125,6 +126,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
           state.playbackFailedDismissed,
       // A snapshot carries no scan progress; a resync must not resurrect a stale banner.
       scanFinishedCancelled: state.scanFinishedCancelled,
+      lastScanPhase: state.lastScanPhase,
       // The O9 banner is engine state reported after a scan; a resync keeps it until the user
       // reviews or dismisses it.
       missingTracks: state.missingTracks,
@@ -355,6 +357,7 @@ final class ProjectionController extends Notifier<ProjectionState> {
         ytmVideo: ytmVideo,
       ),
       notice: event.notice ?? state.notice,
+      noticeSeq: state.noticeSeq + (event.notice != null ? 1 : 0),
       playbackFailedTrackKey: failedKey,
       playbackFailedDismissed: failedDismissed,
       lyrics: lyrics,
@@ -367,10 +370,12 @@ final class ProjectionController extends Notifier<ProjectionState> {
       scanFinishedCancelled: event.scanProgress != null
           ? null
           : (event.scanFinishedCancelled ?? state.scanFinishedCancelled),
-      // GAP-E5: a new scan or its finish clears the previous banner; the engine emits
-      // `MissingTracks` only when the new scan actually found some.
+      lastScanPhase: event.scanProgress?.phase ?? state.lastScanPhase,
+      // GAP-E5: only a library scan clears the missing-tracks banner; ReplayGain leaves it intact.
       missingTracks:
-          event.scanProgress != null || event.scanFinishedCancelled != null
+          (event.scanProgress?.phase ?? state.lastScanPhase) != 'replaygain' &&
+              (event.scanProgress != null ||
+                  event.scanFinishedCancelled != null)
           ? null
           : (event.missingTracks ?? state.missingTracks),
       tagSaved: event.tagSaved ?? state.tagSaved,

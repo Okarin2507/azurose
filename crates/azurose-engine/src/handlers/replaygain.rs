@@ -269,7 +269,7 @@ impl Coordinator {
             album.is_some_and(|album| album.tracks.is_empty()),
             replay_gain_available(),
             self.replaygain.cancel.is_some(),
-            self.library.scan_cancel.is_some(),
+            self.library.scan_cancel.is_some() || self.library.rg_apply_pending,
             self.tags.in_flight,
         );
         match action {

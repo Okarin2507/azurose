@@ -13,10 +13,14 @@
 library;
 
 import 'package:azurose/app/router.dart';
+import 'package:azurose/app/shell/background_jobs_banner.dart';
 import 'package:azurose/app/shell/scan_banner.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/actions/snackbar_host.dart';
+import 'package:azurose/core/actions/snackbar_service.dart';
+import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:azurose/core/state/background_jobs_controller.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/library/presentation/widgets/missing_tracks_banner.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
@@ -26,6 +30,18 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+/// Notice codes that already have a dedicated banner or UI snackbar and should
+/// not duplicate a second toast in [ActionSnackBarHost].
+const Set<NoticeCode> _silentNoticeCodes = <NoticeCode>{
+  NoticeCode.playbackFailed,
+  NoticeCode.scanFinished,
+  NoticeCode.scanCancelled,
+  NoticeCode.replayGainStarted,
+  NoticeCode.missingTracks,
+  NoticeCode.tracksQueued,
+  NoticeCode.playlistDeleted,
+};
 
 /// Hosts [ActionSnackBarHost] once for the whole app.
 class AppSnackBarHost extends ConsumerStatefulWidget {
@@ -71,8 +87,79 @@ class _AppSnackBarHostState extends ConsumerState<AppSnackBarHost> {
     });
   }
 
+  void _handleEngineNotice(Notice notice) {
+    final BackgroundJobsController jobs = ref.read(
+      backgroundJobsProvider.notifier,
+    );
+    switch (notice.code) {
+      case NoticeCode.listensImported:
+      case NoticeCode.listensImportFailed:
+        jobs.finish(BackgroundJobIds.listenImport);
+      case NoticeCode.listensExported:
+        jobs.finish(BackgroundJobIds.listenExport);
+      case NoticeCode.backupExported:
+        jobs.finish(BackgroundJobIds.backupExport);
+      case NoticeCode.playlistExported:
+        jobs.finish(BackgroundJobIds.playlistExport);
+      case NoticeCode.exportFailed:
+        jobs.finish(BackgroundJobIds.listenExport);
+        jobs.finish(BackgroundJobIds.backupExport);
+        jobs.finish(BackgroundJobIds.playlistExport);
+      case NoticeCode.backupImported:
+      case NoticeCode.playlistImported:
+      case NoticeCode.importFailed:
+      case NoticeCode.importEmpty:
+        jobs.finish(BackgroundJobIds.backupImport);
+      case NoticeCode.artistPicturesCleared:
+      case NoticeCode.artistPictureFailed:
+        jobs.finish(BackgroundJobIds.artistPicturesRefresh);
+      default:
+        break;
+    }
+    final String text = notice.text.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    if (notice.code != null && _silentNoticeCodes.contains(notice.code)) {
+      return;
+    }
+    ref
+        .read(actionSnackBarProvider)
+        .show(
+          SnackMessage(
+            text: text,
+            isError:
+                notice.level == NoticeLevel.error ||
+                notice.level == NoticeLevel.warn,
+          ),
+        );
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<({int seq, Notice? notice})>(
+      projectionProvider.select(
+        (ProjectionState s) => (seq: s.noticeSeq, notice: s.notice),
+      ),
+      (
+        ({int seq, Notice? notice})? previous,
+        ({int seq, Notice? notice}) next,
+      ) {
+        if (next.seq > (previous?.seq ?? 0) && next.notice != null) {
+          _handleEngineNotice(next.notice!);
+        }
+      },
+    );
+    ref.listen<ListenImportDone?>(
+      projectionProvider.select((ProjectionState s) => s.listenImportDone),
+      (ListenImportDone? previous, ListenImportDone? next) {
+        if (next != null && !identical(previous, next)) {
+          ref
+              .read(backgroundJobsProvider.notifier)
+              .finish(BackgroundJobIds.listenImport);
+        }
+      },
+    );
     final double width = MediaQuery.sizeOf(context).width;
     final bool hasTrack = ref.watch(
       projectionProvider.select(
@@ -106,7 +193,9 @@ class _AppSnackBarHostState extends ConsumerState<AppSnackBarHost> {
     final bool showScan = ref.watch(
       projectionProvider.select(
         (ProjectionState s) =>
-            s.scanProgress != null || s.scanFinishedCancelled != null,
+            s.scanProgress != null ||
+            (s.scanFinishedCancelled != null &&
+                s.lastScanPhase != 'replaygain'),
       ),
     );
     final bool showMissing = ref.watch(
@@ -119,9 +208,15 @@ class _AppSnackBarHostState extends ConsumerState<AppSnackBarHost> {
         (ProjectionState s) => s.lyricsBatchProgress != null,
       ),
     );
+    final bool showBackgroundJobs = ref.watch(
+      backgroundJobsProvider.select(
+        (List<BackgroundJob> jobs) => jobs.isNotEmpty,
+      ),
+    );
     final List<Widget> notices = <Widget>[
       if (showMissing) MissingTracksBanner(navigatorKey: appNavigatorKey),
       if (showLyricsBatch) LyricsBatchBanner(navigatorKey: appNavigatorKey),
+      if (showBackgroundJobs) const BackgroundJobsBanner(),
       if (showScan) const ScanBanner(),
     ];
     return ActionSnackBarHost(

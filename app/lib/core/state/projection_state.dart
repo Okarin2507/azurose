@@ -13,6 +13,7 @@ final class ProjectionState {
       snapshot = null,
       error = null,
       notice = null,
+      noticeSeq = 0,
       lyrics = null,
       outputDeviceLost = null,
       undo = null,
@@ -21,6 +22,7 @@ final class ProjectionState {
       playbackFailedDismissed = false,
       scanProgress = null,
       scanFinishedCancelled = null,
+      lastScanPhase = null,
       missingTracks = null,
       tagSaved = null,
       tagSavedSeq = 0,
@@ -45,6 +47,7 @@ final class ProjectionState {
   const ProjectionState.ready(
     AppSnapshot this.snapshot, {
     this.notice,
+    this.noticeSeq = 0,
     this.lyrics,
     this.outputDeviceLost,
     this.undo,
@@ -53,6 +56,7 @@ final class ProjectionState {
     this.playbackFailedDismissed = false,
     this.scanProgress,
     this.scanFinishedCancelled,
+    this.lastScanPhase,
     this.missingTracks,
     this.tagSaved,
     this.tagSavedSeq = 0,
@@ -85,6 +89,7 @@ final class ProjectionState {
       snapshot = null,
       error = null,
       notice = null,
+      noticeSeq = 0,
       lyrics = null,
       outputDeviceLost = null,
       undo = null,
@@ -93,6 +98,7 @@ final class ProjectionState {
       playbackFailedDismissed = false,
       scanProgress = null,
       scanFinishedCancelled = null,
+      lastScanPhase = null,
       missingTracks = null,
       tagSaved = null,
       tagSavedSeq = 0,
@@ -118,6 +124,7 @@ final class ProjectionState {
     : status = ProjectionStatus.failed,
       snapshot = null,
       notice = null,
+      noticeSeq = 0,
       lyrics = null,
       outputDeviceLost = null,
       undo = null,
@@ -126,6 +133,7 @@ final class ProjectionState {
       playbackFailedDismissed = false,
       scanProgress = null,
       scanFinishedCancelled = null,
+      lastScanPhase = null,
       missingTracks = null,
       tagSaved = null,
       tagSavedSeq = 0,
@@ -165,6 +173,10 @@ final class ProjectionState {
   /// scan is running).
   final bool? scanFinishedCancelled;
 
+  /// The last observed scan phase (`discovering` / `scanning` / `covers` / `replaygain`),
+  /// kept through the finished line so ReplayGain never mislabels itself as a library scan.
+  final String? lastScanPhase;
+
   /// The last `Library::MissingTracks` (GAP-E5): the O9 banner shows until reviewed or
   /// dismissed. Null when the last scan found nothing missing.
   final MissingTracks? missingTracks;
@@ -191,8 +203,9 @@ final class ProjectionState {
   /// live picture without re-querying.
   final ArtistPictureChanged? artistPictureChanged;
 
-  /// The last engine notice (errors, scan results, …); P5 renders them.
+  /// The last engine notice (errors, scan results, …) and a monotonic edge counter.
   final Notice? notice;
+  final int noticeSeq;
 
   /// The last output device lost mid-playback (GAP-E9); §8.1 renders it until the user
   /// picks another output, a direct path becomes active, or the device reappears.
@@ -278,6 +291,7 @@ final class ProjectionState {
   }) => ProjectionState.ready(
     snapshot!,
     notice: notice,
+    noticeSeq: noticeSeq,
     lyrics: lyrics,
     outputDeviceLost: outputDeviceLost,
     undo: undo,
@@ -287,6 +301,7 @@ final class ProjectionState {
         playbackFailedDismissed ?? this.playbackFailedDismissed,
     scanProgress: scanProgress,
     scanFinishedCancelled: clearScanFinished ? null : scanFinishedCancelled,
+    lastScanPhase: clearScanFinished ? null : lastScanPhase,
     missingTracks: clearMissingTracks ? null : missingTracks,
     tagSaved: tagSaved,
     tagSavedSeq: tagSavedSeq,

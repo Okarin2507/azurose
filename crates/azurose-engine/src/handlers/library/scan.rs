@@ -448,12 +448,21 @@ impl Coordinator {
 
         tokio::task::spawn_blocking(move || {
             let mut last = Instant::now();
+            let mut last_phase: Option<&'static str> = None;
             let progress_tx = tx.clone();
             let mut cb = |p: ScanProgress| {
-                if report_progress && last.elapsed() >= Duration::from_millis(120) {
+                let phase = p.phase.as_str();
+                let phase_changed = last_phase != Some(phase);
+                let finished_phase = p.total > 0 && p.scanned >= p.total;
+                if report_progress
+                    && (phase_changed
+                        || finished_phase
+                        || last.elapsed() >= Duration::from_millis(120))
+                {
                     last = Instant::now();
+                    last_phase = Some(phase);
                     let _ = progress_tx.send(ScanMsg::Progress {
-                        phase: p.phase.as_str(),
+                        phase,
                         scanned: p.scanned,
                         total: p.total,
                     });

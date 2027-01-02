@@ -5,11 +5,13 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/background_jobs_controller.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_action_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_save_failure.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_switch_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_text_entry_dialog.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,6 +25,65 @@ class HistorySection extends ConsumerWidget {
   final Set<String>? onlyRowIds;
 
   bool _show(String id) => onlyRowIds == null || onlyRowIds!.contains(id);
+
+  String _basename(String path) {
+    final int slash = path.lastIndexOf(RegExp(r'[/\\]'));
+    return slash >= 0 && slash + 1 < path.length
+        ? path.substring(slash + 1)
+        : path;
+  }
+
+  Future<void> _startImport(
+    BuildContext context,
+    WidgetRef ref,
+    List<String> paths,
+  ) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final SettingsController actions = ref.read(
+      settingsControllerProvider.notifier,
+    );
+    final BackgroundJobsController jobs = ref.read(
+      backgroundJobsProvider.notifier,
+    );
+    jobs.start(
+      id: BackgroundJobIds.listenImport,
+      title: l10n.statsImporting(_basename(paths.first)),
+    );
+    await runSettingsSave(context, () async {
+      final bool ok = await actions.importHistory(paths);
+      if (!ok) {
+        jobs.finish(BackgroundJobIds.listenImport);
+      }
+      return ok;
+    });
+  }
+
+  Future<void> _startExport(
+    BuildContext context,
+    WidgetRef ref,
+    String chosen, {
+    required bool csv,
+  }) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final SettingsController actions = ref.read(
+      settingsControllerProvider.notifier,
+    );
+    final BackgroundJobsController jobs = ref.read(
+      backgroundJobsProvider.notifier,
+    );
+    jobs.start(
+      id: BackgroundJobIds.listenExport,
+      title: l10n.settingsExportHistory,
+      detail: _basename(chosen),
+    );
+    await runSettingsSave(context, () async {
+      final bool ok = await actions.exportHistory(chosen, csv: csv);
+      if (!ok) {
+        jobs.finish(BackgroundJobIds.listenExport);
+      }
+      return ok;
+    });
+  }
 
   Future<void> _importHistory(BuildContext context, WidgetRef ref) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -45,10 +106,7 @@ class HistorySection extends ConsumerWidget {
       if (path == null || !context.mounted) {
         return;
       }
-      await runSettingsSave(
-        context,
-        () => actions.importHistory(<String>[path]),
-      );
+      await _startImport(context, ref, <String>[path]);
       return;
     } on Object catch (error) {
       debugPrint('HistorySection import picker failed: $error');
@@ -60,13 +118,14 @@ class HistorySection extends ConsumerWidget {
     if (paths.isEmpty || !context.mounted) {
       return;
     }
-    await runSettingsSave(context, () => actions.importHistory(paths));
+    await _startImport(context, ref, paths);
   }
 
   Future<void> _exportHistory(BuildContext context, WidgetRef ref) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final bool? csv = await showDialog<bool>(
       context: context,
+      animationStyle: azuroseDialogAnimationStyle(context),
       builder: (BuildContext context) => const _ExportHistoryDialog(),
     );
     if (csv == null || !context.mounted) {
@@ -92,11 +151,7 @@ class HistorySection extends ConsumerWidget {
       if (typed == null || !context.mounted) {
         return;
       }
-      final String chosen = typed;
-      await runSettingsSave(
-        context,
-        () => actions.exportHistory(chosen, csv: csv),
-      );
+      await _startExport(context, ref, typed, csv: csv);
       return;
     } on Object catch (error) {
       debugPrint('HistorySection export picker failed: $error');
@@ -108,11 +163,7 @@ class HistorySection extends ConsumerWidget {
     if (path == null || !context.mounted) {
       return;
     }
-    final String chosen = path;
-    await runSettingsSave(
-      context,
-      () => actions.exportHistory(chosen, csv: csv),
-    );
+    await _startExport(context, ref, path, csv: csv);
   }
 
   Future<void> _clearHistory(BuildContext context, WidgetRef ref) async {
@@ -127,6 +178,7 @@ class HistorySection extends ConsumerWidget {
     final bool confirmed =
         await showDialog<bool>(
           context: context,
+          animationStyle: azuroseDialogAnimationStyle(context),
           builder: (BuildContext context) => AlertDialog(
             title: Text(l10n.settingsClearHistoryTitle),
             content: Text(l10n.settingsClearHistoryBody(count)),

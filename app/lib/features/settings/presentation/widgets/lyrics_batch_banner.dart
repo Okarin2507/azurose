@@ -45,7 +45,15 @@ class LyricsBatchBanner extends ConsumerWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Icon(AzuroseIcons.lyrics, size: 18, color: scheme.primary),
+              ExcludeSemantics(
+                child: SizedBox.square(
+                  dimension: 16,
+                  child: AzuroseCircularProgress(
+                    strokeWidth: 2,
+                    value: fraction,
+                  ),
+                ),
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -60,6 +68,18 @@ class LyricsBatchBanner extends ConsumerWidget {
                   style: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
+              if (fraction != null) ...<Widget>[
+                const SizedBox(width: 6),
+                Text(
+                  '${(fraction * 100).round()}%',
+                  style: text.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ],
               Semantics(
                 label: hasOverlay ? null : l10n.lyricsBatchTitle,
                 child: IconButton(
@@ -93,13 +113,11 @@ class LyricsBatchBanner extends ConsumerWidget {
               ),
             ],
           ),
-          if (fraction != null) ...<Widget>[
-            const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: AzuroseLinearProgress(value: fraction),
-            ),
-          ],
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: AzuroseLinearProgress(value: fraction),
+          ),
         ],
       ),
     );

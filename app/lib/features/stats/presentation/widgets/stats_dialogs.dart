@@ -9,6 +9,7 @@ library;
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_format.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Asks for one history file to import; null when cancelled.
@@ -21,10 +22,25 @@ Future<String?> showStatsImportDialog(BuildContext context) {
   );
 }
 
+/// Asks where to write the history export for an already-chosen format.
+Future<String?> showStatsExportPathDialog(
+  BuildContext context, {
+  required bool csv,
+}) {
+  final AppLocalizations l10n = AppLocalizations.of(context);
+  return _showPathDialog(
+    context,
+    title: l10n.settingsExportHistory,
+    confirmLabel: l10n.settingsExportHistory,
+    initialValue: csv ? 'azurose-listens.csv' : 'azurose-listens.jsonl',
+  );
+}
+
 /// Asks where to write the history export and in which format; null when cancelled.
 Future<({String path, bool csv})?> showStatsExportDialog(BuildContext context) {
   return showDialog<({String path, bool csv})>(
     context: context,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext context) => const _StatsExportDialog(),
   );
 }
@@ -34,6 +50,7 @@ Future<({String path, bool csv})?> showStatsExportDialog(BuildContext context) {
 Future<bool?> showStatsExportFormatDialog(BuildContext context) {
   return showDialog<bool>(
     context: context,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext context) => const _StatsExportFormatDialog(),
   );
 }
@@ -42,11 +59,16 @@ Future<String?> _showPathDialog(
   BuildContext context, {
   required String title,
   required String confirmLabel,
+  String initialValue = '',
 }) {
   return showDialog<String>(
     context: context,
-    builder: (BuildContext context) =>
-        _StatsPathDialog(title: title, confirmLabel: confirmLabel),
+    animationStyle: azuroseDialogAnimationStyle(context),
+    builder: (BuildContext context) => _StatsPathDialog(
+      title: title,
+      confirmLabel: confirmLabel,
+      initialValue: initialValue,
+    ),
   );
 }
 
@@ -58,6 +80,7 @@ Future<bool> showStatsClearDialog(
   final AppLocalizations l10n = AppLocalizations.of(context);
   final bool? confirmed = await showDialog<bool>(
     context: context,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext context) => AlertDialog(
       title: Text(l10n.settingsClearHistoryTitle),
       content: Text(l10n.settingsClearHistoryBody(count)),
@@ -88,6 +111,7 @@ Future<bool> showStatsClearSourceDialog(
       : l10n.statsClearSourceBodyAll(sourceLabel);
   final bool? confirmed = await showDialog<bool>(
     context: context,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext context) => AlertDialog(
       title: Text(l10n.statsClearSourceTitle),
       content: Text(body),
@@ -113,23 +137,31 @@ Future<RecapPeriod?> showStatsPeriodPicker(
 }) {
   return showDialog<RecapPeriod>(
     context: context,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext context) =>
         _StatsPeriodPickerDialog(initial: initial),
   );
 }
 
 class _StatsPathDialog extends StatefulWidget {
-  const _StatsPathDialog({required this.title, required this.confirmLabel});
+  const _StatsPathDialog({
+    required this.title,
+    required this.confirmLabel,
+    this.initialValue = '',
+  });
 
   final String title;
   final String confirmLabel;
+  final String initialValue;
 
   @override
   State<_StatsPathDialog> createState() => _StatsPathDialogState();
 }
 
 class _StatsPathDialogState extends State<_StatsPathDialog> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialValue,
+  );
 
   @override
   void dispose() {

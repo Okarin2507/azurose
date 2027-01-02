@@ -11,6 +11,7 @@ import 'dart:async';
 
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/actions/undo_coordinator.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -160,11 +161,20 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
     final SnackMessage? message = _showing;
     final bool wide = MediaQuery.sizeOf(context).width >= 600;
     final double maxWidth = wide ? 360 : 420;
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final Duration insetDuration = motion.resolveDuration(
+      context,
+      motion.mediumDuration,
+    );
     return Stack(
       children: <Widget>[
         widget.child,
         if (message != null || widget.floatingNotices.isNotEmpty)
-          Positioned(
+          AnimatedPositioned(
+            duration: insetDuration,
+            curve: motion.emphasizedDecelerate,
             left: wide ? null : 12,
             right: wide ? widget.rightInset : 12,
             bottom: widget.bottomInset,
@@ -203,10 +213,11 @@ class _ActionSnackBarHostState extends ConsumerState<ActionSnackBarHost>
                             child: TweenAnimationBuilder<double>(
                               key: ObjectKey(message),
                               tween: Tween<double>(begin: 0, end: 1),
-                              duration: MediaQuery.disableAnimationsOf(context)
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 260),
-                              curve: Curves.easeOutBack,
+                              duration: motion.resolveDuration(
+                                context,
+                                motion.mediumDuration,
+                              ),
+                              curve: motion.emphasizedDecelerate,
                               builder:
                                   (
                                     BuildContext context,

@@ -10,6 +10,7 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/background_jobs_controller.dart';
 import 'package:flutter/foundation.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -127,6 +128,13 @@ final class PlaylistDetailActions {
     if (dest == null) {
       return;
     }
+    _ref
+        .read(backgroundJobsProvider.notifier)
+        .start(
+          id: BackgroundJobIds.playlistExport,
+          title: l10n.actionExportM3u8,
+          detail: name,
+        );
     // The portal granted this exact path; never rewrite it (a sandboxed
     // document URI loses its grant when the string changes).
     await _commands.exportPlaylistM3u8(
@@ -160,6 +168,13 @@ final class PlaylistDetailActions {
     if (dest == null) {
       return;
     }
+    _ref
+        .read(backgroundJobsProvider.notifier)
+        .start(
+          id: BackgroundJobIds.playlistExport,
+          title: l10n.actionExportZip,
+          detail: name,
+        );
     await _commands.exportPlaylistZip(playlistId: playlist.id!, dest: dest);
   }
 

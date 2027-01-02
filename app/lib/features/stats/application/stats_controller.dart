@@ -191,9 +191,10 @@ final class StatsController extends Notifier<StatsState> {
 
   /// Starts a history import; the banner clears when `ListenImportDone` arrives.
   Future<bool> importHistory(List<String> paths) async {
-    state = state.copyWith(
-      importingFile: paths.isEmpty ? '' : _basename(paths.first),
-    );
+    if (paths.isEmpty) {
+      return false;
+    }
+    state = state.copyWith(importingFile: _basename(paths.first));
     try {
       await _bridge.importListens(paths);
       return true;

@@ -8,8 +8,10 @@ library;
 
 import 'dart:async';
 
+import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/background_jobs_controller.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/application/stats_picker_controller.dart';
 import 'package:azurose/features/stats/presentation/sections/stats_body_section.dart';
@@ -20,6 +22,7 @@ import 'package:azurose/features/stats/presentation/widgets/stats_period_control
 import 'package:azurose/features/stats/presentation/widgets/stats_dialogs.dart';
 import 'package:azurose/features/stats/presentation/widgets/stats_format.dart';
 import 'package:azurose/features/stats/stats.dart';
+import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -78,9 +81,54 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
 
   StatsController get _controller => ref.read(statsControllerProvider.notifier);
 
-  void _snack(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+  void _snack(String message, {bool isError = false}) {
+    ref
+        .read(actionSnackBarProvider)
+        .show(SnackMessage(text: message, isError: isError));
+  }
+
+  String _basename(String path) {
+    final int slash = path.lastIndexOf(RegExp(r'[/\\]'));
+    return slash >= 0 && slash + 1 < path.length
+        ? path.substring(slash + 1)
+        : path;
+  }
+
+  Future<void> _runImport(List<String> paths) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final BackgroundJobsController jobs = ref.read(
+      backgroundJobsProvider.notifier,
+    );
+    jobs.start(
+      id: BackgroundJobIds.listenImport,
+      title: l10n.statsImporting(_basename(paths.first)),
+    );
+    final bool ok = await _controller.importHistory(paths);
+    if (!ok) {
+      jobs.finish(BackgroundJobIds.listenImport);
+      if (mounted) {
+        _snack(l10n.statsActionFailed, isError: true);
+      }
+    }
+  }
+
+  Future<void> _runExport(String path, {required bool csv}) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final BackgroundJobsController jobs = ref.read(
+      backgroundJobsProvider.notifier,
+    );
+    jobs.start(
+      id: BackgroundJobIds.listenExport,
+      title: l10n.settingsExportHistory,
+      detail: _basename(path),
+    );
+    final bool ok = await _controller.exportHistory(path, csv: csv);
+    if (!ok) {
+      jobs.finish(BackgroundJobIds.listenExport);
+      if (mounted) {
+        _snack(l10n.statsActionFailed, isError: true);
+      }
+    }
   }
 
   Future<void> _importHistory() async {
@@ -95,25 +143,22 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
       if (path == null || path.isEmpty || !mounted) {
         return;
       }
-      final bool ok = await _controller.importHistory(<String>[path]);
-      if (!ok && mounted) {
-        _snack(AppLocalizations.of(context).statsActionFailed);
-      }
+      await _runImport(<String>[path]);
       return;
     } on Object catch (error) {
       debugPrint('StatsLayout import picker failed: $error');
       if (mounted) {
-        _snack(AppLocalizations.of(context).settingsPickerFailed);
+        _snack(
+          AppLocalizations.of(context).settingsPickerFailed,
+          isError: true,
+        );
       }
       return;
     }
     if (paths.isEmpty || !mounted) {
       return;
     }
-    final bool ok = await _controller.importHistory(paths);
-    if (!ok && mounted) {
-      _snack(AppLocalizations.of(context).statsActionFailed);
-    }
+    await _runImport(paths);
   }
 
   Future<void> _exportHistory() async {
@@ -130,34 +175,26 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
       if (!mounted) {
         return;
       }
-      final ({String path, bool csv})? picked = await showStatsExportDialog(
-        context,
-      );
-      if (picked == null || !mounted) {
+      final String? typed = await showStatsExportPathDialog(context, csv: csv);
+      if (typed == null || typed.isEmpty || !mounted) {
         return;
       }
-      final bool ok = await _controller.exportHistory(
-        picked.path,
-        csv: picked.csv,
-      );
-      if (!ok && mounted) {
-        _snack(AppLocalizations.of(context).statsActionFailed);
-      }
+      await _runExport(typed, csv: csv);
       return;
     } on Object catch (error) {
       debugPrint('StatsLayout export picker failed: $error');
       if (mounted) {
-        _snack(AppLocalizations.of(context).settingsPickerFailed);
+        _snack(
+          AppLocalizations.of(context).settingsPickerFailed,
+          isError: true,
+        );
       }
       return;
     }
     if (path == null || !mounted) {
       return;
     }
-    final bool ok = await _controller.exportHistory(path, csv: csv);
-    if (!ok && mounted) {
-      _snack(AppLocalizations.of(context).statsActionFailed);
-    }
+    await _runExport(path, csv: csv);
   }
 
   Future<void> _clearHistory(int count) async {
@@ -230,24 +267,35 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
     final double width = MediaQuery.sizeOf(context).width;
     final bool compact = width < 600;
 
-    final List<UiMenuAction> menuActions = <UiMenuAction>[
-      if (state.recapDue != null)
-        UiMenuAction(
-          label: l10n.statsOpenRecap,
-          onSelected: () => _openRecap(state.recapDue!, fromDue: true),
-        ),
-      UiMenuAction(
-        label: l10n.settingsImportHistory,
-        onSelected: () => unawaited(_importHistory()),
+    final List<UiMenuSection> menuSections = <UiMenuSection>[
+      UiMenuSection(
+        actions: <UiMenuAction>[
+          UiMenuAction(
+            id: 'stats.importHistory',
+            label: l10n.settingsImportHistory,
+            icon: AzuroseIcons.folderOpen,
+            onSelected: () => unawaited(_importHistory()),
+          ),
+          UiMenuAction(
+            id: 'stats.exportHistory',
+            label: l10n.settingsExportHistory,
+            icon: AzuroseIcons.history,
+            onSelected: () => unawaited(_exportHistory()),
+          ),
+        ],
       ),
-      UiMenuAction(
-        label: l10n.settingsExportHistory,
-        onSelected: () => unawaited(_exportHistory()),
-      ),
-      UiMenuAction(
-        label: l10n.settingsClearHistory,
-        enabled: (state.totalListens ?? 0) > 0,
-        onSelected: () => unawaited(_clearHistory(state.totalListens ?? 0)),
+      UiMenuSection(
+        danger: true,
+        actions: <UiMenuAction>[
+          UiMenuAction(
+            id: 'stats.clearHistory',
+            label: l10n.settingsClearHistory,
+            icon: AzuroseIcons.delete,
+            danger: true,
+            enabled: (state.totalListens ?? 0) > 0,
+            onSelected: () => unawaited(_clearHistory(state.totalListens ?? 0)),
+          ),
+        ],
       ),
     ];
 
@@ -257,7 +305,7 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
         StatsHeaderSection(
           state: state,
           compact: compact,
-          menuActions: menuActions,
+          menuSections: menuSections,
           onOpenRecap: _openRecap,
         ),
         Expanded(

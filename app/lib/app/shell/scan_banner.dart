@@ -1,14 +1,8 @@
-/// The non-blocking scan banner (UX_SPEC §8.4): while `ScanProgress` arrives
-/// it shows the phase and counts with a Cancel action; when the scan finishes
-/// it turns into the up-to-date (or cancelled) line for five seconds.
-///
-/// A global state (§8.4), so it lives in the shell rather than in Library:
-/// it shows above every destination's content (never in the player bar),
-/// and rows keep loading behind it as the library generation changes. The
-/// five-second expiry lives in the projection store (which outlives this
-/// widget), so navigating away and back never resurrects an expired banner.
-/// Progress arrives through the projection store, which folds scan events
-/// without rebuilding the lists behind the banner.
+/// The floating bottom-right scan & ReplayGain progress card (UX_SPEC §8.4):
+/// while `ScanProgress` arrives it shows the phase, counts, percentage, and a
+/// Cancel action wired to the right engine command (library scan vs ReplayGain);
+/// when a library scan finishes it shows the up-to-date (or cancelled) summary
+/// for five seconds.
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
@@ -20,29 +14,42 @@ import 'package:azurose_ui/widgets/status_banner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The scan banner above the shell's content area.
+/// The floating scan / ReplayGain progress card at the bottom right.
 class ScanBanner extends ConsumerWidget {
   const ScanBanner({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final (ScanProgress?, bool?) scan = ref.watch(
+    final ({ScanProgress? progress, bool? finishedCancelled, String? phase})
+    scan = ref.watch(
       projectionProvider.select(
-        (ProjectionState s) => (s.scanProgress, s.scanFinishedCancelled),
+        (ProjectionState s) => (
+          progress: s.scanProgress,
+          finishedCancelled: s.scanFinishedCancelled,
+          phase: s.lastScanPhase,
+        ),
       ),
     );
-    final ScanProgress? progress = scan.$1;
-    final bool? finishedCancelled = scan.$2;
+    final ScanProgress? progress = scan.progress;
+    final bool? finishedCancelled = scan.finishedCancelled;
     final int trackCount = ref.watch(
       projectionProvider.select(
         (ProjectionState s) => s.snapshot?.libraryMeta.trackCount ?? 0,
       ),
     );
-    if (progress == null && finishedCancelled == null) {
+    // ReplayGain emits its own completion notice with exact tagged/skipped counts,
+    // so suppress the generic "Library up to date · N tracks" line after RG.
+    if (progress == null &&
+        (finishedCancelled == null || scan.phase == 'replaygain')) {
       return const SizedBox.shrink();
     }
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     final TextTheme text = Theme.of(context).textTheme;
+    final double? fraction = progress != null && progress.total > 0
+        ? (progress.scanned / progress.total).clamp(0.0, 1.0)
+        : null;
+    final bool isReplayGain = progress?.phase == 'replaygain';
     return StatusBannerCard(
       padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
       child: progress != null
@@ -57,9 +64,7 @@ class ScanBanner extends ConsumerWidget {
                         dimension: 16,
                         child: AzuroseCircularProgress(
                           strokeWidth: 2,
-                          value: progress.total > 0
-                              ? progress.scanned / progress.total
-                              : null,
+                          value: fraction,
                         ),
                       ),
                     ),
@@ -78,11 +83,28 @@ class ScanBanner extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    if (fraction != null) ...<Widget>[
+                      const SizedBox(width: 6),
+                      Text(
+                        '${(fraction * 100).round()}%',
+                        style: text.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                      ),
+                    ],
                     TextButton(
-                      onPressed: () => ref
-                          .read(libraryPlaybackProvider)
-                          .cancelScan()
-                          .ignore(),
+                      onPressed: () {
+                        final LibraryPlaybackController playback = ref.read(
+                          libraryPlaybackProvider,
+                        );
+                        (isReplayGain
+                                ? playback.cancelReplayGain()
+                                : playback.cancelScan())
+                            .ignore();
+                      },
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -94,11 +116,7 @@ class ScanBanner extends ConsumerWidget {
                 const SizedBox(height: 8),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(4),
-                  child: AzuroseLinearProgress(
-                    value: progress.total > 0
-                        ? progress.scanned / progress.total
-                        : null,
-                  ),
+                  child: AzuroseLinearProgress(value: fraction),
                 ),
               ],
             )

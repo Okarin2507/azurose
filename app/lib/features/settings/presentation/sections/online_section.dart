@@ -5,6 +5,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/background_jobs_controller.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_action_row.dart';
@@ -183,8 +184,22 @@ class OnlineSection extends ConsumerWidget {
               title: l10n.settingsRefreshArtistPictures,
               description: l10n.settingsRefreshArtistPicturesDescription,
               actionLabel: l10n.settingsRefreshArtistPictures,
-              onPressed: () =>
-                  runSettingsSave(context, actions.refreshArtistPictures),
+              onPressed: () {
+                final BackgroundJobsController jobs = ref.read(
+                  backgroundJobsProvider.notifier,
+                );
+                jobs.start(
+                  id: BackgroundJobIds.artistPicturesRefresh,
+                  title: l10n.settingsRefreshArtistPictures,
+                );
+                runSettingsSave(context, () async {
+                  final bool ok = await actions.refreshArtistPictures();
+                  if (!ok) {
+                    jobs.finish(BackgroundJobIds.artistPicturesRefresh);
+                  }
+                  return ok;
+                });
+              },
             ),
         ],
         if (_showAny(const <String>[

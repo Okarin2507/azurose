@@ -3,8 +3,10 @@
 /// hidden until GAP-B5 — M3U8 adds a playlist, UX-D14).
 library;
 
+import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/state/background_jobs_controller.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_action_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_save_failure.dart';
@@ -57,7 +59,7 @@ class BackupSection extends ConsumerWidget {
         return;
       }
       final String chosen = typed;
-      await runSettingsSave(context, () => actions.exportBackup(chosen));
+      await _runBackupExport(context, ref, actions, chosen);
       return;
     } on Object catch (error) {
       debugPrint('BackupSection export picker failed: $error');
@@ -70,7 +72,30 @@ class BackupSection extends ConsumerWidget {
       return;
     }
     final String chosen = path;
-    await runSettingsSave(context, () => actions.exportBackup(chosen));
+    await _runBackupExport(context, ref, actions, chosen);
+  }
+
+  Future<void> _runBackupExport(
+    BuildContext context,
+    WidgetRef ref,
+    SettingsController actions,
+    String chosen,
+  ) async {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final BackgroundJobsController jobs = ref.read(
+      backgroundJobsProvider.notifier,
+    );
+    jobs.start(
+      id: BackgroundJobIds.backupExport,
+      title: l10n.settingsExportBackup,
+    );
+    await runSettingsSave(context, () async {
+      final bool ok = await actions.exportBackup(chosen);
+      if (!ok) {
+        jobs.finish(BackgroundJobIds.backupExport);
+      }
+      return ok;
+    });
   }
 
   Future<void> _importBackup(BuildContext context, WidgetRef ref) async {
@@ -92,7 +117,7 @@ class BackupSection extends ConsumerWidget {
       if (typed == null || !context.mounted) {
         return;
       }
-      await _dispatchImport(context, actions, typed);
+      await _dispatchImport(context, ref, actions, typed);
       return;
     } on Object catch (error) {
       debugPrint('BackupSection import picker failed: $error');
@@ -104,24 +129,53 @@ class BackupSection extends ConsumerWidget {
     if (picked == null || !context.mounted) {
       return;
     }
-    await _dispatchImport(context, actions, picked);
+    await _dispatchImport(context, ref, actions, picked);
   }
 
   Future<void> _dispatchImport(
     BuildContext context,
+    WidgetRef ref,
     SettingsController actions,
     String path,
   ) async {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String lower = path.toLowerCase();
+    final BackgroundJobsController jobs = ref.read(
+      backgroundJobsProvider.notifier,
+    );
     if (lower.endsWith('.zip')) {
-      await runSettingsSave(context, () => actions.importBackup(path));
-    } else if (lower.endsWith('.m3u') || lower.endsWith('.m3u8')) {
-      await runSettingsSave(context, () => actions.importPlaylist(path));
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.settingsImportUnsupportedFile)),
+      jobs.start(
+        id: BackgroundJobIds.backupImport,
+        title: l10n.settingsImportBackup,
       );
+      await runSettingsSave(context, () async {
+        final bool ok = await actions.importBackup(path);
+        if (!ok) {
+          jobs.finish(BackgroundJobIds.backupImport);
+        }
+        return ok;
+      });
+    } else if (lower.endsWith('.m3u') || lower.endsWith('.m3u8')) {
+      jobs.start(
+        id: BackgroundJobIds.backupImport,
+        title: l10n.playlistImportStarted,
+      );
+      await runSettingsSave(context, () async {
+        final bool ok = await actions.importPlaylist(path);
+        if (!ok) {
+          jobs.finish(BackgroundJobIds.backupImport);
+        }
+        return ok;
+      });
+    } else {
+      ref
+          .read(actionSnackBarProvider)
+          .show(
+            SnackMessage(
+              text: l10n.settingsImportUnsupportedFile,
+              isError: true,
+            ),
+          );
     }
   }
 
