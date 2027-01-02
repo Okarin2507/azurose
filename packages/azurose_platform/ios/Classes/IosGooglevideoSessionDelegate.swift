@@ -34,8 +34,12 @@ final class IosGooglevideoSharedSessionDelegate: NSObject, URLSessionDataDelegat
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        // Never allow HTTPS → HTTP downgrade on redirects.
-        if request.url?.scheme?.lowercased() != "https" {
+        // Never allow HTTPS → HTTP downgrades or off-origin redirects from googlevideo.com.
+        guard let url = request.url,
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
+        else {
             completionHandler(nil)
             return
         }

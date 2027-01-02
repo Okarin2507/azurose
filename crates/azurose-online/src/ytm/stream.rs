@@ -774,6 +774,8 @@ pub(crate) struct PlayerSession {
     failed_solver: Mutex<Option<(String, Instant)>>,
     disk_cache_path: Option<PathBuf>,
     disk_probed: AtomicBool,
+    disk_io_lock: Arc<Mutex<()>>,
+    disk_epoch: Arc<AtomicU64>,
 }
 
 impl PlayerSession {
@@ -784,6 +786,8 @@ impl PlayerSession {
             failed_solver: Mutex::new(None),
             disk_cache_path: default_disk_cache_path(),
             disk_probed: AtomicBool::new(false),
+            disk_io_lock: Arc::new(Mutex::new(())),
+            disk_epoch: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -795,6 +799,8 @@ impl PlayerSession {
             failed_solver: Mutex::new(None),
             disk_cache_path: Some(path),
             disk_probed: AtomicBool::new(false),
+            disk_io_lock: Arc::new(Mutex::new(())),
+            disk_epoch: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -918,7 +924,12 @@ impl PlayerSession {
         *guard = None;
         drop(guard);
         self.clear_solver_failure();
+        self.disk_epoch.fetch_add(1, Ordering::AcqRel);
         if let Some(path) = self.disk_cache_path.as_deref() {
+            let _io = self
+                .disk_io_lock
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let _ = std::fs::remove_file(path);
         }
     }
@@ -937,6 +948,7 @@ impl PlayerSession {
     }
 
     fn record_preprocessed(&self, player: &CachedPlayer, preprocessed_js: String) {
+        let epoch = self.disk_epoch.load(Ordering::Acquire);
         let pre_arc: Arc<str> = Arc::from(preprocessed_js.as_str());
         let already_stored = {
             let mut guard = self
@@ -956,14 +968,34 @@ impl PlayerSession {
         if !already_stored
             && let Some(path) = self.disk_cache_path.clone()
         {
-            // Persist the ~4.7 MB preprocessed player JSON off the interactive resolve critical
-            // path so flash I/O never delays time-to-first-audio (especially on mobile).
-            let player = player.clone();
-            let _ = std::thread::Builder::new()
-                .name("ytm-player-cache-save".to_owned())
-                .spawn(move || {
-                    save_disk_player_cache(&path, &player, &preprocessed_js);
-                });
+            #[cfg(test)]
+            {
+                let _io = self
+                    .disk_io_lock
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if self.disk_epoch.load(Ordering::Acquire) == epoch {
+                    save_disk_player_cache(&path, player, &preprocessed_js);
+                }
+            }
+            #[cfg(not(test))]
+            {
+                // Persist the ~4.7 MB preprocessed player JSON off the interactive resolve critical
+                // path so flash I/O never delays time-to-first-audio (especially on mobile).
+                let player = player.clone();
+                let disk_io_lock = Arc::clone(&self.disk_io_lock);
+                let disk_epoch = Arc::clone(&self.disk_epoch);
+                let _ = std::thread::Builder::new()
+                    .name("ytm-player-cache-save".to_owned())
+                    .spawn(move || {
+                        let _io = disk_io_lock
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        if disk_epoch.load(Ordering::Acquire) == epoch {
+                            save_disk_player_cache(&path, &player, &preprocessed_js);
+                        }
+                    });
+            }
         }
     }
 

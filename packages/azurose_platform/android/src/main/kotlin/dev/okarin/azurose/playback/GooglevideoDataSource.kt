@@ -241,6 +241,19 @@ class GooglevideoDataSource private constructor(
                 .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
                 .followRedirects(true)
                 .followSslRedirects(false)
+                .addNetworkInterceptor { chain ->
+                    val request = chain.request()
+                    val response = chain.proceed(request)
+                    if (response.isRedirect && isGooglevideoHttpsUrl(request.url.toString())) {
+                        val location = response.header("Location")
+                        val target = location?.let { request.url.resolve(it)?.toString() }
+                        if (target == null || !isGooglevideoHttpsUrl(target)) {
+                            response.close()
+                            throw IOException("Blocked redirect from googlevideo.com to disallowed host")
+                        }
+                    }
+                    response
+                }
                 .connectionPool(ConnectionPool(MAX_IDLE_CONNECTIONS, KEEP_ALIVE_MINUTES, TimeUnit.MINUTES))
                 .build()
         }

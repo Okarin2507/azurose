@@ -395,9 +395,13 @@ final class YtmFeedController extends Notifier<YtmFeedState> {
                   if (item?.page != null) item!.page!,
               ];
               if (partial.isNotEmpty) {
-                state = state.copyWith(
-                  search: state.search.copyWith(results: combineSearchResults(partial), loading: false),
-                );
+                final YtmSearchResults combined = combineSearchResults(partial);
+                if (combined.tracks.isNotEmpty || combined.albums.isNotEmpty ||
+                    combined.artists.isNotEmpty || combined.playlists.isNotEmpty) {
+                  state = state.copyWith(
+                    search: state.search.copyWith(results: combined, loading: false),
+                  );
+                }
               }
             }),
     ]);

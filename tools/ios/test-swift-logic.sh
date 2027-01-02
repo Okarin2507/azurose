@@ -293,6 +293,36 @@ let sliced = streamBuf.readPrefix(offset: 6, requestedEnd: 11, maxChunkBytes: 64
 check(sliced == Data("world".utf8), "readPrefix supports random-access seek reads")
 streamBuf.closeAndRemove()
 check(streamBuf.readPrefix(offset: 0, requestedEnd: 5, maxChunkBytes: 64) == nil, "closed buffer returns nil")
+
+// RAM-to-disk spill boundary (>256 KiB) with non-zero Data slice startIndex
+let spillLen = Int(IosStreamTempBuffer.ramHeadBytes) + 4096
+let spillBuf = IosStreamTempBuffer(baseDirectory: tmpBufDir, maxBytes: Int64(spillLen + 1024))
+let padded = Data([0xAA, 0xBB]) + Data(repeating: 0x33, count: Int(IosStreamTempBuffer.ramHeadBytes) - 10)
+let nonZeroSlice = padded.dropFirst(2)
+check(!spillBuf.append(offset: 0, data: nonZeroSlice, totalLength: Int64(spillLen)), "RAM head partial slice")
+let bridgeChunk = Data([0xFF]) + Data(repeating: 0x44, count: 4106)
+check(
+    spillBuf.append(
+        offset: Int64(nonZeroSlice.count),
+        data: bridgeChunk.dropFirst(1),
+        totalLength: Int64(spillLen)
+    ),
+    "chunk straddling 256 KiB RAM->disk boundary completes buffer"
+)
+check(spillBuf.contiguousBytes == Int64(spillLen), "contiguousBytes matches spilled totalLength")
+let headTail = spillBuf.readPrefix(
+    offset: IosStreamTempBuffer.ramHeadBytes - 4,
+    requestedEnd: IosStreamTempBuffer.ramHeadBytes + 4,
+    maxChunkBytes: 64
+)
+check(headTail == Data(repeating: 0x44, count: 4), "RAM read clamps cleanly at ramHeadBytes boundary")
+let diskHead = spillBuf.readPrefix(
+    offset: IosStreamTempBuffer.ramHeadBytes,
+    requestedEnd: Int64(spillLen),
+    maxChunkBytes: 4096
+)
+check(diskHead == Data(repeating: 0x44, count: 4096), "disk spill bytes read back intact")
+spillBuf.closeAndRemove()
 try? FileManager.default.removeItem(at: tmpBufDir)
 
 // 7. IosStreamRangeCursor (handing on body bytes while they download)

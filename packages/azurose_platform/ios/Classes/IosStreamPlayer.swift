@@ -168,6 +168,8 @@ final class IosStreamPlayer: @unchecked Sendable {
             callbacks.onVideoItemChanged(nil)
             if autoplay {
                 player.playImmediately(atRate: 1.0)
+            } else {
+                player.pause()
             }
             if self.currentFullyLoaded {
                 startPreloadingNextIfEligible()
@@ -482,6 +484,7 @@ final class IosStreamPlayer: @unchecked Sendable {
     }
 
     private func attachVideoPlayer(url: URL, startS: Double) {
+        clearPreloadedNext()
         teardownVideoPlayer()
         let vLoader = IosGooglevideoLoader(originalURL: url, isVideo: true)
         let vAsset = vLoader.makeAsset()
@@ -517,10 +520,10 @@ final class IosStreamPlayer: @unchecked Sendable {
                 guard self.activeEpoch == epoch else { return }
                 switch observed.status {
                 case .readyToPlay:
-                    guard !self.readySent else { return }
-                    self.readySent = true
                     observed.preferredForwardBufferDuration = 12
                     self.attachPeqMixIfReady(observed)
+                    guard !self.readySent else { return }
+                    self.readySent = true
                     let durationS = self.currentDurationSeconds() ?? 0
                     let format = AudioFormatInfoU(format: "AAC", rate: 44_100, channels: 2)
                     self.callbacks.onLoaded(epoch, durationS, format)
@@ -589,6 +592,8 @@ final class IosStreamPlayer: @unchecked Sendable {
                         player.advanceToNextItem()
                     }
                     self.clearItemObservers()
+                    self.teardownVideoPlayer()
+                    self.videoURL = nil
                     let oldLoader = self.audioLoader
                     self.audioLoader = pre.loader
                     self.audioItem = pre.item

@@ -213,7 +213,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
     ref.onDispose(() => _disposed = true);
     // Select only the theme-relevant snapshot fields so queue edits, scans,
     // play/pause and notices never wake the theme controller.
-    ref.listen<(AccentPalette?, String?, bool?, int?)>(
+    ref.listen<(AccentState?, String?, bool?, int?)>(
       projectionProvider.select(
         (ProjectionState s) => (
           s.snapshot?.platform.accent,

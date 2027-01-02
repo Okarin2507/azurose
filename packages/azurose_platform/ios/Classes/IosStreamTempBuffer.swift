@@ -86,20 +86,27 @@ final class IosStreamTempBuffer {
         ) else {
             return contiguousBytes >= totalLength
         }
-        let toWrite = sliceStart == 0 ? data : data.subdata(in: Int(sliceStart)..<data.count)
+        let toWrite = sliceStart == 0
+            ? data
+            : data.subdata(in: (data.startIndex + Int(sliceStart))..<data.endIndex)
         guard !toWrite.isEmpty else { return contiguousBytes >= totalLength }
 
         var writeCursor = 0
         let ramSpace = Int(Self.ramHeadBytes) - ramHead.count
         if ramSpace > 0 {
             let take = min(ramSpace, toWrite.count)
-            ramHead.append(toWrite.subdata(in: 0..<take))
+            ramHead.append(toWrite.subdata(in: toWrite.startIndex..<(toWrite.startIndex + take)))
             contiguousBytes += Int64(take)
             writeCursor = take
         }
         if writeCursor < toWrite.count {
-            let spill = writeCursor == 0 ? toWrite : toWrite.subdata(in: writeCursor..<toWrite.count)
-            guard let handle = ensureHandle() else { return false }
+            let spill = writeCursor == 0
+                ? toWrite
+                : toWrite.subdata(in: (toWrite.startIndex + writeCursor)..<toWrite.endIndex)
+            guard let handle = ensureHandle() else {
+                closeAndRemove()
+                return false
+            }
             let fileOffset = contiguousBytes - Int64(ramHead.count)
             do {
                 try handle.seek(toOffset: UInt64(fileOffset))

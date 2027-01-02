@@ -268,12 +268,6 @@ extension AzuroseIosBackend {
             videoEnabled: videoEnabled && videoTextureAttached,
             linearVolume: Float(vol)
         )
-        if let existingNext = nextItem,
-           existingNext.key != item.key,
-           let nextURL = Self.streamAudioURL(for: existingNext)
-        {
-            streamPlayer.setNextStream(key: existingNext.key, audioURL: nextURL)
-        }
         iosBackendLog.info("loading stream \(item.key, privacy: .public) video=\(videoURL != nil) startMs=\(startMs) autoplay=\(autoplay)")
     }
 

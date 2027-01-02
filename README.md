@@ -145,7 +145,7 @@ architectural discipline across both Rust and Flutter:
 - **Compact release artifacts:** fat LTO + `codegen-units = 1` + `opt-level = "s"` + symbol stripping
   (`panic = "unwind"` preserved for FFI safety), `--split-debug-info` on Linux/Android/iOS, Android R8 code &
   resource shrinking with split-per-ABI APKs and `en`/`vi` locale filtering, iOS `DEAD_CODE_STRIPPING` +
-  `strip -x`, and pinned Roboto (176 KB) + Material Symbols Rounded (24 KB) font subsets.
+  `strip -x`, and pinned Roboto (~161 KB) + Material Symbols Rounded (12 KB) font subsets.
 
 ---
 
@@ -291,11 +291,10 @@ is opt-in.
 
 ### Environment variables (Linux)
 
-| Variable / Flag | Effect |
+| Variable | Effect |
 |---|---|
 | `AZUROSE_APPDIR=<dir>` | Use an alternate data directory with an isolated single-instance lock |
 | `AZUROSE_MPV_LOG=<file>` | Write verbose `libmpv` logs for diagnosing audio or video output |
-| `--no-single-instance` | Bypass the single-instance lock for parallel sessions |
 
 ---
 
