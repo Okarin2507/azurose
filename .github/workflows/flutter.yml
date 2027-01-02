@@ -252,7 +252,7 @@ jobs:
         run: (cd app && flutter pub get)
 
       - name: Build the Linux release bundle
-        run: (cd app && flutter build linux --release)
+        run: (cd app && flutter build linux --release --split-debug-info=build/debug-info)
 
       - name: Upload the bundle
         uses: actions/upload-artifact@v4

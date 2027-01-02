@@ -6,7 +6,7 @@ use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey};
-use regex::Regex;
+use regex_lite::Regex;
 
 use crate::covers::sha256_hex_prefix;
 use crate::paths::CoverPaths;

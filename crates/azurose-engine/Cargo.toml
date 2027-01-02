@@ -17,14 +17,19 @@ rg-scan = ["azurose-core/rg-scan"]
 ytm = ["azurose-online/ytm"]
 
 [dependencies]
-# `fs-watch` powers the engine's desktop folder watcher. `fd-io` enables core's tag_writer
-# fd backend + the ReplayGain apply fd path (WP6.4: SAF/MediaStore writes through descriptors
-# on Android); it adds no dependencies and the path backend stays the desktop default.
-azurose-core = { workspace = true, features = ["fs-watch", "fd-io"] }
-# Discord Rich Presence and online lookups; stays a normal engine dependency (WP3.4 scope).
+# `fd-io` enables core's tag_writer fd backend + the ReplayGain apply fd path (SAF/MediaStore
+# writes through descriptors on Android); it adds no dependencies and the path backend stays
+# the desktop default.
+azurose-core = { workspace = true, features = ["fd-io"] }
+# Discord Rich Presence and online lookups; stays a normal engine dependency.
 azurose-online.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+# Desktop folder watching (`notify` + OS watchers): Android uses MediaStore/SAF external feeds
+# and iOS never watches folders (kqueue descriptor limits), so omit `fs-watch` on mobile.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+azurose-core = { workspace = true, features = ["fs-watch"] }
 
 # The early shutdown-signal latch (WP5.16a) needs the C signal API on Unix. Already in the tree
 # through Tokio; Windows builds get the no-op version.

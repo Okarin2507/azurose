@@ -9,9 +9,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use azurose_core::FolderWatcher;
 use azurose_core::scanner::PrunePolicy;
 use azurose_core::{
-    Album, FolderWatcher, LibraryStore, PlayableTrack, ScanResult, Scanner, Track, TrackLocator,
+    Album, LibraryStore, PlayableTrack, ScanResult, Scanner, Track, TrackLocator,
     build_track_map, nearest_watched_ancestor,
 };
 use tokio::sync::mpsc;
@@ -61,7 +63,9 @@ pub(crate) enum ScanMsg {
 
 /// Library-owned coordinator state (scan job, watcher and pending work).
 pub(crate) struct LibraryState {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) watcher: Option<FolderWatcher>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) watch_rx: Option<mpsc::UnboundedReceiver<Vec<PathBuf>>>,
     pub(crate) suppress_watch_paths: HashMap<PathBuf, Instant>,
     pub(crate) pending_watch_paths: Vec<PathBuf>,
@@ -99,7 +103,9 @@ impl LibraryState {
     pub(crate) fn new() -> Self {
         let (online_tx, online_rx) = mpsc::unbounded_channel();
         Self {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             watcher: None,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             watch_rx: None,
             suppress_watch_paths: HashMap::new(),
             pending_watch_paths: Vec::new(),
@@ -135,6 +141,24 @@ impl LibraryState {
     pub(crate) fn with_external_feed_expected(mut self, expected: bool) -> Self {
         self.external_feed_expected = expected;
         self
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(crate) async fn next_watch_paths(&mut self) -> Vec<PathBuf> {
+        std::future::pending().await
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) async fn next_watch_paths(&mut self) -> Vec<PathBuf> {
+        loop {
+            match self.watch_rx.as_mut() {
+                Some(rx) => match rx.recv().await {
+                    Some(paths) => return paths,
+                    None => self.watch_rx = None,
+                },
+                None => std::future::pending::<()>().await,
+            }
+        }
     }
 }
 
@@ -396,13 +420,11 @@ impl Coordinator {
             .collect()
     }
 
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(crate) async fn sync_folder_watcher(&mut self) {}
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) async fn sync_folder_watcher(&mut self) {
-        // iOS never watches folders: `notify` uses kqueue there, which holds one descriptor per
-        // file and directory, so a normal library exhausts the app's descriptor limit, and the
-        // blocking registration walk would delay the scan that follows. Rescans cover changes.
-        if cfg!(target_os = "ios") {
-            return;
-        }
         if !self.settings.watch_folders || self.settings.library_folders.is_empty() {
             self.library.watcher = None;
             self.library.watch_rx = None;

@@ -105,6 +105,22 @@ fn has_app_data(dir: &Path) -> bool {
     dir.join("library.json").is_file() || dir.join("native-settings.json").is_file()
 }
 
+/// Returns `path` (if it is a directory inside one of `roots`) or its nearest existing ancestor
+/// directory inside `roots`. Pure path walk, independent of the `fs-watch` feature.
+pub fn nearest_watched_ancestor(path: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
+    if path.is_dir() && roots.iter().any(|r| path.starts_with(r)) {
+        return Some(path.to_path_buf());
+    }
+    let mut cur = path.parent();
+    while let Some(dir) = cur {
+        if dir.is_dir() && roots.iter().any(|r| dir.starts_with(r)) {
+            return Some(dir.to_path_buf());
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
 /// O-04: `%APPDATA%\Azurose`; an earlier Windows build's `%USERPROFILE%\.azurose` stays in use
 /// while it holds data and the new dir holds none (it is found, not orphaned). Without `APPDATA`
 /// the profile dir is used.

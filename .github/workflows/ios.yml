@@ -239,7 +239,7 @@ jobs:
 
       - name: Build iOS release (unsigned, no codesign)
         if: needs.changes.outputs.ipa == 'true'
-        run: (cd app && flutter build ios --release --no-codesign)
+        run: (cd app && flutter build ios --release --no-codesign --split-debug-info=build/debug-info)
 
       - name: Package Payload/Runner.app into an unsigned IPA and verify it
         if: needs.changes.outputs.ipa == 'true'
@@ -255,6 +255,12 @@ jobs:
           rm -rf "$RUNNER_TEMP/ipa" "$RUNNER_TEMP/ipa-verify"
           mkdir -p "$RUNNER_TEMP/ipa/Payload" dist
           cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/Runner.app"
+          # Strip local/non-global symbols from Runner and the Rust framework while keeping
+          # all exported FRB/UniFFI global C symbols intact.
+          strip -x "$RUNNER_TEMP/ipa/Payload/Runner.app/Runner" || true
+          if [[ -f "$RUNNER_TEMP/ipa/Payload/Runner.app/Frameworks/rust_lib_azurose.framework/rust_lib_azurose" ]]; then
+            strip -x "$RUNNER_TEMP/ipa/Payload/Runner.app/Frameworks/rust_lib_azurose.framework/rust_lib_azurose" || true
+          fi
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/dist/Azurose-${VERSION}-ios-unsigned.ipa" Payload)
 
           # The IPA must contain Payload/Runner.app/Runner and the Info.plist with the

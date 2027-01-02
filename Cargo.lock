@@ -291,7 +291,7 @@ dependencies = [
  "material-colors",
  "notify",
  "rayon",
- "regex",
+ "regex-lite",
  "serde",
  "serde_json",
  "symphonia",

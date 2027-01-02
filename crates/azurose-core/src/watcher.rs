@@ -264,19 +264,7 @@ impl FolderWatcher {
     }
 }
 
-pub fn nearest_watched_ancestor(path: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
-    if path.is_dir() && roots.iter().any(|r| path.starts_with(r)) {
-        return Some(path.to_path_buf());
-    }
-    let mut cur = path.parent();
-    while let Some(dir) = cur {
-        if dir.is_dir() && roots.iter().any(|r| dir.starts_with(r)) {
-            return Some(dir.to_path_buf());
-        }
-        cur = dir.parent();
-    }
-    None
-}
+pub use crate::paths::nearest_watched_ancestor;
 
 pub(crate) fn is_hidden_name(path: &Path) -> bool {
     path.file_name()

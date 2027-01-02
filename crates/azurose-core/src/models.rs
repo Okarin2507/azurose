@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex_lite::Regex;
 
 use crate::scanner::TrackLocator;
 
@@ -339,15 +339,17 @@ const PRESERVED_ARTIST_EXCEPTIONS: &[&str] = &[
 ];
 
 static FEAT_BRACKET_RX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:\(\s*(?:feat\.?|ft\.?|featuring)\s+([^()]+)\)|\[\s*(?:feat\.?|ft\.?|featuring)\s+([^\[\]]+)\])")
+    Regex::new(r"(?i)(?:\([\s\u{3000}\u{00A0}]*(?:feat\.?|ft\.?|featuring)[\s\u{3000}\u{00A0}]+([^()]+)\)|\[[\s\u{3000}\u{00A0}]*(?:feat\.?|ft\.?|featuring)[\s\u{3000}\u{00A0}]+([^\[\]]+)\])")
         .unwrap()
 });
 
 static PRIMARY_ARTIST_SEP_RX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\x00|[;；、]|\s+[/／×]\s+|\s+(?:feat\.?|ft\.?|featuring)\s+").unwrap()
+    Regex::new(r"(?i)\x00|[;；、]|[\s\u{3000}\u{00A0}]+[/／×][\s\u{3000}\u{00A0}]+|[\s\u{3000}\u{00A0}]+(?:feat\.?|ft\.?|featuring)[\s\u{3000}\u{00A0}]+").unwrap()
 });
 
-static AMP_ARTIST_SEP_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+&\s+|＆").unwrap());
+static AMP_ARTIST_SEP_RX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\s\u{3000}\u{00A0}]+&[\s\u{3000}\u{00A0}]+|＆").unwrap()
+});
 
 fn is_preserved_artist(s: &str) -> bool {
     PRESERVED_ARTIST_EXCEPTIONS

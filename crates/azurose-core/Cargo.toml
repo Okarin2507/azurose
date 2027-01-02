@@ -28,7 +28,7 @@ flate2.workspace = true
 image.workspace = true
 lofty.workspace = true
 rayon.workspace = true
-regex.workspace = true
+regex-lite.workspace = true
 serde.workspace = true
 # Exact float parsing: the 1.0 session contract is a byte-identical round trip, and the default
 # fast parser moves some 17-digit positions by one ULP on load (WP3.2 step 4).
