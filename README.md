@@ -7,12 +7,12 @@
 **A cross-platform, bit-perfect music player powered by a shared Rust engine and a Material 3 Expressive Flutter UI.**
 
 [![Release](https://img.shields.io/github/v/release/Okarin2507/azurose?style=flat-square&color=4FD6BE&label=release)](https://github.com/Okarin2507/azurose/releases/latest)
-[![Platforms](https://img.shields.io/badge/platforms-Linux%20·%20Android%20·%20iOS-E8C060?style=flat-square)](#platforms)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20·%20Windows%20·%20Android%20·%20iOS-E8C060?style=flat-square)](#platforms)
 [![Rust](https://img.shields.io/badge/Rust-2024%20·%201.89+-FF6B35?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Flutter](https://img.shields.io/badge/Flutter-3.50+-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 [![License](https://img.shields.io/badge/license-EUPL--1.2-6E7781?style=flat-square)](LICENSE)
 
-Gapless & bit-perfect playback (`libmpv` + Direct ALSA on Linux · Media3 + userspace USB Audio on Android · `AVAudioEngine` + Rust PCM on iOS) ·
+Gapless & bit-perfect playback (`libmpv` + Direct ALSA on Linux · `libmpv` + WASAPI Exclusive on Windows · Media3 + userspace USB Audio on Android · `AVAudioEngine` + Rust PCM on iOS) ·
 32-band parametric EQ · in-process ReplayGain 2.0 · optional pure-Rust YouTube Music streaming · Material 3 Expressive interface.
 
 [Overview](#overview) · [Platforms](#platforms) · [Features](#features) · [Performance & Footprint](#performance-and-footprint) · [Installation](#installation) · [Build from Source](#build-from-source) · [Usage](#usage) · [Data & Privacy](#data-and-privacy) · [Architecture](docs/Architect.md)
@@ -34,8 +34,9 @@ machine, two-section queue, library scanner, 32-band parametric equalizer math, 
 backup format, and listening history — while delegating audio output and OS integration to native backends.
 
 - **Audio fidelity first.** True gapless playback, equal-power crossfade, in-process ReplayGain 2.0 scanning
-  and playback, a 32-band RBJ biquad parametric equalizer, Direct ALSA bit-perfect output on Linux, and a
-  userspace USB Audio Class 1.0/2.0 driver (`azurose-usb`) for bit-exact PCM and native DSD/DoP on Android.
+  and playback, a 32-band RBJ biquad parametric equalizer, Direct ALSA bit-perfect output on Linux, WASAPI
+  Exclusive output with hardware endpoint volume on Windows, and a userspace USB Audio Class 1.0/2.0 driver
+  (`azurose-usb`) for bit-exact PCM and native DSD/DoP on Android.
 - **Engineered to stay light.** Paged FFI queries (only visible rows and file paths cross the bridge),
   zero-allocation `library.json` parsing, O(1) track indexing, bucketed cover decoding with bounded image
   caches, subsetted fonts, R8/LTO/symbol-stripped release artifacts, and power-profile-aware rendering.
@@ -53,9 +54,9 @@ backup format, and listening history — while delegating audio output and OS in
 | Platform | Audio Backend | OS Integration | Distribution |
 |---|---|---|---|
 | **Linux** (`x86_64`) | In-process `libmpv` (PipeWire / PulseAudio / ALSA), Direct ALSA `hw:` bit-perfect + optional PipeWire volume bridge | MPRIS2, StatusNotifierItem tray, XDG Portals, `power-profiles-daemon`, hybrid GPU policy, single-instance socket | `.deb`, `.rpm`, `.pkg.tar.zst`, `.tar.gz`, `PKGBUILD` |
+| **Windows** (`x86_64`, Windows 10/11) | In-process bundled `libmpv-2.dll` (WASAPI Shared & Exclusive bit-perfect + `IAudioEndpointVolume` hardware mixer) | WinRT SMTC, Win32 system tray, borderless DWM chrome, mini player, Registry dark/light & wallpaper/DWM accent, COM file pickers, single-instance named pipe | Inno Setup installer (`-setup.exe`), portable `.zip` (app-local VC++ runtime) |
 | **Android** (API 28–35, `arm64-v8a` / `x86_64`) | Media3 ExoPlayer + userspace `azurose-usb` (UAC1/UAC2 bit-perfect PCM, native DSD & DoP, hardware volume) | `MediaLibraryService` (Lock Screen, notifications, Android Auto), MediaStore & SAF, in-app document picker | Split-per-ABI & universal signed APKs (in-place upgrade from 1.0.x) |
 | **iOS** (15.0+, `arm64`) | `AVAudioEngine` + Rust `IosPcmDecoder` (Symphonia + `symphonia-opus` + DSD→PCM for Ogg/Opus/DSD gapless playback) | `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, Files sharing & security-scoped folder bookmarks | Unsigned IPA for free-Apple-ID sideloading ([guide](docs/IOS_SIDELOAD.md)) |
-| **Windows** | Planned (`azurose-core` already cross-checks on `x86_64-pc-windows-msvc`) | — | Planned |
 
 ---
 
@@ -65,11 +66,11 @@ backup format, and listening history — while delegating audio output and OS in
 
 | Capability | Details |
 |---|---|
-| **Gapless playback** | Next track is pre-queued inside the native backend (`libmpv` on Linux, Media3 on Android, shared `AVAudioPlayerNode` queue on iOS) so album transitions are seamless. |
-| **Crossfade** | 2–12 s equal-power overlap (spare `libmpv` stream on Linux; backend-driven dual-player fade on mobile). Same-album consecutive tracks remain gapless, and crossfade is automatically bypassed in Direct/bit-perfect modes. |
-| **Bit-perfect output** | **Linux:** exclusive `alsa/hw:` output with D-Bus device reservation (`org.freedesktop.ReserveDevice1`), live path verification, DAC hardware mixer sync, and an optional PipeWire virtual volume sink (`azurose-direct-bridge`) with crash-safe default-sink recovery.<br>**Android:** userspace USB Audio Class 1.0/2.0 over `usbdevfs` (`azurose-usb`) supporting bit-exact PCM, native DSD and DoP, async isochronous feedback, and UAC hardware volume. |
+| **Gapless playback** | Next track is pre-queued inside the native backend (`libmpv` on Linux & Windows, Media3 on Android, shared `AVAudioPlayerNode` / `AVQueuePlayer` on iOS) so transitions are seamless. |
+| **Crossfade** | 2–12 s equal-power overlap (spare `libmpv` stream on Linux & Windows; backend-driven dual-player fade on mobile). Same-album consecutive tracks remain gapless, and crossfade is automatically bypassed in Direct/Exclusive bit-perfect modes. |
+| **Bit-perfect output** | **Linux:** exclusive `alsa/hw:` output with D-Bus device reservation (`org.freedesktop.ReserveDevice1`), live path verification, DAC hardware mixer sync, and an optional PipeWire virtual volume sink (`azurose-direct-bridge`) with crash-safe default-sink recovery.<br>**Windows:** exclusive WASAPI output (`wasapi-exclusive/{endpoint}`) with live path verification and `IAudioEndpointVolume` hardware volume/mute control.<br>**Android:** userspace USB Audio Class 1.0/2.0 over `usbdevfs` (`azurose-usb`) supporting bit-exact PCM, native DSD and DoP, async isochronous feedback, and UAC hardware volume. |
 | **32-band parametric EQ** | Peaking, low/high shelf, and low/high pass RBJ biquads; interactive frequency-response curve; automatic preamp headroom; built-in presets; up to 64 custom profiles; and Equalizer APO / AutoEQ `.txt` import & export. |
-| **ReplayGain 2.0** | Off, Track, or Album gain (applied in hardware on supported Direct ALSA DACs), plus built-in library-wide and album-scoped EBU R128 (`-18 LUFS`) scanning with clip prevention — decoded in process with Symphonia + `symphonia-opus` on desktop/iOS and MediaCodec on Android, written to file tags (`REPLAYGAIN_*` / Opus `R128_*`), and cached in `library.json`. |
+| **ReplayGain 2.0** | Off, Track, or Album gain (applied in hardware on supported Direct ALSA / WASAPI Exclusive DACs), plus built-in library-wide and album-scoped EBU R128 (`-18 LUFS`) scanning with clip prevention — decoded in process with Symphonia + `symphonia-opus` on desktop/iOS and MediaCodec on Android, written to file tags (`REPLAYGAIN_*` / Opus `R128_*`), and cached in `library.json`. |
 | **Stream inspector** | Live codec, sample rate, bit depth, bitrate, and verified output-path breakdown. |
 
 ### Library, collections and metadata
@@ -87,20 +88,22 @@ backup format, and listening history — while delegating audio output and OS in
 - **Playlists, queue & cross-platform backups.** Two-section queue (Play Next + Up Next) with drag-to-reorder
   and timed Undo, Liked Songs, manual playlists, rule-based smart playlists, `.m3u`/`.m3u8` import/export,
   hardened ZIP64 backups (CRC32, path-traversal, ratio-bomb, and encryption guards) interchangeable across
-  Linux, Android, and iOS, plus key-free matching of public Spotify and YouTube playlists.
+  Linux, Windows, Android, and iOS, plus key-free matching of public Spotify and YouTube playlists.
 
 ### YouTube Music (optional, off by default)
 
 - **Pure-Rust stream resolution.** Powered by an in-process InnerTube client and embedded QuickJS cipher
-  solver (`PureRustResolver`) — no external `yt-dlp` or JavaScript runtime installation required.
+  solver (`PureRustResolver`) — no external `yt-dlp` or JavaScript runtime installation required — with
+  pooled TLS pre-warming, singleflight `/next` request coalescing, in-flight next-track pre-resolve
+  promotion, and background player-cache persistence.
 - **Audio & official music videos.** Browse Home, Explore, Search, and your signed-in library. Switch between
   **Cover** and **Video** in the full-screen player across Linux (`libmpv` VA-API + `FlPixelBufferTexture` with
-  automatic letterbox/pillarbox cropping), Android (Media3 `SurfaceProducer`), and iOS (`AVPlayer` +
-  `FlutterTexture`).
+  automatic letterbox/pillarbox cropping), Windows (`libmpv` D3D11VA + `FlutterDesktopPixelBufferTexture`),
+  Android (Media3 `SurfaceProducer`), and iOS (`AVQueuePlayer` + `FlutterTexture`).
 - **Timed lyrics, radio & isolated storage.** Timed lyrics fall back cleanly to enabled providers, Autoplay
   Radio extends playback, and session cookies stay local (`0600` permissions, excluded from backups) via
-  one-click browser import on Linux or in-app WebView sign-in on Android/iOS. YouTube Music items never mix
-  into your local library or collections.
+  one-click browser import on Linux or ephemeral in-app WebView sign-in on Windows (WebView2), Android, and
+  iOS. YouTube Music items never mix into your local library or collections.
 
 ### Listening history, recaps and lyrics
 
@@ -117,25 +120,27 @@ backup format, and listening history — while delegating audio output and OS in
 Azurose is designed around explicit resource budgets enforced in CI (`tools/perf/budgets.json`) and
 architectural discipline across both Rust and Flutter:
 
-| Linux Budget / Target | Limit | Enforcement |
+| Desktop Budget / Target (Linux & Windows) | Limit | Enforcement |
 |---|---:|---|
-| Idle CPU (median, % of one core) | `< 1.0 %` | Enforced in CI (`flutter.yml` `perf` job) |
+| Idle CPU (median, % of one core) | `< 1.0 %` | Enforced in CI (`flutter.yml` `perf` job & `windows.yml` self-test) |
 | Playing FLAC CPU (median, % of one core) | `<= 2.0 %` | Verified on real audio hardware |
-| Cold start (exec → first frame, GPU session) | `<= 639 ms` | Verified on real GPU session (reported in CI under Xvfb) |
-| Memory PSS ceilings (idle / playing / fullscreen) | `< 270 / 327 / 441 MB` | Verified on real GPU session |
+| Cold start (exec → first frame, GPU session) | `<= 639 ms` | Verified on real GPU session (reported in CI under headless/Xvfb) |
+| Memory ceilings (Linux PSS / Windows Private Bytes: idle / playing / fullscreen) | `< 270 / 327 / 441 MB` | Verified on real GPU session |
 
 > [!NOTE]
-> Final Azurose 2.0 release measurements (Linux PSS/RSS/CPU/cold-start, Android cold-start/PSS/split APK
-> sizes, and iOS IPA footprint) will be recorded from signed 2.0 release builds using
-> [`tools/perf/linux-measure.sh`](tools/perf/linux-measure.sh) and
+> Final Azurose 2.0 release measurements (Linux PSS/RSS/CPU/cold-start, Windows Private Bytes/Working
+> Set/CPU/cold-start, Android cold-start/PSS/split APK sizes, and iOS IPA footprint) will be recorded from
+> signed 2.0 release builds using [`tools/perf/linux-measure.sh`](tools/perf/linux-measure.sh),
+> [`tools/perf/windows-measure.ps1`](tools/perf/windows-measure.ps1), and
 > [`tools/perf/android-measure.sh`](tools/perf/android-measure.sh).
 
 ### How Azurose stays lean
 
 - **Rust engine efficiency:** single multi-worker `azurose-engine` runtime (`azurose-rt`), zero-allocation
   field & lenient numeric `serde` visitors for `library.json`, O(1) `track_id -> album` lookup index, async
-  background folder-watcher initialization, glibc malloc arena cap (`MALLOC_ARENA_MAX=2`) and idle
-  `malloc_trim`, `regex-lite` in `azurose-core`, and desktop-only `fs-watch` (omitted on Android/iOS).
+  background folder-watcher initialization, lazy Windows tray and WASAPI hardware-volume worker threads,
+  cached pre-init colour preferences on Linux & Windows, glibc malloc arena cap (`MALLOC_ARENA_MAX=2`) and
+  idle `malloc_trim`, `regex-lite` in `azurose-core`, and desktop-only `fs-watch` (omitted on Android/iOS).
 - **Lean FFI & Flutter rendering:** paged queries cap rows per call and pass file paths (never raw image
   bytes); `ImageCache` is capped at 48 MB on desktop and 32 MB on mobile (cleared on background/hide); covers
   decode into fixed width buckets (64 px fixed cap for blurred backdrops); per-child `RepaintBoundary` caching
@@ -143,9 +148,11 @@ architectural discipline across both Rust and Flutter:
   `ValueNotifier<double>` without rebuilding widget subtrees; and `ThemeData` is cached lazily per active
   brightness.
 - **Compact release artifacts:** fat LTO + `codegen-units = 1` + `opt-level = "s"` + symbol stripping
-  (`panic = "unwind"` preserved for FFI safety), `--split-debug-info` on Linux/Android/iOS, Android R8 code &
-  resource shrinking with split-per-ABI APKs and `en`/`vi` locale filtering, iOS `DEAD_CODE_STRIPPING` +
-  `strip -x`, and pinned Roboto (~161 KB) + Material Symbols Rounded (12 KB) font subsets.
+  (`panic = "unwind"` preserved for FFI safety), `--split-debug-info` on Linux/Windows/Android/iOS, MSVC
+  `/Gy /Gw /OPT:REF /OPT:ICF` + sidecar exclusion and LZMA2 solid Inno Setup compression on Windows, Android
+  R8 code & resource shrinking with split-per-ABI APKs and `en`/`vi` locale filtering, iOS
+  `DEAD_CODE_STRIPPING` + `strip -x`, and pinned Roboto (~161 KB) + Material Symbols Rounded (12 KB) font
+  subsets.
 
 ---
 
@@ -176,6 +183,21 @@ and verify against `SHA256SUMS.txt`:
 - **Fedora / openSUSE / RHEL (`.rpm`):** `sudo dnf install ./azurose-<version>-1.x86_64.rpm` (or `sudo zypper install --allow-unsigned-rpm ...`)
 - **Arch Linux (`.pkg.tar.zst` or `PKGBUILD`):** `sudo pacman -U ./azurose-<version>-1-x86_64.pkg.tar.zst` (or `cd packaging/linux && makepkg -si`)
 - **Generic tarball (`.tar.gz`, installs to `~/.local`):** extract and run `./install.sh` (`./install.sh uninstall` keeps `~/.azurose`)
+
+### Windows (`x86_64`)
+
+Download either artifact from [GitHub Releases](https://github.com/Okarin2507/azurose/releases/latest) and
+verify against `SHA256SUMS.txt` (both bundle `libmpv-2.dll`, `WebView2Loader.dll`, and app-local Visual C++
+runtime DLLs so no separate redistributable install is required):
+
+- **Installer (`azurose-<version>-windows-x64-setup.exe`):** per-user Inno Setup installer (no administrator
+  prompt required; uninstall preserves `%APPDATA%\Azurose`).
+- **Portable archive (`azurose-<version>-windows-x64.zip`):** extract anywhere and launch `azurose.exe`.
+
+> [!NOTE]
+> Windows releases are currently unsigned; SmartScreen may prompt **More info → Run anyway** on first launch.
+> See [`packaging/windows/README.md`](packaging/windows/README.md) and
+> [`docs/WINDOWS_TEST_CHECKLIST.md`](docs/WINDOWS_TEST_CHECKLIST.md).
 
 ### Android
 
@@ -217,6 +239,10 @@ cd azurose
 
 # Linux distribution packages (.tar.gz, .deb, .rpm, .pkg.tar.zst + SHA256SUMS.txt in dist/)
 packaging/linux/package-all.sh
+
+# Windows release bundle & packages (PowerShell on Windows x64 with VS C++ Build Tools + Inno Setup 6)
+# (cd app && flutter pub get && flutter build windows --release --split-debug-info=build/debug-info)
+# pwsh -File packaging\windows\package.ps1 -DistDir dist\windows
 
 # Android split-per-ABI release APKs (unsigned unless AZUROSE_KEYSTORE_* env vars are set)
 (cd app && flutter build apk --release --split-per-abi --split-debug-info=build/debug-info \
@@ -261,17 +287,19 @@ All shortcuts are also visible in **Settings → Shortcuts** and via the `?` ove
 | **Window** | Toggle mini player | `Ctrl + M` |
 | | Shortcuts overlay / quit | `?` / `Ctrl + Q` |
 
-### Desktop integration (Linux)
+### Desktop integration (Linux & Windows)
 
-- Control playback via MPRIS2 from media keys, desktop panels, or CLI: `playerctl -p azurose play-pause`.
-- Launch additional paths/URIs into a running instance automatically via the single-instance socket.
+- **Linux:** control playback via MPRIS2 from media keys, desktop panels, or CLI (`playerctl -p azurose play-pause`),
+  and forward paths/URIs into a running instance automatically via the single-instance Unix socket.
+- **Windows:** control playback from Windows media overlay / hardware keys via WinRT SMTC, minimize to the
+  Win32 system tray, and forward files/URIs into a running instance via the per-app-dir named pipe.
 
 ---
 
 ## Data and Privacy
 
-All user data stays local (`~/.azurose` on Linux, app-private `filesDir` on Android, Application Support on
-iOS). Set `AZUROSE_APPDIR=<dir>` on desktop to run an isolated profile.
+All user data stays local (`~/.azurose` on Linux, `%APPDATA%\Azurose` on Windows, app-private `filesDir` on
+Android, Application Support on iOS). Set `AZUROSE_APPDIR=<dir>` on desktop to run an isolated profile.
 
 | Path | Contents |
 |---|---|
@@ -289,7 +317,7 @@ Every core JSON store writes atomically via a temp sibling and recovers automati
 collects zero telemetry; every online lookup (covers, artist portraits, lyrics, Discord RPC, YouTube Music)
 is opt-in.
 
-### Environment variables (Linux)
+### Environment variables (Desktop)
 
 | Variable | Effect |
 |---|---|
@@ -305,49 +333,52 @@ is opt-in.
 | **Rust Core & Engine** | [Rust](https://www.rust-lang.org/) 2024 (MSRV 1.89, toolchain 1.99.1), `tokio` 1.50, `rayon` 1.10, `serde` / `serde_json`, `regex-lite`, `unicode-normalization`, `flate2` + `crc32fast` (ZIP64) |
 | **FFI Bridges** | [flutter_rust_bridge](https://cjycode.com/flutter_rust_bridge/) 2.13 (Dart ↔ Rust) and [UniFFI](https://mozilla.github.io/uniffi-rs/) 0.32 (Kotlin / Swift ↔ Rust) in one shared native library (`azurose-bridge`) |
 | **UI & Theme** | [Flutter](https://flutter.dev/) 3.50+, official `material_ui` 1.13 (Material 3 Expressive), `flutter_riverpod` 3.x, `go_router` 18.x, `material-colors` 0.4, subsetted Roboto & Material Symbols Rounded |
-| **Audio, Video & DSP** | Linux: `libmpv` (`libloading`), `pipewire-rs` 0.10, Direct ALSA (`libasound`) · Android: Media3 ExoPlayer 1.11 + userspace `azurose-usb` (UAC1/UAC2) · iOS: `AVAudioEngine` + `AVPlayer` · Shared: 32-band RBJ biquad PEQ, EBU R128, Symphonia 0.6 + `symphonia-opus`, `lofty` 0.25 |
-| **Online & Desktop** | `ureq` 3.5 (`rustls`), embedded QuickJS (`rquickjs`) for YTM cipher solving, `zbus` 6.5 (MPRIS2, power profiles, ALSA device reservation), `ksni` 0.3 (SNI tray), `ashpd` 0.14 (XDG Portals) |
-| **Imaging & Watching** | `image` 0.25, `fast_image_resize` 6.2, `notify` 9.0 (desktop only) |
+| **Audio, Video & DSP** | Linux: `libmpv` (`libloading`), `pipewire-rs` 0.10, Direct ALSA (`libasound`) · Windows: bundled `libmpv-2.dll`, WASAPI Shared/Exclusive + `IAudioEndpointVolume` · Android: Media3 ExoPlayer 1.11 + userspace `azurose-usb` (UAC1/UAC2) · iOS: `AVAudioEngine` + `AVQueuePlayer` · Shared: 32-band RBJ biquad PEQ, EBU R128, Symphonia 0.6 + `symphonia-opus`, `lofty` 0.25 |
+| **Online & Desktop** | `ureq` 3.5 (`rustls`), embedded QuickJS (`rquickjs`) for YTM cipher solving, `zbus` 6.5 (MPRIS2, power profiles, ALSA device reservation), `ksni` 0.3 (SNI tray), `ashpd` 0.14 (XDG Portals), `windows` 0.58 (WinRT SMTC, Win32 tray, COM pickers, Registry theme, named pipes), WebView2 (Windows YTM sign-in) |
+| **Imaging & Watching** | `image` 0.25, `fast_image_resize` 6.2, `notify` 9.0 (desktop only: `inotify` / `ReadDirectoryChangesW`) |
 
 ### Project layout
 
 ```text
 azurose/
-├── app/                         # Flutter application (Linux, Android, iOS runners + Cargokit)
+├── app/                                   # Flutter application (Linux, Windows, Android, iOS runners + Cargokit)
 │   ├── lib/
-│   │   ├── main.dart            #   Bootstrap: bridge init, theme setup, runApp
-│   │   ├── app/                 #   Composition root: router, shell, shortcuts, lifecycle, shot harness
+│   │   ├── main.dart                      #   Bootstrap: bridge init, theme setup, runApp
+│   │   ├── app/                           #   Composition root: router, shell, shortcuts, lifecycle, shot harness
 │   │   ├── core/
-│   │   │   ├── bridge/          #   Typed bridge boundary (api/, models/, frb/, bridge.dart barrel)
-│   │   │   ├── state/           #   Projection store (snapshot + sequenced events) & app preferences
-│   │   │   ├── actions/         #   Unified item/player action catalogue, drag/drop, Undo snackbar
-│   │   │   ├── platform/        #   Platform capabilities & native channel adapters
-│   │   │   ├── l10n/            #   English & Vietnamese ARB strings + generated localizations
-│   │   │   └── util/            #   Formatting & performance logging helpers
-│   │   ├── features/            #   Vertical slices: library, player (widgets/{bar,full_player,queue}),
-│   │   │                        #   playlists, search, stats, settings, onboarding, tag_editor, ytm
-│   │   └── src/rust/            #   Generated flutter_rust_bridge Dart bindings (never edited by hand)
-│   ├── linux/ · android/ · ios/ #   Native runners & platform build scripts
-│   └── rust_builder/            #   Cargokit build hook for crates/azurose-bridge
+│   │   │   ├── bridge/                    #   Typed bridge boundary (api/, models/, frb/, bridge.dart barrel)
+│   │   │   ├── state/                     #   Projection store (snapshot + sequenced events) & app preferences
+│   │   │   ├── actions/                   #   Unified item/player action catalogue, drag/drop, Undo snackbar
+│   │   │   ├── platform/                  #   Platform capabilities & native channel adapters
+│   │   │   ├── l10n/                      #   English & Vietnamese ARB strings + generated localizations
+│   │   │   └── util/                      #   Formatting & performance logging helpers
+│   │   ├── features/                      #   Vertical slices: library, player (widgets/{bar,full_player,queue}),
+│   │   │                                  #   playlists, search, stats, settings, onboarding, tag_editor, ytm
+│   │   └── src/rust/                      #   Generated flutter_rust_bridge Dart bindings (never edited by hand)
+│   ├── linux/ · windows/ · android/ · ios/#   Native runners & platform build scripts
+│   └── rust_builder/                      #   Cargokit build hook for crates/azurose-bridge
 ├── packages/
-│   ├── azurose_ui/              # Material 3 Expressive theme, adaptive scaffold, composites, Lenis scroll, fonts
-│   └── azurose_platform/        # Mobile native plugin (Android Media3/USB/SAF + iOS AVAudioEngine/Files)
+│   ├── azurose_ui/                        # Material 3 Expressive theme, adaptive scaffold, composites, Lenis scroll, fonts
+│   └── azurose_platform/                  # Mobile native plugin (Android Media3/USB/SAF + iOS AVAudioEngine/Files)
 ├── crates/
-│   ├── azurose-core/            # Domain models, stores, scanner, covers, PEQ, R128/ReplayGain, DSD, ZIP64, traits
-│   ├── azurose-engine/          # Authoritative Command/Event{seq}/Snapshot actor, queue, queries, persistence
-│   ├── azurose-bridge/          # Single native library: FRB (Dart) + UniFFI (Kotlin/Swift) + Linux preinit/video C-ABI
-│   ├── azurose-audio-mpv/       # Desktop PlaybackBackend (libmpv, crossfade, Direct ALSA, software video)
-│   ├── azurose-audio-linux/     # Direct ALSA probing/mixer, PipeWire volume bridge, D-Bus device reservation
-│   ├── azurose-online/          # Artwork, lyrics, playlist import, Discord RPC, pure-Rust YouTube Music (`ytm`)
-│   ├── azurose-platform-linux/  # MPRIS2, tray, XDG portals, power profiles, single-instance, GPU & malloc tuning
-│   ├── azurose-usb/             # Userspace UAC1/UAC2 USB DAC driver over usbdevfs (PCM, native DSD/DoP)
-│   └── azurose-cli/             # Headless CLI host & reference engine wiring
-├── contracts/fixtures/          # On-disk format compatibility fixtures (1.0.x & session v2)
-├── packaging/linux/             # .deb, .rpm, .pkg.tar.zst, .tar.gz, PKGBUILD, desktop entry & icons
-├── tools/                       # Structure linters, perf budgets/measurement, shot harness, mobile binding scripts
-├── docs/                        # Architecture, development guide, ADRs, platform checklists, archive/
-├── Guideline.md                 # Contributor & agent handbook
-└── Cargo.toml                   # Rust workspace manifest
+│   ├── azurose-core/                      # Domain models, stores, scanner, covers, PEQ, R128/ReplayGain, DSD, ZIP64, traits
+│   ├── azurose-engine/                    # Authoritative Command/Event{seq}/Snapshot actor, queue, queries, persistence
+│   ├── azurose-bridge/                    # Single native library: FRB (Dart) + UniFFI (Kotlin/Swift) + desktop preinit/video C-ABI
+│   ├── azurose-audio-mpv/                 # Desktop PlaybackBackend (libmpv, crossfade, Direct ALSA, WASAPI, SW video)
+│   ├── azurose-audio-linux/               # Direct ALSA probing/mixer, PipeWire volume bridge, D-Bus device reservation
+│   ├── azurose-online/                    # Artwork, lyrics, playlist import, Discord RPC, pure-Rust YouTube Music (`ytm`)
+│   ├── azurose-platform-linux/            # MPRIS2, tray, XDG portals, power profiles, single-instance, GPU & malloc tuning
+│   ├── azurose-platform-windows/          # WinRT SMTC, Win32 tray, Registry theme, COM pickers, single-instance named pipe
+│   ├── azurose-usb/                       # Userspace UAC1/UAC2 USB DAC driver over usbdevfs (PCM, native DSD/DoP)
+│   └── azurose-cli/                       # Headless CLI host & reference engine wiring
+├── contracts/fixtures/                    # On-disk format compatibility fixtures (1.0.x & session v2)
+├── packaging/
+│   ├── linux/                             # .deb, .rpm, .pkg.tar.zst, .tar.gz, PKGBUILD, desktop entry & icons
+│   └── windows/                           # Inno Setup installer (.iss), portable ZIP bundler (package.ps1), licenses
+├── tools/                                 # Structure linters, perf budgets/measurement, shot harness, mobile binding scripts
+├── docs/                                  # Architecture, development guide, ADRs, platform checklists, archive/
+├── Guideline.md                           # Contributor & agent handbook
+└── Cargo.toml                             # Rust workspace manifest
 ```
 
 ---
