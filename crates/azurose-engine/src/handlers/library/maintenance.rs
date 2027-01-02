@@ -39,12 +39,13 @@ impl Coordinator {
                 .and_then(|r| r.map_err(|e| e.to_string()));
         match res {
             Ok(true) => {
-                self.albums = Arc::from(with_album_track_order(
+                let updated = Arc::from(with_album_track_order(
                     &self.albums,
                     &name,
                     &artist,
                     &track_ids,
                 ));
+                self.set_albums(updated);
                 self.emit_library_changed();
             }
             Ok(false) => {

@@ -38,7 +38,7 @@ class DesktopPlayerBar extends ConsumerWidget {
   const DesktopPlayerBar({
     required this.playback,
     required this.audio,
-    required this.platform,
+    this.platform = const PlatformState.empty(),
     required this.coverPath,
     required this.onCoverTap,
     required this.onQueuePressed,

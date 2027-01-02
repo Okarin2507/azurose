@@ -35,6 +35,7 @@ impl Coordinator {
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
+            self.library.watch_init_rx = None;
             self.library.watcher = None;
             self.library.watch_rx = None;
         }

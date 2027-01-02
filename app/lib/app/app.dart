@@ -26,10 +26,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Caches the most recent `(seed, brightness)` themes so unrelated `AzuroseApp` rebuilds
-/// (locale, power tier, animation setting) do not rerun `ColorScheme.fromSeed` twice.
+/// Caches the most recent `(seed, brightness)` themes independently so cover-accent
+/// updates only rebuild the currently active brightness instead of running
+/// `ColorScheme.fromSeed` twice.
 final class _ThemePairCache {
-  int? seed;
+  int? lightSeed;
+  int? darkSeed;
   ThemeData? light;
   ThemeData? dark;
 }
@@ -90,22 +92,51 @@ class AzuroseApp extends ConsumerWidget {
       ),
     );
     final bool animationsEnabled = animationsSetting && tierAnimations;
-    if (_themeCache.seed != effective.seed ||
-        _themeCache.light == null ||
-        _themeCache.dark == null) {
-      final Color seed = Color(0xFF000000 | effective.seed);
-      _themeCache.seed = effective.seed;
-      _themeCache.light = buildTheme(
-        seed: seed,
-        brightness: Brightness.light,
-      ).copyWith(pageTransitionsTheme: _pageTransitions);
-      _themeCache.dark = buildTheme(
-        seed: seed,
-        brightness: Brightness.dark,
-      ).copyWith(pageTransitionsTheme: _pageTransitions);
+    final ThemeMode themeMode = switch (effective.colorScheme) {
+      ColorSchemePreference.system =>
+        effective.systemDark == null
+            ? ThemeMode.system
+            : effective.systemDark!
+            ? ThemeMode.dark
+            : ThemeMode.light,
+      ColorSchemePreference.dark => ThemeMode.dark,
+      ColorSchemePreference.light => ThemeMode.light,
+    };
+    final bool isDark = switch (themeMode) {
+      ThemeMode.dark => true,
+      ThemeMode.light => false,
+      ThemeMode.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+    };
+    final Color seed = Color(0xFF000000 | effective.seed);
+    if (isDark) {
+      if (_themeCache.darkSeed != effective.seed || _themeCache.dark == null) {
+        _themeCache.darkSeed = effective.seed;
+        _themeCache.dark = buildTheme(
+          seed: seed,
+          brightness: Brightness.dark,
+        ).copyWith(pageTransitionsTheme: _pageTransitions);
+        if (_themeCache.lightSeed != effective.seed) {
+          _themeCache.light = null;
+          _themeCache.lightSeed = null;
+        }
+      }
+    } else {
+      if (_themeCache.lightSeed != effective.seed ||
+          _themeCache.light == null) {
+        _themeCache.lightSeed = effective.seed;
+        _themeCache.light = buildTheme(
+          seed: seed,
+          brightness: Brightness.light,
+        ).copyWith(pageTransitionsTheme: _pageTransitions);
+        if (_themeCache.darkSeed != effective.seed) {
+          _themeCache.dark = null;
+          _themeCache.darkSeed = null;
+        }
+      }
     }
-    final ThemeData light = _themeCache.light!;
-    final ThemeData dark = _themeCache.dark!;
+    final ThemeData light = _themeCache.light ?? _themeCache.dark!;
+    final ThemeData dark = _themeCache.dark ?? _themeCache.light!;
     return AppShutdownObserver(
       child: AppLifecycleObserver(
         child: ScaledAppViewport(
@@ -119,16 +150,7 @@ class AzuroseApp extends ConsumerWidget {
             // track change; prominent player surfaces (FullPlayerBackdrop, PlayerBar) animate
             // their colours locally without rebuilding the entire widget tree at 60–360 fps.
             themeAnimationDuration: Duration.zero,
-            themeMode: switch (effective.colorScheme) {
-              ColorSchemePreference.system =>
-                effective.systemDark == null
-                    ? ThemeMode.system
-                    : effective.systemDark!
-                    ? ThemeMode.dark
-                    : ThemeMode.light,
-              ColorSchemePreference.dark => ThemeMode.dark,
-              ColorSchemePreference.light => ThemeMode.light,
-            },
+            themeMode: themeMode,
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             locale: locale,

@@ -29,9 +29,9 @@ class FullPlayerBackdrop extends StatelessWidget {
     super.key,
   });
 
-  // Decoding at 64 px shrinks the RGBA bitmap 256× vs the 1024 px bucket and produces the
-  // same dreamy wash under a clamped sigma-16 blur behind the dark scrim ([UI-04]).
-  static const double _blurDecodeExtent = 64;
+  // Decoding at a fixed 64 px (ignoring DPR) shrinks the RGBA bitmap 256× vs the 1024 px bucket
+  // and produces the same dreamy wash under a clamped sigma-16 blur behind the dark scrim.
+  static const int _blurCacheWidth = 64;
   static final ImageFilter _blurFilter = ImageFilter.blur(
     sigmaX: 16,
     sigmaY: 16,
@@ -71,30 +71,31 @@ class FullPlayerBackdrop extends StatelessWidget {
         ),
       );
     }
+    // Place ImageFiltered inside each AnimatedSwitcher child behind its own RepaintBoundary
+    // so each cover is blurred once and crossfaded as cached layers instead of re-running
+    // a full-viewport Gaussian blur on every animation frame.
     return RepaintBoundary(
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          ImageFiltered(
-            imageFilter: _blurFilter,
-            child: AnimatedSwitcher(
-              duration: duration,
-              switchInCurve: Easing.standard,
-              switchOutCurve: Easing.standard,
-              layoutBuilder:
-                  (Widget? currentChild, List<Widget> previousChildren) =>
-                      Stack(
-                        fit: StackFit.expand,
-                        children: <Widget>[
-                          ...previousChildren,
-                          ?currentChild,
-                        ],
-                      ),
-              child: CoverImage(
-                key: ValueKey<String>('${coverPath ?? ''}|${track?.album ?? ''}'),
-                path: coverPath,
-                letter: track?.album,
-                decodeExtent: _blurDecodeExtent,
+          AnimatedSwitcher(
+            duration: duration,
+            switchInCurve: Easing.standard,
+            switchOutCurve: Easing.standard,
+            layoutBuilder:
+                (Widget? currentChild, List<Widget> previousChildren) => Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[...previousChildren, ?currentChild],
+                ),
+            child: RepaintBoundary(
+              key: ValueKey<String>('${coverPath ?? ''}|${track?.album ?? ''}'),
+              child: ImageFiltered(
+                imageFilter: _blurFilter,
+                child: CoverImage(
+                  path: coverPath,
+                  letter: track?.album,
+                  maxCacheWidth: _blurCacheWidth,
+                ),
               ),
             ),
           ),

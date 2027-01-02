@@ -89,6 +89,8 @@ pub(crate) struct Coordinator {
     /// in [`Coordinator::run`] fired.
     pub(crate) power_tier_announced: bool,
     pub(crate) albums: Arc<[Album]>,
+    /// O(1) lookup from `Track.id` to its parent album index in `self.albums`.
+    pub(crate) track_album_index: std::collections::HashMap<String, usize>,
     /// The collections, shared with the query feed. Mutations go through `Arc::make_mut`.
     pub(crate) collections: Arc<CollectionsData>,
     /// The play stats, shared with the query feed. Mutations go through `Arc::make_mut`.
@@ -198,9 +200,9 @@ impl Coordinator {
         track: &azurose_core::PlayableTrack,
     ) -> crate::protocol::types::TrackRef {
         let album_artist = track.local_track().and_then(|local| {
-            self.albums
-                .iter()
-                .find(|album| album.tracks.iter().any(|t| t.id == local.id))
+            self.track_album_index
+                .get(&local.id)
+                .and_then(|&idx| self.albums.get(idx))
                 .map(|album| album.artist.as_str())
         });
         crate::protocol::types::TrackRef::from_playable(track, album_artist)

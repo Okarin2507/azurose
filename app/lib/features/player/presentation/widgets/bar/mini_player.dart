@@ -27,7 +27,8 @@ class CompactMiniPlayer extends ConsumerWidget {
   const CompactMiniPlayer({
     required this.playback,
     required this.audio,
-    required this.platform,
+    this.platform = const PlatformState.empty(),
+    this.directBitPerfectKind,
     required this.coverPath,
     required this.onCoverTap,
     super.key,
@@ -36,6 +37,7 @@ class CompactMiniPlayer extends ConsumerWidget {
   final PlaybackState playback;
   final AudioState? audio;
   final PlatformState platform;
+  final BitPerfect? directBitPerfectKind;
   final String? coverPath;
   final VoidCallback? onCoverTap;
 
@@ -56,6 +58,7 @@ class CompactMiniPlayer extends ConsumerWidget {
     // §2.4 rule 5: the artist line carries the output state — and "Bit-perfect"
     // is only said for a Perfect verdict (a lossy direct stream reads Direct).
     final BitPerfect kind =
+        directBitPerfectKind ??
         platform.directStatus?.bitPerfectKind ??
         audio?.bitPerfectKind ??
         BitPerfect.unknown;

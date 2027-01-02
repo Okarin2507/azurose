@@ -104,7 +104,7 @@ pub(crate) async fn run(
     coord.sync_discord_rpc();
     coord.initialize_audio_output().await;
     coord.refresh_devices().await;
-    coord.sync_folder_watcher().await;
+    coord.start_folder_watcher_async();
     coord.spawn_rsgain_probe(false);
     coord.init_ytm_auth_startup();
     if !cold_open_uris.is_empty() {
@@ -239,6 +239,7 @@ pub(crate) async fn build(
         render_tier,
         power_tier_announced: false,
         albums: Arc::from(Vec::new()),
+        track_album_index: std::collections::HashMap::new(),
         collections: Arc::new(CollectionsData::default()),
         stats: Arc::new(PlayStats::default()),
         listen_tx,

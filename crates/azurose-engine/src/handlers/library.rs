@@ -61,12 +61,17 @@ pub(crate) enum ScanMsg {
     Done(Option<Result<ScanOutcome, String>>),
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+type WatchStartOutcome = Result<(FolderWatcher, mpsc::UnboundedReceiver<Vec<PathBuf>>), String>;
+
 /// Library-owned coordinator state (scan job, watcher and pending work).
 pub(crate) struct LibraryState {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) watcher: Option<FolderWatcher>,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) watch_rx: Option<mpsc::UnboundedReceiver<Vec<PathBuf>>>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) watch_init_rx: Option<tokio::sync::oneshot::Receiver<WatchStartOutcome>>,
     pub(crate) suppress_watch_paths: HashMap<PathBuf, Instant>,
     pub(crate) pending_watch_paths: Vec<PathBuf>,
     pub(crate) pending_manual_paths: Vec<PathBuf>,
@@ -107,6 +112,8 @@ impl LibraryState {
             watcher: None,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             watch_rx: None,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            watch_init_rx: None,
             suppress_watch_paths: HashMap::new(),
             pending_watch_paths: Vec::new(),
             pending_manual_paths: Vec::new(),
@@ -151,6 +158,19 @@ impl LibraryState {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) async fn next_watch_paths(&mut self) -> Vec<PathBuf> {
         loop {
+            if let Some(init_rx) = self.watch_init_rx.as_mut() {
+                let res = init_rx.await;
+                self.watch_init_rx = None;
+                match res {
+                    Ok(Ok((watcher, rx))) => {
+                        self.watcher = Some(watcher);
+                        self.watch_rx = Some(rx);
+                    }
+                    Ok(Err(err)) => warn!(error = %err, "Failed starting folder watcher"),
+                    Err(_) => {}
+                }
+                continue;
+            }
             match self.watch_rx.as_mut() {
                 Some(rx) => match rx.recv().await {
                     Some(paths) => return paths,
@@ -220,6 +240,19 @@ pub(crate) fn failed_track_rescan_target(
 const WATCH_SUPPRESS_TTL: Duration = Duration::from_secs(5);
 
 impl Coordinator {
+    /// Updates `self.albums` and rebuilds the O(1) `track_id -> album_idx` lookup map.
+    pub(crate) fn set_albums(&mut self, albums: Arc<[Album]>) {
+        let total: usize = albums.iter().map(|a| a.tracks.len()).sum();
+        let mut index = HashMap::with_capacity(total);
+        for (album_idx, album) in albums.iter().enumerate() {
+            for track in &album.tracks {
+                index.insert(track.id.clone(), album_idx);
+            }
+        }
+        self.albums = albums;
+        self.track_album_index = index;
+    }
+
     pub(crate) async fn handle_library_command(&mut self, cmd: LibraryCommand) {
         match cmd {
             LibraryCommand::DeleteAlbums(targets) => self.delete_albums(targets).await,
@@ -314,7 +347,7 @@ impl Coordinator {
             }
         };
         info!(albums = albums.len(), "Loaded library");
-        self.albums = Arc::clone(&albums);
+        self.set_albums(Arc::clone(&albums));
         self.emit_library_changed();
         self.drop_undo_for_library_reload(old_ids);
         if reconcile_queue && !self.queue.is_empty() {
@@ -421,10 +454,34 @@ impl Coordinator {
     }
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
+    pub(crate) fn start_folder_watcher_async(&mut self) {}
+
+    /// Starts the desktop folder watcher on the blocking pool without delaying `Coordinator::run`.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) fn start_folder_watcher_async(&mut self) {
+        if !self.settings.watch_folders || self.settings.library_folders.is_empty() {
+            return;
+        }
+        let roots: Vec<PathBuf> = self
+            .settings
+            .library_folders
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.library.watch_init_rx = Some(rx);
+        tokio::task::spawn_blocking(move || {
+            let outcome = FolderWatcher::start(&roots).map_err(|err| err.to_string());
+            let _ = tx.send(outcome);
+        });
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     pub(crate) async fn sync_folder_watcher(&mut self) {}
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub(crate) async fn sync_folder_watcher(&mut self) {
+        self.library.watch_init_rx = None;
         if !self.settings.watch_folders || self.settings.library_folders.is_empty() {
             self.library.watcher = None;
             self.library.watch_rx = None;

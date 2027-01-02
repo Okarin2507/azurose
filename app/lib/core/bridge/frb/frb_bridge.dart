@@ -99,20 +99,14 @@ final class FrbBridge
 
   @override
   Future<ThemeSetup> themeSetup() async {
-    // I4: the stored preferences come straight from `native-settings.json`, so the first frame
-    // does not wait for the coordinator (library load + audio setup). The app reads this once at
-    // bootstrap; after that the live theme re-reads `colorPreferences()` on `Settings::Saved`
-    // and takes the seed from the engine's `AccentPaletteChanged` events (WP5.1).
+    // I4: the stored preferences come straight from `native-settings.json` (or the Linux
+    // preinit cache), so the first frame does not wait for the coordinator. The default
+    // accent seed (0xFF6B35) avoids a redundant FFI round-trip before runApp(); the engine's
+    // snapshot/AccentPaletteChanged updates it as soon as playback is attached.
     final rust_theme.ColorPreferences prefs = await rust_theme
         .startupColorPreferences();
-    // The seed is the default accent at bootstrap: no track is known to the
-    // first frame yet. The snapshot's accent replaces it before playback
-    // colours the shell.
-    final rust_theme.CoverSeed seed = await rust_theme.coverSeed(
-      accentFromCover: prefs.accentFromCover,
-    );
     return ThemeSetup(
-      seed: seed.seed,
+      seed: 0xFF6B35,
       accentFromCover: prefs.accentFromCover,
       colorScheme: _colorSchemePreference(prefs.colorScheme),
     );

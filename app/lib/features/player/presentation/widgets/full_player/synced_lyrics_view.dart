@@ -270,6 +270,7 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
       onNotification: _onScrollNotification,
       child: ListView.builder(
         controller: _scrollController,
+        addAutomaticKeepAlives: false,
         padding: const EdgeInsets.symmetric(vertical: 12),
         itemCount: doc.lines.length,
         itemBuilder: (BuildContext context, int index) {

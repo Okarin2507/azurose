@@ -62,18 +62,20 @@ class PlayerBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Select only the fields the player bars actually render (never the whole PlatformState,
+    // which updates on Discord RPC, stream info, devices, accent palette, and power tier).
     final selected = ref.watch(
       projectionProvider.select(
         (ProjectionState s) => (
           s.snapshot?.playback,
           s.snapshot?.audio,
-          s.snapshot?.platform ?? const PlatformState.empty(),
+          s.snapshot?.platform.directStatus?.bitPerfectKind,
         ),
       ),
     );
     final PlaybackState? playback = selected.$1;
     final AudioState? audio = selected.$2;
-    final PlatformState platform = selected.$3;
+    final BitPerfect? directBitPerfectKind = selected.$3;
     final Track? track = playback?.current;
     // UX_SPEC §4.1: the mini player hides when nothing is loaded; the desktop
     // bar has nothing to show either, and an empty 94 dp strip would only
@@ -95,7 +97,7 @@ class PlayerBar extends ConsumerWidget {
               return CompactMiniPlayer(
                 playback: playback,
                 audio: audio,
-                platform: platform,
+                directBitPerfectKind: directBitPerfectKind,
                 coverPath: coverPath,
                 onCoverTap: onCoverTap,
               );
@@ -103,7 +105,6 @@ class PlayerBar extends ConsumerWidget {
             return DesktopPlayerBar(
               playback: playback,
               audio: audio,
-              platform: platform,
               coverPath: coverPath,
               onCoverTap: onCoverTap,
               onQueuePressed: onQueuePressed,

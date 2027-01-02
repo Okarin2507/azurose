@@ -211,7 +211,19 @@ final class AppThemeController extends Notifier<AppThemeState> {
   @override
   AppThemeState build() {
     ref.onDispose(() => _disposed = true);
-    ref.listen<ProjectionState>(projectionProvider, _onProjection);
+    // Select only the theme-relevant snapshot fields so queue edits, scans,
+    // play/pause and notices never wake the theme controller.
+    ref.listen<(AccentPalette?, String?, bool?, int?)>(
+      projectionProvider.select(
+        (ProjectionState s) => (
+          s.snapshot?.platform.accent,
+          s.snapshot?.playback.current?.key,
+          s.snapshot?.platform.systemDark,
+          s.snapshot?.settingsGeneration,
+        ),
+      ),
+      (_, _) => _onProjection(ref.read(snapshotProvider)),
+    );
     ref.listen<AccentSource?>(accentSourceProvider, _onAccentSource);
     ref.listen<WallpaperAccentState>(
       wallpaperAccentProvider,
@@ -223,7 +235,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
     scheduleMicrotask(() {
       if (!_disposed) {
         _onAccentSource(null, ref.read(accentSourceProvider));
-        _onProjection(null, ref.read(projectionProvider));
+        _onProjection(ref.read(snapshotProvider));
       }
     });
     return AppThemeState.fromSetup(_initial);
@@ -275,8 +287,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
     }
   }
 
-  void _onProjection(ProjectionState? previous, ProjectionState next) {
-    final AppSnapshot? snapshot = next.snapshot;
+  void _onProjection(AppSnapshot? snapshot) {
     if (snapshot == null) {
       return;
     }
@@ -367,17 +378,21 @@ final class EnableAnimationsController extends Notifier<bool> {
   @override
   bool build() {
     ref.onDispose(() => _disposed = true);
-    ref.listen<ProjectionState>(projectionProvider, _onProjection);
+    ref.listen<int?>(
+      projectionProvider.select(
+        (ProjectionState s) => s.snapshot?.settingsGeneration,
+      ),
+      (_, int? generation) => _onSettingsGeneration(generation),
+    );
     scheduleMicrotask(() {
       if (!_disposed) {
-        _onProjection(null, ref.read(projectionProvider));
+        _onSettingsGeneration(ref.read(snapshotProvider)?.settingsGeneration);
       }
     });
     return true;
   }
 
-  void _onProjection(ProjectionState? previous, ProjectionState next) {
-    final int? generation = next.snapshot?.settingsGeneration;
+  void _onSettingsGeneration(int? generation) {
     if (generation == null || generation == _handledSettingsGeneration) {
       return;
     }
