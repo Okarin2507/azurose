@@ -162,11 +162,13 @@ fn resolve_video_remix(
         session.check_solver_ready(&player)?;
         transport.web_remix_player(video_id, auth, player.sts, cancel)?
     };
-    let analysis = player::analyze_player_response(&raw, video_id, YtmQuality::High, true);
+    let root: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| YtmError::Parse(format!("invalid player JSON: {e}")))?;
+    let analysis = player::analyze_player_value(&root, video_id, YtmQuality::High, true);
     if let Some(err) = playability_error(&analysis.playability) {
         return Err(err);
     }
-    let Some(pair) = player::parse_direct_video_json(&raw, video_id, max_height, true) else {
+    let Some(pair) = player::parse_direct_video_value(&root, video_id, max_height, true) else {
         return Ok(None);
     };
     let Some((video_url, audio_url)) = solve_choice_urls(
@@ -202,12 +204,14 @@ fn resolve_video_visionos(
     let transport = resolver.transport();
     let session = resolver.session();
     let raw = transport.visionos_player(video_id, cancel)?;
-    let analysis = player::analyze_player_response(&raw, video_id, YtmQuality::High, false);
+    let root: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| YtmError::Parse(format!("invalid player JSON: {e}")))?;
+    let analysis = player::analyze_player_value(&root, video_id, YtmQuality::High, false);
     resolver.note_visionos_playability(&analysis.playability);
     if let Some(err) = playability_error(&analysis.playability) {
         return Err(err);
     }
-    let Some(pair) = player::parse_direct_video_json(&raw, video_id, max_height, false) else {
+    let Some(pair) = player::parse_direct_video_value(&root, video_id, max_height, false) else {
         return Ok(None);
     };
     let Some((video_url, audio_url)) = solve_choice_urls(

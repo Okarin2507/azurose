@@ -80,7 +80,10 @@ const PLAYER_PREWARM_COOLDOWN: Duration = Duration::from_secs(45);
 /// on the shared Innertube/player API pool so the first `/youtubei/v1/player` tap starts
 /// immediately without a cold TLS handshake. Returns `true` when the cooldown elapsed and a
 /// pre-warm was scheduled.
-pub(crate) fn prewarm_tls_connections(signed_in: bool) -> bool {
+/// Pre-warms pooled TLS sockets for `music.youtube.com` (2 concurrent keep-alive sockets for
+/// Search/Library bursts) and `www.youtube.com` (both `player_api_agent` and `player_page_agent`),
+/// plus guest `visitor_id`, on a detached background thread. Safe to call repeatedly (cooldown-gated).
+pub fn prewarm_tls_connections(signed_in: bool) -> bool {
     #[cfg(test)]
     {
         let _ = signed_in;
@@ -100,25 +103,38 @@ pub(crate) fn prewarm_tls_connections(signed_in: bool) -> bool {
         let _ = std::thread::Builder::new()
             .name("ytm-tls-prewarm".to_owned())
             .spawn(move || {
-                let agent = player_api_agent();
+                let api_agent = player_api_agent();
+                let page_agent = player_page_agent();
                 std::thread::scope(|scope| {
-                    // Always warm `music.youtube.com` for both signed-in and guest users
-                    // (Home/Search/Lyrics/visitor_id all hit it), and warm guest `visitor_id`
-                    // asynchronously so the first `VISIONOS /player` call skips a blocking RTT.
+                    // Two parallel `music.youtube.com` sockets pre-populate the idle pool so
+                    // Search/Library bursts reuse warm TLS 1.3 sessions immediately, while also
+                    // fetching guest `visitor_id` off the interactive playback critical path.
                     scope.spawn(|| {
-                        let _ = agent
+                        let _ = api_agent
                             .head("https://music.youtube.com/generate_204")
                             .header("User-Agent", WEB_USER_AGENT)
                             .call();
                         if super::visitor::get_guest().is_none() {
                             let cancel = AtomicBool::new(false);
-                            let _ = fetch_visitor_id(agent, None, &cancel);
+                            let _ = fetch_visitor_id(api_agent, None, &cancel);
                         }
                     });
                     scope.spawn(|| {
-                        let _ = agent
+                        let _ = api_agent
+                            .head("https://music.youtube.com/generate_204")
+                            .header("User-Agent", WEB_USER_AGENT)
+                            .call();
+                    });
+                    scope.spawn(|| {
+                        let _ = api_agent
                             .head("https://www.youtube.com/generate_204")
                             .header("User-Agent", VISIONOS_UA)
+                            .call();
+                    });
+                    scope.spawn(|| {
+                        let _ = page_agent
+                            .head("https://www.youtube.com/generate_204")
+                            .header("User-Agent", WEB_USER_AGENT)
                             .call();
                     });
                 });

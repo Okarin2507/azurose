@@ -134,6 +134,11 @@ impl Coordinator {
         self.emit(EventKind::Ytm(event::ytm::Event::AuthUpdated {
             ui: ui.clone(),
         }));
+        if self.settings.ytm_enabled {
+            // Pre-warm pooled TLS sockets and guest visitor_id for every YTM listener (including
+            // Guest and Normal/Low); QuickJS + `base.js` warming stays gated to signed-in High.
+            azurose_online::ytm::prewarm_tls_connections(ui.signed_in);
+        }
         if ui.signed_in {
             // Warm QuickJS + the disk-cached preprocessed player in the background for
             // signed-in High-quality YTM listeners (local-only listeners stay untouched).

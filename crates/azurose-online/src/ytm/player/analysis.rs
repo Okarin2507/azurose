@@ -444,10 +444,30 @@ pub fn analyze_player_response(
             };
         }
     };
-    let duration_s = root_duration_s(&root);
-    let loudness = loudness_db(&root);
-    let offers = offers_premium(&root);
-    let playability = classify_playability(&root);
+    analyze_player_value(&root, video_id, quality, allow_cipher)
+}
+
+/// Like [`analyze_player_response`], operating on an already-parsed `/player` JSON [`Value`] so
+/// callers that also pick a video stream avoid parsing the 200–600 KB payload multiple times.
+pub fn analyze_player_value(
+    root: &Value,
+    video_id: &str,
+    quality: YtmQuality,
+    allow_cipher: bool,
+) -> PlayerAnalysis {
+    if !is_valid_video_id(video_id) {
+        return PlayerAnalysis {
+            playability: Playability::Error(format!("invalid video id: {video_id}")),
+            duration_s: None,
+            loudness_db: None,
+            offers_premium: false,
+            audio: None,
+        };
+    }
+    let duration_s = root_duration_s(root);
+    let loudness = loudness_db(root);
+    let offers = offers_premium(root);
+    let playability = classify_playability(root);
     if !playability.is_ok() {
         return PlayerAnalysis {
             playability,

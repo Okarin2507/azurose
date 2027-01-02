@@ -37,7 +37,7 @@ pub use shared::{
 };
 pub use stream::{
     PureRustResolver, StreamResolver, StreamUrlCache, YtDlpResolver, check_ytdlp_tools,
-    classify_ytdlp_stderr, format_selector_for_quality, parse_ytdlp_json, shared_resolver,
-    validate_googlevideo_https_url,
+    classify_ytdlp_stderr, format_selector_for_quality, parse_ytdlp_json, prewarm_tls_connections,
+    shared_resolver, validate_googlevideo_https_url,
 };
 pub use video_stream::{ResolvedVideoStream, resolve_music_video, resolve_music_video_fallback};
