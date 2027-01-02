@@ -6,7 +6,7 @@ library;
 
 import 'package:azurose/app/shell/window_controls.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/platform/wallpaper_accent.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:flutter/widgets.dart';

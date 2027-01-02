@@ -17,7 +17,7 @@ import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/app_language.dart';
 import 'package:azurose/core/state/app_scale.dart';
 import 'package:azurose/core/state/projection.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/scroll/lenis_scroll.dart';
 import 'package:azurose_ui/theme/build_theme.dart';

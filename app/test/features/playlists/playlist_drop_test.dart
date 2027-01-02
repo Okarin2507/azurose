@@ -8,10 +8,10 @@ import 'dart:async';
 
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/catalogue_drag.dart';
-import 'package:azurose/core/util/catalogue_drag_source.dart';
+import 'package:azurose/core/actions/catalogue_drag.dart';
+import 'package:azurose/core/actions/catalogue_drag_source.dart';
 import 'package:azurose/features/playlists/presentation/pages/playlists_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

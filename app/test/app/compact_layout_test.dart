@@ -10,7 +10,7 @@ import 'package:azurose/core/state/app_language.dart';
 import 'package:azurose/features/library/library.dart';
 import 'package:azurose/features/player/application/full_player_controller.dart';
 import 'package:azurose/features/player/player.dart';
-import 'package:azurose/features/player/presentation/widgets/audio_panel.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/audio_panel.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose/features/search/application/search_controller.dart';

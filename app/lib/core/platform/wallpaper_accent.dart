@@ -15,7 +15,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/platform/linux_wallpaper.dart';
 import 'package:flutter/foundation.dart';

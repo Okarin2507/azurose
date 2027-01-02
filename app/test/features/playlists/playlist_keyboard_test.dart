@@ -5,7 +5,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/presentation/pages/playlists_page.dart';
 import 'package:flutter/services.dart';

@@ -3,7 +3,7 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/features/library/application/artists_controller.dart';
 import 'package:azurose/features/library/application/tracks_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

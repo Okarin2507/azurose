@@ -11,9 +11,6 @@ members = [
     "crates/azurose-cli",
     "crates/azurose-usb",
 ]
-# The legacy Android app keeps its own Rust workspace (legacy/android/rust) for its frozen ffi crate.
-# The frozen iced app moved to legacy/desktop-iced at G1 and is not built (source of truth: tag legacy-desktop-1.0.0).
-exclude = ["legacy"]
 
 [workspace.package]
 version = "1.0.0"
@@ -29,9 +26,8 @@ azurose-online = { path = "crates/azurose-online", default-features = false }
 azurose-platform-linux = { path = "crates/azurose-platform-linux", default-features = false }
 azurose-engine = { path = "crates/azurose-engine" }
 azurose-usb = { path = "crates/azurose-usb" }
-# The Kotlin/Swift face of the one native library (WP6.2, D-12/V-01). Only azurose-bridge may
-# depend on uniffi (tools/lint/check_crate_deps.sh); the version matches the frozen legacy
-# Android workspace so the generated Kotlin shape stays familiar.
+# The Kotlin/Swift face of the one native library. Only azurose-bridge may
+# depend on uniffi (tools/lint/check_crate_deps.sh).
 uniffi = "0.32"
 
 serde = { version = "1.0", features = ["derive"] }
@@ -125,7 +121,7 @@ opt-level = "s"
 panic = "unwind"
 
 # The USB isochronous path runs in the real-time audio thread; keep it at full optimisation even
-# though the rest of the workspace favours size. Carried over from the legacy Android workspace.
+# though the rest of the workspace favours size.
 [profile.release.package.azurose-usb]
 opt-level = 3
 

@@ -13,7 +13,7 @@ import 'package:azurose/core/actions/catalogue_commands.dart';
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:azurose/features/playlists/presentation/sections/playlist_master_section.dart';
 import 'package:azurose/features/playlists/presentation/sections/playlists_wide_section.dart';

@@ -7,7 +7,7 @@ library;
 import 'dart:convert';
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/library/application/albums_controller.dart';
 import 'package:azurose/features/library/presentation/widgets/compact_library_header.dart';

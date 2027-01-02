@@ -19,7 +19,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/platform/wallpaper_accent.dart';
 import 'package:azurose/core/state/accent_source.dart';
 import 'package:azurose/core/state/projection.dart';

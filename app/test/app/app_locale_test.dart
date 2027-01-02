@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'package:azurose/core/state/app_language.dart';
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/features/settings/application/settings_catalog_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_control_row.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_search_field.dart';

@@ -9,10 +9,10 @@ import 'package:azurose/features/player/application/full_player_controller.dart'
 import 'package:azurose/features/player/application/video_texture_controller.dart';
 import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/player/presentation/layouts/full_player_video_layout.dart';
-import 'package:azurose/features/player/presentation/widgets/full_player_cover.dart';
-import 'package:azurose/features/player/presentation/widgets/full_player_glass_tabs.dart';
-import 'package:azurose/features/player/presentation/widgets/full_player_header.dart';
-import 'package:azurose/features/player/presentation/widgets/music_video_surface.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/full_player_cover.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/full_player_glass_tabs.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/full_player_header.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/music_video_surface.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

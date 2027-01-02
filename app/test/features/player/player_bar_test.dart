@@ -4,12 +4,12 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/features/player/presentation/widgets/desktop_player_bar.dart';
-import 'package:azurose/features/player/presentation/widgets/output_chip.dart';
-import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
-import 'package:azurose/features/player/presentation/widgets/player_overflow_menu.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/desktop_player_bar.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/output_chip.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/player_bar.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/player_overflow_menu.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';

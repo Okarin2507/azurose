@@ -14,7 +14,7 @@ import 'dart:io';
 
 import 'package:azurose/app/app.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:flutter/services.dart';
 // Hide the animation RepeatMode enum; the bridge model's is meant here.
 import 'package:flutter/widgets.dart' hide RepeatMode;

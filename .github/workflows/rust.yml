@@ -1,6 +1,6 @@
 name: Rust
 
-# Rust workspace tests and cross-target checks. legacy/ and app/ are excluded: this workflow builds
+# Rust workspace tests and cross-target checks. app/ is excluded: this workflow builds
 # no UI. The frb codegen freshness check runs in flutter.yml, which has the Flutter/Dart SDK.
 
 on:
@@ -8,13 +8,11 @@ on:
     branches: [main, dev]
     paths:
       - "**"
-      - "!legacy/**"
       - "!app/**"
   pull_request:
     branches: [main, dev, "phase/**"]
     paths:
       - "**"
-      - "!legacy/**"
       - "!app/**"
   workflow_dispatch:
 
@@ -77,16 +75,15 @@ jobs:
 
       # Build deps: pipewire-sys / libspa-sys run bindgen (clang, libclang) and pkg-config
       # against libpipewire-0.3. libmpv and libasound are dlopen'd at runtime; their -dev
-      # packages are installed so tests that load them find the libraries. The rest covers
-      # D-Bus; the Wayland / X11 packages served winit/iced and can go when P4 rebuilds the CI.
+      # packages are installed so tests that load them find the libraries. libdbus-1-dev covers
+      # D-Bus integration.
       - name: Install system packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config clang libclang-dev libarchive-tools zstd \
             libpipewire-0.3-dev libspa-0.2-dev \
-            libmpv-dev libasound2-dev libdbus-1-dev \
-            libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+            libmpv-dev libasound2-dev libdbus-1-dev
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -115,9 +112,6 @@ jobs:
         run: |
           cargo test -p azurose-core --locked --all-features
           cargo test -p azurose-core --locked --no-default-features
-
-      # The iced app (release build, Linux packages, tag releases) moved to legacy/desktop-iced at G1
-      # and is no longer built here; packaging returns with the Flutter app in P7.
 
   # The frb codegen freshness check runs in flutter.yml (WP4.7): regenerating the bindings shells
   # out to `dart`, so it belongs with the Flutter jobs. This workflow does not build or read app/.

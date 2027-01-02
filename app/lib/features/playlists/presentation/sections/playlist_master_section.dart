@@ -6,8 +6,8 @@ import 'dart:async';
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/catalogue_drag.dart';
-import 'package:azurose/core/util/catalogue_drop_target.dart';
+import 'package:azurose/core/actions/catalogue_drag.dart';
+import 'package:azurose/core/actions/catalogue_drop_target.dart';
 import 'package:azurose/features/playlists/application/playlist_detail_state.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_drop.dart';
 import 'package:azurose/features/playlists/presentation/widgets/playlist_rows.dart';

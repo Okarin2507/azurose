@@ -5,10 +5,10 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
-import 'package:azurose/core/util/catalogue_drag.dart';
+import 'package:azurose/core/actions/catalogue_drag.dart';
 import 'package:azurose/features/library/application/album_tracks_controller.dart';
 import 'package:azurose/features/library/application/library_selection_controller.dart';
 import 'package:azurose/features/library/presentation/sections/album_track_list_section.dart';

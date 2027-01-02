@@ -15,8 +15,8 @@ import 'package:azurose/app/system_ui.dart';
 import 'package:azurose/core/platform/android_platform.dart';
 import 'package:azurose/core/platform/ios_platform.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
-import 'package:azurose/core/bridge/frb_bridge.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
+import 'package:azurose/core/bridge/frb/frb_bridge.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
 

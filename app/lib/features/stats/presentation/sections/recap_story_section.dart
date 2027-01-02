@@ -8,7 +8,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose/features/stats/application/recap_controller.dart';
 import 'package:azurose/features/stats/application/stats_controller.dart';
 import 'package:azurose/features/stats/presentation/widgets/recap_slides.dart';

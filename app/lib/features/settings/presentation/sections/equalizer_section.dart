@@ -9,7 +9,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/core/util/format.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose/features/settings/application/peq_controller.dart';
 import 'package:azurose/features/settings/application/peq_state.dart';
 import 'package:azurose/features/settings/application/settings_controller.dart';

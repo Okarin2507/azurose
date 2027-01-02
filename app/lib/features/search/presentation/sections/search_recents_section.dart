@@ -4,7 +4,7 @@
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:material_ui/material_ui.dart';
 

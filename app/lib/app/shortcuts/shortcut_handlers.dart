@@ -20,7 +20,7 @@ import 'package:azurose/app/shortcuts/catalogue_shortcut_handlers.dart';
 import 'package:azurose/core/actions/focus_guards.dart';
 import 'package:azurose/core/actions/undo_coordinator.dart';
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/platform/feature_flags.dart';
 import 'package:azurose/core/state/projection.dart';

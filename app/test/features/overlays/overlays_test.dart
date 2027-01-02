@@ -6,7 +6,7 @@ library;
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/state/projection.dart';
-import 'package:azurose/features/player/presentation/widgets/full_player_actions.dart';
+import 'package:azurose/features/player/presentation/widgets/full_player/full_player_actions.dart';
 import 'package:azurose/features/tag_editor/presentation/widgets/tag_editor_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/services.dart';

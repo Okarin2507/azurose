@@ -20,7 +20,7 @@ import 'package:azurose/features/library/presentation/widgets/selection_bar.dart
 import 'package:azurose/features/onboarding/application/onboarding_controller.dart';
 import 'package:azurose/features/onboarding/onboarding.dart';
 import 'package:azurose/features/player/player.dart';
-import 'package:azurose/features/player/presentation/widgets/mini_player.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/mini_player.dart';
 import 'package:azurose/features/player/presentation/sections/full_player_transport_section.dart';
 import 'package:azurose/features/search/search.dart';
 import 'package:azurose/features/settings/application/settings_catalog_controller.dart';

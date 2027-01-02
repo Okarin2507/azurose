@@ -4,8 +4,8 @@
 library;
 
 import 'package:azurose/core/bridge/bridge.dart';
-import 'package:azurose/features/player/presentation/widgets/desktop_player_bar.dart';
-import 'package:azurose/features/player/presentation/widgets/player_bar.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/desktop_player_bar.dart';
+import 'package:azurose/features/player/presentation/widgets/bar/player_bar.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -4,8 +4,8 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/skeleton_box.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/skeleton_box.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose/features/ytm/application/ytm_state.dart';
 import 'package:azurose/features/ytm/presentation/sections/ytm_shelf_section.dart';
 import 'package:azurose/features/ytm/presentation/widgets/ytm_error_view.dart';

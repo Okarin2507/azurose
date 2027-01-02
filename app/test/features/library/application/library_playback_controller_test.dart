@@ -5,7 +5,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/actions/snackbar_service.dart';
-import 'package:azurose/core/bridge/bridge_provider.dart';
+import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/features/library/application/library_playback_controller.dart';
 import 'package:azurose/src/rust/api/engine.dart' as rust_engine;
 import 'package:flutter_riverpod/flutter_riverpod.dart';

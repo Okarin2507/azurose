@@ -5,7 +5,7 @@ library;
 
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/state_message.dart';
+import 'package:azurose_ui/widgets/state_message.dart';
 import 'package:azurose/features/settings/application/settings_catalog_controller.dart';
 import 'package:azurose/features/settings/application/settings_row_text_controller.dart';
 import 'package:azurose/features/settings/presentation/widgets/settings_group_section.dart';

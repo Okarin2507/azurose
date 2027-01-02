@@ -9,7 +9,7 @@ library;
 import 'package:azurose/core/actions/drag_drop_actions.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
-import 'package:azurose/core/util/catalogue_drag.dart';
+import 'package:azurose/core/actions/catalogue_drag.dart';
 import 'package:azurose/features/playlists/application/collections_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

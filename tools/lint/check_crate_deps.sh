@@ -93,7 +93,7 @@ def reason($importer; $dep; $kind; $target):
   (category($importer)) as $ic
   | (category($dep)) as $dc
   | if ($dep == "iced" or ($dep | startswith("iced_"))) then
-      "no crate depends on iced or iced_*; the iced app lives in legacy/desktop-iced (§3.8 Rust rule 1)"
+      "no crate depends on iced or iced_*; iced is retired (tag legacy-desktop-1.0.0) (§3.8 Rust rule 1)"
     elif ($dep == "flutter_rust_bridge" or ($dep | startswith("flutter_rust_bridge_"))
           or $dep == "uniffi" or ($dep | startswith("uniffi_")))
          and $importer != "azurose-bridge" then
