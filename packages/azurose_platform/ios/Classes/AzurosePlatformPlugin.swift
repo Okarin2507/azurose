@@ -21,8 +21,9 @@ private let log = Logger(subsystem: "dev.okarin.azurose", category: "ios-plugin"
 ///    `nowPlaying` subscribes to engine events.
 /// 3. The `dev.okarin.azurose/platform` channel serves `ensureEngine`, `engineInstanceId`,
 ///    `pickIosMusicFolders`, `forgetIosMusicFolder`, `pickIosMusicFiles`, `pickIosDocuments`,
-///    `pickIosExportFile`, `takeIosSharedFiles`, `iosAccessibleRoots` and `iosDiagnosticsLog`,
-///    and tells Dart about files shared from other apps with `iosSharedFilesImported`.
+///    `pickIosExportFile`, `takeIosSharedFiles`, `iosAccessibleRoots`, `iosLostRoots`,
+///    `iosDocumentsHasAudio` and `iosDiagnosticsLog`, and notifies Dart about files shared from
+///    other apps (`iosSharedFilesImported`) or changed in `Documents/` (`iosDocumentsChanged`).
 ///
 /// The Swift side stays thin: all queue/shuffle/repeat/crossfade policy is in the Rust
 /// engine. Remote commands call the engine directly through uniffi, never Dart.
@@ -138,7 +139,21 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
                 self.lastDocumentsFingerprint = next
                 if let previous, previous != next {
                     log.info("Documents folder changed while backgrounded; requesting library rescan")
-                    try? engineSend(command: .rescanLibrary)
+                    let hasFiles = !next.isEmpty
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self = self, !self.detached() else { return }
+                        if let channel = self.channel {
+                            channel.invokeMethod(
+                                "iosDocumentsChanged",
+                                arguments: ["hasFiles": hasFiles]
+                            )
+                        } else {
+                            self.engineQueue.async {
+                                guard engineIsRunning() else { return }
+                                try? engineSend(command: .rescanLibrary)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -249,6 +264,19 @@ public final class AzurosePlatformPlugin: NSObject, FlutterPlugin, FlutterSceneL
             }
         case "iosLostRoots":
             result(libraryRoots.lostRootFolders())
+        case "iosDocumentsHasAudio":
+            engineQueue.async { [weak self] in
+                guard let self = self, !self.detached() else {
+                    DispatchQueue.main.async { result(false) }
+                    return
+                }
+                let fp = self.lastDocumentsFingerprint ?? self.libraryRoots.documentsAudioFingerprint()
+                self.lastDocumentsFingerprint = fp
+                let hasFiles = !fp.isEmpty
+                DispatchQueue.main.async {
+                    result(hasFiles)
+                }
+            }
         case "iosDiagnosticsLog":
             DispatchQueue.global(qos: .utility).async {
                 let text = IosDiagnostics.readLog()

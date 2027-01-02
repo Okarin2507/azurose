@@ -246,9 +246,9 @@ final class IosLibraryRoots: @unchecked Sendable {
     /// Lets the user pick audio files and copies them into the Files-visible `Documents/` folder;
     /// `completion` receives their new paths.
     ///
-    /// Includes `.data` so formats without a built-in iOS UTType (`.ogg`, `.opus`, `.wma`,
-    /// `.dsf`, `.dff`, or `.flac` from providers that report a generic type) stay selectable;
-    /// `IosMusicImport` filters to the extensions the library scans. Uses `asCopy: false` so the
+    /// Includes `.data` so formats without a built-in iOS UTType (`.ogg`, `.opus`, `.dsf`, `.dff`,
+    /// or `.flac` from providers that report a generic type) stay selectable; `IosMusicImport`
+    /// filters to the extensions the iOS library can scan and play. Uses `asCopy: false` so the
     /// sheet dismisses right away and `IosMusicImport` copies with security-scoped access off the
     /// main thread instead of stalling inside DocumentsUI.
     func pickFiles(from presenter: UIViewController, completion: @escaping PathsCompletion) {

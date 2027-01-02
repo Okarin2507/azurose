@@ -245,13 +245,28 @@ void main() {
       for (final String path in <String>[
         'root:music/song.ape',
         'root:music/song.wv',
+        'root:music/song.wma',
         'root:music/song.mpc',
+        'root:music/song.tak',
+        'root:music/song.tta',
         'root:music/song.APE',
+        'root:music/song.WMA',
       ]) {
         expect(_ios.supportsAudioFormat(path), isFalse, reason: path);
       }
       expect(_ios.supportsAudioFormat('WavPack'), isFalse);
+      expect(_ios.supportsAudioFormat('Windows Media Audio'), isFalse);
+      expect(_ios.supportsAudioFormat('WMA'), isFalse);
       expect(_ios.supportsAudioFormat('Musepack'), isFalse);
+      expect(_ios.supportsAudioFormat('TAK'), isFalse);
+      expect(_ios.supportsAudioFormat('True Audio'), isFalse);
+      expect(
+        _ios.supportsAudioFormat(
+          'root:music/four',
+          codec: 'Windows Media Audio',
+        ),
+        isFalse,
+      );
 
       // Extensionless iOS track keys fall back to the codec label.
       expect(
@@ -1681,6 +1696,126 @@ void main() {
             (BridgeCall c) => c.name == 'ytmImportCookiesHeader',
           ),
           isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'iOS cold start registers and scans Documents when audio files exist',
+      (WidgetTester tester) async {
+        _useIosTargetPlatform(tester);
+        final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+        platform.responses['iosDocumentsHasAudio'] = true;
+        final FakeBridge bridge = await pumpApp(
+          tester,
+          size: const Size(390, 844),
+          capabilities: _ios,
+          settings: AppSettings.defaults(),
+          snapshot: testSnapshot(libraryFolderCount: 0, albumCount: 0),
+        );
+        await tester.pumpAndSettle();
+
+        expect(platform.methods, contains('iosDocumentsHasAudio'));
+        final List<BridgeCall> scans = bridge.calls
+            .where((BridgeCall c) => c.name == 'scanFolders')
+            .toList();
+        expect(scans, hasLength(1));
+        expect(scans.single.argument, <String>['root:documents']);
+      },
+    );
+
+    testWidgets(
+      'iOS cold start does not register Documents when it has no audio files',
+      (WidgetTester tester) async {
+        _useIosTargetPlatform(tester);
+        final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+        platform.responses['iosDocumentsHasAudio'] = false;
+        final FakeBridge bridge = await pumpApp(
+          tester,
+          size: const Size(390, 844),
+          capabilities: _ios,
+          settings: AppSettings.defaults(),
+          snapshot: testSnapshot(libraryFolderCount: 0, albumCount: 0),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          bridge.calls.where((BridgeCall c) => c.name == 'scanFolders'),
+          isEmpty,
+        );
+      },
+    );
+
+    testWidgets(
+      'iOS Documents foreground change registers when files appear and ignores empty unregistered folder',
+      (WidgetTester tester) async {
+        _useIosTargetPlatform(tester);
+        final _IosPlatformCalls platform = _IosPlatformCalls()..install(tester);
+        platform.responses['iosDocumentsHasAudio'] = false;
+        final FakeBridge bridge = await pumpApp(
+          tester,
+          size: const Size(390, 844),
+          capabilities: _ios,
+          settings: AppSettings.defaults().copyWith(
+            libraryFolders: <String>['root:bookmarked-music'],
+          ),
+          snapshot: testSnapshot(libraryFolderCount: 1, albumCount: 1),
+        );
+        await tester.pumpAndSettle();
+
+        // Emptying an unregistered Documents folder must not register or rescan.
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          IosPlatform.channel.name,
+          IosPlatform.channel.codec.encodeMethodCall(
+            const MethodCall(
+              'iosDocumentsChanged',
+              <String, Object>{'hasFiles': false},
+            ),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+        expect(
+          bridge.calls.where(
+            (BridgeCall c) =>
+                c.name == 'scanFolders' || c.name == 'rescanLibrary',
+          ),
+          isEmpty,
+        );
+
+        // Copying audio into Documents registers root:documents and scans it.
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          IosPlatform.channel.name,
+          IosPlatform.channel.codec.encodeMethodCall(
+            const MethodCall(
+              'iosDocumentsChanged',
+              <String, Object>{'hasFiles': true},
+            ),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+        final List<BridgeCall> scans = bridge.calls
+            .where((BridgeCall c) => c.name == 'scanFolders')
+            .toList();
+        expect(scans, hasLength(1));
+        expect(scans.single.argument, <String>['root:documents']);
+
+        // Emptying an already-registered Documents folder triggers a rescan.
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          IosPlatform.channel.name,
+          IosPlatform.channel.codec.encodeMethodCall(
+            const MethodCall(
+              'iosDocumentsChanged',
+              <String, Object>{'hasFiles': false},
+            ),
+          ),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+        expect(
+          bridge.calls.where((BridgeCall c) => c.name == 'rescanLibrary'),
+          hasLength(1),
         );
       },
     );

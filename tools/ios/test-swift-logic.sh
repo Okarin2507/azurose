@@ -119,9 +119,15 @@ check(
     "nil provisioning profile"
 )
 
-// 2. IosMusicImport.numbered
+// 2. IosMusicImport
 check(IosMusicImport.numbered("song.flac", 2) == "song 2.flac", "numbered with ext")
 check(IosMusicImport.numbered("track", 3) == "track 3", "numbered without ext")
+check(IosMusicImport.scannedExtensions.contains("flac"), "flac importable")
+check(IosMusicImport.scannedExtensions.contains("dsf"), "dsf importable")
+check(IosMusicImport.scannedExtensions.contains("dff"), "dff importable")
+check(IosMusicImport.scannedExtensions.contains("ogg"), "ogg importable")
+check(IosMusicImport.scannedExtensions.contains("opus"), "opus importable")
+check(!IosMusicImport.scannedExtensions.contains("wma"), "wma rejected on iOS import")
 
 // 3. IosYtmSignInPolicy
 check(IosYtmSignInPolicy.isHttpsNavigable("https"), "https allowed")

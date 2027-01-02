@@ -11,6 +11,7 @@
 library;
 
 import 'package:azurose_platform/azurose_platform.dart';
+import 'package:flutter/foundation.dart' show ValueChanged;
 import 'package:flutter/services.dart';
 
 /// Channel shared with `packages/azurose_platform/ios` (WP9.4).
@@ -55,18 +56,44 @@ abstract final class IosPlatform {
   static Future<List<String>?> pickIosExportFile(String name) =>
       AzurosePlatform.pickIosExportFile(name);
 
+  static VoidCallback? _sharedFilesHandler;
+  static ValueChanged<bool>? _documentsChangedHandler;
+
+  static void _syncMethodCallHandler() {
+    if (_sharedFilesHandler == null && _documentsChangedHandler == null) {
+      channel.setMethodCallHandler(null);
+      return;
+    }
+    channel.setMethodCallHandler((MethodCall call) async {
+      if (call.method == 'iosSharedFilesImported') {
+        _sharedFilesHandler?.call();
+      } else if (call.method == 'iosDocumentsChanged') {
+        final Object? args = call.arguments;
+        final bool hasFiles = args is Map && args['hasFiles'] == true;
+        _documentsChangedHandler?.call(hasFiles);
+      }
+    });
+  }
+
   /// Calls [callback] each time files shared from another app (Share → Azurose) were imported or
   /// refused; [takeIosSharedFiles] has the outcome. Null stops listening.
-  static void onSharedFiles(VoidCallback? callback) =>
-      channel.setMethodCallHandler(
-        callback == null
-            ? null
-            : (MethodCall call) async {
-                if (call.method == 'iosSharedFilesImported') {
-                  callback();
-                }
-              },
-      );
+  static void onSharedFiles(VoidCallback? callback) {
+    _sharedFilesHandler = callback;
+    _syncMethodCallHandler();
+  }
+
+  /// Calls [callback] when audio files in the Files-visible `Documents/` folder changed while
+  /// the app was backgrounded (`hasFiles` is true when at least one audio file is present).
+  /// Null stops listening.
+  static void onDocumentsChanged(ValueChanged<bool>? callback) {
+    _documentsChangedHandler = callback;
+    _syncMethodCallHandler();
+  }
+
+  /// Whether the app's `Documents/` folder currently holds at least one scannable audio file;
+  /// null when the plugin is absent.
+  static Future<bool?> iosDocumentsHasAudio() =>
+      AzurosePlatform.iosDocumentsHasAudio();
 
   /// The paths in the Documents folder of files shared from other apps since the last call; null
   /// when the plugin is absent, empty when there were none. Throws when none could be imported.

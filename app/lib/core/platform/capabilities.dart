@@ -57,7 +57,7 @@ enum HostOs {
 /// Formats the iOS backend (`packages/azurose_platform/ios`, WP9.4 + Rust PCM decoder) can play:
 /// CoreAudio handles FLAC, ALAC, AAC/M4A, MP3, WAV and AIFF natively, while Rust `IosPcmDecoder`
 /// streams DSD (`.dsf`/`.dff`), Ogg Vorbis (`.ogg`/`.oga`) and Opus into `AVAudioEngine`. APE,
-/// WavPack and Musepack are not supported and the library greys those rows out.
+/// WavPack, WMA, Musepack, TAK and TTA are not supported and the library greys those rows out.
 const Set<String> _iosSupportedFormats = <String>{
   'flac',
   'alac',
@@ -75,7 +75,14 @@ const Set<String> _iosSupportedFormats = <String>{
   'dsd',
 };
 
-const Set<String> _iosUnsupportedFormats = <String>{'ape', 'wv', 'mpc'};
+const Set<String> _iosUnsupportedFormats = <String>{
+  'ape',
+  'wv',
+  'wma',
+  'mpc',
+  'tak',
+  'tta',
+};
 
 /// What the current host can do.
 final class PlatformCapabilities {
@@ -231,11 +238,22 @@ String? _iosCodecToken(String? raw) {
   if (value.contains('wavpack') || value == 'wv') {
     return 'wv';
   }
+  if (value.contains('windows media') ||
+      value == 'wma' ||
+      value.startsWith('wma ')) {
+    return 'wma';
+  }
   if (value.contains('monkey') || value.startsWith('ape')) {
     return 'ape';
   }
   if (value.contains('musepack') || value.startsWith('mpc')) {
     return 'mpc';
+  }
+  if (value == 'tak' || value.startsWith('tak ')) {
+    return 'tak';
+  }
+  if (value == 'tta' || value.contains('true audio')) {
+    return 'tta';
   }
   if (value.contains('alac') || value.contains('apple lossless')) {
     return 'alac';

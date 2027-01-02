@@ -42,6 +42,36 @@ Future<void> rescanIosLibrary(Bridge bridge) async {
       : scanIosDocuments(bridge));
 }
 
+/// Responds to a Files-app change inside `Documents/`: registers and scans it when audio files are
+/// present; when emptied, only rescans if `Documents/` was already registered so an empty folder
+/// is never added by itself.
+Future<void> syncIosDocumentsOnChange(
+  Bridge bridge, {
+  required bool hasFiles,
+}) async {
+  if (hasFiles) {
+    await rescanIosLibrary(bridge);
+    return;
+  }
+  final AppSettings settings = await bridge.settings();
+  if (settings.libraryFolders.contains(iosDocumentsFolder)) {
+    await bridge.rescanLibrary();
+  }
+}
+
+/// Cold-start check for audio files copied into `On My iPhone → Azurose` while the app was not
+/// running: if `Documents/` holds audio and is not registered yet, registers and scans it.
+Future<void> syncIosDocumentsOnColdStart(Bridge bridge) async {
+  final bool? hasFiles = await IosPlatform.iosDocumentsHasAudio();
+  if (hasFiles != true) {
+    return;
+  }
+  final AppSettings settings = await bridge.settings();
+  if (!settings.libraryFolders.contains(iosDocumentsFolder)) {
+    await scanIosDocuments(bridge);
+  }
+}
+
 /// Removes a library [folder] with its tracks, and gives up the app's access to it.
 Future<void> removeIosFolder(Bridge bridge, String folder) async {
   await bridge.removeLibraryFolder(folder);
