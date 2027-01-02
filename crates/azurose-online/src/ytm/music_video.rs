@@ -347,15 +347,7 @@ impl InnertubeClient {
         if auth.is_none() && !track.title.trim().is_empty() && !trimmed_query.is_empty() {
             let (next_res, search_res) = std::thread::scope(|scope| {
                 let next_handle = scope.spawn(|| {
-                    let next = self.post_remix(
-                        "next",
-                        json!({
-                            "videoId": video_id,
-                            "playlistId": format!("RDAMVM{video_id}"),
-                            "isAudioOnly": false,
-                        }),
-                        None,
-                    )?;
+                    let next = self.fetch_next_shared(video_id, None, None)?;
                     Ok(find_counterpart_in_next(&next, video_id))
                 });
                 let search_res = self
@@ -373,15 +365,7 @@ impl InnertubeClient {
             });
             return combine_parallel_omv_results(next_res, search_res);
         }
-        let next = self.post_remix(
-            "next",
-            json!({
-                "videoId": video_id,
-                "playlistId": format!("RDAMVM{video_id}"),
-                "isAudioOnly": false,
-            }),
-            auth,
-        )?;
+        let next = self.fetch_next_shared(video_id, None, auth)?;
         if let Some(found) = find_counterpart_in_next(&next, video_id) {
             return Ok(Some(found));
         }

@@ -8,6 +8,7 @@ pub mod decipher;
 pub mod innertube;
 pub mod models;
 pub mod music_video;
+mod next_cache;
 pub mod parse;
 pub mod player;
 mod shared;

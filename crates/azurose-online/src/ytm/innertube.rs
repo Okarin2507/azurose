@@ -372,12 +372,15 @@ impl InnertubeClient {
         Ok(detail)
     }
 
-    pub fn fetch_radio_next(
+    /// Fetches `POST /youtubei/v1/next` with `isAudioOnly: false` through the singleflight
+    /// cache so concurrent Lyrics, Music Video counterpart, and Autoplay Radio callers share one
+    /// network round-trip and response payload per `(video_id, playlist_id, auth)`.
+    pub(crate) fn fetch_next_shared(
         &self,
         video_id: &str,
         playlist_id: Option<&str>,
         auth: Option<&YtmAuthContext>,
-    ) -> Result<YtmRadioPage, YtmError> {
+    ) -> Result<std::sync::Arc<Value>, YtmError> {
         if !is_valid_video_id(video_id) {
             return Err(YtmError::InvalidVideoId);
         }
@@ -385,15 +388,26 @@ impl InnertubeClient {
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| format!("RDAMVM{video_id}"));
-        let body = self.post_remix(
-            "next",
-            json!({
-                "videoId": video_id,
-                "playlistId": pid,
-                "isAudioOnly": true,
-            }),
-            auth,
-        )?;
+        super::next_cache::NextCache::shared().get_or_fetch(video_id, &pid, auth, || {
+            self.post_remix(
+                "next",
+                json!({
+                    "videoId": video_id,
+                    "playlistId": pid,
+                    "isAudioOnly": false,
+                }),
+                auth,
+            )
+        })
+    }
+
+    pub fn fetch_radio_next(
+        &self,
+        video_id: &str,
+        playlist_id: Option<&str>,
+        auth: Option<&YtmAuthContext>,
+    ) -> Result<YtmRadioPage, YtmError> {
+        let body = self.fetch_next_shared(video_id, playlist_id, auth)?;
         Ok(parse_next_response(&body))
     }
 
