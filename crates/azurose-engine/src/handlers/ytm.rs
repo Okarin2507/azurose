@@ -52,7 +52,7 @@ impl Coordinator {
                 self.handle_ytm_resolve_done(Some(done)).await;
             }
             Some(super::ytm::state::YtmMsg::Preresolve(done)) => {
-                self.handle_ytm_preresolve_done(Some(done));
+                self.handle_ytm_preresolve_done(Some(done)).await;
             }
             Some(super::ytm::state::YtmMsg::Radio(done)) => {
                 self.handle_ytm_radio_done(Some(done)).await;

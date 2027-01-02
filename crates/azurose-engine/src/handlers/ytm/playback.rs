@@ -40,6 +40,7 @@ impl Coordinator {
 
     pub(crate) fn cancel_ytm_resolve(&mut self) {
         self.ytm.resolve_gen = self.ytm.resolve_gen.wrapping_add(1);
+        self.ytm.promoted_preresolve_gen = None;
         if let Some(cancel) = self.ytm.resolve_cancel.take() {
             cancel.store(true, Ordering::Release);
         }
@@ -49,10 +50,24 @@ impl Coordinator {
     }
 
     pub(crate) fn cancel_ytm_preresolve(&mut self) {
+        self.ytm.preresolve_gen = self.ytm.preresolve_gen.wrapping_add(1);
         if let Some(cancel) = self.ytm.preresolve_cancel.take() {
             cancel.store(true, Ordering::Release);
         }
         self.ytm.preresolve_vid = None;
+        self.ytm.preresolve_quality = None;
+    }
+
+    /// Cancels an in-flight pre-resolve unless it already matches the YTM track about to start
+    /// (allowing `start_ytm_track` to promote it instead of aborting & restarting from scratch).
+    pub(crate) fn cancel_ytm_preresolve_unless_matches(&mut self, video_id: &str) {
+        let matches = self.ytm.preresolve_vid.as_deref() == Some(video_id)
+            && self.ytm.preresolve_quality == Some(self.settings.ytm_quality)
+            && self.ytm.preresolve_auth_epoch == self.ytm.auth_epoch
+            && self.ytm.preresolve_cancel.is_some();
+        if !matches {
+            self.cancel_ytm_preresolve();
+        }
     }
 
     pub(crate) fn toggle_ytm_resolving_pause(&mut self) -> bool {
@@ -210,15 +225,43 @@ impl Coordinator {
         self.position_s = start_pos.max(0.0);
         self.duration_s = ytm.duration;
 
-        if self.ytm.preresolve_vid.as_deref() == Some(ytm.video_id.as_str()) {
-            self.cancel_ytm_preresolve();
-        }
+        let quality = self.settings.ytm_quality;
+        let use_fallback = self.ytm.fail_retried_key.as_deref() == Some(ytm.key.as_ref())
+            || self.ytm.eof_retried_key.as_deref() == Some(ytm.key.as_ref());
+
+        // If a background pre-resolve for this exact (video_id, quality, auth_epoch) is already
+        // in flight, promote it into the interactive pending slot instead of cancelling and
+        // restarting the network/cipher work from scratch.
+        let promoted = if !use_fallback
+            && self.ytm.preresolve_vid.as_deref() == Some(ytm.video_id.as_str())
+            && self.ytm.preresolve_quality == Some(quality)
+            && self.ytm.preresolve_auth_epoch == self.ytm.auth_epoch
+            && self.ytm.preresolve_cancel.is_some()
+        {
+            let preresolve_cancel = self.ytm.preresolve_cancel.take();
+            let preresolve_gen = self.ytm.preresolve_gen;
+            self.ytm.preresolve_vid = None;
+            self.ytm.preresolve_quality = None;
+            Some((preresolve_gen, preresolve_cancel))
+        } else {
+            if self.ytm.preresolve_vid.as_deref() == Some(ytm.video_id.as_str()) {
+                self.cancel_ytm_preresolve();
+            }
+            None
+        };
 
         self.ytm.resolve_gen = self.ytm.resolve_gen.wrapping_add(1);
         let generation = self.ytm.resolve_gen;
-        let cancel = Arc::new(AtomicBool::new(false));
-        let tx = self.ytm.sender();
-        self.ytm.resolve_cancel = Some(Arc::clone(&cancel));
+        let cancel = if let Some((preresolve_gen, Some(existing_cancel))) = promoted {
+            self.ytm.promoted_preresolve_gen = Some(preresolve_gen);
+            self.ytm.resolve_cancel = Some(existing_cancel);
+            None
+        } else {
+            self.ytm.promoted_preresolve_gen = None;
+            let c = Arc::new(AtomicBool::new(false));
+            self.ytm.resolve_cancel = Some(Arc::clone(&c));
+            Some(c)
+        };
         self.ytm.pending = Some(YtmPendingResolve {
             track: ytm.clone(),
             start_pos: start_pos.max(0.0),
@@ -244,11 +287,12 @@ impl Coordinator {
         self.emit_playback();
         self.sync_mpris();
 
+        let Some(cancel) = cancel else {
+            return;
+        };
+        let tx = self.ytm.sender();
         let resolver = Arc::clone(&self.ytm.resolver);
-        let use_fallback = self.ytm.fail_retried_key.as_deref() == Some(ytm.key.as_ref())
-            || self.ytm.eof_retried_key.as_deref() == Some(ytm.key.as_ref());
         let video_id = ytm.video_id;
-        let quality = self.settings.ytm_quality;
         let auth = self.ytm.auth_context.clone();
         tokio::task::spawn_blocking(move || {
             // Playback-failure and premature-EOF retries prefer the signed-in client so a
