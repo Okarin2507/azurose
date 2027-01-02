@@ -26,9 +26,7 @@ Code, opencode, Gemini CLI or Codex.
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) — toolchain, build/test/lint, environment variables, and the
   `AZUROSE_SHOT` screenshot harness.
 - [`Cargo.toml`](Cargo.toml) — workspace version, feature flags, and dependencies.
-- **Flutter migration work:** [`docs/FLUTTER_MIGRATION_PLAN.md`](docs/FLUTTER_MIGRATION_PLAN.md).
-  - If your task is a work package (`WPx.y`), read its §0 first. It overrides general habits.
-  - UI work also follows `docs/UX_SPEC.md` once the owner has approved it (gate G2).
+- **Historical migration docs:** archived in [`docs/archive/`](docs/archive/) (`FLUTTER_MIGRATION_PLAN.md`, `UX_SPEC.md`, etc.). Active UI, code-structure, and performance standards are maintained in [`Guideline.md`](Guideline.md) §4.
 
 ## House Rules (Every Agent, Every Task)
 
@@ -107,13 +105,12 @@ Code, opencode, Gemini CLI or Codex.
 ### Review Brief (Paste into the Reviewer Session)
 
 ```
-Review WP<id> on branch <branch>, diff <base>..<head>. You are read-only: do not edit files.
-Read AGENTS.md, docs/FLUTTER_MIGRATION_PLAN.md §0, §3.6, §3.8, §7.3 and the WP text; for UI work also the
-relevant parts of docs/UX_SPEC.md.
+Review <branch>, diff <base>..<head>. You are read-only: do not edit files.
+Read AGENTS.md, Guideline.md (especially §2 and §4), and docs/Architect.md.
 Check: correctness and edge cases; data safety (settings, library, session and backup formats; in-place upgrades);
-security (secrets, paths, FFI/unsafe, panics across FFI); §3.6 component rules (official Material only, no
-custom restyling); §3.8 structure rules (file placement, import direction, file size, dumb widgets, ARB strings,
-Riverpod style); performance rules (§7.3); tests for new behaviour; docs sync (house rule 1).
+security (secrets, paths, FFI/unsafe, panics across FFI); Material 3 Expressive component rules (official Material only,
+no custom restyling); structure rules (file placement, import direction, file size, dumb widgets, ARB strings,
+Riverpod style); performance rules; tests for new behaviour; docs sync (house rule 1).
 Report each finding as: file:line — problem — concrete failure scenario — suggested fix. Order by severity and
 label each blocker / important / nit. Verify every finding before reporting it; say "no findings" if none survive.
 ```

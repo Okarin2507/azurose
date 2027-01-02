@@ -1,7 +1,9 @@
 # azurose_ui
 
-Azurose's Material 3 Expressive theme layer (`docs/FLUTTER_MIGRATION_PLAN.md` §3.6): the app theme, the
-adaptive navigation scaffold, the shared composite widgets (WP5.0) and the icon set. Every Material widget comes from the official
+Azurose's Material 3 Expressive theme layer (`Guideline.md` §4): the app theme, the
+adaptive navigation scaffold, the shared composite widgets (`CoverImage`, `AlbumCard`, `TrackRow`,
+`NowPlayingSurface`, `ActionMenu`, `SkeletonBox`, `StateMessage`), Lenis smooth scrolling, and the
+icon set. Every Material widget comes from the official
 [`material_ui`](https://pub.dev/packages/material_ui) package; this package never builds a Material component.
 
 - **Pinned `material_ui`:** `1.13.0` exactly (no caret). It is also the newest version on pub.dev as of

@@ -1,16 +1,9 @@
 # Azurose — Development guide
 
-> **Migration status (G1, 2026-12-12; WP4.1 bridge; WP6.1 USB crate):** the iced app (`azurose-app`) moved to
-> `legacy/desktop-iced/`; it is out of the Cargo workspace and is not built. The workspace now has nine crates
-> (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
-> `azurose-online`, `azurose-platform-linux`, `azurose-usb`). Everything below about the iced app,
-> `cargo build -p azurose-app` and the iced `AZUROSE_SHOT` harness applies to a checkout of the tag
-> `legacy-desktop-1.0.0`, where the app is at `crates/azurose-app` (paths below use its new location,
-> `legacy/desktop-iced/`). The Flutter app replaces it (`docs/FLUTTER_MIGRATION_PLAN.md`), and
-> `packaging/linux/*` now packages the Flutter bundle (§4).
-
 > Tracked in git (public repository): no secrets or personal paths. Covers building, testing, CI, packaging, the
-> `AZUROSE_SHOT` screenshot harness and debugging. Architecture lives in `docs/Architect.md`; agent rules in `AGENTS.md`.
+> `AZUROSE_SHOT` screenshot harness, and debugging for Azurose 2.0 (Flutter + Rust across Linux, Android, and iOS).
+> Architecture lives in [`docs/Architect.md`](Architect.md); contributor & agent rules in [`Guideline.md`](../Guideline.md) and [`AGENTS.md`](../AGENTS.md).
+> Frozen 1.0 releases are preserved in git history under tags `legacy-desktop-1.0.0` (iced) and `legacy-android-1.0.1` (Compose).
 
 ---
 
@@ -18,32 +11,23 @@
 
 | Need | Why |
 |---|---|
-| Rust ≥ 1.89 (edition 2024) | MSRV in `Cargo.toml` (`material-colors` stays on 0.4 because 0.5 needs 1.97) |
-| `pkg-config`, `clang` / `libclang` | `pipewire-sys` / `libspa-sys` run bindgen |
-| PipeWire headers (`libpipewire-0.3-dev`, `libspa-0.2-dev`; Arch: `pipewire`) | `pipewire-bridge` feature |
-| `libmpv`, `libasound` | loaded at **runtime** (`libloading`); install the `-dev` packages too if tests should find them |
-| Wayland / X11 / xkbcommon / D-Bus dev files | winit, iced, zbus (CI installs `libwayland-dev libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libdbus-1-dev`) |
-| Flutter 3.50.3 / Dart 3.14.3 | the app in `app/` and the Dart half of the bridge (`flutter_rust_bridge_codegen` shells out to `dart`) |
-| `flutter_rust_bridge_codegen` 2.13.0 | regenerates the bridge bindings; must match the Rust and Dart `flutter_rust_bridge` pins exactly |
+| Rust ≥ 1.89 (edition 2024; workspace pins `1.99.1`) | MSRV in `Cargo.toml` (`material-colors` stays on 0.4 because 0.5 needs 1.97) |
+| `cmake`, `ninja`, `pkg-config`, `clang` / `libclang` | Flutter Linux build, Cargokit, `pipewire-sys` / `libspa-sys` / `rquickjs-sys` bindgen |
+| GTK 3, PipeWire, D-Bus dev headers (`libgtk-3-dev`, `libpipewire-0.3-dev`, `libspa-0.2-dev`, `libdbus-1-dev`) | Flutter Linux runner, `pipewire-bridge`, MPRIS2/portals |
+| `libmpv`, `libasound` (`libmpv-dev`, `libasound2-dev`) | Loaded at **runtime** (`libloading`); `-dev` packages ensure runtime/test linking finds the `.so` |
+| Flutter 3.50.3 / Dart 3.14.3 | The Flutter app in `app/` and the Dart half of the bridge (`flutter_rust_bridge_codegen` shells out to `dart`) |
+| `flutter_rust_bridge_codegen` 2.13.0 | Regenerates the bridge bindings; must match the Rust and Dart `flutter_rust_bridge` pins exactly |
 
 ---
 
 ## 2. Build, test, lint
 
 ```bash
-cargo build -p azurose-app                     # debug binary: target/debug/azurose
-cargo run -p azurose-app                       # run it
-cargo test --workspace                         # unit tests (never touch ~/.azurose)
-cargo clippy --workspace --all-targets         # repeat with --all-features and --no-default-features
-cargo build --release -p azurose-app           # fat LTO, opt-level "s", strip, panic=unwind
-```
-
-The iced binary is legacy (§8); for the new engine use `azurose-cli`:
-
-```bash
-cargo run -p azurose-cli -- --help
-cargo test -p azurose-cli                      # silent backend, generated WAV fixtures, no audio
-cargo clippy -p azurose-cli --all-targets -- -D warnings
+cargo test --workspace --locked                # Rust unit & integration tests (never touch ~/.azurose)
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
+cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
+cargo run -p azurose-cli -- --help             # headless engine host
 ```
 
 ### Flutter bridge (`azurose-bridge`)

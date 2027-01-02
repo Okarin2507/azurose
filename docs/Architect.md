@@ -1,27 +1,18 @@
 # Azurose — Architecture
 
-> **Scope:** Azurose 1.0.0 for Linux (`crates/azurose-*`).
+> **Scope:** Azurose 2.0 cross-platform monorepo (Linux, Android, iOS; Windows planned) built on a shared
+> Rust 2024 engine (`crates/azurose-*`) and Flutter UI (`app/`, `packages/azurose_ui/`, `packages/azurose_platform/`).
 > For quick contributor rules and file lookup, see [`Guideline.md`](../Guideline.md).
-> For Android companion interoperability, see [§8 Contracts Shared with Azurose for Android](#8-contracts-shared-with-azurose-for-android).
->
-> **Migration status (G1, 2026-12-12; P3 complete; WP4.1 bridge; WP6.1 USB crate):** the workspace has nine crates
-> (`azurose-core`, `azurose-engine`, `azurose-bridge`, `azurose-cli`, `azurose-audio-mpv`, `azurose-audio-linux`,
-> `azurose-online`, `azurose-platform-linux`, `azurose-usb`). `azurose-engine` owns the authoritative
-> `Command`/`Event`/`Snapshot` protocol and the
-> coordinator actor; it is the only UI-agnostic state owner. `azurose-bridge` is the Flutter (frb v2) host and
-> `azurose-cli` the headless one. `azurose-usb` is the Android/Linux userspace USB Audio driver, moved out of
-> the legacy tree in WP6.1. The iced app moved to `legacy/desktop-iced/` and the Compose app to
-> `legacy/android/`; both are frozen, out of the Cargo workspace and built only from their tags
-> (`legacy-desktop-1.0.0`, `legacy-android-1.0.1`). Everything below about the iced app, `cargo build -p azurose-app`,
-> the iced `AZUROSE_SHOT` (`devshot.rs`) harness and the Linux packages applies to such a checkout. The Flutter app
-> replaces iced across P4–P5 (`docs/FLUTTER_MIGRATION_PLAN.md`); its screenshot mode is the in-app
-> `app/lib/app/shot/` harness, not `devshot.rs`.
+> For cross-platform on-disk and upgrade contracts, see [§8 Cross-Platform On-Disk & Upgrade Contracts](#8-cross-platform-on-disk--upgrade-contracts).
+> Historical 1.0 releases (iced Linux 1.0.0 and Compose Android 1.0.1) are retired from the active tree and
+> preserved under git tags `legacy-desktop-1.0.0` and `legacy-android-1.0.1`; migration records live in
+> [`docs/archive/`](archive/).
 
 ---
 
 ## 1. System Overview
 
-Azurose is a native Linux music player written in Rust 2024. The Cargo workspace is organized into nine crates with a strict, acyclic dependency flow so domain logic, the engine protocol, the Flutter bindings, audio, online lookups and Linux integrations stay cleanly decoupled. A host — `azurose-bridge` for the Flutter app, `azurose-cli` for the headless harness — is the only crate that wires an audio backend and a platform implementation together. The Flutter app (P4–P7) also consumes one Dart package from this repository, `packages/azurose_ui`; it holds the theme layer and the bundled font subsets and depends on neither the crates nor the bridge:
+Azurose is a cross-platform music player powered by a shared Rust 2024 workspace and a Flutter client. The Cargo workspace is organized into nine crates with a strict, acyclic dependency flow so domain logic, the engine protocol, the FFI bindings, audio backends, online lookups, and Linux desktop integrations stay cleanly decoupled. A host — `azurose-bridge` for the Flutter app (FRB v2 + UniFFI), `azurose-cli` for the headless harness — is the only crate that wires an audio backend and a platform implementation together. The Flutter app also consumes two local packages: `packages/azurose_ui` (Material 3 Expressive theme, adaptive scaffold, composites, Lenis scroll, bundled font subsets) and `packages/azurose_platform` (Android Media3/USB/SAF & iOS AVAudioEngine/Files native plugin):
 
 ```mermaid
 flowchart TB
@@ -54,7 +45,7 @@ flowchart TB
     BRIDGE -->|"EngineOptions.platform"| PLATFORM
 ```
 
-`legacy/desktop-iced/` (iced 1.0.0) and `legacy/android/` (Compose 1.0.1) are frozen, outside the workspace and outside this diagram: the iced app keeps its own `ControllerCommand`/`ControllerEvent` coordinator copy, the Android app its own Rust core. Both are built only from their tags. `azurose-usb` is inside the workspace; the dashed edge is the WP6.2 uniffi wrapping that lets the Android service use it.
+The frozen 1.0 releases (iced desktop 1.0.0 and Compose Android 1.0.1) are retired from the active tree and preserved under tags `legacy-desktop-1.0.0` and `legacy-android-1.0.1`. `azurose-usb` lives inside the workspace and is exposed to Android Kotlin through `azurose-bridge`'s UniFFI face.
 
 | Crate / package | Core Responsibilities | Forbidden Dependencies |
 |---|---|---|
@@ -895,30 +886,29 @@ crates/
 │   └── frb_generated.rs         #   generated, committed; tools/ci/check_frb_codegen.sh
 └── azurose-cli/src/             # Headless host: args · host · run · devices · event_line · signal
 
-app/                             # Flutter app: Linux (P4–P5), Android (WP6.9) and iOS (WP9.1/WP9.3) runners
+app/                             # Flutter app: Linux, Android and iOS runners
 ├── lib/main.dart                #   bootstrap: Bridge.init, theme inputs, runApp
-├── lib/app/                     #   composition root: app.dart · router.dart · shell/ · shortcuts/ · lifecycle.dart
-├── lib/core/                    #   bridge/ (the only src/rust importer) · state/ (projection store) ·
-│                                #   actions/ (one catalogue; the only menu builder) · platform/ · l10n/ · util/
-├── lib/features/<feature>/      #   library · player · playlists · search · stats · settings · onboarding · ytm
-│                                #   (barrel + README, application/, presentation/{pages,sections,widgets,layouts})
+├── lib/app/                     #   composition root: app.dart · router.dart · shell/ · shortcuts/ · lifecycle.dart · shot/
+├── lib/core/                    #   bridge/{api,models,frb}/ (only src/rust importer) · state/ (projection store) ·
+│                                #   actions/ (unified catalogue, drag/drop, Undo) · platform/ · l10n/ · util/
+├── lib/features/<feature>/      #   library · player (widgets/{bar,full_player,queue}) · playlists · search · stats ·
+│                                #   settings · onboarding · tag_editor · ytm
 ├── lib/src/rust/                #   frb-generated Dart, committed, never edited
 ├── linux/runner/                #   main.cc → azurose_preinit before gtk_init · my_application.cc · azurose_video_texture.{h,cc}
-├── android/                     #   Flutter Android runner: MainActivity · app/build.gradle.kts
-│                                #   (legacy signing semantics, split-APK versionCodes, targetSdk 35)
-├── ios/                         #   Flutter iOS runner: Info.plist (audio background, Files sharing) · Podfile 15.0
-│                                #   · Runner.xcodeproj/xcworkspace · unsigned IPA CI (WP9.1)
+├── android/                     #   Flutter Android runner: MainActivity · app/build.gradle.kts (R8, signing, split-APK codes)
+├── ios/                         #   Flutter iOS runner: Info.plist (audio background, Files sharing) · Podfile 15.0 · Runner.xcodeproj
 └── rust_builder/                #   vendored Cargokit → crates/azurose-bridge (profile release-ffi; Linux/Android/iOS)
 
 packages/
-├── azurose_platform/            # Mobile native plugin (Android WP6.2–6.8, iOS WP9.4–9.6)
+├── azurose_platform/            # Mobile native plugin (Android & iOS)
 │   ├── android/                 #   Kotlin: Media3 service, ExoPlayer/USB/DSD backend, YTM WebView, uniffi bindings
 │   ├── ios/                     #   Swift: AVAudioEngine backend, AVAudioSession, Now Playing, bookmarks, uniffi bindings
 │   └── lib/azurose_platform.dart#   thin `dev.okarin.azurose/platform` method-channel facade
-└── azurose_ui/                  # Flutter theme layer (P4–P7); no Rust, no app code
+└── azurose_ui/                  # Flutter theme layer; no Rust, no app code
     ├── lib/theme/               #   build_theme · color · typography · motion · shapes (MaterialShapes re-export)
-    ├── lib/adaptive/            #   window_size_class · adaptive_scaffold (UX-D2 navigation)
-    ├── lib/widgets/             #   WP5.0 composites: cover, album card, track row, now-playing, action menu
+    ├── lib/adaptive/            #   window_size_class · adaptive_scaffold
+    ├── lib/widgets/             #   shared composites: cover, album card, track row, now-playing, action menu, skeleton, state message
+    ├── lib/scroll/              #   Lenis-style smooth wheel/touchpad scroll (`ScrollGlideScope`)
     ├── lib/icons/               #   Material Symbols Rounded constants
     ├── fonts/                   #   Roboto + Material Symbols subsets (Apache-2.0, licences beside them)
     └── tool/                    #   subset_roboto.sh · subset_symbols.sh (pinned sources, fontTools 4.69.1)
@@ -1075,17 +1065,28 @@ All user state lives in the app dir (`core::paths::CoverPaths::app_dir`), resolv
 
 ---
 
-## 7. Rendering, Theme & Motion
+## 7. Rendering, Theme & Motion (Flutter + `azurose_ui`)
 
-- **Material 3 Tonal Spot:** `core::ui_scheme` generates dark and light Material 3 schemes from the playing cover's extracted accent; `ThemeAnimator` smoothly cross-fades tokens across track changes.
-- **GPU Rendering (`wgpu`):** Runs exclusively on Vulkan or OpenGL with `.antialiasing(false)` for low memory overhead. Smooth curves (PEQ frequency response, wavy seek bar, circular progress spinner) are rasterized at 2× via `tiny-skia` and uploaded as straight-RGBA textures.
-- **Adaptive Motion (`motion/`):** Refresh-rate-independent Material 3 cubic-bezier curves (`Ease::Standard`, `StandardDecelerate`, `EmphasizedDecelerate`) drive press ripples, page transitions, gliding tab indicators, and smooth wheel / Wayland touchpad fling scrolling. Automatically pauses when `power-profiles-daemon` reports Power Saver.
+- **Material 3 Expressive (`packages/azurose_ui/`):** `buildTheme` configures official `material_ui`
+  component themes with the Expressive `StyleVariant`, Tonal Spot `ColorScheme.fromSeed` derived from the
+  playing cover's Rust accent seed (or desktop wallpaper), bundled Roboto and Material Symbols Rounded subsets,
+  and `AzuroseMotion` spring tokens. `AzuroseApp` caches light and dark `ThemeData` lazily per active
+  brightness with `themeAnimationDuration: Duration.zero` to avoid full-tree rebuild storms on track change.
+- **Bounded GPU & Image Memory:** `ImageCache` is capped at 48 MB on desktop and 32 MB on mobile and cleared
+  when the window hides or backgrounds. `CoverImage` decodes into fixed width buckets (64–1024 px), with a
+  fixed 64 px cap (`maxCacheWidth: 64`) for `FullPlayerBackdrop`. Each blurred cover lives inside its own
+  `RepaintBoundary` child of `AnimatedSwitcher` so Gaussian blur runs once per cover instead of every frame.
+- **Tick Isolation & Smooth Scrolling:** Playback position ticks route through `playbackPositionProvider`
+  (`ValueNotifier<double>`) directly into `RepaintBoundary`-isolated seek/progress bars. Desktop mouse-wheel
+  and trackpad scrolling uses Lenis-style continuous `ScrollActivity` physics (`packages/azurose_ui/lib/scroll/`).
+  Animations honor both `EnableAnimations`, system reduce-motion, and `power-profiles-daemon` Power Saver tier.
 
 ---
 
-## 8. Contracts Shared with Azurose for Android
+## 8. Cross-Platform On-Disk & Upgrade Contracts
 
-Desktop and Android ([`azurose-android`](https://github.com/Okarin2507/azurose-android)) share the following interoperability contracts — **never break them unilaterally**:
+Linux, Android, iOS, and archived 1.0.x releases share the following interoperability and in-place upgrade
+contracts — **never break them unilaterally**:
 
 | Contract | Requirement |
 |---|---|
