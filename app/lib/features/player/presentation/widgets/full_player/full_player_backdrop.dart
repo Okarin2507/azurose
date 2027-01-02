@@ -17,6 +17,7 @@ library;
 import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -37,7 +38,6 @@ class FullPlayerBackdrop extends StatelessWidget {
     sigmaY: 16,
     tileMode: TileMode.clamp,
   );
-  static const Duration _fadeDuration = Duration(milliseconds: 280);
 
   /// The resolved cover cache path; only read when [blurBackdrop].
   final String? coverPath;
@@ -52,8 +52,13 @@ class FullPlayerBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final Duration duration = disableAnimations ? Duration.zero : _fadeDuration;
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final Duration duration = motion.resolveDuration(
+      context,
+      motion.emphasizedDuration,
+    );
     if (!blurBackdrop) {
       final Color topTint = Color.alphaBlend(
         scheme.primaryContainer.withValues(alpha: 0.45),
@@ -61,7 +66,7 @@ class FullPlayerBackdrop extends StatelessWidget {
       );
       return AnimatedContainer(
         duration: duration,
-        curve: Easing.standard,
+        curve: motion.standardCurve,
         decoration: BoxDecoration(
           gradient: RadialGradient(
             center: const Alignment(0.0, -0.75),
@@ -80,8 +85,8 @@ class FullPlayerBackdrop extends StatelessWidget {
         children: <Widget>[
           AnimatedSwitcher(
             duration: duration,
-            switchInCurve: Easing.standard,
-            switchOutCurve: Easing.standard,
+            switchInCurve: motion.standardCurve,
+            switchOutCurve: motion.standardCurve,
             layoutBuilder:
                 (Widget? currentChild, List<Widget> previousChildren) => Stack(
                   fit: StackFit.expand,

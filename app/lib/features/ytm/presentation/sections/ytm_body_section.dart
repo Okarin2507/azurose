@@ -248,6 +248,13 @@ class _DesktopYtmTabs extends StatelessWidget {
       (YtmSection.explore, l10n.ytmSectionExplore),
       (YtmSection.library, l10n.ytmSectionLibrary),
     ];
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final Duration tabDuration = motion.resolveDuration(
+      context,
+      motion.standardDuration,
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(
@@ -270,13 +277,8 @@ class _DesktopYtmTabs extends StatelessWidget {
                   ),
                   onTap: () => onSectionSelected(id),
                   child: AnimatedContainer(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 220),
-                    curve:
-                        (Theme.of(context).extension<AzuroseMotion>() ??
-                                AzuroseMotion.expressive)
-                            .emphasizedDecelerate,
+                    duration: tabDuration,
+                    curve: motion.emphasizedDecelerate,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 10,
@@ -292,20 +294,14 @@ class _DesktopYtmTabs extends StatelessWidget {
                       ),
                     ),
                     child: AnimatedDefaultTextStyle(
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 220),
-                      curve:
-                          (Theme.of(context).extension<AzuroseMotion>() ??
-                                  AzuroseMotion.expressive)
-                              .emphasizedDecelerate,
-                      style:
-                          (text.titleSmall ?? const TextStyle()).copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: id == section
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
-                          ),
+                      duration: tabDuration,
+                      curve: motion.emphasizedDecelerate,
+                      style: (text.titleSmall ?? const TextStyle()).copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: id == section
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
                       child: Text(label),
                     ),
                   ),

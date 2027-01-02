@@ -4,7 +4,9 @@ library;
 
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/scroll/lenis_scroll.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
+import 'package:azurose_ui/widgets/animated_presence.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -260,22 +262,18 @@ class _AlbumCardState extends State<AlbumCard> {
                                 : (bool? _) => _toggleSelection(),
                           ),
                         ),
-                      if (widget.onPlay != null && _showActions)
+                      if (widget.onPlay != null)
                         Positioned(
-                          key: const ValueKey<String>('album-card-play'),
                           right: 8,
                           bottom: 8,
-                          child: TweenAnimationBuilder<double>(
-                            tween: Tween<double>(begin: 0, end: 1),
-                            duration: MediaQuery.disableAnimationsOf(context)
-                                ? Duration.zero
-                                : Durations.short3,
-                            curve: Curves.easeOutCubic,
+                          child: AzuroseAnimatedPresence(
+                            visible: _showActions,
+                            fast: true,
                             builder:
                                 (
                                   BuildContext context,
                                   double t,
-                                  Widget? child,
+                                  Widget child,
                                 ) => Opacity(
                                   opacity: t,
                                   child: Transform.scale(
@@ -283,10 +281,13 @@ class _AlbumCardState extends State<AlbumCard> {
                                     child: child,
                                   ),
                                 ),
-                            child: IconButton.filled(
-                              icon: const Icon(AzuroseIcons.playArrow),
-                              tooltip: widget.playTooltip,
-                              onPressed: widget.onPlay,
+                            child: KeyedSubtree(
+                              key: const ValueKey<String>('album-card-play'),
+                              child: IconButton.filled(
+                                icon: const Icon(AzuroseIcons.playArrow),
+                                tooltip: widget.playTooltip,
+                                onPressed: widget.onPlay,
+                              ),
                             ),
                           ),
                         ),
@@ -326,6 +327,9 @@ class _AlbumCardState extends State<AlbumCard> {
     );
 
     final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
     return MouseRegion(
       onEnter: (_) => _updateHover(true),
       onExit: (_) => _updateHover(false),
@@ -333,8 +337,8 @@ class _AlbumCardState extends State<AlbumCard> {
           ? card
           : AnimatedScale(
               scale: _hovered ? 1.018 : 1.0,
-              duration: Durations.short3,
-              curve: Curves.easeOutCubic,
+              duration: motion.fastDuration,
+              curve: motion.emphasizedDecelerate,
               child: card,
             ),
     );

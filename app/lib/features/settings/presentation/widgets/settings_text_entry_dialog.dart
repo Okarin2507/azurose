@@ -3,6 +3,7 @@
 library;
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// An [AlertDialog] with one text field; pops the trimmed text, or null on cancel.
@@ -24,6 +25,7 @@ class SettingsTextEntryDialog extends StatefulWidget {
     String initialValue = '',
   }) => showDialog<String>(
     context: context,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext context) => SettingsTextEntryDialog(
       title: title,
       label: label,

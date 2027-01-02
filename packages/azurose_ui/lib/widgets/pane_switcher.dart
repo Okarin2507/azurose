@@ -30,8 +30,6 @@ class PaneSwitcher extends StatelessWidget {
   /// in from the right, `-1` from the left, `0` uses a subtle vertical rise.
   final int direction;
 
-  static const Duration _duration = Duration(milliseconds: 260);
-
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -41,23 +39,16 @@ class PaneSwitcher extends StatelessWidget {
         Theme.of(context).extension<AzuroseMotion>() ??
         AzuroseMotion.expressive;
     final int slideDir = direction.sign;
+    final Duration duration = motion.mediumDuration;
     return AnimatedSwitcher(
-      duration: _duration,
-      reverseDuration: _duration,
-      switchInCurve: Interval(
-        0.28,
-        1.0,
-        curve: motion.emphasizedDecelerate,
-      ),
+      duration: duration,
+      reverseDuration: duration,
+      switchInCurve: Interval(0.28, 1.0, curve: motion.emphasizedDecelerate),
       // AnimatedSwitcher drives the outgoing controller from 1.0 -> 0.0 and
       // evaluates `reverseCurve.transform(t)` directly, so [0.72, 1.0] clears
       // the outgoing pane during the first 28% of the exit (before switchIn
       // starts at 0.28).
-      switchOutCurve: Interval(
-        0.72,
-        1.0,
-        curve: motion.emphasizedAccelerate,
-      ),
+      switchOutCurve: Interval(0.72, 1.0, curve: motion.emphasizedAccelerate),
       layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) =>
           Stack(
             alignment: Alignment.topCenter,

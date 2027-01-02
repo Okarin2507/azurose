@@ -293,6 +293,8 @@ class _ExportHistoryDialogState extends State<_ExportHistoryDialog> {
                 key: ValueKey<bool>(_csv),
                 width: constraints.maxWidth,
                 initialSelection: _csv,
+                requestFocusOnTap: false,
+                enableSearch: false,
                 label: Text(l10n.settingsHistoryFormat),
                 dropdownMenuEntries: <DropdownMenuEntry<bool>>[
                   DropdownMenuEntry<bool>(

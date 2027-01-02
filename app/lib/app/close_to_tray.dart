@@ -10,6 +10,7 @@ library;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// What a window close should do.
@@ -62,12 +63,9 @@ Future<CloseChoice?> showClosePrompt() {
   if (context == null) {
     return Future<CloseChoice?>.value(null);
   }
-  final bool animationsDisabled = MediaQuery.disableAnimationsOf(context);
   return showDialog<CloseChoice>(
     context: context,
-    animationStyle: animationsDisabled
-        ? const AnimationStyle(duration: Duration.zero)
-        : null,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext context) => const _ClosePromptDialog(),
   );
 }

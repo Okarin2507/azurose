@@ -114,6 +114,8 @@ class _SmartRuleRowState extends State<SmartRuleRow> {
       key: ValueKey<String>('field-${widget.rule.field}'),
       initialSelection: _field.key,
       width: 150,
+      requestFocusOnTap: false,
+      enableSearch: false,
       dropdownMenuEntries: <DropdownMenuEntry<String>>[
         for (final SmartFieldDef field in smartFieldDefs)
           DropdownMenuEntry<String>(value: field.key, label: field.label(l10n)),
@@ -136,6 +138,8 @@ class _SmartRuleRowState extends State<SmartRuleRow> {
           ? widget.rule.op
           : _field.ops.first,
       width: 150,
+      requestFocusOnTap: false,
+      enableSearch: false,
       dropdownMenuEntries: <DropdownMenuEntry<String>>[
         for (final String op in _field.ops)
           DropdownMenuEntry<String>(value: op, label: smartOpLabel(l10n, op)),

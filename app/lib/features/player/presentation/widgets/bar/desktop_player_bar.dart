@@ -27,6 +27,7 @@ import 'package:azurose/features/player/presentation/widgets/bar/player_overflow
 import 'package:azurose/features/player/presentation/widgets/bar/seek_bar.dart';
 import 'package:azurose/features/playlists/playlists.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:azurose_ui/widgets/now_playing_surface.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -367,11 +368,15 @@ class DesktopPlayerBar extends ConsumerWidget {
           children: rightItems,
         );
 
+        final AzuroseMotion motion =
+            Theme.of(context).extension<AzuroseMotion>() ??
+            AzuroseMotion.expressive;
         return Material(
           color: scheme.surfaceContainer,
-          animationDuration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 220),
+          animationDuration: motion.resolveDuration(
+            context,
+            motion.standardDuration,
+          ),
           child: DecoratedBox(
             decoration: BoxDecoration(
               border: Border(

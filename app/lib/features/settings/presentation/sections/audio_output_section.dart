@@ -100,6 +100,8 @@ class _AudioOutputSectionState extends ConsumerState<AudioOutputSection> {
                       key: ValueKey<String>(selectedDevice),
                       width: constraints.maxWidth,
                       initialSelection: selectedDevice,
+                      requestFocusOnTap: false,
+                      enableSearch: false,
                       label: Text(l10n.settingsOutputDevice),
                       dropdownMenuEntries: deviceEntries,
                       onSelected: (String? device) {
@@ -133,6 +135,8 @@ class _AudioOutputSectionState extends ConsumerState<AudioOutputSection> {
                   ),
                   width: constraints.maxWidth,
                   initialSelection: widget.settings.directVolumeBridge,
+                  requestFocusOnTap: false,
+                  enableSearch: false,
                   label: Text(l10n.settingsDirectVolumeBridge),
                   dropdownMenuEntries: <DropdownMenuEntry<DirectVolumeBridge>>[
                     DropdownMenuEntry<DirectVolumeBridge>(

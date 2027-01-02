@@ -4,6 +4,7 @@
 library;
 
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Morphs between Play and Pause with a crisp fade + subtle scale/rotate.
@@ -43,10 +44,13 @@ class ExpressivePlayPauseIcon extends StatelessWidget {
     if (MediaQuery.disableAnimationsOf(context)) {
       return icon;
     }
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
     return AnimatedSwitcher(
-      duration: Durations.short4,
-      switchInCurve: Curves.easeOutBack,
-      switchOutCurve: Curves.easeIn,
+      duration: motion.standardDuration,
+      switchInCurve: motion.emphasizedDecelerate,
+      switchOutCurve: motion.emphasizedAccelerate,
       transitionBuilder: (Widget child, Animation<double> animation) =>
           FadeTransition(
             opacity: animation,
@@ -81,26 +85,45 @@ class _ExpressiveHeartIconState extends State<ExpressiveHeartIcon>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 280),
+    duration: AzuroseMotion.expressive.mediumDuration,
   );
-  late final Animation<double> _scale = TweenSequence<double>(
-    <TweenSequenceItem<double>>[
-      TweenSequenceItem<double>(
-        tween: Tween<double>(
-          begin: 1,
-          end: 1.28,
-        ).chain(CurveTween(curve: Curves.easeOutCubic)),
-        weight: 45,
-      ),
-      TweenSequenceItem<double>(
-        tween: Tween<double>(
-          begin: 1.28,
-          end: 1,
-        ).chain(CurveTween(curve: Curves.easeOutBack)),
-        weight: 55,
-      ),
-    ],
-  ).animate(_controller);
+  late Animation<double> _scale = _buildScale(AzuroseMotion.expressive);
+  AzuroseMotion? _lastMotion;
+
+  Animation<double> _buildScale(AzuroseMotion motion) =>
+      TweenSequence<double>(<TweenSequenceItem<double>>[
+        TweenSequenceItem<double>(
+          tween: Tween<double>(
+            begin: 1,
+            end: 1.24,
+          ).chain(CurveTween(curve: motion.emphasizedDecelerate)),
+          weight: 45,
+        ),
+        TweenSequenceItem<double>(
+          tween: Tween<double>(
+            begin: 1.24,
+            end: 1,
+          ).chain(CurveTween(curve: motion.standardCurve)),
+          weight: 55,
+        ),
+      ]).animate(_controller);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    if (_lastMotion != motion) {
+      _lastMotion = motion;
+      _controller.duration = motion.mediumDuration;
+      _scale = _buildScale(motion);
+    }
+    if (MediaQuery.disableAnimationsOf(context) && _controller.isAnimating) {
+      _controller.stop();
+      _controller.value = 0;
+    }
+  }
 
   @override
   void didUpdateWidget(covariant ExpressiveHeartIcon oldWidget) {

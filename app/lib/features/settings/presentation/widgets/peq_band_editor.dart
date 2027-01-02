@@ -148,6 +148,8 @@ class _PeqBandEditorState extends State<PeqBandEditor> {
       key: ValueKey<PeqFilterType>(widget.band.filterType),
       initialSelection: widget.band.filterType,
       enabled: widget.enabled,
+      requestFocusOnTap: false,
+      enableSearch: false,
       label: showLabel ? Text(l10n.settingsPeqType) : null,
       dropdownMenuEntries: PeqFilterType.values
           .map(

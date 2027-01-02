@@ -6,6 +6,7 @@
 /// role, and the cancel action is the dialog's default focus so Enter never destroys anything.
 library;
 
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Shows a confirmation dialog and resolves true when the user chose [confirmLabel].
@@ -23,6 +24,7 @@ Future<bool> showConfirmDialog(
   final ColorScheme scheme = Theme.of(context).colorScheme;
   final bool? confirmed = await showDialog<bool>(
     context: context,
+    animationStyle: azuroseDialogAnimationStyle(context),
     builder: (BuildContext dialogContext) => AlertDialog(
       title: Text(title),
       content: Text(body),

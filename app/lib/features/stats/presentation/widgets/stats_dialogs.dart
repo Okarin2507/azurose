@@ -239,6 +239,8 @@ class _StatsExportDialogState extends State<_StatsExportDialog> {
             key: ValueKey<bool>(_csv),
             width: double.infinity,
             initialSelection: _csv,
+            requestFocusOnTap: false,
+            enableSearch: false,
             label: Text(l10n.settingsHistoryFormat),
             dropdownMenuEntries: <DropdownMenuEntry<bool>>[
               DropdownMenuEntry<bool>(
@@ -298,6 +300,8 @@ class _StatsExportFormatDialogState extends State<_StatsExportFormatDialog> {
             key: ValueKey<bool>(_csv),
             width: constraints.maxWidth,
             initialSelection: _csv,
+            requestFocusOnTap: false,
+            enableSearch: false,
             label: Text(l10n.settingsHistoryFormat),
             dropdownMenuEntries: <DropdownMenuEntry<bool>>[
               DropdownMenuEntry<bool>(
@@ -393,6 +397,8 @@ class _StatsPeriodPickerDialogState extends State<_StatsPeriodPickerDialog> {
               key: const ValueKey<String>('statsPickMonth'),
               width: double.infinity,
               initialSelection: _month,
+              requestFocusOnTap: false,
+              enableSearch: false,
               label: Text(l10n.statsMonthLabel),
               dropdownMenuEntries: <DropdownMenuEntry<int>>[
                 for (int month = 1; month <= 12; month++)
@@ -413,6 +419,8 @@ class _StatsPeriodPickerDialogState extends State<_StatsPeriodPickerDialog> {
             key: const ValueKey<String>('statsPickYear'),
             width: double.infinity,
             initialSelection: _year,
+            requestFocusOnTap: false,
+            enableSearch: false,
             label: Text(l10n.statsYearLabel),
             dropdownMenuEntries: <DropdownMenuEntry<int>>[
               for (int year = now.year; year >= firstYear; year--)

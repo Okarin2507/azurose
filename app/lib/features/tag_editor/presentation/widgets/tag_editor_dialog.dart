@@ -13,6 +13,7 @@ import 'package:azurose/core/state/projection.dart';
 import 'package:azurose/features/settings/settings.dart';
 import 'package:azurose/features/tag_editor/application/tag_editor_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,31 +46,18 @@ Future<void> showTagEditor(
   String? albumKey,
   TagEditorSeed? seed,
   int trackCount = 1,
-}) {
-  final Widget body = TagEditorDialog(
+}) => showAzuroseAdaptiveDialog<void>(
+  context,
+  maxWidth: 640,
+  maxHeight: 760,
+  barrierDismissible: false,
+  child: TagEditorDialog(
     paths: paths,
     albumKey: albumKey,
     seed: seed ?? const TagEditorSeed(),
     trackCount: trackCount,
-  );
-  if (MediaQuery.sizeOf(context).width < 600) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext dialogContext) => Dialog.fullscreen(child: body),
-    );
-  }
-  return showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (BuildContext dialogContext) => Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 760),
-        child: body,
-      ),
-    ),
-  );
-}
+  ),
+);
 
 /// The editor's content.
 class TagEditorDialog extends ConsumerStatefulWidget {

@@ -38,10 +38,12 @@ const int defaultAccentSeed = 0xFF6B35;
 /// (ripples, switches) are framework behaviour the flag cannot reach.
 final class AnimationsAwarePageTransitionsBuilder
     extends PageTransitionsBuilder {
-  const AnimationsAwarePageTransitionsBuilder();
+  const AnimationsAwarePageTransitionsBuilder({
+    PageTransitionsBuilder delegate =
+        const FadeForwardsPageTransitionsBuilder(),
+  }) : _delegate = delegate;
 
-  static const FadeForwardsPageTransitionsBuilder _delegate =
-      FadeForwardsPageTransitionsBuilder();
+  final PageTransitionsBuilder _delegate;
 
   @override
   Widget buildTransitions<T>(
@@ -386,7 +388,9 @@ final class EnableAnimationsController extends Notifier<bool> {
     );
     scheduleMicrotask(() {
       if (!_disposed) {
-        _onSettingsGeneration(ref.read(projectionProvider).snapshot?.settingsGeneration);
+        _onSettingsGeneration(
+          ref.read(projectionProvider).snapshot?.settingsGeneration,
+        );
       }
     });
     return true;

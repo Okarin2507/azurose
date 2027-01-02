@@ -34,8 +34,7 @@ import 'package:azurose/features/player/player.dart';
 import 'package:azurose/features/player/presentation/widgets/bar/player_overflow_menu.dart';
 import 'package:azurose_ui/adaptive/adaptive_scaffold.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
-import 'package:azurose_ui/theme/motion.dart';
-import 'package:flutter/physics.dart';
+import 'package:azurose_ui/widgets/animated_presence.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -70,7 +69,8 @@ class _AppShellState extends ConsumerState<AppShell> {
       projectionProvider.select(
         (ProjectionState s) => (
           status: s.status,
-          restoredFromBackup: s.snapshot?.libraryMeta.restoredFromBackup ?? false,
+          restoredFromBackup:
+              s.snapshot?.libraryMeta.restoredFromBackup ?? false,
           hasCurrentTrack: s.snapshot?.playback.current != null,
         ),
       ),
@@ -135,7 +135,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 ),
               ),
             ),
-            _SpringPresence(
+            AzuroseAnimatedPresence(
               visible: paneInline,
               snapClosed: paneOverlay,
               builder: (BuildContext context, double t, Widget child) =>
@@ -157,7 +157,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           ],
         ),
         Positioned.fill(
-          child: _SpringPresence(
+          child: AzuroseAnimatedPresence(
             visible: layerVisible,
             builder: (BuildContext context, double t, Widget child) => Opacity(
               opacity: t,
@@ -170,7 +170,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           ),
         ),
         Positioned.fill(
-          child: _SpringPresence(
+          child: AzuroseAnimatedPresence(
             visible: paneOverlay,
             snapClosed: paneInline,
             builder: (BuildContext context, double t, Widget child) => Stack(
@@ -243,7 +243,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (isDesktop)
-          _SpringPresence(
+          AzuroseAnimatedPresence(
             visible: !layerVisible,
             builder: (BuildContext context, double t, Widget child) => ClipRect(
               child: Align(
@@ -276,120 +276,6 @@ class _AppShellState extends ConsumerState<AppShell> {
       onToggle: () =>
           ref.read(miniPlayerModeProvider.notifier).toggle().ignore(),
       child: SystemBackScope(location: widget.location, child: content),
-    );
-  }
-}
-
-/// A spring-driven 0..1 presence transition. Unmounts [child] once fully
-/// closed (zero tickers/focus when hidden) and snaps when animations are off.
-class _SpringPresence extends StatefulWidget {
-  const _SpringPresence({
-    required this.visible,
-    required this.builder,
-    required this.child,
-    this.snapClosed = false,
-  });
-
-  final bool visible;
-
-  /// When true and [visible] is false, unmounts immediately without a closing
-  /// spring (e.g. inline SupportingPane handing off to overlay SupportingPane).
-  final bool snapClosed;
-  final Widget Function(BuildContext context, double t, Widget child) builder;
-  final Widget child;
-
-  @override
-  State<_SpringPresence> createState() => _SpringPresenceState();
-}
-
-class _SpringPresenceState extends State<_SpringPresence>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController.unbounded(
-    vsync: this,
-  );
-  bool _disabled = false;
-  bool _target = false;
-  bool _ready = false;
-  int _gen = 0;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final bool disabled =
-        MediaQuery.disableAnimationsOf(context) ||
-        !TickerMode.valuesOf(context).enabled;
-    if (disabled && !_disabled) {
-      _gen++;
-      _c.stop();
-    }
-    _disabled = disabled;
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(covariant _SpringPresence oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _sync();
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  void _sync() {
-    final double target = widget.visible ? 1 : 0;
-    if (!_ready) {
-      _ready = true;
-      _target = widget.visible;
-      _c.value = target;
-      return;
-    }
-    if (_disabled || (widget.snapClosed && !widget.visible)) {
-      _gen++;
-      _c.stop();
-      _target = widget.visible;
-      _c.value = target;
-      return;
-    }
-    if (_target == widget.visible) return;
-    _target = widget.visible;
-    final AzuroseMotion motion =
-        Theme.of(context).extension<AzuroseMotion>() ??
-        AzuroseMotion.expressive;
-    final double start = _c.value.clamp(0.0, 1.0).toDouble();
-    final double velocity = _c.isAnimating ? _c.velocity : 0;
-    final int gen = ++_gen;
-    _c.stop();
-    _c.value = start;
-    _c
-        .animateWith(
-          SpringSimulation(motion.spatialDefault, start, target, velocity),
-        )
-        .whenCompleteOrCancel(() {
-          if (mounted && gen == _gen) _c.value = target;
-        });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      child: widget.child,
-      builder: (BuildContext context, Widget? child) {
-        if (!widget.visible &&
-            (_disabled || (!_c.isAnimating && _c.value <= 0.001))) {
-          return const SizedBox.shrink();
-        }
-        final double t = _c.value.clamp(0.0, 1.0).toDouble();
-        final Widget gated = widget.visible
-            ? child!
-            : IgnorePointer(
-                child: ExcludeFocus(child: ExcludeSemantics(child: child!)),
-              );
-        return widget.builder(context, t, gated);
-      },
     );
   }
 }

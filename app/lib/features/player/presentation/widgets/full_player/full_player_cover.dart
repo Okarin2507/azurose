@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/player/application/player_controller.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:azurose_ui/widgets/cover_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -54,6 +55,9 @@ class FullPlayerCover extends ConsumerWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final PlayerController controller = ref.read(playerControllerProvider);
     final bool disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
     final bool swipable =
         onSwipeNext != null || onSwipePrevious != null || onSwipeDown != null;
     final double? radius = cornerRadius;
@@ -67,14 +71,17 @@ class FullPlayerCover extends ConsumerWidget {
     final Widget animatedImage = disableAnimations
         ? image
         : AnimatedSwitcher(
-            duration: Durations.medium2,
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeIn,
+            duration: motion.emphasizedDuration,
+            switchInCurve: motion.emphasizedDecelerate,
+            switchOutCurve: motion.emphasizedAccelerate,
             transitionBuilder: (Widget child, Animation<double> animation) =>
                 FadeTransition(
                   opacity: animation,
                   child: ScaleTransition(
-                    scale: Tween<double>(begin: 0.96, end: 1).animate(animation),
+                    scale: Tween<double>(
+                      begin: 0.96,
+                      end: 1,
+                    ).animate(animation),
                     child: child,
                   ),
                 ),
@@ -97,8 +104,8 @@ class FullPlayerCover extends ConsumerWidget {
         ? cover
         : AnimatedScale(
             scale: playing ? 1.0 : 0.94,
-            duration: const Duration(milliseconds: 420),
-            curve: Curves.easeOutBack,
+            duration: motion.slowDuration,
+            curve: motion.emphasizedDecelerate,
             child: cover,
           );
     final Widget sized = extent == null

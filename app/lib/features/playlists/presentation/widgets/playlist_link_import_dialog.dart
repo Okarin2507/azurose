@@ -11,6 +11,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/application/playlist_import_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,7 @@ import 'package:material_ui/material_ui.dart';
 Future<String?> showPlaylistLinkImportDialog(BuildContext context) =>
     showDialog<String>(
       context: context,
+      animationStyle: azuroseDialogAnimationStyle(context),
       builder: (BuildContext dialogContext) => const PlaylistLinkImportDialog(),
     );
 

@@ -25,8 +25,6 @@ import 'package:material_ui/material_ui.dart';
 /// The pane's width in dp (UX_SPEC §2.2).
 const double supportingPaneWidth = 360;
 
-const Duration _paneTabDuration = Duration(milliseconds: 280);
-
 /// The "Up next | Lyrics" supporting pane.
 class SupportingPane extends ConsumerStatefulWidget {
   const SupportingPane({this.elevation = 0, super.key});
@@ -47,9 +45,13 @@ class _SupportingPaneState extends ConsumerState<SupportingPane>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final Duration next = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : _paneTabDuration;
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final Duration next = motion.resolveDuration(
+      context,
+      motion.mediumDuration,
+    );
     if (_tabs != null && next == _tabDuration) return;
     _tabDuration = next;
     final int index =

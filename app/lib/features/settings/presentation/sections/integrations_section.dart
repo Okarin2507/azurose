@@ -69,6 +69,8 @@ class IntegrationsSection extends ConsumerWidget {
                   key: ValueKey<bool?>(settings.minimizeToTray),
                   width: constraints.maxWidth,
                   initialSelection: settings.minimizeToTray,
+                  requestFocusOnTap: false,
+                  enableSearch: false,
                   label: Text(l10n.settingsMinimizeToTray),
                   dropdownMenuEntries: <DropdownMenuEntry<bool?>>[
                     DropdownMenuEntry<bool?>(

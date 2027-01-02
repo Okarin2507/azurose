@@ -148,6 +148,8 @@ class _CrossfadeRow extends StatelessWidget {
                   : 280.0,
               initialSelection: selected,
               enabled: !disabled,
+              requestFocusOnTap: false,
+              enableSearch: false,
               label: Text(l10n.settingsCrossfade),
               dropdownMenuEntries: crossfadeChoices
                   .map(

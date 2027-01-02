@@ -19,6 +19,7 @@ import 'package:azurose/features/search/presentation/widgets/search_hit_tile.dar
 import 'package:azurose_ui/icons/azurose_icons.dart';
 import 'package:azurose_ui/widgets/action_menu.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
+import 'package:azurose_ui/widgets/pane_switcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -162,39 +163,7 @@ class SearchResultsSection extends ConsumerWidget {
     final bool wide =
         ref.watch(capabilitiesProvider).isDesktop &&
         MediaQuery.sizeOf(context).width >= 600;
-    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return AnimatedSwitcher(
-      duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 220),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
-        fit: StackFit.expand,
-        alignment: Alignment.topCenter,
-        children: <Widget>[
-          for (final Widget p in previous)
-            IgnorePointer(
-              child: ExcludeFocus(child: TickerMode(enabled: false, child: p)),
-            ),
-          ?current,
-        ],
-      ),
-      transitionBuilder: (Widget child, Animation<double> animation) {
-        if (reduceMotion) {
-          return child;
-        }
-        return FadeTransition(
-          opacity: animation,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 0.012),
-              end: Offset.zero,
-            ).animate(animation),
-            child: child,
-          ),
-        );
-      },
-      child: _stateBody(context, ref, l10n, wide),
-    );
+    return PaneSwitcher(child: _stateBody(context, ref, l10n, wide));
   }
 
   /// One of the empty / recents / loading / error / results states, keyed so

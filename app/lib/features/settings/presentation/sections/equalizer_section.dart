@@ -229,6 +229,8 @@ class EqualizerSection extends ConsumerWidget {
                 width: constraints.maxWidth,
                 initialSelection: state.draft.name,
                 enabled: enabled,
+                requestFocusOnTap: false,
+                enableSearch: false,
                 label: Text(l10n.settingsPeqProfile),
                 dropdownMenuEntries: entries
                     .map(

@@ -42,6 +42,8 @@ class AdvancedSection extends ConsumerWidget {
                   key: ValueKey<GpuPreference>(settings.gpuPreference),
                   width: constraints.maxWidth,
                   initialSelection: settings.gpuPreference,
+                  requestFocusOnTap: false,
+                  enableSearch: false,
                   label: Text(l10n.settingsGpuPreference),
                   dropdownMenuEntries: <DropdownMenuEntry<GpuPreference>>[
                     DropdownMenuEntry<GpuPreference>(
@@ -77,6 +79,8 @@ class AdvancedSection extends ConsumerWidget {
                   key: ValueKey<DisplayBackendPref>(settings.displayBackend),
                   width: constraints.maxWidth,
                   initialSelection: settings.displayBackend,
+                  requestFocusOnTap: false,
+                  enableSearch: false,
                   label: Text(l10n.settingsDisplayBackend),
                   dropdownMenuEntries: <DropdownMenuEntry<DisplayBackendPref>>[
                     DropdownMenuEntry<DisplayBackendPref>(

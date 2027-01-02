@@ -62,8 +62,6 @@ class SyncedLyricsView extends StatefulWidget {
 }
 
 class _SyncedLyricsViewState extends State<SyncedLyricsView> {
-  static const Duration _lineAnimDuration = Duration(milliseconds: 320);
-  static const Duration _scrollGlideDuration = Duration(milliseconds: 420);
   static const Duration _manualScrollHold = Duration(milliseconds: 2400);
 
   final ScrollController _scrollController = ScrollController();
@@ -190,7 +188,7 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
       Scrollable.ensureVisible(
         lineContext,
         alignment: 0.35,
-        duration: reduceMotion ? Duration.zero : _scrollGlideDuration,
+        duration: reduceMotion ? Duration.zero : motion.slowDuration,
         curve: motion.emphasizedDecelerate,
       ).whenComplete(() {
         _programmaticScroll = false;
@@ -254,7 +252,7 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
     final Duration animDuration = reduceMotion
         ? Duration.zero
-        : _lineAnimDuration;
+        : motion.emphasizedDuration;
     final TextStyle activeStyle =
         (text.titleMedium ?? const TextStyle(fontSize: 16)).copyWith(
           color: scheme.primary,
@@ -288,6 +286,7 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
             pillColor: pillColor,
             iconColor: scheme.primary,
             duration: animDuration,
+            badgeDuration: motion.standardDuration,
             curve: motion.emphasizedDecelerate,
             reduceMotion: reduceMotion,
             onTap: () {
@@ -315,6 +314,7 @@ class _AnimatedLyricRow extends StatelessWidget {
     required this.pillColor,
     required this.iconColor,
     required this.duration,
+    required this.badgeDuration,
     required this.curve,
     required this.reduceMotion,
     required this.onTap,
@@ -331,6 +331,7 @@ class _AnimatedLyricRow extends StatelessWidget {
   final Color pillColor;
   final Color iconColor;
   final Duration duration;
+  final Duration badgeDuration;
   final Curve curve;
   final bool reduceMotion;
   final VoidCallback onTap;
@@ -351,9 +352,9 @@ class _AnimatedLyricRow extends StatelessWidget {
                     )
                   : const SizedBox(width: 20, height: 20))
             : AnimatedSwitcher(
-                duration: const Duration(milliseconds: 240),
+                duration: badgeDuration,
                 reverseDuration: Duration.zero,
-                switchInCurve: Curves.easeOutBack,
+                switchInCurve: curve,
                 switchOutCurve: Curves.linear,
                 transitionBuilder:
                     (Widget child, Animation<double> animation) =>

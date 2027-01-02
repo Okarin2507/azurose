@@ -11,6 +11,7 @@ import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/playlists/presentation/widgets/smart_rule_row.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,24 +19,12 @@ import 'package:material_ui/material_ui.dart';
 Future<void> showSmartPlaylistDialog(
   BuildContext context, {
   SmartPlaylistData? existing,
-}) {
-  final Widget body = SmartPlaylistDialog(existing: existing);
-  if (MediaQuery.sizeOf(context).width < 600) {
-    return showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) => Dialog.fullscreen(child: body),
-    );
-  }
-  return showDialog<void>(
-    context: context,
-    builder: (BuildContext dialogContext) => Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 700, maxHeight: 780),
-        child: body,
-      ),
-    ),
-  );
-}
+}) => showAzuroseAdaptiveDialog<void>(
+  context,
+  maxWidth: 700,
+  maxHeight: 780,
+  child: SmartPlaylistDialog(existing: existing),
+);
 
 /// The editor's content.
 class SmartPlaylistDialog extends ConsumerStatefulWidget {
@@ -209,6 +198,8 @@ class _SmartPlaylistDialogState extends ConsumerState<SmartPlaylistDialog> {
                             final Widget order = DropdownMenu<String>(
                               key: ValueKey<String>('sort-$_sort'),
                               initialSelection: _sort,
+                              requestFocusOnTap: false,
+                              enableSearch: false,
                               label: Text(l10n.smartOrder),
                               width: constraints.maxWidth < 560
                                   ? constraints.maxWidth

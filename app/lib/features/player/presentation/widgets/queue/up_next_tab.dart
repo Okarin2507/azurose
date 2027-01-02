@@ -30,6 +30,7 @@ import 'package:azurose/features/player/presentation/widgets/queue/queue_minimal
 import 'package:azurose/features/player/presentation/widgets/queue/queue_row_actions.dart';
 import 'package:azurose/features/player/presentation/widgets/queue/save_queue_dialog.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/theme/motion.dart';
 import 'package:azurose_ui/widgets/azurose_progress.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -280,13 +281,21 @@ class _UpNextTabState extends ConsumerState<UpNextTab> {
   }
 
   void _goToCurrent() {
-    if (_scrollController.hasClients) {
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
+    if (!_scrollController.hasClients) {
+      return;
     }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scrollController.jumpTo(0);
+      return;
+    }
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    _scrollController.animateTo(
+      0,
+      duration: motion.mediumDuration,
+      curve: motion.emphasizedDecelerate,
+    );
   }
 
   Future<void> _saveFlow(AppLocalizations l10n) async {

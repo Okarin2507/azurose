@@ -32,9 +32,13 @@ class _FullPlayerTabsState extends ConsumerState<FullPlayerTabs>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final Duration next = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : const Duration(milliseconds: 280);
+    final AzuroseMotion motion =
+        Theme.of(context).extension<AzuroseMotion>() ??
+        AzuroseMotion.expressive;
+    final Duration next = motion.resolveDuration(
+      context,
+      motion.mediumDuration,
+    );
     if (_tabs != null && next == _tabDuration) {
       return;
     }

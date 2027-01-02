@@ -7,23 +7,17 @@ library;
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/features/settings/application/about_shortcuts_controller.dart';
 import 'package:azurose_ui/icons/azurose_icons.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Opens the shortcuts sheet; full screen on Compact (O10).
-Future<void> showShortcutsDialog(BuildContext context) {
-  final bool compact = MediaQuery.sizeOf(context).width < 600;
-  return showDialog<void>(
-    context: context,
-    builder: (BuildContext dialogContext) => compact
-        ? const Dialog.fullscreen(child: ShortcutsDialog())
-        : Dialog(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720, maxHeight: 760),
-              child: const ShortcutsDialog(),
-            ),
-          ),
-  );
-}
+Future<void> showShortcutsDialog(BuildContext context) =>
+    showAzuroseAdaptiveDialog<void>(
+      context,
+      maxWidth: 720,
+      maxHeight: 760,
+      child: const ShortcutsDialog(),
+    );
 
 /// The sheet's content.
 class ShortcutsDialog extends StatefulWidget {

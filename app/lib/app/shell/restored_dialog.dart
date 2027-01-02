@@ -14,6 +14,7 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose_ui/widgets/adaptive_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -101,6 +102,7 @@ Future<bool?> showRestoredFromBackupDialog(
   AppLocalizations l10n,
 ) => showDialog<bool>(
   context: context,
+  animationStyle: azuroseDialogAnimationStyle(context),
   builder: (BuildContext dialogContext) => AlertDialog(
     title: Text(l10n.restoredTitle),
     content: Text(l10n.restoredBody),

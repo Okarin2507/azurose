@@ -19,17 +19,15 @@ Page<void> fullPlayerMobilePage(
   Widget child,
 ) {
   final bool disabled = MediaQuery.disableAnimationsOf(context);
+  final AzuroseMotion motion =
+      Theme.of(context).extension<AzuroseMotion>() ?? AzuroseMotion.expressive;
   return CustomTransitionPage<void>(
     key: state.pageKey,
     name: state.name ?? state.path,
     restorationId: state.pageKey.value,
     opaque: false,
-    transitionDuration: disabled
-        ? Duration.zero
-        : const Duration(milliseconds: 320),
-    reverseTransitionDuration: disabled
-        ? Duration.zero
-        : const Duration(milliseconds: 240),
+    transitionDuration: disabled ? Duration.zero : motion.emphasizedDuration,
+    reverseTransitionDuration: disabled ? Duration.zero : motion.mediumDuration,
     transitionsBuilder:
         (
           BuildContext context,
@@ -89,8 +87,8 @@ class _FullPlayerSlideTransitionState
     );
     final CurvedAnimation fade = CurvedAnimation(
       parent: widget.animation,
-      curve: const Interval(0.0, 0.35, curve: Curves.easeOut),
-      reverseCurve: const Interval(0.65, 1.0, curve: Curves.easeIn),
+      curve: Interval(0.0, 0.35, curve: motion.standardCurve),
+      reverseCurve: Interval(0.65, 1.0, curve: motion.standardCurve),
     );
     _slideCurve = slide;
     _fadeCurve = fade;

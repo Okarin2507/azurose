@@ -60,7 +60,9 @@ class AzuroseApp extends ConsumerWidget {
       builders: <TargetPlatform, PageTransitionsBuilder>{
         for (final TargetPlatform platform in TargetPlatform.values)
           platform: platform == TargetPlatform.iOS
-              ? iosPageTransitions
+              ? AnimationsAwarePageTransitionsBuilder(
+                  delegate: iosPageTransitions,
+                )
               : const AnimationsAwarePageTransitionsBuilder(),
       },
     );
