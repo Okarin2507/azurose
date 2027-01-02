@@ -19,7 +19,6 @@ use azurose_engine::protocol::query::{
 };
 use azurose_engine::protocol::types::QueueRef;
 
-use crate::mock;
 use crate::fixture;
 use fixture::*;
 
