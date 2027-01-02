@@ -222,7 +222,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
           s.snapshot?.settingsGeneration,
         ),
       ),
-      (_, _) => _onProjection(ref.read(snapshotProvider)),
+      (_, _) => _onProjection(ref.read(projectionProvider).snapshot),
     );
     ref.listen<AccentSource?>(accentSourceProvider, _onAccentSource);
     ref.listen<WallpaperAccentState>(
@@ -235,7 +235,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
     scheduleMicrotask(() {
       if (!_disposed) {
         _onAccentSource(null, ref.read(accentSourceProvider));
-        _onProjection(ref.read(snapshotProvider));
+        _onProjection(ref.read(projectionProvider).snapshot);
       }
     });
     return AppThemeState.fromSetup(_initial);
@@ -248,7 +248,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
   }
 
   void _onAccentSource(AccentSource? previous, AccentSource? next) {
-    final AppSnapshot? snapshot = ref.read(snapshotProvider);
+    final AppSnapshot? snapshot = ref.read(projectionProvider).snapshot;
     final AccentSource effective = AccentSource.resolve(
       override: next,
       accentFromCover: state.accentFromCover,
@@ -328,7 +328,7 @@ final class AppThemeController extends Notifier<AppThemeState> {
       if (_disposed) {
         return;
       }
-      final AppSnapshot? snapshot = ref.read(snapshotProvider);
+      final AppSnapshot? snapshot = ref.read(projectionProvider).snapshot;
       final AccentSource? override = ref.read(accentSourceProvider);
       final AccentSource effective = AccentSource.resolve(
         override: override,
@@ -386,7 +386,7 @@ final class EnableAnimationsController extends Notifier<bool> {
     );
     scheduleMicrotask(() {
       if (!_disposed) {
-        _onSettingsGeneration(ref.read(snapshotProvider)?.settingsGeneration);
+        _onSettingsGeneration(ref.read(projectionProvider).snapshot?.settingsGeneration);
       }
     });
     return true;

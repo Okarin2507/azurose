@@ -4,7 +4,6 @@
 //! §3.8 600-line soft limit. The process-global app dir still serialises on the harness lock and
 //! only ever points at a scratch tempdir.
 use crate::harness;
-use crate::mock;
 use crate::support;
 
 use azurose_core::{CollectionsData, CollectionsStore, CoverPaths, PlaylistData};

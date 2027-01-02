@@ -1,8 +1,6 @@
 //! WP5.16d: coded status end to end — coded notices (GAP-E6), coded not-bit-perfect reasons
 //! (GAP-E8), the output-device-lost event (GAP-E9) and UI state under `ui.` (GAP-U1).
 
-use crate::mock;
-
 use crate::harness;
 
 use std::time::Duration;

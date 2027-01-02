@@ -13,8 +13,6 @@ use azurose_engine::protocol::command::playlists as playlists_command;
 use azurose_engine::protocol::event::EventKind;
 use azurose_engine::protocol::types::LyricsSaveTarget;
 
-use crate::mock;
-
 use crate::harness;
 
 /// A valid 1x1 red PNG (the smallest decodable image the artist/cover stores accept).

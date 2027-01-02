@@ -83,12 +83,13 @@ impl ForwardedArgs {
 
     pub(crate) fn drain_commands(&self) -> Vec<SingleInstanceCommand> {
         let mut inner = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(rx) = inner.receiver.as_mut() {
+        let ForwardedInner { queue, receiver } = &mut *inner;
+        if let Some(rx) = receiver.as_mut() {
             while let Ok(cmd) = rx.try_recv() {
-                inner.queue.push_back(cmd);
+                queue.push_back(cmd);
             }
         }
-        inner.queue.drain(..).collect()
+        queue.drain(..).collect()
     }
 
     fn take_receiver(&self) -> Option<mpsc::UnboundedReceiver<SingleInstanceCommand>> {
