@@ -290,6 +290,47 @@ extension AzuroseIosBackend {
         emit(makeEvent(kind: "stream_info", streamInfo: currentStreamInfo()))
     }
 
+    func handleStreamAdvancedLocked(
+        epoch: UInt64,
+        key: String,
+        durationS: Double,
+        format: AudioFormatInfoU
+    ) {
+        guard !released, epoch == loadEpoch else { return }
+        guard let promoted = nextItem, promoted.key == key else {
+            finishActivePlaybackAtEndLocked()
+            return
+        }
+        nextItem = nil
+        let gainDb = replayGainDb(for: promoted, chain: lockedDspChainValue())
+        currentItem = promoted
+        currentGainDb = gainDb
+        currentFormat = format
+        currentDurationS = durationS
+        currentBasePositionS = 0
+        currentAnchorUptime = Self.uptime()
+        setLocalPlayingLocked(true)
+        withLock {
+            self.lockedKey = promoted.key
+            self.lockedIsStream = true
+            self.lockedFormat = format
+            self.lockedGainDb = gainDb
+        }
+        let vol = scaledVolume(
+            linear: lockedVolumeValue(),
+            gainDb: gainDb,
+            muted: lockedMutedValue()
+        )
+        streamPlayer.setVolume(Float(vol))
+        lastPolledPositionS = -1
+        iosBackendLog.info("gapless stream advanced to \(promoted.key, privacy: .public)")
+        emit(makeEvent(kind: "advanced", key: promoted.key))
+        if durationS > 0 {
+            lastEmittedDurationS = durationS
+            emit(makeEvent(kind: "duration", durationS: durationS))
+        }
+    }
+
     func loadRustPcmLocked(item: MediaItemU, url: URL, startMs: UInt64, autoplay: Bool) {
         guard fileManager.fileExists(atPath: url.path) else {
             failLoadLocked(item: item, reason: "File not found: \(url.lastPathComponent)", kind: "playback")

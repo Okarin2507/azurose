@@ -137,6 +137,14 @@ final class AzuroseIosBackend: MobilePlaybackBackend, @unchecked Sendable {
             onLoaded: { [weak self] epoch, durationS, format in
                 self?.handleStreamLoadedLocked(epoch: epoch, durationS: durationS, format: format)
             },
+            onAdvanced: { [weak self] epoch, key, durationS, format in
+                self?.handleStreamAdvancedLocked(
+                    epoch: epoch,
+                    key: key,
+                    durationS: durationS,
+                    format: format
+                )
+            },
             onBuffering: { [weak self] epoch, buffering in
                 guard let self = self, !self.released, self.loadEpoch == epoch else { return }
                 self.emit(self.makeEvent(kind: "buffering", buffering: buffering))
