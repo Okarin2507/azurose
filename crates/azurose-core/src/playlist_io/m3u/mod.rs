@@ -419,8 +419,8 @@ pub fn import_m3u_str(
             }
             if *allow_probe {
                 let p = Path::new(cand);
-                if p.is_file()
-                    && let Ok(canon) = fs::canonicalize(p)
+                if crate::paths::os_fs_path(p).is_file()
+                    && let Ok(canon) = crate::paths::canonicalize_clean(p)
                     && let Some(id) = mapper.map_exact(&canon.to_string_lossy())
                 {
                     tier1_match = Some(id);
@@ -504,14 +504,15 @@ pub fn import_m3u_file(
     albums: &[Album],
     source_roots: &[String],
 ) -> Result<M3uImportResult, PlaylistIoError> {
-    let meta = fs::metadata(path)?;
+    let fs_path = crate::paths::os_fs_path(path);
+    let meta = fs::metadata(fs_path.as_ref())?;
     if meta.len() > MAX_M3U_BYTES as u64 {
         return Err(PlaylistIoError::TooLarge {
             what: "Playlist file",
             limit: "16 MiB".to_owned(),
         });
     }
-    let file = File::open(path)?;
+    let file = File::open(fs_path.as_ref())?;
     let mut buf = Vec::with_capacity((meta.len() as usize).min(MAX_M3U_BYTES));
     file.take(MAX_M3U_BYTES as u64 + 1).read_to_end(&mut buf)?;
     if buf.len() > MAX_M3U_BYTES {

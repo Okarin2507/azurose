@@ -147,11 +147,13 @@ fn scan_locked(
                         continue;
                     };
                     if let Ok(rel) = Path::new(fp).strip_prefix(raw_root) {
-                        let canon = Path::new(canon_root).join(rel);
-                        canon_to_existing.insert(
-                            key_of(sources, &canon.to_string_lossy()),
-                            fp.to_owned(),
-                        );
+                        let canon = if super::source::is_root_id(canon_root) {
+                            let rel_str = rel.to_string_lossy().replace('\\', "/");
+                            format!("{}/{rel_str}", canon_root.trim_end_matches('/'))
+                        } else {
+                            Path::new(canon_root).join(rel).to_string_lossy().into_owned()
+                        };
+                        canon_to_existing.insert(key_of(sources, &canon), fp.to_owned());
                     }
                 }
             }

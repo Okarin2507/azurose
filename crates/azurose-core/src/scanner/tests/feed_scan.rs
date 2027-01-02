@@ -229,9 +229,9 @@ fn overlapping_saf_sources_parse_each_file_once() {
 #[test]
 fn mixed_directories_and_feed_scan_once() {
     let env = TestEnv::new("mixed-sources");
-    let walked = env.music.join("Walked/01.flac");
+    let walked = env.music.join("Walked").join("01.flac");
     write_flac(&walked, &Fixture::new("One", "X", "Walked", 1));
-    let explicit = env.music.join("Fed/01.flac");
+    let explicit = env.music.join("Fed").join("01.flac");
     write_flac(&explicit, &Fixture::new("Two", "Y", "Fed", 1));
 
     let walker = DirectoryWalker::with_key_case(vec![env.music.join("Walked")], KeyCase::Sensitive);

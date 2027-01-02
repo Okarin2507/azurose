@@ -1,7 +1,8 @@
-/// The YouTube Music sign-in dialog (WP10.2c): embedded Android WebView on
-/// Android, detected Linux/desktop browsers plus the cookies.txt and Cookie
-/// header fallbacks on every platform. Raw cookie values are only forwarded to
-/// the engine; the dialog never logs or displays them after submission.
+/// The YouTube Music sign-in dialog (WP10.2c / WP8.7): embedded WebView/WebView2
+/// sign-in on Android, iOS, and Windows, detected desktop browsers on Linux,
+/// plus the cookies.txt and Cookie header fallbacks on every platform. Raw
+/// cookie values are only forwarded to the engine; the dialog never logs or
+/// displays them after submission.
 library;
 
 import 'dart:async';
@@ -46,7 +47,7 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
         ytmAuthControllerProvider.notifier,
       );
       controller.clearError();
-      if (!ref.read(capabilitiesProvider).isMobile) {
+      if (!ref.read(capabilitiesProvider).supportsEmbeddedYtmSignIn) {
         unawaited(controller.detectBrowsers(force: true));
       }
     });
@@ -105,7 +106,9 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
     final YtmAuthState account = ref.watch(
       projectionProvider.select((ProjectionState s) => s.ytmAuth),
     );
-    final bool mobile = ref.watch(capabilitiesProvider).isMobile;
+    final bool embeddedSignIn = ref
+        .watch(capabilitiesProvider)
+        .supportsEmbeddedYtmSignIn;
     final bool busy = authUi.submitting || account.authImporting;
     ref.listen<YtmAuthState>(
       projectionProvider.select((ProjectionState s) => s.ytmAuth),
@@ -164,7 +167,7 @@ class _YtmSignInDialogState extends ConsumerState<YtmSignInDialog> {
                 ),
               ],
               const SizedBox(height: 16),
-              if (mobile) ...<Widget>[
+              if (embeddedSignIn) ...<Widget>[
                 FilledButton.icon(
                   onPressed: busy
                       ? null

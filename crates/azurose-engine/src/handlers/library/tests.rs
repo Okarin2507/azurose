@@ -41,7 +41,7 @@ fn resolve_open_uri_handles_plain_paths_file_urls_and_missing() {
     let _ = std::fs::create_dir_all(&dir);
     let file = dir.join("a b.flac");
     std::fs::write(&file, b"x").unwrap();
-    let canon = std::fs::canonicalize(&file).unwrap();
+    let canon = azurose_core::paths::canonicalize_clean(&file).unwrap();
 
     assert_eq!(
         resolve_open_uri(file.to_str().unwrap()),

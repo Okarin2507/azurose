@@ -78,6 +78,7 @@ AZUROSE_APPDIR=/tmp/azurose-perf-scratch \
 
 ```sh
 tools/perf/check_budgets.py --summary idle.summary
+tools/perf/check_budgets.py --platform windows --summary win-idle.summary
 tools/perf/check_budgets.py --summary idle.summary --github-summary "$GITHUB_STEP_SUMMARY"
 tools/perf/check_budgets.py --self-test
 ```
@@ -113,6 +114,46 @@ The CI job generates a fixed 200-album / 3-track synthetic seed library with
 `LIBGL_ALWAYS_SOFTWARE=1`, and uploads the CSV, app log and summary as the
 `azurose-linux-perf` artifact (7 days). CI numbers on a shared runner are for regressions, not a
 replacement for the owner's baseline runs.
+
+## Windows: `windows-measure.ps1`
+
+```powershell
+# Launch-and-measure (needs a scratch AZUROSE_APPDIR; never touches %APPDATA%\Azurose or %USERPROFILE%\.azurose):
+$env:AZUROSE_APPDIR = "$env:TEMP\azurose-perf-scratch"
+pwsh -File tools\perf\windows-measure.ps1 `
+  -Command app\build\windows\x64\runner\Release\azurose.exe `
+  -Label win-idle -Duration 60 `
+  -Out win-idle.csv -Summary win-idle.summary
+
+# Compare the summary with the §7.2 Windows budgets:
+python tools\perf\check_budgets.py --platform windows --summary win-idle.summary
+
+# Measure an already-running process (e.g. while playing FLAC / fullscreen):
+pwsh -File tools\perf\windows-measure.ps1 `
+  -ProcessId <pid> -Label win-playing -Duration 60 -Out win-playing.csv
+```
+
+- Works on Windows PowerShell 5.1 and PowerShell 7+ (`pwsh`), using invariant-culture formatting
+  and UTF-8 without BOM + LF line endings so summaries work directly with `check_budgets.py`.
+- Samples every 1 s: Private Bytes (`PrivateMemorySize64`, kB), Working Set (`WorkingSet64`, kB),
+  CPU % of one core (`TotalProcessorTime` deltas over monotonic wall time; first sample `0.00`
+  excluded from median/p95), and thread count (`Threads.Count`). Child processes (e.g. WebView2)
+  are not summed; a one-time warning is printed if child processes exist.
+- Writes per-sample CSV (`t_s,private_kb,working_set_kb,cpu_pct,threads`) and prints median
+  Private Bytes / Working Set, median and p95 CPU %, and max threads.
+- `-Command` refuses to launch without a scratch `AZUROSE_APPDIR` or when it overlaps
+  `%APPDATA%\Azurose` or `%USERPROFILE%\.azurose`. App stdout/stderr go to `<Out>.app.log` and
+  `<Out>.app.err.log`, and the launched app is closed cleanly (`CloseMainWindow`, 5 s wait, then
+  `Kill`) at the end of sampling (or on Ctrl-C) unless `-KeepRunning` is passed.
+- Startup: in `-Command` mode, `AZUROSE_PERF_LOG` defaults to `<Out>.first-frame.log` (when unset
+  and `-WaitFirstWindow` is not passed) and waits up to `-StartupTimeout` (default 30 s) for
+  `first_frame <epoch_ns>` written by `core/util/perf_log.dart` (`cold_start_source=app-log`).
+  `-WaitFirstWindow` polls `MainWindowHandle != 0` (`cold_start_source=win32-window`) when
+  `AZUROSE_PERF_LOG` is unset.
+- Windows budgets in [`budgets.json`](budgets.json) (`"windows"` section) mirror the §7.2 / D-23
+  Linux ceilings (`< 270 / 327 / 441 MB` Private Bytes idle / playing / fullscreen, `639 ms` cold
+  start, `< 1 %` idle CPU, `<= 2 %` playing CPU) until refined from the owner's first WinBoat /
+  Windows hardware measurement; Working Set is reported as informational.
 
 ## Android: `android-measure.sh`
 

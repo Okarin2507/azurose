@@ -48,7 +48,7 @@ pub(crate) fn collect_album_cover_candidates(key: &str, album: &AlbumDto, out: &
 }
 
 pub(crate) fn file_stamp(path: &Path) -> Option<(i64, i64)> {
-    let meta = fs::metadata(path).ok()?;
+    let meta = fs::metadata(crate::paths::os_fs_path(path).as_ref()).ok()?;
     let modified = meta.modified().ok()?;
     let ms = modified
         .duration_since(UNIX_EPOCH)

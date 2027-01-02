@@ -345,11 +345,16 @@ impl InnertubeClient {
         // `/search` concurrently to avoid paying two sequential roundtrips; signed-in sessions
         // keep `/next` first because the counterpart is usually present in one request.
         if auth.is_none() && !track.title.trim().is_empty() && !trimmed_query.is_empty() {
+            const OMV_LOOKUP_THREAD_STACK_BYTES: usize = 4 * 1024 * 1024;
+            let fetch_next = || {
+                let next = self.fetch_next_shared(video_id, None, None)?;
+                Ok(find_counterpart_in_next(&next, video_id))
+            };
             let (next_res, search_res) = std::thread::scope(|scope| {
-                let next_handle = scope.spawn(|| {
-                    let next = self.fetch_next_shared(video_id, None, None)?;
-                    Ok(find_counterpart_in_next(&next, video_id))
-                });
+                let next_handle = std::thread::Builder::new()
+                    .name("ytm-omv-next".to_owned())
+                    .stack_size(OMV_LOOKUP_THREAD_STACK_BYTES)
+                    .spawn_scoped(scope, fetch_next);
                 let search_res = self
                     .post_remix(
                         "search",
@@ -357,9 +362,14 @@ impl InnertubeClient {
                         None,
                     )
                     .map(|results| pick_omv_from_search(&results, track));
-                let next_res = match next_handle.join() {
-                    Ok(res) => res,
-                    Err(_) => Err(YtmError::Transient("music video lookup thread panicked".to_owned())),
+                let next_res = match next_handle {
+                    Ok(handle) => match handle.join() {
+                        Ok(res) => res,
+                        Err(_) => Err(YtmError::Transient(
+                            "music video lookup thread panicked".to_owned(),
+                        )),
+                    },
+                    Err(_) => fetch_next(),
                 };
                 (next_res, search_res)
             });

@@ -108,12 +108,13 @@ fn has_app_data(dir: &Path) -> bool {
 /// Returns `path` (if it is a directory inside one of `roots`) or its nearest existing ancestor
 /// directory inside `roots`. Pure path walk, independent of the `fs-watch` feature.
 pub fn nearest_watched_ancestor(path: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
-    if path.is_dir() && roots.iter().any(|r| path.starts_with(r)) {
-        return Some(path.to_path_buf());
+    let clean = strip_windows_verbatim(path);
+    if os_fs_path(&clean).is_dir() && roots.iter().any(|r| path_starts_with(&clean, r)) {
+        return Some(clean);
     }
-    let mut cur = path.parent();
+    let mut cur = clean.parent();
     while let Some(dir) = cur {
-        if dir.is_dir() && roots.iter().any(|r| dir.starts_with(r)) {
+        if os_fs_path(dir).is_dir() && roots.iter().any(|r| path_starts_with(dir, r)) {
             return Some(dir.to_path_buf());
         }
         cur = dir.parent();
@@ -146,45 +147,16 @@ fn is_temp_cover_name(name: &str) -> bool {
     name.contains(".tmp") || name.ends_with(".resync-old") || name.ends_with(".shrink-tmp")
 }
 
-/// Decodes `file://` / `file://localhost/` URIs (stripping `?query` and `#fragment` and
-/// legacy `/C:/` drive prefixes). Returns `None` if `raw` does not start with `file://`.
-pub(crate) fn decode_file_uri(raw: &str) -> Option<String> {
-    if !raw
-        .as_bytes()
-        .get(..7)
-        .is_some_and(|b| b.eq_ignore_ascii_case(b"file://"))
-    {
-        return None;
-    }
-    let mut body = &raw[7..];
-    if body
-        .as_bytes()
-        .get(..10)
-        .is_some_and(|b| b.eq_ignore_ascii_case(b"localhost/"))
-    {
-        body = &body[9..];
-    }
-    let before_qf = match (body.find('?'), body.find('#')) {
-        (Some(q), Some(h)) => &body[..q.min(h)],
-        (Some(q), None) => &body[..q],
-        (None, Some(h)) => &body[..h],
-        (None, None) => body,
-    };
-    let bytes = before_qf.as_bytes();
-    let p = if bytes.len() > 2
-        && bytes[0] == b'/'
-        && bytes[2] == b':'
-        && bytes[1].is_ascii_alphabetic()
-    {
-        &before_qf[1..]
-    } else {
-        before_qf
-    };
-    let decoded = urlencoding::decode(p)
-        .map(|c| c.into_owned())
-        .unwrap_or_else(|_| p.to_owned());
-    Some(decoded)
-}
+#[path = "paths_windows.rs"]
+mod windows;
+
+pub use windows::{
+    canonicalize_clean, decode_file_uri, os_fs_path, path_starts_with, paths_equal,
+    strip_windows_verbatim, to_windows_long_path_str, windows_path_starts_with,
+    windows_paths_equal,
+};
+pub(crate) use windows::strip_windows_verbatim_str;
+use windows::is_windows_drive_str;
 
 impl CoverPaths {
     /// Sets the app data directory for this process (Android passes `Context.filesDir`, iOS its
@@ -271,8 +243,17 @@ impl CoverPaths {
         Self::cover_dir().join(format!("c_{hash_hex}.{ext}"))
     }
 
+    /// Whether `path`'s parent directory is [`Self::cover_dir`], tolerating Windows `\\?\`
+    /// verbatim prefixes, `/` vs `\` separators, and case-insensitive Windows paths.
+    pub fn is_in_cover_dir(path: &Path) -> bool {
+        let Some(parent) = path.parent() else {
+            return false;
+        };
+        paths_equal(parent, &Self::cover_dir())
+    }
+
     pub fn is_content_cover_file(path: &Path) -> bool {
-        if path.parent() != Some(Self::cover_dir().as_path()) {
+        if !Self::is_in_cover_dir(path) {
             return false;
         }
         path.file_name()
@@ -287,7 +268,7 @@ impl CoverPaths {
     /// A blurred-backdrop cache file (`<stem>_blur.jpg` or `blur_<hash>.jpg`) directly in the cover
     /// cache. These are derived from covers and are never covers themselves.
     pub fn is_blur_cache_file(path: &Path) -> bool {
-        if path.parent() != Some(Self::cover_dir().as_path()) {
+        if !Self::is_in_cover_dir(path) {
             return false;
         }
         path.file_name()
@@ -302,7 +283,7 @@ impl CoverPaths {
     }
 
     pub fn is_managed_cover_file(path: &Path) -> bool {
-        if path.parent() != Some(Self::cover_dir().as_path()) {
+        if !Self::is_in_cover_dir(path) {
             return false;
         }
         if Self::is_blur_cache_file(path) {
@@ -334,7 +315,21 @@ impl CoverPaths {
     }
 
     pub fn to_file_url(path: &Path) -> String {
-        let normalized = path.to_string_lossy().replace('\\', "/");
+        let stripped = strip_windows_verbatim(path);
+        let normalized = stripped.to_string_lossy().replace('\\', "/");
+        if is_windows_drive_str(&normalized) {
+            let mut parts = normalized.split('/');
+            let drive = parts.next().unwrap_or_default();
+            let encoded_rest = parts
+                .map(|seg| urlencoding::encode(seg).into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            return if encoded_rest.is_empty() {
+                format!("file:///{drive}")
+            } else {
+                format!("file:///{drive}/{encoded_rest}")
+            };
+        }
         let encoded = normalized
             .split('/')
             .map(|seg| urlencoding::encode(seg).into_owned())
@@ -373,155 +368,5 @@ fn to_base36(mut value: i64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hash_name_matches_real_library_and_utf16_surrogates() {
-        assert_eq!(
-            CoverPaths::hash_name("Ado 1st Live Kigeki (Live At Zepp DiverCity, 2022)"),
-            "oy1a16"
-        );
-        assert_eq!(CoverPaths::hash_name(""), "0");
-        assert_eq!(CoverPaths::hash_name("🎵"), "120ah");
-        assert_eq!(CoverPaths::hash_name("残夢"), "is53");
-    }
-
-    #[test]
-    fn to_local_path_handles_file_urls_and_queries() {
-        let p =
-            CoverPaths::to_local_path(Some("file:///home/okarin/.azurose/covers/a%20b.jpg?t=123"))
-                .unwrap();
-        assert_eq!(p, PathBuf::from("/home/okarin/.azurose/covers/a b.jpg"));
-        assert_eq!(
-            CoverPaths::to_local_path(Some("/music/What?/01.flac")),
-            Some(PathBuf::from("/music/What?/01.flac"))
-        );
-        let url = CoverPaths::to_file_url(Path::new("/home/okarin/My Covers/a #1?.jpg"));
-        assert_eq!(url, "file:///home/okarin/My%20Covers/a%20%231%3F.jpg");
-        assert_eq!(
-            CoverPaths::to_local_path(Some(&url)),
-            Some(PathBuf::from("/home/okarin/My Covers/a #1?.jpg"))
-        );
-        assert_eq!(CoverPaths::to_local_path(Some("   ")), None);
-        assert_eq!(CoverPaths::to_local_path(None), None);
-    }
-
-    #[test]
-    fn to_local_path_never_panics_on_non_ascii_input() {
-        // Byte 7 falls inside a multi-byte character in each of these.
-        for raw in [
-            "音楽/カバー.jpg",
-            "あいう",
-            "é音楽音楽",
-            "日本語のパス/トラック.flac",
-            "ファイル",
-        ] {
-            assert_eq!(
-                CoverPaths::to_local_path(Some(raw)),
-                Some(PathBuf::from(raw))
-            );
-        }
-        assert_eq!(
-            CoverPaths::to_local_path(Some("FILE:///music/%E9%9F%B3%E6%A5%BD.flac")),
-            Some(PathBuf::from("/music/音楽.flac"))
-        );
-        assert_eq!(
-            CoverPaths::to_local_path(Some("file:///音楽/カバー.jpg?t=1")),
-            Some(PathBuf::from("/音楽/カバー.jpg"))
-        );
-    }
-
-    #[test]
-    fn to_local_path_follows_the_app_dir_into_a_new_ios_container() {
-        let old = "/var/mobile/Containers/Data/Application/AAAA/Library/Application Support/azurose";
-        let new = "/var/mobile/Containers/Data/Application/BBBB/Library/Application Support/azurose";
-        let cover = |dir: &str| Path::new(dir).join("covers/c_1.jpg");
-        with_test_app_dir(Path::new(new), || {
-            let stored = CoverPaths::to_file_url(&cover(old));
-            assert_eq!(CoverPaths::to_local_path(Some(&stored)), Some(cover(new)));
-            let aliased = format!("/private{}", cover(old).display());
-            assert_eq!(CoverPaths::to_local_path(Some(&aliased)), Some(cover(new)));
-            // Only the app dir moved along: a path to somewhere else in a container stays.
-            let music = "/var/mobile/Containers/Data/Application/AAAA/Documents/a.flac";
-            assert_eq!(CoverPaths::to_local_path(Some(music)), Some(PathBuf::from(music)));
-        });
-        with_test_app_dir(Path::new("/home/u/.azurose"), || {
-            assert_eq!(
-                CoverPaths::to_local_path(Some(&cover(old).to_string_lossy())),
-                Some(cover(old))
-            );
-        });
-    }
-
-    #[test]
-    fn windows_app_dir_prefers_appdata_and_keeps_an_existing_legacy_dir() {
-        let appdata = PathBuf::from("/appdata");
-        let profile = PathBuf::from("/home/u");
-        let preferred = appdata.join("Azurose");
-        let legacy = profile.join(".azurose");
-
-        // New install: APPDATA\Azurose wins.
-        assert_eq!(
-            windows_app_dir(Some(appdata.clone()), Some(profile.clone()), |_| false),
-            preferred
-        );
-        // A library made by an earlier Windows build is still found, not orphaned.
-        assert_eq!(
-            windows_app_dir(Some(appdata.clone()), Some(profile.clone()), |p| p
-                == legacy.as_path()),
-            legacy
-        );
-        // Once both exist, the new dir is used.
-        assert_eq!(
-            windows_app_dir(Some(appdata.clone()), Some(profile.clone()), |p| p
-                == preferred.as_path()
-                || p == legacy.as_path()),
-            preferred
-        );
-    }
-
-    #[test]
-    fn windows_app_dir_falls_back_to_the_profile_without_appdata() {
-        let profile = PathBuf::from("/home/u");
-        let legacy = profile.join(".azurose");
-        assert_eq!(
-            windows_app_dir(None, Some(profile.clone()), |_| true),
-            legacy
-        );
-        // An empty APPDATA counts as unset.
-        assert_eq!(
-            windows_app_dir(Some(PathBuf::new()), Some(profile), |_| true),
-            legacy
-        );
-        assert_eq!(
-            windows_app_dir(None, None, |_| true),
-            PathBuf::from(".azurose")
-        );
-    }
-
-    #[test]
-    fn app_dir_in_unit_tests_stays_in_the_temp_dir() {
-        let dir = CoverPaths::app_dir();
-        assert!(
-            dir.starts_with(std::env::temp_dir()),
-            "{dir:?} is outside the temp dir"
-        );
-        if let Some(home) = std::env::var_os("HOME") {
-            assert_ne!(dir, PathBuf::from(home).join(".azurose"));
-        }
-    }
-
-    /// Port of Android `set_app_dir_overrides_resolution`, on the pure precedence function (the
-    /// real override is process-global and would redirect parallel tests).
-    #[test]
-    fn app_dir_precedence_is_host_then_env_then_default() {
-        let set = PathBuf::from("/host/files");
-        let env = PathBuf::from("/env/dir");
-        let default = || PathBuf::from("/home/u/.azurose");
-        assert_eq!(resolve_app_dir(Some(set.clone()), Some(env.clone()), default), set);
-        assert_eq!(resolve_app_dir(None, Some(env.clone()), default), env);
-        assert_eq!(resolve_app_dir(None, Some(PathBuf::new()), default), default());
-        assert_eq!(resolve_app_dir(None, None, default), default());
-    }
-}
+#[path = "paths_tests.rs"]
+mod tests;

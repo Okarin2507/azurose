@@ -15,6 +15,12 @@ use crate::video::{VideoFrame, VideoFrameSlot};
 
 #[derive(Debug, Error)]
 pub enum LibMpvError {
+    #[cfg(target_os = "windows")]
+    #[error(
+        "libmpv-2.dll not found: place libmpv-2.dll beside azurose.exe (bundled in Windows releases)"
+    )]
+    LibraryNotFound,
+    #[cfg(not(target_os = "windows"))]
     #[error(
         "libmpv.so.2 not found: install mpv (Arch: sudo pacman -S mpv, Debian/Ubuntu: sudo apt install libmpv2, Fedora: sudo dnf install mpv-libs)"
     )]
@@ -241,11 +247,41 @@ unsafe impl Sync for MpvVtable {}
 
 static MPV_VTABLE: OnceLock<Result<MpvVtable, LibMpvError>> = OnceLock::new();
 
+#[cfg(target_os = "windows")]
+unsafe fn open_libmpv_library() -> Result<Library, LibMpvError> {
+    // Prefer the DLL bundled next to azurose.exe before falling back to system DLL search.
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        for name in ["libmpv-2.dll", "mpv-2.dll"] {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                match unsafe { Library::new(&candidate) } {
+                    Ok(lib) => return Ok(lib),
+                    Err(err) => warn!(
+                        path = %candidate.display(),
+                        error = %err,
+                        "Failed to load bundled libmpv DLL beside executable"
+                    ),
+                }
+            }
+        }
+    }
+    unsafe { Library::new("libmpv-2.dll") }
+        .or_else(|_| unsafe { Library::new("mpv-2.dll") })
+        .map_err(|_| LibMpvError::LibraryNotFound)
+}
+
+#[cfg(not(target_os = "windows"))]
+unsafe fn open_libmpv_library() -> Result<Library, LibMpvError> {
+    unsafe { Library::new("libmpv.so.2") }
+        .or_else(|_| unsafe { Library::new("libmpv.so") })
+        .map_err(|_| LibMpvError::LibraryNotFound)
+}
+
 fn load_vtable() -> Result<&'static MpvVtable, LibMpvError> {
     let res = MPV_VTABLE.get_or_init(|| unsafe {
-        let lib = Library::new("libmpv.so.2")
-            .or_else(|_| Library::new("libmpv.so"))
-            .map_err(|_| LibMpvError::LibraryNotFound)?;
+        let lib = open_libmpv_library()?;
 
         macro_rules! sym {
             ($name:literal) => {

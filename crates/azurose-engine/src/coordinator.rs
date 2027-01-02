@@ -8,7 +8,10 @@
 
 mod bootstrap;
 mod shutdown;
+mod signals;
 mod snapshot;
+
+pub(crate) use signals::ShutdownSignals;
 
 /// Builds a coordinator without running its loop, for handler unit tests.
 #[cfg(test)]
@@ -178,17 +181,6 @@ pub(crate) async fn recv_opt<T>(rx: &mut Option<mpsc::UnboundedReceiver<T>>) -> 
         Some(receiver) => receiver.recv().await,
         None => pending().await,
     }
-}
-
-/// The signal streams the host prepared before the actor started, plus a signal that arrived
-/// before Tokio's handlers existed ([`crate::early_signal`]).
-pub(crate) struct ShutdownSignals {
-    pub(crate) sigterm: Option<tokio::signal::unix::Signal>,
-    pub(crate) sigint: Option<tokio::signal::unix::Signal>,
-    pub(crate) early: Option<i32>,
-    /// The early latch value read *before* Tokio's streams existed. `None` means a signal seen in
-    /// `early` landed in the install window and may also be queued by Tokio.
-    pub(crate) early_before_streams: Option<i32>,
 }
 
 impl Coordinator {
@@ -427,30 +419,15 @@ impl Coordinator {
         hw_poll_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut fade_interval = tokio::time::interval(Duration::from_millis(40));
         fade_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut sigterm = signals.sigterm.take();
-        let mut sigint = signals.sigint.take();
         let mut snapshot_rx = Some(snapshot_rx);
         let mut query_rx = Some(query_rx);
         let power_tier_deadline = tokio::time::Instant::now() + POWER_TIER_DEADLINE;
 
         loop {
             tokio::select! {
-                _ = async { match sigterm.as_mut() {
-                    Some(s) => { s.recv().await; }
-                    None => pending::<()>().await,
-                }} => {
-                    info!("Received SIGTERM; shutting down cleanly");
-                    shutdown::run_signal_shutdown(&mut self, &mut cmd_rx, &mut sigterm, &mut sigint)
-                        .await;
-                    break;
-                }
-                _ = async { match sigint.as_mut() {
-                    Some(s) => { s.recv().await; }
-                    None => pending::<()>().await,
-                }} => {
-                    info!("Received SIGINT; shutting down cleanly");
-                    shutdown::run_signal_shutdown(&mut self, &mut cmd_rx, &mut sigterm, &mut sigint)
-                        .await;
+                sig = signals.recv() => {
+                    info!("Received {}; shutting down cleanly", sig.label());
+                    shutdown::run_signal_shutdown(&mut self, &mut cmd_rx, &mut signals).await;
                     break;
                 }
                 cmd = cmd_rx.recv() => {
@@ -587,10 +564,4 @@ impl Coordinator {
         // attach that fails with `Closed` can rely on `Engine::is_closed()` being true.
         let _ = closed.send(true);
     }
-}
-
-pub(crate) fn unix_signal(
-    kind: tokio::signal::unix::SignalKind,
-) -> Option<tokio::signal::unix::Signal> {
-    tokio::signal::unix::signal(kind).ok()
 }

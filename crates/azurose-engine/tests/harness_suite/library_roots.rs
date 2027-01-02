@@ -127,7 +127,7 @@ fn a_library_of_absolute_paths_moves_to_root_ids() {
     // The player gets the file of this install.
     let track = tracks().remove(0);
     play(&engine, vec![PlayableTrack::Local(track)]);
-    let real = std::fs::canonicalize(new.join("Alpha/01.flac")).unwrap();
+    let real = azurose_core::paths::canonicalize_clean(&new.join("Alpha").join("01.flac")).unwrap();
     let loaded = |call: &Call| {
         matches!(call, Call::Load { item, .. }
             if item.key == ids[0] && item.source == MediaSource::LocalFile(real.clone()))

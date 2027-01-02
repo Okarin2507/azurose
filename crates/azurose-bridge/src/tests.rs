@@ -38,6 +38,7 @@ impl TempDir {
             std::env::temp_dir().join(format!("azurose-bridge-{label}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("create bridge test dir");
+        let path = azurose_core::paths::canonicalize_clean(&path).unwrap_or(path);
         Self(path)
     }
 

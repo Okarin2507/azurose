@@ -1,6 +1,7 @@
 use std::fs;
 use std::sync::Arc;
 
+#[cfg(unix)]
 use super::dirs::{is_unmounted_mountpoint_from, parse_fstab, parse_mountinfo};
 use super::*;
 use crate::settings::{AppSettings, KEY_KNOWN_VOLUME_ROOTS};

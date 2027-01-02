@@ -34,10 +34,19 @@ function(apply_cargokit target manifest_dir lib_name any_symbol_name)
     endif()
     set(CARGOKIT_OHOS_SDK_HOME $ENV{OHOS_SDK_HOME})
 
+    # Azurose patch: allow an absolute `manifest_dir` so Windows builds (where plugins are
+    # configured through `.plugin_symlinks` junctions and Win32 collapses `..` before reparse
+    # points) can pass an already-resolved path from `${CMAKE_SOURCE_DIR}`.
+    if (IS_ABSOLUTE "${manifest_dir}")
+        set(CARGOKIT_MANIFEST_DIR_VALUE "${manifest_dir}")
+    else()
+        set(CARGOKIT_MANIFEST_DIR_VALUE "${CMAKE_CURRENT_SOURCE_DIR}/${manifest_dir}")
+    endif()
+
     set(CARGOKIT_ENV
         "CARGOKIT_CMAKE=${CMAKE_COMMAND}"
         "CARGOKIT_CONFIGURATION=$<CONFIG>"
-        "CARGOKIT_MANIFEST_DIR=${CMAKE_CURRENT_SOURCE_DIR}/${manifest_dir}"
+        "CARGOKIT_MANIFEST_DIR=${CARGOKIT_MANIFEST_DIR_VALUE}"
         "CARGOKIT_TARGET_TEMP_DIR=${CARGOKIT_TEMP_DIR}"
         "CARGOKIT_OUTPUT_DIR=${CARGOKIT_OUTPUT_DIR}"
         "CARGOKIT_TARGET_PLATFORM=${CARGOKIT_TARGET_PLATFORM}"

@@ -32,6 +32,11 @@ mod silent;
 /// Prefix of a Direct ALSA output id (`alsa/hw:CARD=…,DEV=…`). Shared with `azurose-audio-linux`.
 pub const DIRECT_OUTPUT_PREFIX: &str = "alsa/hw:";
 
+/// Prefix of a Windows WASAPI Exclusive output id (`wasapi-exclusive/{endpoint-guid}`).
+/// The engine treats it as [`OutputId::Direct`] on every platform so crossfade/DSP gating works
+/// identically to Linux Direct ALSA and Android USB-direct; only the Windows mpv backend opens it.
+pub const WASAPI_EXCLUSIVE_OUTPUT_PREFIX: &str = "wasapi-exclusive/";
+
 /// The Android USB-direct output id (`OutputId::Direct`), offered by the mobile backend when a
 /// USB DAC is attached. A backend id, not a platform assumption: `OutputId::from_setting`
 /// recognises it on every platform so the engine gates crossfade/DSP for it uniformly, and a

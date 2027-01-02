@@ -17,18 +17,26 @@
 mod crossfade;
 #[cfg(target_os = "linux")]
 mod devices;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+#[path = "devices_windows.rs"]
+mod devices;
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 #[path = "devices_stub.rs"]
 mod devices;
 #[cfg(target_os = "linux")]
 mod direct;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+#[path = "direct_windows/mod.rs"]
+mod direct;
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 #[path = "direct_stub.rs"]
 mod direct;
 mod events;
 mod stage;
 #[cfg(test)]
 mod tests;
+#[cfg(any(target_os = "windows", test))]
+mod wasapi;
 mod worker;
 mod worker_guard;
 
@@ -165,6 +173,8 @@ impl PlaybackBackend for MpvBackend {
         BackendCaps {
             bit_perfect: if cfg!(target_os = "linux") {
                 BitPerfect::Verified
+            } else if cfg!(target_os = "windows") {
+                BitPerfect::Unverified
             } else {
                 BitPerfect::Unsupported
             },
@@ -172,7 +182,7 @@ impl PlaybackBackend for MpvBackend {
             crossfade: CrossfadeMode::EngineSpare,
             peq_stage: PeqStage::Backend,
             dsd: DsdMode::None,
-            hw_volume: cfg!(target_os = "linux"),
+            hw_volume: cfg!(any(target_os = "linux", target_os = "windows")),
             video: true,
         }
     }
