@@ -11,7 +11,6 @@
 library;
 
 import 'package:azurose_platform/azurose_platform.dart';
-import 'package:flutter/foundation.dart' show ValueChanged;
 import 'package:flutter/services.dart';
 
 /// Channel shared with `packages/azurose_platform/ios` (WP9.4).
