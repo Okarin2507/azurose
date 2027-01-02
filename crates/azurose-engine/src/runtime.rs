@@ -236,10 +236,16 @@ impl Engine {
         // host must point it here before the coordinator loads anything.
         azurose_core::CoverPaths::set_app_dir(app_dir.clone());
 
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let mut rt_builder = tokio::runtime::Builder::new_multi_thread();
+        rt_builder
             .worker_threads(3)
             .thread_name("azurose-rt")
-            .enable_all()
+            .enable_all();
+        // Windows defaults OS thread stacks to 1 MiB (vs 8 MiB on Linux); give
+        // blocking tasks (TLS, deep Innertube JSON, scans) headroom.
+        #[cfg(windows)]
+        rt_builder.thread_stack_size(4 * 1024 * 1024);
+        let runtime = rt_builder
             .build()
             .expect("building the azurose-rt runtime");
 

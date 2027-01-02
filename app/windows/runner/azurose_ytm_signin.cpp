@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cwchar>
+#include <cwctype>
 #include <new>
 #include <string>
 #include <thread>
@@ -88,6 +89,7 @@ constexpr wchar_t kStartUrl[] =
     L"https://accounts.google.com/ServiceLogin?ltmpl=music&service=youtube"
     L"&hl=en&continue=https%3A%2F%2Fmusic.youtube.com%2F";
 constexpr wchar_t kMusicCookieUrl[] = L"https://music.youtube.com";
+constexpr UINT kMsgDeferredFinish = WM_APP + 0x41;
 
 std::atomic<uint64_t> g_profile_seq{1};
 
@@ -107,6 +109,19 @@ bool IsHttpsUrl(const wchar_t* uri) {
     }
   }
   return true;
+}
+
+bool IsAboutBlankUrl(const wchar_t* uri) {
+  if (uri == nullptr) {
+    return false;
+  }
+  constexpr wchar_t kTarget[] = L"about:blank";
+  for (size_t i = 0; i < 11; ++i) {
+    if (uri[i] == L'\0' || ToLowerAscii(uri[i]) != kTarget[i]) {
+      return false;
+    }
+  }
+  return uri[11] == L'\0';
 }
 
 std::wstring ExtractHttpsHost(const wchar_t* uri) {
@@ -263,19 +278,91 @@ bool EnsureWindowClassRegistered() {
   return registered;
 }
 
+bool HasNonWhitespace(LPCWSTR s) {
+  if (s == nullptr) {
+    return false;
+  }
+  for (LPCWSTR p = s; *p != L'\0'; ++p) {
+    if (!std::iswspace(static_cast<wint_t>(*p))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// STA UI-thread-only queue for closing a WebView2 controller outside its own
+// creation callback if the sign-in session already finished before the async
+// CreateCoreWebView2Controller completed.
+struct DeferredControllerClose {
+  UINT_PTR timer_id = 0;
+  ICoreWebView2Controller* controller = nullptr;
+  DeferredControllerClose* next = nullptr;
+};
+
+DeferredControllerClose* g_deferred_closes = nullptr;
+
+VOID CALLBACK DeferredCloseTimerProc(HWND, UINT, UINT_PTR id, DWORD) {
+  ::KillTimer(nullptr, id);
+  DeferredControllerClose** link = &g_deferred_closes;
+  while (*link != nullptr) {
+    DeferredControllerClose* node = *link;
+    if (node->timer_id == id) {
+      *link = node->next;
+      if (node->controller != nullptr) {
+        node->controller->Close();
+        node->controller->Release();
+      }
+      delete node;
+      return;
+    }
+    link = &node->next;
+  }
+}
+
+void ScheduleDeferredControllerClose(ICoreWebView2Controller* controller) {
+  if (controller == nullptr) {
+    return;
+  }
+  auto* node = new (std::nothrow) DeferredControllerClose{};
+  if (node == nullptr) {
+    return;
+  }
+  const UINT_PTR timer_id = ::SetTimer(nullptr, 0, 1, DeferredCloseTimerProc);
+  if (timer_id == 0) {
+    delete node;
+    return;
+  }
+  controller->AddRef();
+  node->timer_id = timer_id;
+  node->controller = controller;
+  node->next = g_deferred_closes;
+  g_deferred_closes = node;
+}
+
 #endif  // AZUROSE_HAS_WEBVIEW2
 
 }  // namespace
 
 struct AzuroseYtmSignIn::Session
     : public std::enable_shared_from_this<AzuroseYtmSignIn::Session> {
+  enum class OutcomeKind {
+    kNone,
+    kSuccess,
+    kCancel,
+    kError,
+  };
+
   AzuroseYtmSignIn* host = nullptr;
   HWND owner_hwnd = nullptr;
   HWND popup_hwnd = nullptr;
   std::wstring user_data_dir;
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result;
   bool finished = false;
+  bool finish_queued = false;
   bool capture_in_flight = false;
+  OutcomeKind outcome_kind = OutcomeKind::kNone;
+  std::string outcome_payload;
+  std::string outcome_error_code;
 
 #if defined(AZUROSE_HAS_WEBVIEW2) && AZUROSE_HAS_WEBVIEW2
   ICoreWebView2Environment* env = nullptr;
@@ -368,7 +455,7 @@ struct AzuroseYtmSignIn::Session
   }
 
   void MaybeCaptureForCurrentUrl() {
-    if (finished || capture_in_flight || webview == nullptr ||
+    if (finished || finish_queued || capture_in_flight || webview == nullptr ||
         webview2 == nullptr) {
       return;
     }
@@ -398,7 +485,8 @@ struct AzuroseYtmSignIn::Session
                             ICoreWebView2CookieList*>(
         [self](HRESULT hr, ICoreWebView2CookieList* list) -> HRESULT {
           self->capture_in_flight = false;
-          if (self->finished || FAILED(hr) || list == nullptr) {
+          if (self->finished || self->finish_queued || FAILED(hr) ||
+              list == nullptr) {
             return S_OK;
           }
           UINT32 count = 0;
@@ -419,9 +507,11 @@ struct AzuroseYtmSignIn::Session
             const HRESULT hr_val = cookie->get_Value(&raw_value);
             if (SUCCEEDED(hr_name) && SUCCEEDED(hr_val) &&
                 raw_name != nullptr && raw_value != nullptr) {
-              // RFC 6265 cookie names are case-sensitive (matches Android).
-              if (wcscmp(raw_name, L"SAPISID") == 0 ||
-                  wcscmp(raw_name, L"__Secure-3PAPISID") == 0) {
+              // RFC 6265 cookie names are case-sensitive (matches auth.rs).
+              if (HasNonWhitespace(raw_value) &&
+                  (wcscmp(raw_name, L"SAPISID") == 0 ||
+                   wcscmp(raw_name, L"__Secure-3PAPISID") == 0 ||
+                   wcscmp(raw_name, L"__Secure-1PAPISID") == 0)) {
                 has_auth = true;
               }
               std::string name = Utf8FromUtf16(raw_name);
@@ -445,7 +535,9 @@ struct AzuroseYtmSignIn::Session
           }
 
           if (has_auth && !cookie_header.empty()) {
-            self->FinishSuccess(std::move(cookie_header));
+            // Defer Close()/DestroyWindow() out of the WebView2 COM callback
+            // stack to avoid WebView2 re-entrancy crashes on teardown.
+            self->ScheduleSuccess(std::move(cookie_header));
           }
           return S_OK;
         });
@@ -469,24 +561,30 @@ struct AzuroseYtmSignIn::Session
     // Keep `Session` alive across any re-entrant DestroyWindow / DetachFromHost.
     auto self = raw->shared_from_this();
     switch (msg) {
+      case kMsgDeferredFinish:
+        self->CompleteFinishNow();
+        return 0;
       case WM_SIZE:
         self->ResizeController();
         return 0;
       case WM_KEYDOWN:
         if (wp == VK_ESCAPE) {
-          self->FinishCancel();
+          self->ScheduleCancel();
           return 0;
         }
         break;
       case WM_CLOSE:
-        self->FinishCancel();
+        self->ScheduleCancel();
         return 0;
       case WM_DESTROY:
         ::RemovePropW(hwnd, L"AzuroseYtmDispatch");
         ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         self->popup_hwnd = nullptr;
         if (!self->finished) {
-          self->FinishCancel();
+          if (!self->finish_queued) {
+            self->outcome_kind = OutcomeKind::kCancel;
+          }
+          self->CompleteFinishNow();
         }
         return 0;
     }
@@ -518,46 +616,89 @@ struct AzuroseYtmSignIn::Session
     }
   }
 
-  void FinishSuccess(std::string cookie_header) {
+  void ScheduleSuccess(std::string cookie_header) {
+    ScheduleFinish(OutcomeKind::kSuccess, {}, std::move(cookie_header));
+  }
+
+  void ScheduleCancel() { ScheduleFinish(OutcomeKind::kCancel); }
+
+  void ScheduleError(std::string code, std::string message) {
+    ScheduleFinish(OutcomeKind::kError, std::move(code), std::move(message));
+  }
+
+  void ScheduleFinish(OutcomeKind kind,
+                      std::string error_code = {},
+                      std::string payload = {}) {
+    auto keep_alive = shared_from_this();
+    if (finished || finish_queued) {
+      return;
+    }
+    finish_queued = true;
+    outcome_kind = kind;
+    outcome_error_code = std::move(error_code);
+    outcome_payload = std::move(payload);
+
+#if defined(AZUROSE_HAS_WEBVIEW2) && AZUROSE_HAS_WEBVIEW2
+    if (popup_hwnd != nullptr &&
+        ::PostMessageW(popup_hwnd, kMsgDeferredFinish, 0, 0) != 0) {
+      return;
+    }
+#endif
+    CompleteFinishNow();
+  }
+
+  void CompleteFinishNow() {
     auto keep_alive = shared_from_this();
     if (finished) {
       return;
     }
     finished = true;
+    finish_queued = true;
+    const OutcomeKind kind = outcome_kind;
+    std::string payload = std::move(outcome_payload);
+    std::string error_code = std::move(outcome_error_code);
     auto pending = std::move(result);
+    if (popup_hwnd != nullptr) {
+      ::ShowWindow(popup_hwnd, SW_HIDE);
+    }
     CleanupResources();
     DetachFromHost();
     if (pending) {
-      pending->Success(flutter::EncodableValue(std::move(cookie_header)));
+      switch (kind) {
+        case OutcomeKind::kSuccess:
+          pending->Success(flutter::EncodableValue(std::move(payload)));
+          break;
+        case OutcomeKind::kError:
+          pending->Error(error_code, payload);
+          break;
+        case OutcomeKind::kCancel:
+        case OutcomeKind::kNone:
+          pending->Success();
+          break;
+      }
     }
   }
 
-  void FinishCancel() {
-    auto keep_alive = shared_from_this();
+  void FinishCancelNow() {
     if (finished) {
       return;
     }
-    finished = true;
-    auto pending = std::move(result);
-    CleanupResources();
-    DetachFromHost();
-    if (pending) {
-      pending->Success();
-    }
+    outcome_kind = OutcomeKind::kCancel;
+    outcome_payload.clear();
+    outcome_error_code.clear();
+    CompleteFinishNow();
   }
 
-  void FinishError(const std::string& code, const std::string& message) {
-    auto keep_alive = shared_from_this();
+  void FinishErrorNow(const std::string& code, const std::string& message) {
     if (finished) {
       return;
     }
-    finished = true;
-    auto pending = std::move(result);
-    CleanupResources();
-    DetachFromHost();
-    if (pending) {
-      pending->Error(code, message);
+    if (!finish_queued) {
+      outcome_kind = OutcomeKind::kError;
+      outcome_error_code = code;
+      outcome_payload = message;
     }
+    CompleteFinishNow();
   }
 };
 
@@ -568,14 +709,15 @@ AzuroseYtmSignIn::~AzuroseYtmSignIn() { Cancel(); }
 void AzuroseYtmSignIn::Cancel() {
   if (active_session_) {
     auto session = active_session_;
-    session->FinishCancel();
+    session->FinishCancelNow();
   }
 }
 
 void AzuroseYtmSignIn::Start(
     std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
   if (active_session_ && !active_session_->finished) {
-    if (active_session_->popup_hwnd != nullptr) {
+    if (!active_session_->finish_queued &&
+        active_session_->popup_hwnd != nullptr) {
       ::ShowWindow(
           active_session_->popup_hwnd,
           ::IsIconic(active_session_->popup_hwnd) ? SW_RESTORE : SW_SHOW);
@@ -649,8 +791,8 @@ void AzuroseYtmSignIn::Start(
       WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, width, height, owner_hwnd_,
       nullptr, ::GetModuleHandleW(nullptr), session.get());
   if (popup == nullptr) {
-    session->FinishError("webview2_unavailable",
-                         "Could not create WebView2 sign-in window.");
+    session->FinishErrorNow("webview2_unavailable",
+                            "Could not create WebView2 sign-in window.");
     return;
   }
 
@@ -666,12 +808,12 @@ void AzuroseYtmSignIn::Start(
       ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT,
       ICoreWebView2Environment*>(
       [session](HRESULT env_hr, ICoreWebView2Environment* env) -> HRESULT {
-        if (session->finished) {
+        if (session->finished || session->finish_queued) {
           return S_OK;
         }
         if (FAILED(env_hr) || env == nullptr ||
             session->popup_hwnd == nullptr) {
-          session->FinishError(
+          session->ScheduleError(
               "webview2_unavailable",
               "Microsoft Edge WebView2 Runtime is unavailable.");
           return S_OK;
@@ -684,15 +826,22 @@ void AzuroseYtmSignIn::Start(
             ICoreWebView2Controller*>(
             [session](HRESULT ctrl_hr,
                       ICoreWebView2Controller* controller) -> HRESULT {
-              if (session->finished) {
+              if (session->finished || session->finish_queued) {
                 if (controller != nullptr) {
-                  controller->Close();
+                  if (!session->finished && session->controller == nullptr) {
+                    // `CompleteFinishNow()` is already queued and will close it
+                    // once this COM callback unwinds.
+                    controller->AddRef();
+                    session->controller = controller;
+                  } else {
+                    ScheduleDeferredControllerClose(controller);
+                  }
                 }
                 return S_OK;
               }
               if (FAILED(ctrl_hr) || controller == nullptr ||
                   session->popup_hwnd == nullptr) {
-                session->FinishError(
+                session->ScheduleError(
                     "webview2_unavailable",
                     "Could not create WebView2 sign-in controller.");
                 return S_OK;
@@ -704,8 +853,8 @@ void AzuroseYtmSignIn::Start(
 
               ICoreWebView2* wv = nullptr;
               if (FAILED(controller->get_CoreWebView2(&wv)) || wv == nullptr) {
-                session->FinishError("webview2_unavailable",
-                                     "Could not access WebView2 view.");
+                session->ScheduleError("webview2_unavailable",
+                                       "Could not access WebView2 view.");
                 return S_OK;
               }
               session->webview = wv;
@@ -725,14 +874,16 @@ void AzuroseYtmSignIn::Start(
                 settings->Release();
               }
 
-              // Block non-HTTPS top-level and subframe navigations (matching
-              // Android `isHttpsNavigable`).
-              auto make_https_guard = []() {
+              // Block non-HTTPS navigations. Subframes also permit about:blank
+              // because Google 2FA / YouTube Music session-sync uses hidden
+              // about:blank iframes during post-login redirects.
+              auto make_nav_guard = [](bool allow_about_blank) {
                 return MakeCallback<ICoreWebView2NavigationStartingEventHandler,
                                     ICoreWebView2*,
                                     ICoreWebView2NavigationStartingEventArgs*>(
-                    [](ICoreWebView2* /*sender*/,
-                       ICoreWebView2NavigationStartingEventArgs* args)
+                    [allow_about_blank](
+                        ICoreWebView2* /*sender*/,
+                        ICoreWebView2NavigationStartingEventArgs* args)
                         -> HRESULT {
                       if (args == nullptr) {
                         return S_OK;
@@ -740,7 +891,10 @@ void AzuroseYtmSignIn::Start(
                       LPWSTR raw_uri = nullptr;
                       if (SUCCEEDED(args->get_Uri(&raw_uri)) &&
                           raw_uri != nullptr) {
-                        if (!IsHttpsUrl(raw_uri)) {
+                        const bool allowed =
+                            IsHttpsUrl(raw_uri) ||
+                            (allow_about_blank && IsAboutBlankUrl(raw_uri));
+                        if (!allowed) {
                           args->put_Cancel(TRUE);
                         }
                         ::CoTaskMemFree(raw_uri);
@@ -749,7 +903,7 @@ void AzuroseYtmSignIn::Start(
                     });
               };
 
-              if (auto* nav_start_cb = make_https_guard()) {
+              if (auto* nav_start_cb = make_nav_guard(false)) {
                 if (SUCCEEDED(wv->add_NavigationStarting(
                         nav_start_cb, &session->nav_starting_token))) {
                   session->has_nav_starting = true;
@@ -757,7 +911,7 @@ void AzuroseYtmSignIn::Start(
                 nav_start_cb->Release();
               }
 
-              if (auto* frame_nav_cb = make_https_guard()) {
+              if (auto* frame_nav_cb = make_nav_guard(true)) {
                 if (SUCCEEDED(wv->add_FrameNavigationStarting(
                         frame_nav_cb, &session->frame_nav_starting_token))) {
                   session->has_frame_nav_starting = true;
@@ -834,30 +988,30 @@ void AzuroseYtmSignIn::Start(
             });
 
         if (ctrl_cb == nullptr) {
-          session->FinishError("webview2_unavailable",
-                               "Out of memory initializing WebView2.");
+          session->ScheduleError("webview2_unavailable",
+                                 "Out of memory initializing WebView2.");
           return S_OK;
         }
         const HRESULT create_hr =
             env->CreateCoreWebView2Controller(session->popup_hwnd, ctrl_cb);
         ctrl_cb->Release();
         if (FAILED(create_hr)) {
-          session->FinishError("webview2_unavailable",
-                               "CreateCoreWebView2Controller failed.");
+          session->ScheduleError("webview2_unavailable",
+                                 "CreateCoreWebView2Controller failed.");
         }
         return S_OK;
       });
 
   if (env_cb == nullptr) {
-    session->FinishError("webview2_unavailable",
-                         "Out of memory initializing WebView2.");
+    session->FinishErrorNow("webview2_unavailable",
+                            "Out of memory initializing WebView2.");
     return;
   }
   const HRESULT hr = ::CreateCoreWebView2EnvironmentWithOptions(
       nullptr, session->user_data_dir.c_str(), nullptr, env_cb);
   env_cb->Release();
   if (FAILED(hr)) {
-    session->FinishError(
+    session->FinishErrorNow(
         "webview2_unavailable",
         "Microsoft Edge WebView2 Runtime is not installed.");
   }

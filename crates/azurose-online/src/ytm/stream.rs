@@ -99,28 +99,40 @@ pub(crate) fn prewarm_tls_connections(signed_in: bool) -> bool {
         drop(guard);
         let _ = std::thread::Builder::new()
             .name("ytm-tls-prewarm".to_owned())
+            .stack_size(YTM_BG_THREAD_STACK_BYTES)
             .spawn(move || {
                 let agent = player_api_agent();
                 std::thread::scope(|scope| {
                     if signed_in {
-                        scope.spawn(|| {
+                        let _ = std::thread::Builder::new()
+                            .name("ytm-tls-music".to_owned())
+                            .stack_size(YTM_BG_THREAD_STACK_BYTES)
+                            .spawn_scoped(scope, || {
+                                let _ = agent
+                                    .head("https://music.youtube.com/generate_204")
+                                    .header("User-Agent", WEB_USER_AGENT)
+                                    .call();
+                            });
+                    }
+                    let _ = std::thread::Builder::new()
+                        .name("ytm-tls-www".to_owned())
+                        .stack_size(YTM_BG_THREAD_STACK_BYTES)
+                        .spawn_scoped(scope, || {
                             let _ = agent
-                                .head("https://music.youtube.com/generate_204")
-                                .header("User-Agent", WEB_USER_AGENT)
+                                .head("https://www.youtube.com/generate_204")
+                                .header("User-Agent", VISIONOS_UA)
                                 .call();
                         });
-                    }
-                    scope.spawn(|| {
-                        let _ = agent
-                            .head("https://www.youtube.com/generate_204")
-                            .header("User-Agent", VISIONOS_UA)
-                            .call();
-                    });
                 });
             });
         true
     }
 }
+
+/// Explicit OS stack size for background YTM pre-warm threads (`ureq`/`rustls` + JSON cache
+/// deserialization exceed Windows' default 1 MiB thread stack headroom).
+#[cfg(not(test))]
+const YTM_BG_THREAD_STACK_BYTES: usize = 4 * 1024 * 1024;
 
 /// Pre-warms the shared TLS pool and (when signed in) the embedded JS solver in the background.
 pub(crate) fn prewarm_player_connection(signed_in: bool) {
@@ -131,6 +143,7 @@ pub(crate) fn prewarm_player_connection(signed_in: bool) {
     if triggered && signed_in {
         let _ = std::thread::Builder::new()
             .name("ytm-solver-prewarm".to_owned())
+            .stack_size(YTM_BG_THREAD_STACK_BYTES)
             .spawn(move || {
                 let cancel = AtomicBool::new(false);
                 shared_resolver().warm_player(&cancel);

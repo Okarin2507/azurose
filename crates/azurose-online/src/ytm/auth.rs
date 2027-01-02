@@ -598,6 +598,7 @@ fn atomic_write_0600(path: &Path, bytes: &[u8]) -> Result<(), YtmError> {
         let mut f = create_private_file(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
+        drop(f);
         fs::rename(&tmp, path)?;
         set_private_permissions(path)?;
         Ok(())
