@@ -103,7 +103,7 @@ pub async fn color_preferences() -> Result<ColorPreferences, BridgeError> {
 /// that it re-reads [`color_preferences`] on `Settings::Saved` and takes the
 /// live seed from the engine's `AccentPaletteChanged` events (WP5.1).
 pub async fn startup_color_preferences() -> ColorPreferences {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if let Some((accent_from_cover, color_scheme)) = crate::preinit::cached_color_preferences() {
         return ColorPreferences {
             accent_from_cover,

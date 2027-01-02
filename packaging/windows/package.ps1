@@ -163,9 +163,11 @@ $StageAppDir = Join-Path $StageRoot $PortableFolderName
 
 try {
     New-Item -ItemType Directory -Force -Path $StageAppDir | Out-Null
-    Get-ChildItem -LiteralPath $BundleDir -Force | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination $StageAppDir -Recurse -Force
-    }
+    Get-ChildItem -LiteralPath $BundleDir -Force |
+        Where-Object { $_.PSIsContainer -or $_.Extension -notin @(".pdb", ".lib", ".exp", ".ilk") } |
+        ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $StageAppDir -Recurse -Force
+        }
 
     # Bundle app-local Visual C++ Runtime DLLs (D-34) so Azurose launches on clean Windows installs
     # without requiring a separate VC++ Redistributable installation.

@@ -66,9 +66,10 @@ thread_local! {
     static TRAY_CTX: RefCell<Option<ThreadTrayContext>> = const { RefCell::new(None) };
 }
 
-/// Owns the dedicated Win32 tray window thread.
+/// Owns the dedicated Win32 tray window thread (spawned lazily when tray is enabled).
 pub(crate) struct TrayService {
     shared: Arc<Mutex<SharedTrayState>>,
+    events: PlatformEventSender,
     hwnd_raw: Arc<Mutex<isize>>,
     shutdown_requested: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -81,13 +82,28 @@ impl TrayService {
             title: "Azurose".to_owned(),
             toggles: TrayToggles::default(),
         }));
-        let hwnd_raw = Arc::new(Mutex::new(0isize));
-        let shutdown_requested = Arc::new(AtomicBool::new(false));
-        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+        let mut service = Self {
+            shared,
+            events,
+            hwnd_raw: Arc::new(Mutex::new(0isize)),
+            shutdown_requested: Arc::new(AtomicBool::new(false)),
+            thread: None,
+        };
+        if enabled {
+            service.ensure_started();
+        }
+        service
+    }
 
-        let shared_bg = Arc::clone(&shared);
-        let hwnd_bg = Arc::clone(&hwnd_raw);
-        let shutdown_bg = Arc::clone(&shutdown_requested);
+    fn ensure_started(&mut self) {
+        if self.thread.is_some() || self.shutdown_requested.load(Ordering::SeqCst) {
+            return;
+        }
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+        let shared_bg = Arc::clone(&self.shared);
+        let hwnd_bg = Arc::clone(&self.hwnd_raw);
+        let shutdown_bg = Arc::clone(&self.shutdown_requested);
+        let events = self.events.clone();
         let thread = thread::Builder::new()
             .name("azurose-win-tray".to_owned())
             .spawn(move || run_tray_thread(shared_bg, hwnd_bg, shutdown_bg, events, ready_tx))
@@ -96,12 +112,7 @@ impl TrayService {
         if thread.is_some() {
             let _ = ready_rx.recv_timeout(std::time::Duration::from_millis(500));
         }
-        Self {
-            shared,
-            hwnd_raw,
-            shutdown_requested,
-            thread,
-        }
+        self.thread = thread;
     }
 
     pub(crate) fn set_title(&self, title: String) {
@@ -118,9 +129,13 @@ impl TrayService {
         self.post(WM_TRAY_SYNC);
     }
 
-    pub(crate) fn set_enabled(&self, enabled: bool) {
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
         if let Ok(mut s) = self.shared.lock() {
             s.enabled = enabled;
+        }
+        if enabled && self.thread.is_none() {
+            self.ensure_started();
+            return;
         }
         self.post(WM_TRAY_SYNC);
     }

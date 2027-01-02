@@ -20,6 +20,13 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# Strip unreferenced functions/data and fold identical COMDATs in Release builds
+# (mirrors Linux -ffunction-sections/-Wl,--gc-sections and iOS DEAD_CODE_STRIPPING).
+if(MSVC)
+  target_compile_options(${BINARY_NAME} PRIVATE $<$<CONFIG:Release>:/Gy /Gw>)
+  target_link_options(${BINARY_NAME} PRIVATE $<$<CONFIG:Release>:/OPT:REF /OPT:ICF>)
+endif()
+
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")

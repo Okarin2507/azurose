@@ -256,7 +256,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          flutter build windows --release
+          flutter build windows --release --split-debug-info=build/debug-info
 
       - name: Cache pinned libmpv-2.dll archive
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

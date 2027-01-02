@@ -78,28 +78,54 @@ struct WriterState {
 
 /// Coalesced background worker for `IAudioEndpointVolume` writes and reads, keeping a single
 /// COM MTA apartment and cached endpoint interface instead of re-initializing COM per tick.
+/// The worker thread is spawned lazily on the first `set_endpoint(Some(_))` call so Shared
+/// WASAPI playback pays zero extra thread or COM overhead.
 pub(super) struct EndpointHwWriter {
     state: Arc<(Mutex<WriterState>, Condvar)>,
     generation: Arc<AtomicU64>,
     last_write: Arc<Mutex<Option<Instant>>>,
     vol_failed: Arc<AtomicBool>,
     mute_failed: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl EndpointHwWriter {
     pub(super) fn new() -> Self {
-        let state = Arc::new((Mutex::new(WriterState::default()), Condvar::new()));
-        let generation = Arc::new(AtomicU64::new(0));
-        let last_write = Arc::new(Mutex::new(None));
-        let vol_failed = Arc::new(AtomicBool::new(false));
-        let mute_failed = Arc::new(AtomicBool::new(false));
-        let st = Arc::clone(&state);
-        let gen_bg = Arc::clone(&generation);
-        let lw_bg = Arc::clone(&last_write);
-        let vf_bg = Arc::clone(&vol_failed);
-        let mf_bg = Arc::clone(&mute_failed);
-        let thread = std::thread::Builder::new()
+        Self {
+            state: Arc::new((Mutex::new(WriterState::default()), Condvar::new())),
+            generation: Arc::new(AtomicU64::new(0)),
+            last_write: Arc::new(Mutex::new(None)),
+            vol_failed: Arc::new(AtomicBool::new(false)),
+            mute_failed: Arc::new(AtomicBool::new(false)),
+            thread: Mutex::new(None),
+        }
+    }
+
+    fn has_thread(&self) -> bool {
+        self.thread
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some()
+    }
+
+    fn ensure_started(&self) {
+        let mut slot = self.thread.lock().unwrap_or_else(|p| p.into_inner());
+        if slot.is_some() {
+            return;
+        }
+        {
+            let (lock, _) = &*self.state;
+            let guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+            if guard.shutdown {
+                return;
+            }
+        }
+        let st = Arc::clone(&self.state);
+        let gen_bg = Arc::clone(&self.generation);
+        let lw_bg = Arc::clone(&self.last_write);
+        let vf_bg = Arc::clone(&self.vol_failed);
+        let mf_bg = Arc::clone(&self.mute_failed);
+        *slot = std::thread::Builder::new()
             .name("azurose-wasapi-vol".to_owned())
             .spawn(move || {
                 let _com = match ComGuard::init() {
@@ -217,19 +243,14 @@ impl EndpointHwWriter {
                 }
             })
             .ok();
-        Self {
-            state,
-            generation,
-            last_write,
-            vol_failed,
-            mute_failed,
-            thread,
-        }
     }
 
     pub(super) fn set_endpoint(&self, endpoint_id: Option<String>) {
         self.vol_failed.store(false, Ordering::Release);
         self.mute_failed.store(false, Ordering::Release);
+        if endpoint_id.is_some() {
+            self.ensure_started();
+        }
         let (lock, cv) = &*self.state;
         let mut guard = lock.lock().unwrap_or_else(|p| p.into_inner());
         guard.endpoint_id = endpoint_id;
@@ -276,7 +297,7 @@ impl EndpointHwWriter {
     }
 
     pub(super) async fn read_state(&self) -> (Option<f64>, Option<bool>) {
-        if self.thread.is_none() {
+        if !self.has_thread() {
             return (None, None);
         }
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -297,7 +318,7 @@ impl EndpointHwWriter {
     }
 
     pub(super) async fn flush_timeout(&self, timeout: Duration) {
-        if self.thread.is_none() {
+        if !self.has_thread() {
             return;
         }
         let state = Arc::clone(&self.state);
@@ -334,7 +355,8 @@ impl Drop for EndpointHwWriter {
             }
             cv.notify_all();
         }
-        if let Some(thread) = self.thread.take() {
+        let thread = self.thread.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(thread) = thread {
             let _ = thread.join();
         }
     }
