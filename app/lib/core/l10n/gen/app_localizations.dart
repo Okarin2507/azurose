@@ -6127,6 +6127,246 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{custom} custom · {smart} smart'**
   String playlistsCounts(int custom, int smart);
+
+  /// Engine notice when a library scan fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Library scan failed'**
+  String get noticeScanFailed;
+
+  /// Engine notice when a second scan or ReplayGain run is requested while one is running.
+  ///
+  /// In en, this message translates to:
+  /// **'A scan is already in progress'**
+  String get noticeScanInProgress;
+
+  /// Engine notice for a general library operation failure.
+  ///
+  /// In en, this message translates to:
+  /// **'Library error'**
+  String get noticeLibraryError;
+
+  /// Engine notice when ReplayGain scanning completes with newly tagged tracks.
+  ///
+  /// In en, this message translates to:
+  /// **'ReplayGain complete · {tagged} tagged'**
+  String noticeReplayGainFinished(int tagged);
+
+  /// Engine notice when ReplayGain completes with nothing new to tag.
+  ///
+  /// In en, this message translates to:
+  /// **'ReplayGain complete · all tracks up to date'**
+  String get noticeReplayGainUpToDate;
+
+  /// Engine notice when a manual ReplayGain scan is cancelled before tagging any track.
+  ///
+  /// In en, this message translates to:
+  /// **'ReplayGain cancelled'**
+  String get noticeReplayGainCancelled;
+
+  /// Engine notice when a manual ReplayGain scan is cancelled after tagging some tracks.
+  ///
+  /// In en, this message translates to:
+  /// **'ReplayGain cancelled · {tagged} tagged, changes kept'**
+  String noticeReplayGainCancelledPartial(int tagged);
+
+  /// Engine notice when ReplayGain scanning fails.
+  ///
+  /// In en, this message translates to:
+  /// **'ReplayGain scan failed'**
+  String get noticeReplayGainFailed;
+
+  /// Engine notice when the ReplayGain decoder feature is disabled.
+  ///
+  /// In en, this message translates to:
+  /// **'ReplayGain scanner is not available in this build'**
+  String get noticeReplayGainNotAvailable;
+
+  /// Engine notice when ReplayGain finds no eligible tracks.
+  ///
+  /// In en, this message translates to:
+  /// **'No tracks available for ReplayGain'**
+  String get noticeReplayGainEmpty;
+
+  /// Engine notice when the requested ReplayGain album no longer exists.
+  ///
+  /// In en, this message translates to:
+  /// **'Album not found for ReplayGain'**
+  String get noticeReplayGainAlbumNotFound;
+
+  /// Engine notice when saving lyrics fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save lyrics'**
+  String get noticeLyricsNotSaved;
+
+  /// Engine notice when batch lyrics fetching completes.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics batch complete · {saved} saved'**
+  String noticeLyricsBatchFinished(int saved);
+
+  /// Engine notice when batch lyrics fetching is cancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics batch cancelled'**
+  String get noticeLyricsBatchCancelled;
+
+  /// Engine notice when a custom cover is applied.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover updated'**
+  String get noticeCoverSet;
+
+  /// Engine notice when setting or removing a cover fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t update cover'**
+  String get noticeCoverFailed;
+
+  /// Engine notice when a custom artist picture is set.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist picture updated'**
+  String get noticeArtistPictureSet;
+
+  /// Engine notice when a custom artist picture is removed.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist picture reset'**
+  String get noticeArtistPictureReset;
+
+  /// Engine notice when an online artist picture refresh succeeds.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist picture refreshed'**
+  String get noticeArtistPictureRefreshed;
+
+  /// Engine notice when online artist picture lookup finds no image.
+  ///
+  /// In en, this message translates to:
+  /// **'No artist picture found'**
+  String get noticeArtistPictureNotFound;
+
+  /// Engine notice when artist picture lookup or write fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t update artist picture'**
+  String get noticeArtistPictureFailed;
+
+  /// Engine notice when cached artist pictures are cleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Artist pictures cache cleared'**
+  String get noticeArtistPicturesCleared;
+
+  /// Engine notice when a backup archive export finishes.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup exported'**
+  String get noticeBackupExported;
+
+  /// Engine notice when a playlist export finishes.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist exported'**
+  String get noticePlaylistExported;
+
+  /// Engine notice when a backup, playlist, or history export fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Export failed'**
+  String get noticeExportFailed;
+
+  /// Engine notice when a backup archive import finishes.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup imported'**
+  String get noticeBackupImported;
+
+  /// Engine notice when a playlist is imported from M3U8 or a link.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported “{name}”'**
+  String noticePlaylistImported(String name);
+
+  /// Fallback engine notice when a playlist import finishes without a playlist name.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist imported'**
+  String get noticePlaylistImportedGeneric;
+
+  /// Engine notice when a backup or playlist import fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Import failed'**
+  String get noticeImportFailed;
+
+  /// Engine notice when an imported archive or playlist contains no usable items.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to import from that file'**
+  String get noticeImportEmpty;
+
+  /// Engine notice when a second import is triggered while one is still active.
+  ///
+  /// In en, this message translates to:
+  /// **'Another import is already running'**
+  String get noticeImportInProgress;
+
+  /// Engine notice when the active audio output device disappears.
+  ///
+  /// In en, this message translates to:
+  /// **'Output device “{device}” disconnected'**
+  String noticeOutputDeviceLost(String device);
+
+  /// Fallback engine notice when the active audio output device disappears without a name.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio output device disconnected'**
+  String get noticeOutputDeviceLostGeneric;
+
+  /// Engine notice when switching audio output devices fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t switch audio output'**
+  String get noticeOutputSwitchFailed;
+
+  /// Engine notice when the audio backend reports an error.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio engine error'**
+  String get noticeAudioEngineFailed;
+
+  /// Engine notice when crossfade setup fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t apply crossfade'**
+  String get noticeCrossfadeFailed;
+
+  /// Engine notice when software volume adjustment is unavailable in direct output mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume is controlled by the DAC in bit-perfect mode'**
+  String get noticeDirectVolumeLocked;
+
+  /// Engine notice when listening history import finishes.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {added} listens'**
+  String noticeListensImported(int added);
+
+  /// Engine notice when listening history export finishes.
+  ///
+  /// In en, this message translates to:
+  /// **'Exported {count} listens'**
+  String noticeListensExported(int count);
+
+  /// Engine notice when listening history import fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t import listening history'**
+  String get noticeListensImportFailed;
 }
 
 class _AppLocalizationsDelegate

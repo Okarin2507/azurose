@@ -350,12 +350,10 @@ class DesktopPlayerBar extends ConsumerWidget {
           if (medium)
             PlayerOverflowMenu(
               queue: queue,
-              muted: audioState.muted,
               narrow: narrow,
               onQueue: onQueuePressed,
               onShuffle: () => controller.toggleShuffle().ignore(),
               onRepeat: () => controller.cycleRepeat().ignore(),
-              onMute: () => controller.toggleMute().ignore(),
               onLyrics: onLyricsPressed,
               onAddToPlaylist: canModifyLocal ? showPlaylistPicker : null,
               onAudio: () => showAudioPanel(context),

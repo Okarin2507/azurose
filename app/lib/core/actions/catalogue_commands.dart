@@ -349,7 +349,8 @@ final class CatalogueCommands {
   );
 
   /// Exports one playlist as M3U8 (`Playlists::ExportPlaylistM3u8`).
-  Future<void> exportPlaylistM3u8({
+  /// Returns false when the bridge call fails before reaching the engine.
+  Future<bool> exportPlaylistM3u8({
     required PlaylistExportKind kind,
     int? playlistId,
     required String dest,
@@ -363,7 +364,8 @@ final class CatalogueCommands {
   );
 
   /// Exports one custom playlist as a ZIP (`Playlists::ExportPlaylistZip`).
-  Future<void> exportPlaylistZip({
+  /// Returns false when the bridge call fails before reaching the engine.
+  Future<bool> exportPlaylistZip({
     required int playlistId,
     required String dest,
   }) => _guard(

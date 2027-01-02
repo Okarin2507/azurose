@@ -45,13 +45,16 @@ class HistorySection extends ConsumerWidget {
     final BackgroundJobsController jobs = ref.read(
       backgroundJobsProvider.notifier,
     );
-    jobs.start(
-      id: BackgroundJobIds.listenImport,
-      title: l10n.statsImporting(_basename(paths.first)),
-    );
+    final bool alreadyRunning = jobs.isActive(BackgroundJobIds.listenImport);
+    if (!alreadyRunning) {
+      jobs.start(
+        id: BackgroundJobIds.listenImport,
+        title: l10n.statsImporting(_basename(paths.first)),
+      );
+    }
     await runSettingsSave(context, () async {
       final bool ok = await actions.importHistory(paths);
-      if (!ok) {
+      if (!ok && !alreadyRunning) {
         jobs.finish(BackgroundJobIds.listenImport);
       }
       return ok;

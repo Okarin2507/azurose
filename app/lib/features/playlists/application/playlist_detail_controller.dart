@@ -137,7 +137,7 @@ final class PlaylistDetailActions {
         );
     // The portal granted this exact path; never rewrite it (a sandboxed
     // document URI loses its grant when the string changes).
-    await _commands.exportPlaylistM3u8(
+    final bool ok = await _commands.exportPlaylistM3u8(
       kind: switch (playlist.kind) {
         PlaylistDetailKind.liked => PlaylistExportKind.liked,
         PlaylistDetailKind.custom => PlaylistExportKind.custom,
@@ -146,6 +146,14 @@ final class PlaylistDetailActions {
       playlistId: playlist.id,
       dest: dest,
     );
+    if (!ok) {
+      _ref
+          .read(backgroundJobsProvider.notifier)
+          .finish(BackgroundJobIds.playlistExport);
+      _ref
+          .read(actionSnackBarProvider)
+          .show(SnackMessage(text: l10n.noticeExportFailed, isError: true));
+    }
   }
 
   /// Picks a destination and exports a custom playlist as a ZIP.
@@ -175,7 +183,18 @@ final class PlaylistDetailActions {
           title: l10n.actionExportZip,
           detail: name,
         );
-    await _commands.exportPlaylistZip(playlistId: playlist.id!, dest: dest);
+    final bool ok = await _commands.exportPlaylistZip(
+      playlistId: playlist.id!,
+      dest: dest,
+    );
+    if (!ok) {
+      _ref
+          .read(backgroundJobsProvider.notifier)
+          .finish(BackgroundJobIds.playlistExport);
+      _ref
+          .read(actionSnackBarProvider)
+          .show(SnackMessage(text: l10n.noticeExportFailed, isError: true));
+    }
   }
 
   static final RegExp _unsafeFileChars = RegExp(r'[<>:"/\\|?*\x00-\x1F]');

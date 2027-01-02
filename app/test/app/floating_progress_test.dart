@@ -1,8 +1,12 @@
 import 'package:azurose/app/shell/background_jobs_banner.dart';
+import 'package:azurose/app/shell/notice_localizer.dart';
 import 'package:azurose/app/shell/scan_banner.dart';
+import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
+import 'package:azurose/core/l10n/gen/app_localizations_en.dart';
+import 'package:azurose/core/l10n/gen/app_localizations_vi.dart';
 import 'package:azurose/core/state/background_jobs_controller.dart';
 import 'package:azurose/core/state/projection.dart';
 import 'package:azurose_ui/azurose_ui.dart';
@@ -11,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_bridge.dart';
+import '../support/pump_app.dart';
 
 void main() {
   Widget wrap(FakeBridge bridge, Widget child) => ProviderScope(
@@ -123,4 +128,169 @@ void main() {
     await tester.pump();
     expect(find.byType(StatusBannerCard), findsNothing);
   });
+
+  test(
+    'localizeEngineNotice localizes coded notices and suppresses silent ones',
+    () {
+      final AppLocalizations en = AppLocalizationsEn();
+      final AppLocalizations vi = AppLocalizationsVi();
+
+      expect(
+        localizeEngineNotice(
+          const Notice(
+            level: NoticeLevel.error,
+            text: 'Tag save failed',
+            code: NoticeCode.tagsSaveFailed,
+          ),
+          en,
+        ),
+        isNull,
+      );
+      expect(
+        localizeEngineNotice(
+          const Notice(
+            level: NoticeLevel.success,
+            text: 'Lyrics saved',
+            code: NoticeCode.lyricsSaved,
+          ),
+          en,
+        ),
+        isNull,
+      );
+      expect(
+        localizeEngineNotice(
+          const Notice(
+            level: NoticeLevel.info,
+            text: 'ReplayGain cancelled',
+            code: NoticeCode.replayGainCancelled,
+            params: <NoticeParam>[NoticeParam(key: 'tagged', value: '0')],
+          ),
+          vi,
+        ),
+        vi.noticeReplayGainCancelled,
+      );
+      expect(
+        localizeEngineNotice(
+          const Notice(
+            level: NoticeLevel.success,
+            text: 'Imported Road Trip',
+            code: NoticeCode.playlistImported,
+            params: <NoticeParam>[NoticeParam(key: 'name', value: 'Road Trip')],
+          ),
+          vi,
+        ),
+        vi.noticePlaylistImported('Road Trip'),
+      );
+    },
+  );
+
+  testWidgets(
+    'AppSnackBarHost forwards localized notices, suppresses silent codes, and clears jobs',
+    (WidgetTester tester) async {
+      final FakeBridge bridge = await pumpApp(
+        tester,
+        size: const Size(1280, 800),
+      );
+      final ProviderContainer container = containerOf(tester);
+
+      // Silent notices never show a toast.
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 2,
+          notice: Notice(
+            level: NoticeLevel.error,
+            text: 'Tag save failed',
+            code: NoticeCode.tagsSaveFailed,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(container.read(actionSnackBarProvider).current.value, isNull);
+
+      // Backup export completion clears the floating job and shows a localized toast.
+      container
+          .read(backgroundJobsProvider.notifier)
+          .start(id: BackgroundJobIds.backupExport, title: 'Exporting backup…');
+      await tester.pump();
+      expect(
+        container
+            .read(backgroundJobsProvider.notifier)
+            .isActive(BackgroundJobIds.backupExport),
+        isTrue,
+      );
+
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 3,
+          notice: Notice(
+            level: NoticeLevel.success,
+            text: 'Backup exported',
+            code: NoticeCode.backupExported,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        container
+            .read(backgroundJobsProvider.notifier)
+            .isActive(BackgroundJobIds.backupExport),
+        isFalse,
+      );
+      expect(
+        container.read(actionSnackBarProvider).current.value?.text,
+        'Backup exported',
+      );
+
+      // A busy import warning keeps the active listenImport job visible.
+      container
+          .read(backgroundJobsProvider.notifier)
+          .start(id: BackgroundJobIds.listenImport, title: 'Importing a.json…');
+      await tester.pump();
+
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 4,
+          notice: Notice(
+            level: NoticeLevel.warn,
+            text: 'Listens import busy',
+            code: NoticeCode.importInProgress,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        container
+            .read(backgroundJobsProvider.notifier)
+            .isActive(BackgroundJobIds.listenImport),
+        isTrue,
+      );
+      expect(
+        container.read(actionSnackBarProvider).current.value?.text,
+        'Another import is already running',
+      );
+
+      bridge.emit(
+        const ProjectionEvent(
+          seq: 5,
+          notice: Notice(
+            level: NoticeLevel.success,
+            text: 'Imported 12 listens',
+            code: NoticeCode.listensImported,
+            params: <NoticeParam>[NoticeParam(key: 'added', value: '12')],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        container
+            .read(backgroundJobsProvider.notifier)
+            .isActive(BackgroundJobIds.listenImport),
+        isFalse,
+      );
+      expect(
+        container.read(actionSnackBarProvider).current.value?.text,
+        'Imported 12 listens',
+      );
+    },
+  );
 }

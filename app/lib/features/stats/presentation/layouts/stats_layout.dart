@@ -99,13 +99,18 @@ class _StatsLayoutState extends ConsumerState<StatsLayout>
     final BackgroundJobsController jobs = ref.read(
       backgroundJobsProvider.notifier,
     );
-    jobs.start(
-      id: BackgroundJobIds.listenImport,
-      title: l10n.statsImporting(_basename(paths.first)),
-    );
+    final bool alreadyRunning = jobs.isActive(BackgroundJobIds.listenImport);
+    if (!alreadyRunning) {
+      jobs.start(
+        id: BackgroundJobIds.listenImport,
+        title: l10n.statsImporting(_basename(paths.first)),
+      );
+    }
     final bool ok = await _controller.importHistory(paths);
     if (!ok) {
-      jobs.finish(BackgroundJobIds.listenImport);
+      if (!alreadyRunning) {
+        jobs.finish(BackgroundJobIds.listenImport);
+      }
       if (mounted) {
         _snack(l10n.statsActionFailed, isError: true);
       }

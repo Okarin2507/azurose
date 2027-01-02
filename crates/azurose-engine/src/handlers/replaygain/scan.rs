@@ -58,14 +58,19 @@ pub(crate) fn format_replaygain_notice(
     missing_warned: bool,
 ) -> Option<(NoticeKind, String, NoticeCode, Vec<NoticeParam>)> {
     if outcome.cancelled {
-        // A manual cancel keeps the batches already written: report them as the partial outcome.
-        return (outcome.kind == ReplayGainKind::Manual && outcome.tagged_tracks > 0).then(|| {
-            (
-                NoticeKind::Info,
+        // Manual cancel always confirms cancellation; any batches already written stay on disk.
+        return (outcome.kind == ReplayGainKind::Manual).then(|| {
+            let text = if outcome.tagged_tracks > 0 {
                 format!(
                     "ReplayGain cancelled · {} tagged, changes kept",
                     outcome.tagged_tracks
-                ),
+                )
+            } else {
+                "ReplayGain cancelled".to_owned()
+            };
+            (
+                NoticeKind::Info,
+                text,
                 NoticeCode::ReplayGainCancelled,
                 vec![NoticeParam::new("tagged", outcome.tagged_tracks.to_string())],
             )

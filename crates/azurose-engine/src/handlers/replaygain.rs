@@ -509,10 +509,11 @@ impl Coordinator {
         self.replaygain.cancel = None;
         self.replaygain.msg_rx = None;
         self.replaygain.active_paths.clear();
-        let cancelled = done.as_ref().is_some_and(|o| o.cancelled);
-        self.emit(EventKind::Library(event::library::Event::ScanFinished {
-            cancelled,
-        }));
+        if let Some(outcome) = done.as_ref().filter(|o| o.kind == ReplayGainKind::Manual) {
+            self.emit(EventKind::Library(event::library::Event::ScanFinished {
+                cancelled: outcome.cancelled,
+            }));
+        }
 
         if let Some(outcome) = done {
             let now = Instant::now();

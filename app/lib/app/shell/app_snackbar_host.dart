@@ -14,11 +14,13 @@ library;
 
 import 'package:azurose/app/router.dart';
 import 'package:azurose/app/shell/background_jobs_banner.dart';
+import 'package:azurose/app/shell/notice_localizer.dart';
 import 'package:azurose/app/shell/scan_banner.dart';
 import 'package:azurose/app/shell/supporting_pane_controller.dart';
 import 'package:azurose/core/actions/snackbar_host.dart';
 import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
+import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose/core/platform/capabilities.dart';
 import 'package:azurose/core/state/background_jobs_controller.dart';
 import 'package:azurose/core/state/projection.dart';
@@ -30,18 +32,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
-/// Notice codes that already have a dedicated banner or UI snackbar and should
-/// not duplicate a second toast in [ActionSnackBarHost].
-const Set<NoticeCode> _silentNoticeCodes = <NoticeCode>{
-  NoticeCode.playbackFailed,
-  NoticeCode.scanFinished,
-  NoticeCode.scanCancelled,
-  NoticeCode.replayGainStarted,
-  NoticeCode.missingTracks,
-  NoticeCode.tracksQueued,
-  NoticeCode.playlistDeleted,
-};
 
 /// Hosts [ActionSnackBarHost] once for the whole app.
 class AppSnackBarHost extends ConsumerStatefulWidget {
@@ -116,18 +106,21 @@ class _AppSnackBarHostState extends ConsumerState<AppSnackBarHost> {
       default:
         break;
     }
-    final String text = notice.text.trim();
-    if (text.isEmpty) {
+    if (!mounted) {
       return;
     }
-    if (notice.code != null && _silentNoticeCodes.contains(notice.code)) {
+    final String? localized = localizeEngineNotice(
+      notice,
+      AppLocalizations.of(context),
+    );
+    if (localized == null || localized.isEmpty) {
       return;
     }
     ref
         .read(actionSnackBarProvider)
         .show(
           SnackMessage(
-            text: text,
+            text: localized,
             isError:
                 notice.level == NoticeLevel.error ||
                 notice.level == NoticeLevel.warn,
@@ -214,10 +207,21 @@ class _AppSnackBarHostState extends ConsumerState<AppSnackBarHost> {
       ),
     );
     final List<Widget> notices = <Widget>[
-      if (showMissing) MissingTracksBanner(navigatorKey: appNavigatorKey),
-      if (showLyricsBatch) LyricsBatchBanner(navigatorKey: appNavigatorKey),
-      if (showBackgroundJobs) const BackgroundJobsBanner(),
-      if (showScan) const ScanBanner(),
+      if (showMissing)
+        MissingTracksBanner(
+          key: const ValueKey<String>('floating-missing-tracks'),
+          navigatorKey: appNavigatorKey,
+        ),
+      if (showLyricsBatch)
+        LyricsBatchBanner(
+          key: const ValueKey<String>('floating-lyrics-batch'),
+          navigatorKey: appNavigatorKey,
+        ),
+      if (showBackgroundJobs)
+        const BackgroundJobsBanner(
+          key: ValueKey<String>('floating-background-jobs'),
+        ),
+      if (showScan) const ScanBanner(key: ValueKey<String>('floating-scan')),
     ];
     return ActionSnackBarHost(
       bottomInset: bottomInset,

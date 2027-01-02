@@ -3565,4 +3565,142 @@ class AppLocalizationsEn extends AppLocalizations {
   String playlistsCounts(int custom, int smart) {
     return '$custom custom · $smart smart';
   }
+
+  @override
+  String get noticeScanFailed => 'Library scan failed';
+
+  @override
+  String get noticeScanInProgress => 'A scan is already in progress';
+
+  @override
+  String get noticeLibraryError => 'Library error';
+
+  @override
+  String noticeReplayGainFinished(int tagged) {
+    return 'ReplayGain complete · $tagged tagged';
+  }
+
+  @override
+  String get noticeReplayGainUpToDate =>
+      'ReplayGain complete · all tracks up to date';
+
+  @override
+  String get noticeReplayGainCancelled => 'ReplayGain cancelled';
+
+  @override
+  String noticeReplayGainCancelledPartial(int tagged) {
+    return 'ReplayGain cancelled · $tagged tagged, changes kept';
+  }
+
+  @override
+  String get noticeReplayGainFailed => 'ReplayGain scan failed';
+
+  @override
+  String get noticeReplayGainNotAvailable =>
+      'ReplayGain scanner is not available in this build';
+
+  @override
+  String get noticeReplayGainEmpty => 'No tracks available for ReplayGain';
+
+  @override
+  String get noticeReplayGainAlbumNotFound => 'Album not found for ReplayGain';
+
+  @override
+  String get noticeLyricsNotSaved => 'Couldn\'t save lyrics';
+
+  @override
+  String noticeLyricsBatchFinished(int saved) {
+    return 'Lyrics batch complete · $saved saved';
+  }
+
+  @override
+  String get noticeLyricsBatchCancelled => 'Lyrics batch cancelled';
+
+  @override
+  String get noticeCoverSet => 'Cover updated';
+
+  @override
+  String get noticeCoverFailed => 'Couldn\'t update cover';
+
+  @override
+  String get noticeArtistPictureSet => 'Artist picture updated';
+
+  @override
+  String get noticeArtistPictureReset => 'Artist picture reset';
+
+  @override
+  String get noticeArtistPictureRefreshed => 'Artist picture refreshed';
+
+  @override
+  String get noticeArtistPictureNotFound => 'No artist picture found';
+
+  @override
+  String get noticeArtistPictureFailed => 'Couldn\'t update artist picture';
+
+  @override
+  String get noticeArtistPicturesCleared => 'Artist pictures cache cleared';
+
+  @override
+  String get noticeBackupExported => 'Backup exported';
+
+  @override
+  String get noticePlaylistExported => 'Playlist exported';
+
+  @override
+  String get noticeExportFailed => 'Export failed';
+
+  @override
+  String get noticeBackupImported => 'Backup imported';
+
+  @override
+  String noticePlaylistImported(String name) {
+    return 'Imported “$name”';
+  }
+
+  @override
+  String get noticePlaylistImportedGeneric => 'Playlist imported';
+
+  @override
+  String get noticeImportFailed => 'Import failed';
+
+  @override
+  String get noticeImportEmpty => 'Nothing to import from that file';
+
+  @override
+  String get noticeImportInProgress => 'Another import is already running';
+
+  @override
+  String noticeOutputDeviceLost(String device) {
+    return 'Output device “$device” disconnected';
+  }
+
+  @override
+  String get noticeOutputDeviceLostGeneric =>
+      'Audio output device disconnected';
+
+  @override
+  String get noticeOutputSwitchFailed => 'Couldn\'t switch audio output';
+
+  @override
+  String get noticeAudioEngineFailed => 'Audio engine error';
+
+  @override
+  String get noticeCrossfadeFailed => 'Couldn\'t apply crossfade';
+
+  @override
+  String get noticeDirectVolumeLocked =>
+      'Volume is controlled by the DAC in bit-perfect mode';
+
+  @override
+  String noticeListensImported(int added) {
+    return 'Imported $added listens';
+  }
+
+  @override
+  String noticeListensExported(int count) {
+    return 'Exported $count listens';
+  }
+
+  @override
+  String get noticeListensImportFailed => 'Couldn\'t import listening history';
 }

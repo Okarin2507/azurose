@@ -1,6 +1,6 @@
 /// The artist detail hero header (UX_SPEC §4.3 S4, iced 1.0 detail
 /// proportions): circular artist picture, name, album/track counts, and the
-/// Play / Shuffle / Change picture / refresh / overflow actions.
+/// Play / Shuffle / overflow actions (picture actions live in the menu).
 ///
 /// Dumb: labels and callbacks arrive from the section; the picture path is
 /// already resolved (live event wins over the query, GAP-B3). The cover
@@ -20,8 +20,6 @@ class ArtistDetailHeader extends StatelessWidget {
     required this.trackCount,
     required this.onPlay,
     required this.onShuffle,
-    required this.onRefreshPicture,
-    this.onChangePicture,
     this.picturePath,
     this.playEnabled = false,
     this.menu,
@@ -34,10 +32,6 @@ class ArtistDetailHeader extends StatelessWidget {
   final String? picturePath;
   final VoidCallback onPlay;
   final VoidCallback onShuffle;
-  final VoidCallback onRefreshPicture;
-
-  /// Opens the picture picker (GAP-B3); null hides the labelled button.
-  final VoidCallback? onChangePicture;
   final bool playEnabled;
 
   /// The Artist catalogue overflow button, built by the section.

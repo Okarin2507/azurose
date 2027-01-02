@@ -66,6 +66,9 @@ final class BackgroundJobsController extends Notifier<List<BackgroundJob>> {
     return const <BackgroundJob>[];
   }
 
+  /// Returns whether a job with [id] is currently tracked as active.
+  bool isActive(String id) => state.any((BackgroundJob item) => item.id == id);
+
   /// Registers or updates a running background job.
   void start({
     required String id,

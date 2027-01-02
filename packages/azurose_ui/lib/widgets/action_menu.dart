@@ -207,6 +207,12 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
     _controller.open(position: position);
   }
 
+  void _onMenuOpen() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
   void _onMenuClose() {
     if (!mounted || _openSections == null) {
       return;
@@ -246,6 +252,7 @@ class _ActionMenuButtonState extends State<ActionMenuButton> {
       controller: _controller,
       childFocusNode: _triggerFocus,
       alignmentOffset: widget.alignmentOffset,
+      onOpen: _onMenuOpen,
       onClose: _onMenuClose,
       menuChildren: _menuChildren(
         context,

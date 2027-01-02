@@ -132,7 +132,7 @@ impl Coordinator {
             self.notice_coded(
                 NoticeKind::Warn,
                 "Listens import busy · another import is running",
-                Some(NoticeCode::ListensImportFailed),
+                Some(NoticeCode::ImportInProgress),
                 vec![NoticeParam::new("error", "another import is running")],
             );
             return;

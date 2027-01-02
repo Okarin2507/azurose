@@ -10,7 +10,6 @@ library;
 import 'dart:async';
 
 import 'package:azurose/core/actions/catalogue_commands.dart';
-import 'package:azurose/core/actions/snackbar_service.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/l10n/gen/app_localizations.dart';
 import 'package:azurose_ui/widgets/state_message.dart';
@@ -43,9 +42,6 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
   static const double _listDetailWidth = 840;
 
   AppLocalizations get _l10n => AppLocalizations.of(context);
-
-  void _notify(String text) =>
-      ref.read(actionSnackBarProvider).show(SnackMessage(text: text));
 
   String _route(PlaylistRef playlist) => switch (playlist.kind) {
     PlaylistDetailKind.liked => PlaylistsRoutes.liked,
@@ -86,10 +82,7 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
   }
 
   Future<void> _importLink() async {
-    final String? name = await showPlaylistLinkImportDialog(context);
-    if (name != null && mounted) {
-      _notify(_l10n.snackAddedToPlaylist(name));
-    }
+    await showPlaylistLinkImportDialog(context);
   }
 
   @override

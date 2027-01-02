@@ -78,9 +78,11 @@ class DesktopTopNav extends ConsumerWidget {
     required String tooltip,
     required VoidCallback? onPressed,
     bool selected = false,
+    FocusNode? focusNode,
   }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return IconButton(
+      focusNode: focusNode,
       icon: Icon(icon, fill: selected ? 1 : 0),
       tooltip: tooltip,
       isSelected: selected,
@@ -264,6 +266,7 @@ class DesktopTopNav extends ConsumerWidget {
             )
           : _iconButton(
               context,
+              focusNode: focusNode,
               icon: AzuroseIcons.folderOpen,
               tooltip: l10n.libraryAddMusic,
               selected: isOpen,

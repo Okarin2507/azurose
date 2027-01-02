@@ -311,15 +311,6 @@ class _ArtistDetailSectionState extends ConsumerState<ArtistDetailSection> {
                             playEnabled: trackCount > 0,
                             onPlay: () => _play(),
                             onShuffle: () => _play(shuffle: true),
-                            onChangePicture: () =>
-                                _changePicture(name).ignore(),
-                            onRefreshPicture: () => ref
-                                .read(artistPictureCommandsProvider)
-                                .refreshPicture(
-                                  artistKey: artistKey,
-                                  artistName: name,
-                                )
-                                .ignore(),
                             menu: ActionMenuButton(
                               controller: _headerMenuController,
                               tooltip: l10n.actionMoreOptions,

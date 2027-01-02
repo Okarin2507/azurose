@@ -37,10 +37,8 @@ class _MiniPlayerToggleScope extends InheritedWidget {
 class PlayerOverflowMenu extends StatelessWidget {
   const PlayerOverflowMenu({
     required this.queue,
-    required this.muted,
     required this.onShuffle,
     required this.onRepeat,
-    required this.onMute,
     required this.onLyrics,
     required this.onAddToPlaylist,
     required this.onAudio,
@@ -64,10 +62,8 @@ class PlayerOverflowMenu extends StatelessWidget {
       ?.onToggle;
 
   final QueueState queue;
-  final bool muted;
   final VoidCallback onShuffle;
   final VoidCallback onRepeat;
-  final VoidCallback onMute;
   final VoidCallback? onLyrics;
   final VoidCallback? onAddToPlaylist;
   final VoidCallback? onAudio;

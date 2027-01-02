@@ -3554,4 +3554,144 @@ class AppLocalizationsVi extends AppLocalizations {
   String playlistsCounts(int custom, int smart) {
     return '$custom tùy chỉnh · $smart thông minh';
   }
+
+  @override
+  String get noticeScanFailed => 'Quét thư viện thất bại';
+
+  @override
+  String get noticeScanInProgress => 'Đang có tiến trình quét chạy';
+
+  @override
+  String get noticeLibraryError => 'Lỗi thư viện';
+
+  @override
+  String noticeReplayGainFinished(int tagged) {
+    return 'Hoàn tất ReplayGain · đã gắn $tagged bài';
+  }
+
+  @override
+  String get noticeReplayGainUpToDate =>
+      'Hoàn tất ReplayGain · tất cả bài hát đã cập nhật';
+
+  @override
+  String get noticeReplayGainCancelled => 'Đã hủy ReplayGain';
+
+  @override
+  String noticeReplayGainCancelledPartial(int tagged) {
+    return 'Đã hủy ReplayGain · giữ $tagged bài đã gắn';
+  }
+
+  @override
+  String get noticeReplayGainFailed => 'Quét ReplayGain thất bại';
+
+  @override
+  String get noticeReplayGainNotAvailable =>
+      'Bản dựng này không có trình quét ReplayGain';
+
+  @override
+  String get noticeReplayGainEmpty => 'Không có bài hát nào để quét ReplayGain';
+
+  @override
+  String get noticeReplayGainAlbumNotFound =>
+      'Không tìm thấy album để quét ReplayGain';
+
+  @override
+  String get noticeLyricsNotSaved => 'Không lưu được lời bài hát';
+
+  @override
+  String noticeLyricsBatchFinished(int saved) {
+    return 'Hoàn tất tải lời hàng loạt · đã lưu $saved bài';
+  }
+
+  @override
+  String get noticeLyricsBatchCancelled => 'Đã hủy tải lời hàng loạt';
+
+  @override
+  String get noticeCoverSet => 'Đã cập nhật ảnh bìa';
+
+  @override
+  String get noticeCoverFailed => 'Không cập nhật được ảnh bìa';
+
+  @override
+  String get noticeArtistPictureSet => 'Đã cập nhật ảnh nghệ sĩ';
+
+  @override
+  String get noticeArtistPictureReset => 'Đã đặt lại ảnh nghệ sĩ';
+
+  @override
+  String get noticeArtistPictureRefreshed => 'Đã làm mới ảnh nghệ sĩ';
+
+  @override
+  String get noticeArtistPictureNotFound => 'Không tìm thấy ảnh nghệ sĩ';
+
+  @override
+  String get noticeArtistPictureFailed => 'Không cập nhật được ảnh nghệ sĩ';
+
+  @override
+  String get noticeArtistPicturesCleared => 'Đã xóa bộ nhớ đệm ảnh nghệ sĩ';
+
+  @override
+  String get noticeBackupExported => 'Đã xuất bản sao lưu';
+
+  @override
+  String get noticePlaylistExported => 'Đã xuất danh sách phát';
+
+  @override
+  String get noticeExportFailed => 'Xuất dữ liệu thất bại';
+
+  @override
+  String get noticeBackupImported => 'Đã nhập bản sao lưu';
+
+  @override
+  String noticePlaylistImported(String name) {
+    return 'Đã nhập “$name”';
+  }
+
+  @override
+  String get noticePlaylistImportedGeneric => 'Đã nhập danh sách phát';
+
+  @override
+  String get noticeImportFailed => 'Nhập dữ liệu thất bại';
+
+  @override
+  String get noticeImportEmpty => 'Không có dữ liệu hợp lệ để nhập từ tệp này';
+
+  @override
+  String get noticeImportInProgress => 'Đang có tiến trình nhập khác đang chạy';
+
+  @override
+  String noticeOutputDeviceLost(String device) {
+    return 'Thiết bị đầu ra “$device” đã ngắt kết nối';
+  }
+
+  @override
+  String get noticeOutputDeviceLostGeneric =>
+      'Thiết bị đầu ra âm thanh đã ngắt kết nối';
+
+  @override
+  String get noticeOutputSwitchFailed =>
+      'Không chuyển được thiết bị đầu ra âm thanh';
+
+  @override
+  String get noticeAudioEngineFailed => 'Lỗi bộ xử lý âm thanh';
+
+  @override
+  String get noticeCrossfadeFailed => 'Không áp dụng được chuyển tiếp mượt';
+
+  @override
+  String get noticeDirectVolumeLocked =>
+      'Âm lượng do DAC điều khiển ở chế độ bit-perfect';
+
+  @override
+  String noticeListensImported(int added) {
+    return 'Đã nhập $added lượt nghe';
+  }
+
+  @override
+  String noticeListensExported(int count) {
+    return 'Đã xuất $count lượt nghe';
+  }
+
+  @override
+  String get noticeListensImportFailed => 'Không nhập được lịch sử nghe';
 }
