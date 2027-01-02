@@ -172,20 +172,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
+      # Group crates sharing unified feature graphs so Cargo compiles dependencies once instead
+      # of rebuilding core/online/engine per crate under different feature hashes.
       - name: Clippy Windows crates (x86_64-pc-windows-msvc)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          cargo clippy -p azurose-core --all-targets --locked -- -D warnings
+          cargo clippy -p azurose-core -p azurose-online --all-targets --locked -- -D warnings
           cargo clippy -p azurose-core --all-targets --locked --all-features -- -D warnings
           cargo clippy -p azurose-audio-mpv --all-targets --locked --no-default-features -- -D warnings
-          cargo clippy -p azurose-platform-windows --all-targets --locked -- -D warnings
-          cargo clippy -p azurose-online --all-targets --locked -- -D warnings
-          cargo clippy -p azurose-online --all-targets --locked --features ytm -- -D warnings
-          cargo clippy -p azurose-engine --all-targets --locked -- -D warnings
-          cargo clippy -p azurose-engine --all-targets --locked --all-features -- -D warnings
-          cargo clippy -p azurose-bridge --all-targets --locked -- -D warnings
+          cargo clippy -p azurose-platform-windows -p azurose-online -p azurose-engine -p azurose-bridge --all-targets --locked -- -D warnings
 
       - name: Test Windows crates (x86_64-pc-windows-msvc)
         shell: pwsh
@@ -194,10 +191,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           cargo test -p azurose-core --locked --all-features
           cargo test -p azurose-audio-mpv --locked --no-default-features
-          cargo test -p azurose-platform-windows --locked
-          cargo test -p azurose-online --locked --features ytm
-          cargo test -p azurose-engine --locked --all-features
-          cargo test -p azurose-bridge --locked
+          cargo test -p azurose-platform-windows -p azurose-online -p azurose-engine -p azurose-bridge --locked
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
@@ -249,6 +243,15 @@ jobs:
               throw "Missing expected WebView2 SDK file: $rel"
             }
           }
+
+      # Cargokit builds azurose_bridge.dll into its own `--target-dir` under app/build, outside
+      # the workspace target/ cached by Swatinem/rust-cache (mirrors flutter.yml and android.yml).
+      - name: Cache the Cargokit Rust build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: app/build/windows/x64/plugins/rust_lib_azurose/cargokit_build
+          key: cargokit-windows-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargokit-windows-
 
       - name: Build Windows release bundle (Cargokit release-ffi)
         shell: pwsh
@@ -386,6 +389,22 @@ jobs:
               throw "Portable ZIP missing expected entry: $needle"
             }
           }
+          $summaryLines = @(
+            "### Windows x64 deliverables"
+            ""
+            "| Artifact | Size |"
+            "|---|---:|"
+            ("| ``$($zip.Name)`` | {0:N2} MiB |" -f ($zip.Length / 1MB))
+            ("| ``$($setup.Name)`` | {0:N2} MiB |" -f ($setup.Length / 1MB))
+          )
+          foreach ($bin in @("azurose.exe", "azurose_bridge.dll", "data\app.so")) {
+            $full = Join-Path "app\build\windows\x64\runner\Release" $bin
+            if (Test-Path $full) {
+              $len = (Get-Item $full).Length
+              $summaryLines += ("| ``$bin`` | {0:N2} MiB |" -f ($len / 1MB))
+            }
+          }
+          $summaryLines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Upload Windows release bundle artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

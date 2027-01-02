@@ -21,6 +21,7 @@ on:
     paths:
       - "app/**"
       - "!app/linux/**"
+      - "!app/windows/**"
       - "!app/android/**"
       - "packages/**"
       - "!packages/azurose_platform/android/**"
@@ -28,6 +29,7 @@ on:
       - "!crates/azurose-audio-mpv/**"
       - "!crates/azurose-audio-linux/**"
       - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-platform-windows/**"
       - "!crates/azurose-usb/**"
       - "!crates/azurose-cli/**"
       - "Cargo.toml"
@@ -41,6 +43,7 @@ on:
     paths:
       - "app/**"
       - "!app/linux/**"
+      - "!app/windows/**"
       - "!app/android/**"
       - "packages/**"
       - "!packages/azurose_platform/android/**"
@@ -48,6 +51,7 @@ on:
       - "!crates/azurose-audio-mpv/**"
       - "!crates/azurose-audio-linux/**"
       - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-platform-windows/**"
       - "!crates/azurose-usb/**"
       - "!crates/azurose-cli/**"
       - "Cargo.toml"
@@ -70,7 +74,7 @@ env:
 
 concurrency:
   group: ios-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
 
 jobs:
   # Per-job path filter on ubuntu-latest so non-iOS PRs never wait in the macOS runner queue.
@@ -299,10 +303,11 @@ jobs:
       - name: Note sideload usage in the job summary
         if: needs.changes.outputs.ipa == 'true'
         run: |
+          IPA_SIZE="$(ls -lh "${IPA}" | awk '{print $5}')"
           {
             echo "### Azurose ${VERSION} iOS unsigned IPA"
             echo ""
-            echo "Artifact: \`Azurose-${VERSION}-ios-unsigned.ipa\` (unsigned \`Payload/Runner.app\` for a free Apple ID)."
+            echo "Artifact: \`Azurose-${VERSION}-ios-unsigned.ipa\` (${IPA_SIZE}, unsigned \`Payload/Runner.app\` for a free Apple ID)."
             echo ""
             echo "Sideload it with SideStore (daily refresh) or Sideloader on Linux; see \`docs/IOS_SIDELOAD.md\`."
             echo "Free Apple ID builds expire after 7 days, allow 3 active apps and 10 App IDs per week;"

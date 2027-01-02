@@ -81,7 +81,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config clang libclang-dev libarchive-tools zstd \
+            pkg-config clang libclang-dev \
             libpipewire-0.3-dev libspa-0.2-dev \
             libmpv-dev libasound2-dev libdbus-1-dev
 
@@ -98,29 +98,27 @@ jobs:
           cargo clippy --workspace --all-targets --locked --all-features -- -D warnings
           cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
 
-      - name: Clippy azurose-core feature matrix
+      # `--workspace --all-features` already covers `azurose-core --all-features`; only
+      # `azurose-core --no-default-features` needs a standalone pass to test zero-feature isolation
+      # without workspace feature unification.
+      - name: Clippy azurose-core (no-default-features)
         run: |
-          cargo clippy -p azurose-core --all-targets --locked --all-features -- -D warnings
           cargo clippy -p azurose-core --all-targets --locked --no-default-features -- -D warnings
 
       - name: Test
         run: |
           cargo test --workspace --locked
           cargo test --workspace --locked --all-features
-
-      - name: Test azurose-core feature matrix
-        run: |
-          cargo test -p azurose-core --locked --all-features
           cargo test -p azurose-core --locked --no-default-features
 
   # The frb codegen freshness check runs in flutter.yml (WP4.7): regenerating the bindings shells
   # out to `dart`, so it belongs with the Flutter jobs. This workflow does not build or read app/.
 
-  # WP2.9: azurose-core must compile for every 2.0 target. Android is checked from Linux and
-  # Windows (MSVC) runs below; iOS checks run in ios.yml's single macOS job. Default (lean) and
-  # all-features builds both.
+  # WP2.9: azurose-core must compile for every 2.0 target. Android is checked here on Linux in
+  # parallel with `build`; Windows MSVC checks/tests run in windows.yml and iOS checks run in
+  # ios.yml's single macOS job.
   core-cross-android:
-    needs: [changes, build]
+    needs: [changes]
     if: needs.changes.outputs.core_or_usb == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -148,20 +146,5 @@ jobs:
             cargo clippy -p azurose-usb --locked --target "$t" --all-targets -- -D warnings
           done
 
-  core-cross-windows:
-    needs: [changes, build]
-    if: needs.changes.outputs.core_or_usb == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - name: Check and clippy azurose-core (x86_64-pc-windows-msvc)
-        run: |
-          cargo check -p azurose-core --locked
-          cargo clippy -p azurose-core --locked --all-features --lib -- -D warnings
-
-  # Note: azurose-core iOS checks (aarch64-apple-ios) run inside the single macOS job in
-  # ios.yml alongside azurose-bridge and the unsigned IPA so CI only ever requests one macOS runner.
+  # Note: Windows MSVC checks/tests run in windows.yml (full --all-targets clippy + cargo test),
+  # and iOS checks (aarch64-apple-ios) run in ios.yml's single macOS job.

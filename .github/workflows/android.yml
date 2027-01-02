@@ -37,6 +37,7 @@ on:
     paths:
       - "app/**"
       - "!app/linux/**"
+      - "!app/windows/**"
       - "!app/ios/**"
       - "packages/**"
       - "!packages/azurose_platform/ios/**"
@@ -44,6 +45,7 @@ on:
       - "!crates/azurose-audio-mpv/**"
       - "!crates/azurose-audio-linux/**"
       - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-platform-windows/**"
       - "!crates/azurose-cli/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -56,6 +58,7 @@ on:
     paths:
       - "app/**"
       - "!app/linux/**"
+      - "!app/windows/**"
       - "!app/ios/**"
       - "packages/**"
       - "!packages/azurose_platform/ios/**"
@@ -63,6 +66,7 @@ on:
       - "!crates/azurose-audio-mpv/**"
       - "!crates/azurose-audio-linux/**"
       - "!crates/azurose-platform-linux/**"
+      - "!crates/azurose-platform-windows/**"
       - "!crates/azurose-cli/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -173,13 +177,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
-      - name: Clippy and check azurose-bridge (both shipped ABIs)
+      - name: Clippy azurose-bridge (both shipped ABIs)
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.NDK_VERSION }}
         run: |
           for abi in arm64-v8a x86_64; do
             cargo ndk -t "$abi" clippy -p azurose-bridge --locked --all-targets -- -D warnings
-            cargo ndk -t "$abi" check -p azurose-bridge --locked
           done
 
   # packages/azurose_platform/android is a standalone Gradle project for its JVM
@@ -456,6 +459,15 @@ jobs:
             done
           fi
           ls -lh *.apk
+          {
+            echo "### Android APKs (${BUILD_MODE}, signed=${SIGN})"
+            echo ""
+            echo "| APK | Size |"
+            echo "|---|---:|"
+            for apk in *.apk; do
+              ls -lh "$apk" | awk -v name="$apk" '{printf "| `%s` | %s |\n", name, $5}'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cleanup keystore
         if: always()
