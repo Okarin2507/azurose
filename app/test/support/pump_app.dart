@@ -2,11 +2,14 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:azurose/app/app.dart';
 import 'package:azurose/core/bridge/bridge.dart';
 import 'package:azurose/core/bridge/api/bridge_provider.dart';
 import 'package:azurose/core/platform/capabilities.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -121,3 +124,61 @@ Future<FakeBridge> pumpApp(
 /// The provider container behind the running app.
 ProviderContainer containerOf(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(AzuroseApp)));
+
+/// Loads the bundled Roboto and Material Symbols fonts once per test file so
+/// text-driven widget layouts measure against real glyph metrics instead of Ahem.
+Future<void> loadAppFonts() async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final Directory ui = _packageRoot('azurose_ui');
+  await _loadFontFamily('packages/azurose_ui/Roboto', <File>[
+    File('${ui.path}/fonts/roboto/Roboto-Regular.ttf'),
+    File('${ui.path}/fonts/roboto/Roboto-Medium.ttf'),
+  ]);
+  await _loadFontFamily('packages/azurose_ui/MaterialSymbolsRounded', <File>[
+    File('${ui.path}/fonts/material_symbols/MaterialSymbolsRounded.ttf'),
+  ]);
+}
+
+Future<void> _loadFontFamily(String family, List<File> files) async {
+  final FontLoader loader = FontLoader(family);
+  for (final File file in files) {
+    final Uint8List bytes = await file.readAsBytes();
+    loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+  }
+  await loader.load();
+}
+
+Directory _packageRoot(String name) {
+  for (final String argument in Platform.executableArguments) {
+    const String prefix = '--packages=';
+    if (!argument.startsWith(prefix)) continue;
+    final File config = File(argument.substring(prefix.length));
+    if (!config.existsSync()) continue;
+    final Map<String, dynamic> document =
+        jsonDecode(config.readAsStringSync()) as Map<String, dynamic>;
+    for (final dynamic entry in document['packages'] as List<dynamic>) {
+      final Map<String, dynamic> package = entry as Map<String, dynamic>;
+      if (package['name'] != name) continue;
+      final Directory root = Directory.fromUri(
+        config.absolute.uri.resolve(package['rootUri'] as String),
+      );
+      if (root.existsSync()) return root;
+    }
+  }
+  Directory directory = Directory.current.absolute;
+  while (true) {
+    for (final String candidate in <String>[
+      '${directory.path}/packages/$name',
+      '${directory.path}/$name',
+    ]) {
+      if (File('$candidate/pubspec.yaml').existsSync()) {
+        return Directory(candidate);
+      }
+    }
+    final Directory parent = directory.parent;
+    if (parent.path == directory.path) {
+      throw StateError('Cannot find the $name package root from ${directory.path}');
+    }
+    directory = parent;
+  }
+}

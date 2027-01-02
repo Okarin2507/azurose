@@ -19,7 +19,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide RepeatMode;
 
 import '../../support/fake_bridge.dart';
-import '../../support/golden_harness.dart';
 import '../../support/pump_app.dart';
 
 /// A queue where next and previous are both available.
@@ -88,7 +87,7 @@ Future<void> _openLayer(WidgetTester tester) async {
 void main() {
   // The bar is a text-driven layout (labels and the output chip); Ahem inflates
   // every glyph and would measure a different row than the real fonts (§7.3).
-  setUpAll(loadGoldenFonts);
+  setUpAll(loadAppFonts);
 
   testWidgets('a position past the duration is clamped to the slider end', (
     WidgetTester tester,

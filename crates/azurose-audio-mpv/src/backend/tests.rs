@@ -17,7 +17,7 @@ use super::worker::BackendWorker;
 use super::*;
 use crate::mpv_engine::MpvEngine;
 
-mod fixes;
+mod lifecycle;
 
 #[test]
 fn caps_describe_the_mpv_backend() {

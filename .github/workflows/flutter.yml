@@ -194,23 +194,10 @@ jobs:
           (cd app && flutter analyze)
           (cd packages/azurose_ui && flutter analyze)
 
-      - name: Test (widget, unit and golden tests)
-        # WP4.5 goldens are tagged `golden` and tagged @TestOn('linux'); the whole suite runs here,
-        # which is the Linux reference rendering. Regenerate with --update-goldens --tags golden.
+      - name: Test (unit and widget tests)
         run: |
           (cd app && flutter test)
           (cd packages/azurose_ui && flutter test)
-
-      - name: Upload golden failure artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: golden-failures
-          path: |
-            app/test/goldens/failures/**
-            packages/azurose_ui/test/goldens/failures/**
-          if-no-files-found: ignore
-          retention-days: 3
 
   linux-build:
     name: Linux release bundle
