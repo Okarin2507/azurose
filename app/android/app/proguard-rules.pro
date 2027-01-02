@@ -12,6 +12,8 @@
 -keep class io.flutter.view.** { *; }
 -keep class io.flutter.embedding.** { *; }
 -keep class io.flutter.plugins.** { *; }
+# Flutter's optional Play Store deferred components reference play.core classes we do not ship.
+-dontwarn com.google.android.play.core.**
 
 # Keep Media3 / ExoPlayer / OkHttp reflective hooks.
 -keep class androidx.media3.** { *; }
