@@ -132,7 +132,7 @@ final class PlaylistDetailActions {
         .read(backgroundJobsProvider.notifier)
         .start(
           id: BackgroundJobIds.playlistExport,
-          title: l10n.actionExportM3u8,
+          title: l10n.actionExportM3U8,
           detail: name,
         );
     // The portal granted this exact path; never rewrite it (a sandboxed

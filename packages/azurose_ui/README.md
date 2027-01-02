@@ -92,7 +92,7 @@ logic. They compose official components and scheme roles only.
 | `ActionMenuButton` | The one lazy action-menu presenter: a light trigger `IconButton` (or custom `triggerBuilder`) until opened, then `MenuAnchor` on wide windows or `showAzuroseBottomSheet` on compact, from `UiMenuSection`/`UiMenuAction` (with optional `selected` checkmark and `danger` styling) or a deferred `sectionsBuilder`. |
 | `AzuroseAnimatedPresence` | Spring-driven 0..1 presence transition on `AzuroseMotion` (`spatialDefault` / `spatialFast`) that unmounts hidden children and snaps when `MediaQuery.disableAnimations` is active. |
 | `PaneSwitcher` | Non-overlapping M3 Expressive fade-through / shared-axis transition for tab, pane, search, and recap swaps (`AzuroseMotion.mediumDuration`, instant snap when reduced motion is active). |
-| `StatusBanner` | Spring-animated floating status card with smooth height resizing (`AnimatedSize`) for bottom-right background progress and notices. |
+| `StatusBannerCard` | Spring-animated floating status card with smooth height resizing (`AnimatedSize`) for bottom-right background progress and notices. |
 | `showAzuroseAdaptiveDialog` / `showAzuroseBottomSheet` | Responsive dialog and modal bottom-sheet helpers with unified M3 styling and `azuroseDialogAnimationStyle` reduced-motion snapping. |
 | `SlidingPillBar` | A horizontal pill navigation bar with an expressive `SpringSimulation` sliding indicator (`AzuroseMotion.spatialDefault`), scale/fade-out on null active index, and zero-ticker snap when animations are disabled. |
 

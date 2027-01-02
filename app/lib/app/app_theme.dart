@@ -39,11 +39,10 @@ const int defaultAccentSeed = 0xFF6B35;
 final class AnimationsAwarePageTransitionsBuilder
     extends PageTransitionsBuilder {
   const AnimationsAwarePageTransitionsBuilder({
-    PageTransitionsBuilder delegate =
-        const FadeForwardsPageTransitionsBuilder(),
-  }) : _delegate = delegate;
+    this.delegate = const FadeForwardsPageTransitionsBuilder(),
+  });
 
-  final PageTransitionsBuilder _delegate;
+  final PageTransitionsBuilder delegate;
 
   @override
   Widget buildTransitions<T>(
@@ -56,7 +55,7 @@ final class AnimationsAwarePageTransitionsBuilder
     if (MediaQuery.disableAnimationsOf(context)) {
       return child;
     }
-    return _delegate.buildTransitions(
+    return delegate.buildTransitions(
       route,
       context,
       animation,
